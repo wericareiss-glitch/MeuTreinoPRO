@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { MuscleGroup, SplitOption } from '../types/workout';
+import { MuscleGroup, SplitOption } from '../../types/workout';
 
 export type Language = 'pt' | 'en' | 'es';
 export type LanguagePreference = 'auto' | Language;
@@ -512,6 +512,10 @@ export interface Translations {
     biomechanicsBtn: string;
     historyExerciseBtn: string;
     removeExerciseBtn: string;
+    confirmDeleteExerciseTitle: string;
+    confirmDeleteExerciseDesc: string;
+    confirmDeleteExerciseLastSetDesc: string;
+    confirmDeleteExerciseBtn: string;
     moveUpBtn: string;
     moveDownBtn: string;
     rirLabel: string;

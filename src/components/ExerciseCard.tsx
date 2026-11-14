@@ -12,7 +12,9 @@ import { authStorage } from '../utils/auth';
 import { getOptimalProgressionSuggestion } from '../utils/progressiveOverload';
 import { soundManager } from '../utils/audio';
 import { getExerciseHistoricalPR, checkSetPR } from '../utils/prEngine';
+import { useI18n } from '../utils/i18n';
 import { SmartTermTooltip } from './SmartTermTooltip';
+import { ActionSheet } from './common/ActionSheet';
 
 import { ExerciseCardProps, LocalSetLog } from './exerciseCard/types';
 import { ExerciseCardHeader } from './exerciseCard/ExerciseCardHeader';
@@ -121,9 +123,11 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
   const [isCardCollapsed, setIsCardCollapsed] = useState<boolean>(false);
 
   // Swipe-to-delete horizontal do card de exercício inteiro com animação suave de saída
+  const { t } = useI18n();
   const [cardSwipeOffset, setCardSwipeOffset] = useState<number>(0);
   const [isCardSwiping, setIsCardSwiping] = useState<boolean>(false);
   const [isExiting, setIsExiting] = useState<boolean>(false);
+  const [confirmDeleteMode, setConfirmDeleteMode] = useState<'card' | 'last_set' | null>(null);
   const cardPointerStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const ex = item.exercise;
@@ -381,7 +385,9 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
       }
 
       if (item.sets <= 1) {
-        onDeleteExercise?.(index);
+        if (onDeleteExercise) {
+          setConfirmDeleteMode('last_set');
+        }
         return;
       }
 
@@ -467,10 +473,19 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
     }
   };
 
+  const requestCardDeleteConfirmation = useCallback(() => {
+    cardPointerStartRef.current = null;
+    setIsCardSwiping(false);
+    setCardSwipeOffset(0);
+    if (!onDeleteExercise || isExiting) return;
+    soundManager.vibrate(20);
+    setConfirmDeleteMode('card');
+  }, [isExiting, onDeleteExercise]);
+
   const handleCardPointerUp = () => {
     if (cardPointerStartRef.current && isCardSwiping && !isExiting) {
       if (cardSwipeOffset <= -85) {
-        triggerSmoothDelete();
+        requestCardDeleteConfirmation();
         return;
       }
     }
@@ -489,8 +504,8 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
     >
       {/* Camada vermelha revelada suavemente ao arrastar o card para a esquerda */}
       <div
-        className="absolute inset-y-0 right-0 w-36 bg-gradient-to-l from-rose-600 via-rose-600 to-rose-700/95 flex items-center justify-center gap-2 text-white font-black text-xs px-3 select-none cursor-pointer z-0 rounded-r-2xl transition-all"
-        onClick={triggerSmoothDelete}
+        className="absolute inset-y-0 right-0 w-36 bg-gradient-to-l from-rose-600 via-rose-600 to-rose-700/95 flex items-center justify-center gap-2 text-white btn-solid-white-text font-black text-xs px-3 select-none cursor-pointer z-0 rounded-r-2xl transition-all"
+        onClick={requestCardDeleteConfirmation}
       >
         <Trash2
           className={`w-5 h-5 stroke-[2.5] transition-transform duration-200 ${
@@ -710,6 +725,49 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
           </div>
         )}
       </div>
+
+      {/* Confirmação para evitar exclusão acidental de exercício no treino ativo */}
+      {onDeleteExercise && (
+        <ActionSheet
+          isOpen={confirmDeleteMode !== null}
+          onClose={() => setConfirmDeleteMode(null)}
+          title={t.active.confirmDeleteExerciseTitle}
+          subtitle={ex.name}
+          icon={<Trash2 className="w-5 h-5 text-rose-400" />}
+          closeLabel={t.common.close}
+        >
+          <div className="p-2 sm:p-3 space-y-4">
+            <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30">
+              <p className="text-xs sm:text-sm font-medium text-theme-body leading-relaxed">
+                {confirmDeleteMode === 'last_set'
+                  ? t.active.confirmDeleteExerciseLastSetDesc.replace('{name}', ex.name)
+                  : t.active.confirmDeleteExerciseDesc.replace('{name}', ex.name)}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteMode(null)}
+                className="flex-1 py-3 rounded-xl text-xs font-bold bg-theme-surface-secondary hover:bg-black/5 dark:hover:bg-white/10 border border-theme-subtle text-theme-heading transition-colors cursor-pointer active:scale-[0.99]"
+              >
+                {t.common.cancel}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmDeleteMode(null);
+                  triggerSmoothDelete();
+                }}
+                className="flex-1 py-3 rounded-xl text-xs font-black bg-rose-600 hover:bg-rose-500 text-white transition-colors cursor-pointer shadow-lg shadow-rose-600/25 flex items-center justify-center gap-1.5 active:scale-[0.99]"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>{t.active.confirmDeleteExerciseBtn}</span>
+              </button>
+            </div>
+          </div>
+        </ActionSheet>
+      )}
     </div>
   );
 }, areExerciseCardPropsEqual);

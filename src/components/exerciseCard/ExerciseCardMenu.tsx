@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { Exercise } from '../../types/workout';
 import { MUSCLE_NAMES } from '../../data/exerciseDatabase';
+import { useI18n } from '../../utils/i18n';
 import { ActionSheet, ActionSheetItem } from '../common/ActionSheet';
 
 interface ExerciseCardMenuProps {
@@ -44,6 +45,7 @@ export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
   onDeleteExercise,
   onOpenAnalytics,
 }) => {
+  const { t } = useI18n();
   const [isDeleting, setIsDeleting] = useState(false);
 
   return (
@@ -121,7 +123,7 @@ export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
           {isDeleting ? (
             <div className="p-3 bg-rose-500/10 rounded-2xl border border-rose-500/30 space-y-2.5">
               <span className="text-xs font-bold text-rose-400 block">
-                Tem certeza que deseja excluir &ldquo;{exercise.name}&rdquo; do treino?
+                {t.active.confirmDeleteExerciseDesc.replace('{name}', exercise.name)}
               </span>
               <div className="flex items-center gap-2">
                 <button
@@ -133,14 +135,14 @@ export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
                   }}
                   className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white transition-colors cursor-pointer text-center active:scale-95"
                 >
-                  Sim, Excluir
+                  {t.active.confirmDeleteExerciseBtn}
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsDeleting(false)}
                   className="flex-1 py-2.5 rounded-xl text-xs font-bold menu-item-btn border border-theme-subtle bg-theme-surface transition-colors cursor-pointer text-center active:scale-95 text-theme-heading"
                 >
-                  Cancelar
+                  {t.common.cancel}
                 </button>
               </div>
             </div>
