@@ -39,7 +39,7 @@ export interface WorkoutListViewProps {
   setEquip: (e: EquipmentRequirement) => void;
   restSeconds: number;
   setRestSeconds: (s: number) => void;
-  onGenerateRoutines: () => void;
+  onGenerateRoutines: (overrideUser?: UserProfile) => void;
   onUpdateUser?: (updated: UserProfile) => void;
   periodizationStrategy?: PeriodizationStrategy;
   setPeriodizationStrategy?: (p: PeriodizationStrategy) => void;

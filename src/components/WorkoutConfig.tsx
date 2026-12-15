@@ -33,6 +33,18 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
   setRestSeconds,
 }) => {
   const [showManualSets, setShowManualSets] = useState(false);
+  const [budgetDraft, setBudgetDraft] = useState<string>(String(weeklyBudget));
+
+  React.useEffect(() => {
+    setBudgetDraft(String(weeklyBudget));
+  }, [weeklyBudget]);
+
+  const commitBudget = (raw: string) => {
+    const parsed = parseInt(raw, 10);
+    const clamped = Number.isFinite(parsed) ? Math.min(300, Math.max(30, parsed)) : weeklyBudget;
+    setWeeklyBudget(clamped);
+    setBudgetDraft(String(clamped));
+  };
 
   const handleLevelChange = (newLevel: LevelOption) => {
     setLevel(newLevel);
@@ -171,18 +183,26 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => setWeeklyBudget(Math.max(10, weeklyBudget - 10))}
+                onClick={() => setWeeklyBudget(Math.max(30, weeklyBudget - 10))}
                 className="w-10 h-9 rounded-xl bg-[#0d1424] border border-[#223352] text-slate-300 hover:text-white font-mono font-bold text-xs flex items-center justify-center hover:bg-slate-800 cursor-pointer"
               >
                 -10
               </button>
               <input
                 type="number"
-                min={10}
+                min={30}
                 max={300}
                 step={1}
-                value={weeklyBudget}
-                onChange={(e) => setWeeklyBudget(Math.max(10, parseInt(e.target.value, 10) || 10))}
+                value={budgetDraft}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setBudgetDraft(val);
+                  const parsed = parseInt(val, 10);
+                  if (Number.isFinite(parsed) && parsed >= 30 && parsed <= 300) {
+                    setWeeklyBudget(parsed);
+                  }
+                }}
+                onBlur={() => commitBudget(budgetDraft)}
                 className="w-full bg-[#0d1424] border border-[#223352] text-amber-300 text-center font-mono font-bold text-sm rounded-xl px-2 py-1.5 focus:outline-none focus:border-amber-400"
               />
               <button

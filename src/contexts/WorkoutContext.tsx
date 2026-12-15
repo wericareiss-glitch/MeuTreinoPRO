@@ -15,14 +15,29 @@ import {
   WorkoutLogs,
   MuscleGroup,
   Exercise,
-  GeneratedWorkoutRoutine
+  GeneratedWorkoutRoutine,
+  UserProfile
 } from '../types/workout';
-import { safeStorage, calculateVolumeLoad } from '../utils/storage';
+import {
+  safeStorage,
+  calculateVolumeLoad,
+  getStartOfCurrentWeekMs,
+  waitForIdbHydration,
+  parseDecimalNumber,
+} from '../utils/storage';
 import { soundManager } from '../utils/audio';
 import { generateWeeklyRoutines, generateQuickWorkoutRoutine } from '../utils/routineGenerator';
 import { duplicateWorkoutRoutine, insertDuplicatedRoutine } from '../utils/routineDuplication';
-import { syncRoutinesToCloud, syncRoutineToCloud } from '../services/firebase';
+import { syncRoutinesToCloud, syncRoutineToCloud, deleteRoutineFromCloud } from '../services/firebase';
+import { recordDeletedTombstone } from '../services/dataIntegritySync';
 import { MUSCLE_NAMES } from '../data/exerciseDatabase';
+import { resolveExerciseMuscleKey } from '../utils/sessionEditor';
+import {
+  getWorkoutSetLogKey,
+  getLegacySetLogKey,
+  getWorkoutSetLog,
+  findWorkoutItemIndexByLogKey,
+} from '../utils/workoutLogKeys';
 import { useAuth } from './AuthContext';
 import { useHistory } from './HistoryContext';
 
@@ -72,6 +87,7 @@ export interface WorkoutContextType {
   isMuted: boolean;
   setIsMuted: (m: boolean) => void;
   timerTriggerKey: number;
+  timerResetKey: number;
   timerRestSeconds: number;
   activeExerciseName: string | undefined;
 
@@ -89,6 +105,7 @@ export interface WorkoutContextType {
   handleToggleSet: (key: string, restSec: number) => void;
   handleAddSet: (itemIndex: number) => void;
   handleRemoveSet: (itemIndex: number) => void;
+  handleDeleteSet: (itemIndex: number, targetSetNum: number) => void;
   handleMoveUp: (index: number) => void;
   handleMoveDown: (index: number) => void;
   handleReorderExercises: (fromIndex: number, toIndex: number) => void;
@@ -98,7 +115,7 @@ export interface WorkoutContextType {
   handleAddCustomExercise: (newItem: WorkoutItem) => void;
   handleUpdateRest: (index: number, newRest: number) => void;
   handleSelectPeriodizationStrategy: (phase: PeriodizationStrategy) => void;
-  handleGenerateWeeklyRoutines: (forcedSplit?: SplitOption) => void;
+  handleGenerateWeeklyRoutines: (forcedSplit?: SplitOption, overrideUser?: UserProfile) => void;
   handleGenerateQuickWorkout: () => void;
   handleShareRoutine: (routine: GeneratedWorkoutRoutine) => void;
   handleSaveManualRoutine: (routine: GeneratedWorkoutRoutine) => void;
@@ -114,10 +131,13 @@ export const WorkoutProvider: React.FC<{
   children: React.ReactNode;
   onShowToast: (msg: string) => void;
 }> = ({ children, onShowToast }) => {
-  const { currentUser } = useAuth();
+  const { currentUser, updateUser } = useAuth();
   const { sessions, history, addCompletedSession } = useHistory();
   const uid = currentUser?.id;
-  const loadedUserIdRef = useRef<string | null>(uid || null);
+  // Estado reativo que só iguala `uid` APÓS o commit dos states carregados para este usuário
+  const [hydratedUid, setHydratedUid] = useState<string | null>(null);
+  const currentUserRef = useRef(currentUser);
+  currentUserRef.current = currentUser;
 
   // Config state
   const [split, setSplit] = useState<SplitOption>(() => {
@@ -145,9 +165,18 @@ export const WorkoutProvider: React.FC<{
     return safeStorage.get(`alex_u_${uid}_weekly_budget`, currentUser?.weeklyBudget || 90);
   });
 
-  const [level, setLevel] = useState<LevelOption>(() => currentUser?.level || 'intermediate');
-  const [equip, setEquip] = useState<EquipmentRequirement>('full_gym');
-  const [restSeconds, setRestSeconds] = useState<number>(30);
+  const [level, setLevel] = useState<LevelOption>(() => {
+    if (!uid) return currentUser?.level || 'intermediate';
+    return safeStorage.get<LevelOption>(`alex_u_${uid}_level`, currentUser?.level || 'intermediate');
+  });
+  const [equip, setEquip] = useState<EquipmentRequirement>(() => {
+    if (!uid) return 'full_gym';
+    return safeStorage.get<EquipmentRequirement>(`alex_u_${uid}_equip`, 'full_gym');
+  });
+  const [restSeconds, setRestSeconds] = useState<number>(() => {
+    if (!uid) return 60;
+    return safeStorage.get<number>(`alex_u_${uid}_rest_seconds`, 60);
+  });
 
   // Routines state
   const [routines, setRoutines] = useState<GeneratedWorkoutRoutine[]>(() => {
@@ -184,7 +213,18 @@ export const WorkoutProvider: React.FC<{
   // Floating Rest Timer & Audio
   const [isMuted, setIsMuted] = useState<boolean>(() => safeStorage.get('alex_muted', false));
   const [timerTriggerKey, setTimerTriggerKey] = useState(0);
-  const [timerRestSeconds, setTimerRestSeconds] = useState(30);
+  const [timerResetKey, setTimerResetKey] = useState(0);
+  const [timerRestSeconds, setTimerRestSeconds] = useState<number>(() => restSeconds || 60);
+
+  // Refs para ler estado mais recente sem disparar efeitos colaterais dentro de updaters do React
+  const routinesRef = useRef(routines);
+  routinesRef.current = routines;
+  const workoutItemsRef = useRef(workoutItems);
+  workoutItemsRef.current = workoutItems;
+  const logsRef = useRef(logs);
+  logsRef.current = logs;
+  const activeRoutineIdRef = useRef(activeRoutineId);
+  activeRoutineIdRef.current = activeRoutineId;
 
   // Modals inside workout scope
   const [isAddExerciseOpen, setIsAddExerciseOpen] = useState(false);
@@ -213,10 +253,22 @@ export const WorkoutProvider: React.FC<{
     safeStorage.set('alex_muted', isMuted);
   }, [isMuted]);
 
-  // Synchronize workout state when active user changes
+  // Synchronize workout state ONLY when active user ID changes (not on every profile field edit)
   useEffect(() => {
-    if (!currentUser) {
-      loadedUserIdRef.current = null;
+    // Fecha todos os modais/editores transitórios ao trocar ou sair de conta
+    setIsAddExerciseOpen(false);
+    setWarmupData({ isOpen: false, name: '', weight: '60' });
+    setSwapData({ isOpen: false, index: null, currentExerciseId: '', muscleKey: '' });
+    setEditingRoutine(null);
+    setIsManualWorkoutOpen(false);
+
+    const activeUser = currentUserRef.current;
+    if (!uid || !activeUser) {
+      setHydratedUid(null);
+      routinesRef.current = [];
+      activeRoutineIdRef.current = null;
+      workoutItemsRef.current = [];
+      logsRef.current = {};
       setRoutines([]);
       setActiveRoutineId(null);
       setActiveRoutineStartedAt(null);
@@ -226,111 +278,251 @@ export const WorkoutProvider: React.FC<{
       return;
     }
 
-    const currentUid = currentUser.id;
-    const defaultSplit: SplitOption = currentUser.preferredSplit || (
-      currentUser.focus === 'glutes' 
-        ? 'lower' 
-        : currentUser.frequency === 3 || currentUser.frequency === 6
-        ? 'ppl' 
-        : currentUser.frequency === 5
+    let cancelled = false;
+    setHydratedUid(null);
+
+    const currentUid = uid;
+    const defaultSplit: SplitOption = activeUser.preferredSplit || (
+      activeUser.focus === 'glutes'
+        ? 'lower'
+        : activeUser.frequency === 3 || activeUser.frequency === 6
+        ? 'ppl'
+        : activeUser.frequency === 5
         ? 'abcde'
         : 'upper_lower'
     );
 
-    const resolvedSplit = safeStorage.get(`alex_u_${currentUid}_split`, defaultSplit);
-    const resolvedStrategy = safeStorage.get<StrategyOption>(`alex_u_${currentUid}_strategy`, 'synergy');
-    const resolvedBudget = safeStorage.get(`alex_u_${currentUid}_weekly_budget`, currentUser.weeklyBudget || 90);
-    const resolvedLevel = safeStorage.get<LevelOption>(`alex_u_${currentUid}_level`, currentUser.level || 'beginner');
-    const resolvedEquip = safeStorage.get<EquipmentRequirement>(`alex_u_${currentUid}_equip`, 'full_gym');
+    const applyLoadedUserState = (storedRoutines: GeneratedWorkoutRoutine[]) => {
+      if (cancelled) return;
+      const resolvedSplit = safeStorage.get(`alex_u_${currentUid}_split`, defaultSplit);
+      const resolvedStrategy = safeStorage.get<StrategyOption>(`alex_u_${currentUid}_strategy`, 'synergy');
+      const resolvedBudget = safeStorage.get(`alex_u_${currentUid}_weekly_budget`, activeUser.weeklyBudget || 90);
+      const resolvedLevel = safeStorage.get<LevelOption>(`alex_u_${currentUid}_level`, activeUser.level || 'beginner');
+      const resolvedEquip = safeStorage.get<EquipmentRequirement>(`alex_u_${currentUid}_equip`, 'full_gym');
+      const resolvedRest = safeStorage.get<number>(`alex_u_${currentUid}_rest_seconds`, 60);
+      const resolvedPeriodization = safeStorage.get<PeriodizationStrategy>(
+        `alex_u_${currentUid}_periodization_strategy`,
+        activeUser.periodizationStrategy || (activeUser.focus === 'strength' ? 'strength' : 'hypertrophy')
+      );
 
-    setSplit(resolvedSplit);
-    setStrategy(resolvedStrategy);
-    setWeeklyBudget(resolvedBudget);
-    setLevel(resolvedLevel);
-    setEquip(resolvedEquip);
+      setSplit(resolvedSplit);
+      setStrategy(resolvedStrategy);
+      setWeeklyBudget(resolvedBudget);
+      setLevel(resolvedLevel);
+      setEquip(resolvedEquip);
+      setRestSeconds(resolvedRest);
+      setTimerRestSeconds(resolvedRest || 60);
+      setPeriodizationStrategy(resolvedPeriodization);
 
-    let storedRoutines = safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${currentUid}_routines`, []);
-    const hasInit = safeStorage.get<boolean>(`alex_u_${currentUid}_has_init_routines`, false);
-    if (storedRoutines.length === 0 && !hasInit) {
-      safeStorage.set(`alex_u_${currentUid}_has_init_routines`, true);
-      const nowTs = Date.now();
-      const initialGenerated = generateWeeklyRoutines({
-        user: currentUser,
-        split: resolvedSplit,
-        strategy: resolvedStrategy,
-        manualWeeklySets: resolvedBudget,
-        level: resolvedLevel,
-        equip: resolvedEquip,
-        restSeconds: 60,
-      }).map((r, idx) => ({
-        ...r,
-        id: `${r.id}_v1_${nowTs}_${idx}`,
-        version: 1,
-        createdAt: new Date(nowTs + idx).toISOString(),
-      }));
-      storedRoutines = initialGenerated;
-      safeStorage.set(`alex_u_${currentUid}_routines`, storedRoutines);
-    } else if (storedRoutines.length > 0 && !hasInit) {
-      safeStorage.set(`alex_u_${currentUid}_has_init_routines`, true);
+      routinesRef.current = storedRoutines;
+      setRoutines(storedRoutines);
+
+      const storedActiveId = safeStorage.get<string | null>(`alex_u_${currentUid}_active_routine_id`, null);
+      const validActiveId = storedActiveId && storedRoutines.some((r) => r.id === storedActiveId) ? storedActiveId : null;
+      if (validActiveId) {
+        const nextItems = safeStorage.get<WorkoutItem[]>(`alex_u_${currentUid}_workout`, []);
+        const nextLogs = safeStorage.get<WorkoutLogs>(`alex_u_${currentUid}_current_logs`, {});
+        const nextNotes = safeStorage.get<string>(`alex_u_${currentUid}_workout_notes`, '');
+        activeRoutineIdRef.current = validActiveId;
+        workoutItemsRef.current = nextItems;
+        logsRef.current = nextLogs;
+        setActiveRoutineId(validActiveId);
+        setActiveRoutineStartedAt(safeStorage.get(`alex_u_${currentUid}_active_routine_started_at`, null));
+        setWorkoutItems(nextItems);
+        setLogs(nextLogs);
+        setWorkoutNotes(nextNotes);
+      } else {
+        if (storedActiveId) {
+          safeStorage.remove(`alex_u_${currentUid}_active_routine_id`);
+          safeStorage.remove(`alex_u_${currentUid}_active_routine_started_at`);
+        }
+        safeStorage.remove(`alex_u_${currentUid}_workout`);
+        safeStorage.remove(`alex_u_${currentUid}_current_logs`);
+        safeStorage.remove(`alex_u_${currentUid}_workout_notes`);
+        activeRoutineIdRef.current = null;
+        workoutItemsRef.current = [];
+        logsRef.current = {};
+        setActiveRoutineId(null);
+        setActiveRoutineStartedAt(null);
+        setWorkoutItems([]);
+        setLogs({});
+        setWorkoutNotes('');
+      }
+
+      setHydratedUid(currentUid);
+    };
+
+    const initialRoutines = safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${currentUid}_routines`, []);
+    const initialHasInit = safeStorage.get<boolean>(`alex_u_${currentUid}_has_init_routines`, false);
+
+    if (initialRoutines.length > 0 || initialHasInit) {
+      if (initialRoutines.length > 0 && !initialHasInit) {
+        safeStorage.set(`alex_u_${currentUid}_has_init_routines`, true);
+      }
+      applyLoadedUserState(initialRoutines);
+    } else {
+      // Aguarda hidratação do IndexedDB antes de assumir que o atleta não possui rotinas salvas
+      waitForIdbHydration().then(() => {
+        if (cancelled) return;
+        let storedRoutines = safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${currentUid}_routines`, []);
+        const hasInit = safeStorage.get<boolean>(`alex_u_${currentUid}_has_init_routines`, false);
+        if (storedRoutines.length === 0 && !hasInit) {
+          const resolvedSplit = safeStorage.get(`alex_u_${currentUid}_split`, defaultSplit);
+          const resolvedStrategy = safeStorage.get<StrategyOption>(`alex_u_${currentUid}_strategy`, 'synergy');
+          const resolvedBudget = safeStorage.get(`alex_u_${currentUid}_weekly_budget`, activeUser.weeklyBudget || 90);
+          const resolvedLevel = safeStorage.get<LevelOption>(`alex_u_${currentUid}_level`, activeUser.level || 'beginner');
+          const resolvedEquip = safeStorage.get<EquipmentRequirement>(`alex_u_${currentUid}_equip`, 'full_gym');
+          const resolvedRest = safeStorage.get<number>(`alex_u_${currentUid}_rest_seconds`, 60);
+          const resolvedPeriodization = safeStorage.get<PeriodizationStrategy>(
+            `alex_u_${currentUid}_periodization_strategy`,
+            activeUser.periodizationStrategy || (activeUser.focus === 'strength' ? 'strength' : 'hypertrophy')
+          );
+
+          safeStorage.set(`alex_u_${currentUid}_has_init_routines`, true);
+          const nowTs = Date.now();
+          const nowIso = new Date(nowTs).toISOString();
+          storedRoutines = generateWeeklyRoutines({
+            user: activeUser,
+            split: resolvedSplit,
+            strategy: resolvedStrategy,
+            manualWeeklySets: resolvedBudget,
+            level: resolvedLevel,
+            equip: resolvedEquip,
+            restSeconds: resolvedRest,
+            periodizationStrategy: resolvedPeriodization,
+          }).map((r, idx) => ({
+            ...r,
+            id: `${r.id}_v1_${nowTs}_${idx}`,
+            version: 1,
+            createdAt: new Date(nowTs + idx).toISOString(),
+            updatedAt: nowIso,
+          }));
+          safeStorage.set(`alex_u_${currentUid}_routines`, storedRoutines);
+        } else if (storedRoutines.length > 0 && !hasInit) {
+          safeStorage.set(`alex_u_${currentUid}_has_init_routines`, true);
+        }
+        applyLoadedUserState(storedRoutines);
+      });
     }
 
-    setRoutines(storedRoutines);
-    setActiveRoutineId(safeStorage.get(`alex_u_${currentUid}_active_routine_id`, null));
-    setActiveRoutineStartedAt(safeStorage.get(`alex_u_${currentUid}_active_routine_started_at`, null));
-    setWorkoutItems(safeStorage.get(`alex_u_${currentUid}_workout`, []));
-    setLogs(safeStorage.get(`alex_u_${currentUid}_current_logs`, {}));
-    setWorkoutNotes(safeStorage.get(`alex_u_${currentUid}_workout_notes`, ''));
+    return () => {
+      cancelled = true;
+    };
+  }, [uid]);
 
-    loadedUserIdRef.current = currentUid;
-  }, [currentUser]);
-
-  // Persist settings
+  // Escuta sincronização remota da nuvem e hidratação do IndexedDB (Bug 9)
   useEffect(() => {
-    if (!uid || loadedUserIdRef.current !== uid) return;
+    if (!uid) return;
+    const handleRemoteSync = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (detail && detail.userId === uid) {
+        const syncedRoutines: GeneratedWorkoutRoutine[] = Array.isArray(detail.routines)
+          ? detail.routines
+          : safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${uid}_routines`, []);
+        routinesRef.current = syncedRoutines;
+        setRoutines(syncedRoutines);
+
+        // Bug #12: Se a rotina atualmente ativa foi excluída em outro dispositivo, limpa o estado órfão
+        const currentActiveId = activeRoutineIdRef.current;
+        if (currentActiveId && !syncedRoutines.some((r) => r.id === currentActiveId)) {
+          activeRoutineIdRef.current = null;
+          workoutItemsRef.current = [];
+          logsRef.current = {};
+          setActiveRoutineId(null);
+          setActiveRoutineStartedAt(null);
+          setWorkoutItems([]);
+          setLogs({});
+          setWorkoutNotes('');
+          safeStorage.remove(`alex_u_${uid}_active_routine_id`);
+          safeStorage.remove(`alex_u_${uid}_active_routine_started_at`);
+          safeStorage.remove(`alex_u_${uid}_workout`);
+          safeStorage.remove(`alex_u_${uid}_current_logs`);
+          safeStorage.remove(`alex_u_${uid}_workout_notes`);
+        }
+      }
+    };
+
+    const handleIdbHydrated = () => {
+      const hydratedRoutines = safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${uid}_routines`, []);
+      if (hydratedRoutines.length > 0) {
+        routinesRef.current = hydratedRoutines;
+        setRoutines(hydratedRoutines);
+      }
+      const effectiveRoutines = hydratedRoutines.length > 0 ? hydratedRoutines : routinesRef.current;
+      const hydratedActiveId = safeStorage.get<string | null>(`alex_u_${uid}_active_routine_id`, null);
+      const hasValidActiveRoutine = Boolean(
+        hydratedActiveId && effectiveRoutines.some((r) => r.id === hydratedActiveId)
+      );
+      if (hasValidActiveRoutine && hydratedActiveId) {
+        activeRoutineIdRef.current = hydratedActiveId;
+        setActiveRoutineId(hydratedActiveId);
+        setActiveRoutineStartedAt(safeStorage.get(`alex_u_${uid}_active_routine_started_at`, null));
+        const hydratedWorkout = safeStorage.get<WorkoutItem[]>(`alex_u_${uid}_workout`, []);
+        if (hydratedWorkout.length > 0) {
+          workoutItemsRef.current = hydratedWorkout;
+          setWorkoutItems(hydratedWorkout);
+        }
+        const hydratedLogs = safeStorage.get<WorkoutLogs>(`alex_u_${uid}_current_logs`, {});
+        if (Object.keys(hydratedLogs).length > 0) {
+          logsRef.current = hydratedLogs;
+          setLogs(hydratedLogs);
+        }
+        const hydratedNotes = safeStorage.get<string>(`alex_u_${uid}_workout_notes`, '');
+        if (hydratedNotes) {
+          setWorkoutNotes(hydratedNotes);
+        }
+      }
+    };
+
+    window.addEventListener('meutreino:remote-sync-applied', handleRemoteSync);
+    window.addEventListener('meutreino:idb-hydrated', handleIdbHydrated);
+    return () => {
+      window.removeEventListener('meutreino:remote-sync-applied', handleRemoteSync);
+      window.removeEventListener('meutreino:idb-hydrated', handleIdbHydrated);
+    };
+  }, [uid]);
+
+  // Persist settings (including restSeconds)
+  useEffect(() => {
+    if (!uid || hydratedUid !== uid) return;
     safeStorage.set(`alex_u_${uid}_split`, split);
     safeStorage.set(`alex_u_${uid}_strategy`, strategy);
     safeStorage.set(`alex_u_${uid}_ex_per_muscle`, exercisesPerMuscle);
     safeStorage.set(`alex_u_${uid}_weekly_budget`, weeklyBudget);
     safeStorage.set(`alex_u_${uid}_level`, level);
     safeStorage.set(`alex_u_${uid}_equip`, equip);
+    safeStorage.set(`alex_u_${uid}_rest_seconds`, restSeconds);
     safeStorage.set(`alex_u_${uid}_periodization_strategy`, periodizationStrategy);
-  }, [split, strategy, weeklyBudget, level, equip, periodizationStrategy, uid]);
+  }, [split, strategy, weeklyBudget, level, equip, restSeconds, periodizationStrategy, uid, hydratedUid]);
 
-  // Persist routines and sync to cloud
+  // Persist routines locally (cloud mutations are synced directly per action to avoid blind overwrites & ghost deletions)
   useEffect(() => {
-    if (!uid || loadedUserIdRef.current !== uid) return;
+    if (!uid || hydratedUid !== uid) return;
     safeStorage.set(`alex_u_${uid}_routines`, routines);
-    if (currentUser && !currentUser.isVisitor) {
-      syncRoutinesToCloud(uid, routines).catch(() => {});
-    }
-  }, [routines, uid, currentUser]);
+  }, [routines, uid, hydratedUid]);
 
   // Persist active workout items
   useEffect(() => {
-    if (!uid || loadedUserIdRef.current !== uid) return;
+    if (!uid || hydratedUid !== uid) return;
     safeStorage.set(`alex_u_${uid}_workout`, workoutItems);
-  }, [workoutItems, uid]);
+  }, [workoutItems, uid, hydratedUid]);
 
   // Persist active logs
   useEffect(() => {
-    if (!uid || loadedUserIdRef.current !== uid) return;
+    if (!uid || hydratedUid !== uid) return;
     safeStorage.set(`alex_u_${uid}_current_logs`, logs);
-  }, [logs, uid]);
+  }, [logs, uid, hydratedUid]);
 
   // Persist workout notes
   useEffect(() => {
-    if (!uid) {
-      safeStorage.set('alex_guest_workout_notes', workoutNotes);
-      return;
-    }
-    if (loadedUserIdRef.current !== uid) return;
+    if (!uid || hydratedUid !== uid) return;
     safeStorage.set(`alex_u_${uid}_workout_notes`, workoutNotes);
-  }, [workoutNotes, uid]);
+  }, [workoutNotes, uid, hydratedUid]);
 
-  // Active routine identification
+  // Active routine identification (strict match — never fall back to routines[0] if deleted/missing)
   const activeRoutine = useMemo(() => {
     if (!activeRoutineId) return null;
-    return routines.find((r) => r.id === activeRoutineId) || (routines.length > 0 ? routines[0] : null);
+    return routines.find((r) => r.id === activeRoutineId) || null;
   }, [routines, activeRoutineId]);
 
   // Muscle Volume & Progress KPIs
@@ -339,28 +531,22 @@ export const WorkoutProvider: React.FC<{
   }, [workoutItems]);
 
   const completedSetsByMuscle = useMemo(() => {
-    const now = new Date();
-    const day = now.getDay();
-    const diff = (day === 0 ? -6 : 1) - day;
-    const monday = new Date(now);
-    monday.setDate(now.getDate() + diff);
-    monday.setHours(0, 0, 0, 0);
-
+    const startOfWeekMs = getStartOfCurrentWeekMs();
     const counts: Record<MuscleGroup, number> = {} as Record<MuscleGroup, number>;
 
-    const thisWeekSessions = sessions.filter((s) => new Date(s.date) >= monday);
+    const thisWeekSessions = sessions.filter((s) => new Date(s.date).getTime() >= startOfWeekMs);
     thisWeekSessions.forEach((sess) => {
       sess.completedExercises?.forEach((ex) => {
-        if (ex.muscleKey) {
-          counts[ex.muscleKey] = (counts[ex.muscleKey] || 0) + (ex.sets?.length || 0);
+        const mKey = resolveExerciseMuscleKey(ex);
+        if (mKey) {
+          counts[mKey] = (counts[mKey] || 0) + (ex.sets?.length || 0);
         }
       });
     });
 
     workoutItems.forEach((item) => {
       for (let s = 1; s <= item.sets; s++) {
-        const key = `${item.exercise.id}_${s}`;
-        if (logs[key]?.done) {
+        if (getWorkoutSetLog(logs, item, s)?.done) {
           counts[item.muscleKey] = (counts[item.muscleKey] || 0) + 1;
         }
       }
@@ -377,8 +563,7 @@ export const WorkoutProvider: React.FC<{
     let count = 0;
     workoutItems.forEach((item) => {
       for (let s = 1; s <= item.sets; s++) {
-        const key = `${item.exercise.id}_${s}`;
-        if (logs[key]?.done) count++;
+        if (getWorkoutSetLog(logs, item, s)?.done) count++;
       }
     });
     return count;
@@ -389,45 +574,83 @@ export const WorkoutProvider: React.FC<{
     const pendingItem =
       workoutItems.find((it) => {
         for (let s = 1; s <= it.sets; s++) {
-          if (!logs[`${it.exercise.id}_${s}`]?.done) return true;
+          if (!getWorkoutSetLog(logs, it, s)?.done) return true;
         }
         return false;
       }) || workoutItems[0];
     return pendingItem?.exercise.name || activeRoutine.name;
   }, [activeRoutine, workoutItems, logs]);
 
-  // Reorder sync helper
-  const syncActiveRoutineItems = useCallback((updatedItems: WorkoutItem[]) => {
-    if (!activeRoutineId) return;
-    setRoutines((prev) =>
-      prev.map((r) => (r.id === activeRoutineId ? { ...r, items: updatedItems } : r))
-    );
-  }, [activeRoutineId]);
+  // Reorder / mutation sync helper (computes outside React state updater to avoid StrictMode side effects)
+  const syncActiveRoutineItems = useCallback((updatedItems: WorkoutItem[], nextPhase?: PeriodizationStrategy) => {
+    const targetRoutineId = activeRoutineIdRef.current;
+    if (!targetRoutineId) return;
+    const nowIso = new Date().toISOString();
+    let updatedRoutineForCloud: GeneratedWorkoutRoutine | null = null;
+    const nextRoutines = routinesRef.current.map((r) => {
+      if (r.id !== targetRoutineId) return r;
+      const totalDurationSec = updatedItems.reduce(
+        (acc, it) => acc + it.sets * (45 + (it.rest || 60)),
+        0
+      );
+      const updatedRoutine: GeneratedWorkoutRoutine = {
+        ...r,
+        items: updatedItems,
+        totalSets: updatedItems.reduce((acc, it) => acc + it.sets, 0),
+        estimatedMinutes: Math.max(20, Math.round(totalDurationSec / 60)),
+        ...(nextPhase ? { periodizationStrategy: nextPhase } : {}),
+        version: (r.version || 1) + 1,
+        updatedAt: nowIso,
+      };
+      updatedRoutineForCloud = updatedRoutine;
+      return updatedRoutine;
+    });
+    routinesRef.current = nextRoutines;
+    setRoutines(nextRoutines);
+    if (uid) {
+      safeStorage.set(`alex_u_${uid}_routines`, nextRoutines);
+      if (currentUserRef.current && !currentUserRef.current.isVisitor && updatedRoutineForCloud) {
+        syncRoutineToCloud(uid, updatedRoutineForCloud).catch(() => {});
+      }
+    }
+  }, [uid]);
 
   // Workout execution handlers
   const handleStartWorkout = useCallback((routine: GeneratedWorkoutRoutine, onStartNav?: () => void) => {
     if (!uid) return;
     const now = Date.now();
+    activeRoutineIdRef.current = routine.id;
+    workoutItemsRef.current = routine.items;
+    logsRef.current = {};
     setActiveRoutineId(routine.id);
     setActiveRoutineStartedAt(now);
     setWorkoutItems(routine.items);
     setLogs({});
+    setWorkoutNotes('');
+    setTimerResetKey((prev) => prev + 1);
     safeStorage.set(`alex_u_${uid}_active_routine_id`, routine.id);
     safeStorage.set(`alex_u_${uid}_active_routine_started_at`, now);
     safeStorage.set(`alex_u_${uid}_workout`, routine.items);
     safeStorage.set(`alex_u_${uid}_current_logs`, {});
+    safeStorage.remove(`alex_u_${uid}_workout_notes`);
     onShowToast(`Treino ${routine.letter} iniciado! Bom treino!`);
     onStartNav?.();
   }, [uid, onShowToast]);
 
   const handleDiscardActiveWorkout = useCallback((onCancelNav?: () => void) => {
     if (!uid) return;
+    activeRoutineIdRef.current = null;
+    workoutItemsRef.current = [];
+    logsRef.current = {};
     setActiveRoutineId(null);
     setActiveRoutineStartedAt(null);
+    setWorkoutItems([]);
     setLogs({});
     setWorkoutNotes('');
+    setTimerResetKey((prev) => prev + 1);
     safeStorage.remove(`alex_u_${uid}_active_routine_id`);
     safeStorage.remove(`alex_u_${uid}_active_routine_started_at`);
+    safeStorage.remove(`alex_u_${uid}_workout`);
     safeStorage.remove(`alex_u_${uid}_current_logs`);
     safeStorage.remove(`alex_u_${uid}_workout_notes`);
     onShowToast('Treino em andamento cancelado.');
@@ -437,54 +660,57 @@ export const WorkoutProvider: React.FC<{
   const finishAndSaveSession = useCallback((onFinishedNav?: () => void) => {
     if (!uid) return;
     const storedLogs = safeStorage.get<WorkoutLogs>(`alex_u_${uid}_current_logs`, {});
-    const finalLogs: WorkoutLogs = { ...storedLogs, ...logs };
-    Object.keys(storedLogs).forEach((k) => {
-      if (storedLogs[k] && logs[k]) {
-        finalLogs[k] = {
-          ...logs[k],
-          ...storedLogs[k],
-          done: logs[k].done || storedLogs[k].done,
-        };
-      }
-    });
+    const currentWorkoutItems = workoutItemsRef.current;
+    const currentLogs = logsRef.current;
 
-    workoutItems.forEach((item) => {
+    // Considera SOMENTE as séries pertencentes aos exercícios ativos do treino atual,
+    // usando chave única por item para suportar exercícios repetidos na mesma sessão.
+    const completedLogsByItemKey: WorkoutLogs = {};
+    const historyPatchByExerciseKey: WorkoutLogs = {};
+    currentWorkoutItems.forEach((item) => {
       for (let s = 1; s <= item.sets; s++) {
-        const key = `${item.exercise.id}_${s}`;
-        const log = finalLogs[key];
-        if (log && !log.done && parseFloat(log.weight) > 0) {
-          const repsVal = parseInt(log.reps, 10) || parseInt(item.reps, 10) || 10;
-          finalLogs[key] = { ...log, reps: repsVal.toString(), done: true };
+        const itemKey = getWorkoutSetLogKey(item, s);
+        const histKey = getLegacySetLogKey(item.exercise.id, s);
+        const liveLog = getWorkoutSetLog(currentLogs, item, s);
+        const fallbackLog = getWorkoutSetLog(storedLogs, item, s);
+        const resolved = liveLog !== undefined ? { ...liveLog } : fallbackLog ? { ...fallbackLog } : undefined;
+        if (!resolved) continue;
+
+        if (!resolved.done && parseDecimalNumber(resolved.weight) > 0) {
+          const repsVal = parseInt(resolved.reps, 10) || parseInt(item.reps, 10) || 10;
+          const autoDone = { ...resolved, reps: repsVal.toString(), done: true };
+          completedLogsByItemKey[itemKey] = autoDone;
+          historyPatchByExerciseKey[histKey] = autoDone;
+        } else if (resolved.done) {
+          completedLogsByItemKey[itemKey] = resolved;
+          historyPatchByExerciseKey[histKey] = resolved;
         }
       }
     });
 
-    const completedKeys = Object.keys(finalLogs).filter((k) => finalLogs[k].done);
+    const completedKeys = Object.keys(completedLogsByItemKey);
     if (completedKeys.length === 0) {
-      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-        try {
-          navigator.vibrate([80, 50, 80]);
-        } catch {}
-      }
+      soundManager.vibrate([80, 50, 80]);
       onShowToast('Preencha ao menos uma série com carga e repetições antes de salvar a sessão.');
       return;
     }
 
-    const totalVolumeLoad = calculateVolumeLoad(finalLogs);
+    const totalVolumeLoad = calculateVolumeLoad(completedLogsByItemKey);
 
-    const completedExercisesSummary = workoutItems
+    const completedExercisesSummary = currentWorkoutItems
       .map((item) => {
         const itemSets: { weight: number; reps: number }[] = [];
         for (let s = 1; s <= item.sets; s++) {
-          const key = `${item.exercise.id}_${s}`;
-          if (finalLogs[key]?.done) {
+          const itemKey = getWorkoutSetLogKey(item, s);
+          if (completedLogsByItemKey[itemKey]?.done) {
             itemSets.push({
-              weight: parseFloat(finalLogs[key].weight) || 0,
-              reps: parseInt(finalLogs[key].reps, 10) || 0,
+              weight: parseDecimalNumber(completedLogsByItemKey[itemKey].weight),
+              reps: parseInt(completedLogsByItemKey[itemKey].reps, 10) || 0,
             });
           }
         }
         return {
+          exerciseId: item.exercise.id,
           name: item.exercise.name,
           muscleKey: item.muscleKey,
           muscleGroup: MUSCLE_NAMES[item.muscleKey],
@@ -493,199 +719,355 @@ export const WorkoutProvider: React.FC<{
       })
       .filter((ex) => ex.sets.length > 0);
 
+    const actualTotalSets = completedExercisesSummary.reduce((acc, ex) => acc + ex.sets.length, 0);
+
     const resolvedSplitName = activeRoutine
       ? `${activeRoutine.letter} — ${activeRoutine.name}`
       : split.toUpperCase();
 
+    const nowIso = new Date().toISOString();
     const newSession = {
       id: `session_${Date.now()}`,
-      date: new Date().toISOString(),
+      date: nowIso,
+      updatedAt: nowIso,
       splitName: resolvedSplitName,
-      totalSets: completedKeys.length,
+      totalSets: actualTotalSets,
       totalVolumeLoadKg: totalVolumeLoad,
       notes: workoutNotes.trim() || undefined,
       completedExercises: completedExercisesSummary,
     };
 
-    const updatedHistory = { ...history, ...finalLogs };
-    const newWeeklyVolume = { ...completedSetsByMuscle };
+    // Mescla SOMENTE séries efetivamente concluídas usando chave por exerciseId no histórico inter-sessões
+    const updatedHistory = { ...history, ...historyPatchByExerciseKey };
+
+    // Recalcula volume semanal incluindo as séries auto-concluídas nesta sessão
+    const startOfWeekMs = getStartOfCurrentWeekMs();
+    const newWeeklyVolume: Record<MuscleGroup, number> = {} as Record<MuscleGroup, number>;
+    [newSession, ...sessions].forEach((sess) => {
+      if (new Date(sess.date).getTime() < startOfWeekMs) return;
+      sess.completedExercises?.forEach((ex) => {
+        const mKey = resolveExerciseMuscleKey(ex);
+        if (mKey) {
+          newWeeklyVolume[mKey] = (newWeeklyVolume[mKey] || 0) + (ex.sets?.length || 0);
+        }
+      });
+    });
 
     addCompletedSession(newSession, updatedHistory, newWeeklyVolume);
 
+    activeRoutineIdRef.current = null;
+    workoutItemsRef.current = [];
+    logsRef.current = {};
     setActiveRoutineId(null);
     setActiveRoutineStartedAt(null);
+    setWorkoutItems([]);
     setLogs({});
     setWorkoutNotes('');
+    setTimerResetKey((prev) => prev + 1);
     safeStorage.remove(`alex_u_${uid}_active_routine_id`);
     safeStorage.remove(`alex_u_${uid}_active_routine_started_at`);
+    safeStorage.remove(`alex_u_${uid}_workout`);
     safeStorage.remove(`alex_u_${uid}_current_logs`);
     safeStorage.remove(`alex_u_${uid}_workout_notes`);
 
     soundManager.playCelebration();
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      try {
-        navigator.vibrate([100, 60, 120, 60, 250]);
-      } catch {}
-    } else {
-      soundManager.vibrate([100, 60, 120, 60, 250]);
-    }
+    soundManager.vibrate([100, 60, 120, 60, 250]);
     onShowToast(`🏆 Parabéns! Sessão Concluída — Volume: ${totalVolumeLoad.toLocaleString()} kg.`);
 
     onFinishedNav?.();
-  }, [uid, logs, workoutItems, activeRoutine, split, workoutNotes, history, completedSetsByMuscle, addCompletedSession, onShowToast]);
+  }, [uid, activeRoutine, split, workoutNotes, history, sessions, addCompletedSession, onShowToast]);
 
   const handleUpdateLog = useCallback((key: string, field: 'weight' | 'reps', val: string) => {
     setLogs((prev) => {
-      const current = prev[key] || { weight: '', reps: '', done: false };
+      const matchIdx = findWorkoutItemIndexByLogKey(workoutItemsRef.current, key);
+      const matchItem = matchIdx >= 0 ? workoutItemsRef.current[matchIdx] : undefined;
+      const lastUnderscore = key.lastIndexOf('_');
+      const setNum = lastUnderscore > 0 ? parseInt(key.slice(lastUnderscore + 1), 10) : NaN;
+      const legacyKey =
+        matchItem && Number.isFinite(setNum) ? getLegacySetLogKey(matchItem.exercise.id, setNum) : null;
+      const hasDuplicateExercise = Boolean(
+        matchItem &&
+          workoutItemsRef.current.some((it, i) => i !== matchIdx && it.exercise.id === matchItem.exercise.id)
+      );
+
+      const current =
+        prev[key] ??
+        (legacyKey && !hasDuplicateExercise ? prev[legacyKey] : undefined) ??
+        { weight: '', reps: '', done: false };
       const updated = { ...current, [field]: val };
-      return {
+      const next: WorkoutLogs = {
         ...prev,
         [key]: updated,
       };
+      if (legacyKey && legacyKey !== key && !hasDuplicateExercise && legacyKey in next) {
+        delete next[legacyKey];
+      }
+      logsRef.current = next;
+      return next;
     });
   }, []);
 
   const handleToggleSet = useCallback((key: string, restSec?: number) => {
-    setLogs((prev) => {
-      const current = prev[key] || { weight: '', reps: '', done: false };
-      const nextDone = !current.done;
+    const prevLogs = logsRef.current;
+    const matchIdx = findWorkoutItemIndexByLogKey(workoutItemsRef.current, key);
+    const matchItem = matchIdx >= 0 ? workoutItemsRef.current[matchIdx] : undefined;
+    const lastUnderscore = key.lastIndexOf('_');
+    const setNum = lastUnderscore > 0 ? parseInt(key.slice(lastUnderscore + 1), 10) : NaN;
+    const legacyKey =
+      matchItem && Number.isFinite(setNum) ? getLegacySetLogKey(matchItem.exercise.id, setNum) : null;
+    const hasDuplicateExercise = Boolean(
+      matchItem &&
+        workoutItemsRef.current.some((it, i) => i !== matchIdx && it.exercise.id === matchItem.exercise.id)
+    );
 
-      if (nextDone) {
-        soundManager.vibrateSetComplete();
-        const exerciseId = key.split('_')[0];
-        const matchItem = workoutItems.find((it) => it.exercise.id === exerciseId);
-        const restDuration = restSec && restSec > 0 ? restSec : (matchItem?.rest || 60);
-        setTimerRestSeconds(restDuration);
-        setTimerTriggerKey((prev) => prev + 1);
-      }
+    const resolvedCurrent =
+      prevLogs[key] ??
+      (legacyKey && !hasDuplicateExercise ? prevLogs[legacyKey] : undefined) ??
+      { weight: '', reps: '', done: false };
+    const nextDone = !resolvedCurrent.done;
 
-      const nextEntry = {
-        ...current,
-        done: nextDone,
-        timestamp: Date.now(),
-      };
+    const nextEntry = {
+      ...resolvedCurrent,
+      done: nextDone,
+      timestamp: Date.now(),
+    };
+    const nextLogs: WorkoutLogs = {
+      ...prevLogs,
+      [key]: nextEntry,
+    };
+    if (legacyKey && legacyKey !== key && !hasDuplicateExercise && legacyKey in nextLogs) {
+      delete nextLogs[legacyKey];
+    }
+    logsRef.current = nextLogs;
+    setLogs(nextLogs);
 
-      return {
-        ...prev,
-        [key]: nextEntry,
-      };
-    });
-  }, [workoutItems]);
+    if (nextDone) {
+      const restDuration = restSec && restSec > 0 ? restSec : (matchItem?.rest || restSeconds || 60);
+      setTimerRestSeconds(restDuration);
+      setTimerTriggerKey((prevKey) => prevKey + 1);
+    }
+  }, [restSeconds]);
 
   const handleAddSet = useCallback((itemIndex: number) => {
-    setWorkoutItems((prev) => {
-      const copy = [...prev];
-      copy[itemIndex] = { ...copy[itemIndex], sets: copy[itemIndex].sets + 1 };
-      return copy;
-    });
+    const prev = workoutItemsRef.current;
+    if (!prev[itemIndex]) return;
+    const copy = [...prev];
+    copy[itemIndex] = { ...copy[itemIndex], sets: copy[itemIndex].sets + 1 };
+    workoutItemsRef.current = copy;
+    setWorkoutItems(copy);
+    syncActiveRoutineItems(copy);
     onShowToast('Série adicional adicionada.');
-  }, [onShowToast]);
+  }, [syncActiveRoutineItems, onShowToast]);
 
   const handleRemoveSet = useCallback((itemIndex: number) => {
-    setWorkoutItems((prev) => {
-      const copy = [...prev];
-      if (copy[itemIndex].sets > 1) {
-        copy[itemIndex] = { ...copy[itemIndex], sets: copy[itemIndex].sets - 1 };
+    const prev = workoutItemsRef.current;
+    const target = prev[itemIndex];
+    if (!target || target.sets <= 1) return;
+
+    const removedItemKey = getWorkoutSetLogKey(target, target.sets);
+    const removedLegacyKey = getLegacySetLogKey(target.exercise.id, target.sets);
+    const hasDuplicateExercise = prev.some((it, i) => i !== itemIndex && it.exercise.id === target.exercise.id);
+    if (removedItemKey in logsRef.current || (!hasDuplicateExercise && removedLegacyKey in logsRef.current)) {
+      const nextLogs = { ...logsRef.current };
+      delete nextLogs[removedItemKey];
+      if (!hasDuplicateExercise) {
+        delete nextLogs[removedLegacyKey];
       }
-      return copy;
-    });
-  }, []);
+      logsRef.current = nextLogs;
+      setLogs(nextLogs);
+    }
+
+    const copy = [...prev];
+    copy[itemIndex] = { ...target, sets: target.sets - 1 };
+    workoutItemsRef.current = copy;
+    setWorkoutItems(copy);
+    syncActiveRoutineItems(copy);
+  }, [syncActiveRoutineItems]);
+
+  const handleDeleteSet = useCallback((itemIndex: number, targetSetNum: number) => {
+    const prev = workoutItemsRef.current;
+    const target = prev[itemIndex];
+    if (!target || target.sets <= 1) return;
+    const totalSets = target.sets;
+    const hasDuplicateExercise = prev.some((it, i) => i !== itemIndex && it.exercise.id === target.exercise.id);
+
+    // Desloca TODOS os campos (weight, reps, done, timestamp) das séries posteriores e limpa a última chave
+    const prevLogs = logsRef.current;
+    const nextLogs: WorkoutLogs = { ...prevLogs };
+    for (let s = targetSetNum; s < totalSets; s++) {
+      const fromItemKey = getWorkoutSetLogKey(target, s + 1);
+      const toItemKey = getWorkoutSetLogKey(target, s);
+      const resolvedNext = prevLogs[fromItemKey] ?? (!hasDuplicateExercise ? prevLogs[getLegacySetLogKey(target.exercise.id, s + 1)] : undefined);
+      if (resolvedNext) {
+        nextLogs[toItemKey] = { ...resolvedNext };
+      } else {
+        delete nextLogs[toItemKey];
+      }
+      if (!hasDuplicateExercise) {
+        delete nextLogs[getLegacySetLogKey(target.exercise.id, s)];
+      }
+    }
+    delete nextLogs[getWorkoutSetLogKey(target, totalSets)];
+    if (!hasDuplicateExercise) {
+      delete nextLogs[getLegacySetLogKey(target.exercise.id, totalSets)];
+    }
+    logsRef.current = nextLogs;
+    setLogs(nextLogs);
+
+    const copy = [...prev];
+    copy[itemIndex] = { ...target, sets: totalSets - 1 };
+    workoutItemsRef.current = copy;
+    setWorkoutItems(copy);
+    syncActiveRoutineItems(copy);
+    soundManager.vibrate(25);
+  }, [syncActiveRoutineItems]);
 
   const handleMoveUp = useCallback((index: number) => {
-    if (index <= 0) return;
-    setWorkoutItems((prev) => {
-      const copy = [...prev];
-      const temp = copy[index];
-      copy[index] = copy[index - 1];
-      copy[index - 1] = temp;
-      syncActiveRoutineItems(copy);
-      return copy;
-    });
+    const prev = workoutItemsRef.current;
+    if (index <= 0 || index >= prev.length) return;
+    const copy = [...prev];
+    const temp = copy[index];
+    copy[index] = copy[index - 1];
+    copy[index - 1] = temp;
+    workoutItemsRef.current = copy;
+    setWorkoutItems(copy);
+    syncActiveRoutineItems(copy);
   }, [syncActiveRoutineItems]);
 
   const handleMoveDown = useCallback((index: number) => {
-    setWorkoutItems((prev) => {
-      if (index >= prev.length - 1) return prev;
-      const copy = [...prev];
-      const temp = copy[index];
-      copy[index] = copy[index + 1];
-      copy[index + 1] = temp;
-      syncActiveRoutineItems(copy);
-      return copy;
-    });
+    const prev = workoutItemsRef.current;
+    if (index < 0 || index >= prev.length - 1) return;
+    const copy = [...prev];
+    const temp = copy[index];
+    copy[index] = copy[index + 1];
+    copy[index + 1] = temp;
+    workoutItemsRef.current = copy;
+    setWorkoutItems(copy);
+    syncActiveRoutineItems(copy);
   }, [syncActiveRoutineItems]);
 
   const handleReorderExercises = useCallback((fromIndex: number, toIndex: number) => {
     if (fromIndex === toIndex) return;
-    setWorkoutItems((prev) => {
-      if (fromIndex < 0 || fromIndex >= prev.length || toIndex < 0 || toIndex >= prev.length) return prev;
-      const copy = [...prev];
-      const [moved] = copy.splice(fromIndex, 1);
-      copy.splice(toIndex, 0, moved);
-      syncActiveRoutineItems(copy);
-      return copy;
-    });
+    const prev = workoutItemsRef.current;
+    if (fromIndex < 0 || fromIndex >= prev.length || toIndex < 0 || toIndex >= prev.length) return;
+    const copy = [...prev];
+    const [moved] = copy.splice(fromIndex, 1);
+    copy.splice(toIndex, 0, moved);
+    workoutItemsRef.current = copy;
+    setWorkoutItems(copy);
+    syncActiveRoutineItems(copy);
     onShowToast('Ordem dos exercícios atualizada!');
   }, [syncActiveRoutineItems, onShowToast]);
 
   const handleReorderRoutines = useCallback((fromIndex: number, toIndex: number) => {
     if (fromIndex === toIndex) return;
-    setRoutines((prev) => {
-      if (fromIndex < 0 || fromIndex >= prev.length || toIndex < 0 || toIndex >= prev.length) return prev;
-      const copy = [...prev];
-      const [moved] = copy.splice(fromIndex, 1);
-      copy.splice(toIndex, 0, moved);
-      if (uid) {
-        safeStorage.set(`alex_u_${uid}_routines`, copy);
-        if (currentUser && !currentUser.isVisitor) {
-          syncRoutinesToCloud(uid, copy).catch(() => {});
-        }
+    const prev = routinesRef.current;
+    if (fromIndex < 0 || fromIndex >= prev.length || toIndex < 0 || toIndex >= prev.length) return;
+    const copy = [...prev];
+    const [moved] = copy.splice(fromIndex, 1);
+    copy.splice(toIndex, 0, moved);
+    const nowIso = new Date().toISOString();
+    const stamped = copy.map((r, idx) => ({
+      ...r,
+      order: idx,
+      updatedAt: nowIso,
+    }));
+    routinesRef.current = stamped;
+    setRoutines(stamped);
+    if (uid) {
+      safeStorage.set(`alex_u_${uid}_routines`, stamped);
+      if (currentUserRef.current && !currentUserRef.current.isVisitor) {
+        syncRoutinesToCloud(uid, stamped).catch(() => {});
       }
-      return copy;
-    });
+    }
     onShowToast('Ordem dos treinos atualizada!');
-  }, [uid, currentUser, onShowToast]);
+  }, [uid, onShowToast]);
 
   const handleDeleteExercise = useCallback((index: number) => {
-    setWorkoutItems((prev) => {
-      const next = prev.filter((_, i) => i !== index);
-      syncActiveRoutineItems(next);
-      return next;
-    });
+    const prev = workoutItemsRef.current;
+    if (index < 0 || index >= prev.length) return;
+    const removed = prev[index];
+    const hasDuplicateExercise = prev.some((it, i) => i !== index && it.exercise.id === removed.exercise.id);
+    const nextLogs = { ...logsRef.current };
+    let logsChanged = false;
+    for (let s = 1; s <= removed.sets; s++) {
+      const k = getWorkoutSetLogKey(removed, s);
+      if (k in nextLogs) {
+        delete nextLogs[k];
+        logsChanged = true;
+      }
+      if (!hasDuplicateExercise) {
+        const legacyKey = getLegacySetLogKey(removed.exercise.id, s);
+        if (legacyKey in nextLogs) {
+          delete nextLogs[legacyKey];
+          logsChanged = true;
+        }
+      }
+    }
+    if (logsChanged) {
+      logsRef.current = nextLogs;
+      setLogs(nextLogs);
+    }
+    const next = prev.filter((_, i) => i !== index);
+    workoutItemsRef.current = next;
+    setWorkoutItems(next);
+    syncActiveRoutineItems(next);
     onShowToast('Exercício removido do treino.');
   }, [syncActiveRoutineItems, onShowToast]);
 
   const handleSelectSwapExercise = useCallback((index: number, newExercise: Exercise) => {
-    setWorkoutItems((prev) => {
-      const copy = [...prev];
-      copy[index] = { ...copy[index], exercise: newExercise };
-      syncActiveRoutineItems(copy);
-      return copy;
-    });
+    const prev = workoutItemsRef.current;
+    if (!prev[index]) return;
+    const target = prev[index];
+    const hasDuplicateExercise = prev.some((it, i) => i !== index && it.exercise.id === target.exercise.id);
+    const nextLogs = { ...logsRef.current };
+    let logsChanged = false;
+    for (let s = 1; s <= target.sets; s++) {
+      const k = getWorkoutSetLogKey(target, s);
+      if (k in nextLogs) {
+        delete nextLogs[k];
+        logsChanged = true;
+      }
+      if (!hasDuplicateExercise) {
+        const legacyKey = getLegacySetLogKey(target.exercise.id, s);
+        if (legacyKey in nextLogs) {
+          delete nextLogs[legacyKey];
+          logsChanged = true;
+        }
+      }
+    }
+    if (logsChanged) {
+      logsRef.current = nextLogs;
+      setLogs(nextLogs);
+    }
+    const copy = [...prev];
+    copy[index] = { ...copy[index], exercise: newExercise, muscleKey: newExercise.muscleKey || copy[index].muscleKey };
+    workoutItemsRef.current = copy;
+    setWorkoutItems(copy);
+    syncActiveRoutineItems(copy);
     onShowToast(`Substituído para ${newExercise.name}`);
   }, [syncActiveRoutineItems, onShowToast]);
 
   const handleAddCustomExercise = useCallback((newItem: WorkoutItem) => {
-    setWorkoutItems((prev) => {
-      const next = [...prev, newItem];
-      syncActiveRoutineItems(next);
-      return next;
-    });
+    const next = [...workoutItemsRef.current, newItem];
+    workoutItemsRef.current = next;
+    setWorkoutItems(next);
+    syncActiveRoutineItems(next);
     onShowToast(`Exercício "${newItem.exercise.name}" adicionado ao treino!`);
   }, [syncActiveRoutineItems, onShowToast]);
 
   const handleUpdateRest = useCallback((index: number, newRest: number) => {
-    setWorkoutItems((prev) => {
-      const updated = [...prev];
-      if (updated[index]) {
-        updated[index] = {
-          ...updated[index],
-          rest: Math.max(5, newRest),
-        };
-      }
-      return updated;
-    });
-  }, []);
+    const prev = workoutItemsRef.current;
+    if (!prev[index]) return;
+    const updated = [...prev];
+    updated[index] = {
+      ...updated[index],
+      rest: Math.max(5, newRest),
+    };
+    workoutItemsRef.current = updated;
+    setWorkoutItems(updated);
+    syncActiveRoutineItems(updated);
+  }, [syncActiveRoutineItems]);
 
   const handleSelectPeriodizationStrategy = useCallback((phase: PeriodizationStrategy) => {
     setPeriodizationStrategy(phase);
@@ -693,94 +1075,112 @@ export const WorkoutProvider: React.FC<{
     if (uid) {
       safeStorage.set(`alex_u_${uid}_periodization_strategy`, phase);
     }
-    setWorkoutItems((prev) =>
-      prev.map((item) => ({
+    if (currentUserRef.current && currentUserRef.current.periodizationStrategy !== phase) {
+      updateUser({ ...currentUserRef.current, periodizationStrategy: phase });
+    }
+    const prev = workoutItemsRef.current;
+    if (prev.length > 0) {
+      const updated = prev.map((item) => ({
         ...item,
         reps: phaseCfg.repRange,
-      }))
-    );
+      }));
+      workoutItemsRef.current = updated;
+      setWorkoutItems(updated);
+      syncActiveRoutineItems(updated, phase);
+    }
     onShowToast(`Meta de repetições ajustada: ${phaseCfg.label} (${phaseCfg.repBadge})`);
-  }, [uid, onShowToast]);
+  }, [uid, updateUser, syncActiveRoutineItems, onShowToast]);
 
-  const handleGenerateWeeklyRoutines = useCallback((forcedSplit?: SplitOption) => {
-    if (!currentUser) return;
-    const splitToUse: SplitOption = forcedSplit || split || currentUser.preferredSplit || 'upper_lower';
+  const handleGenerateWeeklyRoutines = useCallback((forcedSplit?: SplitOption, overrideUser?: UserProfile) => {
+    const targetUser = overrideUser || currentUserRef.current;
+    if (!targetUser) return;
+    const splitToUse: SplitOption = forcedSplit || split || targetUser.preferredSplit || 'upper_lower';
+    const budgetToUse = overrideUser?.weeklyBudget ?? weeklyBudget;
+    const levelToUse = overrideUser?.level ?? level;
+    const periodizationToUse = overrideUser?.periodizationStrategy ?? periodizationStrategy;
+
     const newRoutines = generateWeeklyRoutines({
-      user: currentUser,
+      user: targetUser,
       split: splitToUse,
       strategy,
-      manualWeeklySets: weeklyBudget,
-      level,
+      manualWeeklySets: budgetToUse,
+      level: levelToUse,
       equip,
       restSeconds,
-      customMuscleBudgets: currentUser.muscleBudgets,
+      customMuscleBudgets: targetUser.muscleBudgets,
+      periodizationStrategy: periodizationToUse,
+    });
+
+    const stored = safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${targetUser.id}_routines`, []);
+    const mergedMap = new Map<string, GeneratedWorkoutRoutine>();
+    stored.forEach((r) => mergedMap.set(r.id, r));
+    routinesRef.current.forEach((r) => mergedMap.set(r.id, r));
+    const existingRoutines = Array.from(mergedMap.values());
+
+    const nextVersion = existingRoutines.reduce((maxV, r) => Math.max(maxV, r.version || 1), 0) + 1;
+    const nowTs = Date.now();
+    const nowIso = new Date(nowTs).toISOString();
+    const hasExisting = existingRoutines.length > 0;
+    const baseOrder = existingRoutines.length;
+
+    const stampedNewRoutines: GeneratedWorkoutRoutine[] = newRoutines.map((r, idx) => ({
+      ...r,
+      id: `routine_${r.letter.toLowerCase()}_v${nextVersion}_${nowTs}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+      name: hasExisting ? `${r.name} • v${nextVersion}` : r.name,
+      order: baseOrder + idx,
+      version: nextVersion,
+      createdAt: new Date(nowTs + idx).toISOString(),
+      updatedAt: nowIso,
+    }));
+
+    const updated = [...existingRoutines, ...stampedNewRoutines];
+    routinesRef.current = updated;
+    setRoutines(updated);
+    safeStorage.set(`alex_u_${targetUser.id}_routines`, updated);
+    if (!targetUser.isVisitor) {
+      syncRoutinesToCloud(targetUser.id, updated).catch(() => {});
+    }
+    onShowToast(`+${newRoutines.length} novos treinos acumulados na sua lista (${budgetToUse} séries/sem)!`);
+  }, [split, strategy, weeklyBudget, level, equip, restSeconds, periodizationStrategy, onShowToast]);
+
+  const handleGenerateQuickWorkout = useCallback(() => {
+    const targetUser = currentUserRef.current;
+    if (!targetUser) return;
+    const quickRoutine = generateQuickWorkoutRoutine({
+      user: targetUser,
+      equip,
+      restSeconds,
       periodizationStrategy,
     });
 
-    setRoutines((prev) => {
-      const stored = safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${currentUser.id}_routines`, []);
-      const mergedMap = new Map<string, GeneratedWorkoutRoutine>();
-      stored.forEach((r) => mergedMap.set(r.id, r));
-      prev.forEach((r) => mergedMap.set(r.id, r));
-      const existingRoutines = Array.from(mergedMap.values());
+    const stored = safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${targetUser.id}_routines`, []);
+    const mergedMap = new Map<string, GeneratedWorkoutRoutine>();
+    stored.forEach((r) => mergedMap.set(r.id, r));
+    routinesRef.current.forEach((r) => mergedMap.set(r.id, r));
+    const existingRoutines = Array.from(mergedMap.values());
 
-      const nextVersion = existingRoutines.reduce((maxV, r) => Math.max(maxV, r.version || 1), 0) + 1;
-      const nowTs = Date.now();
-      const hasExisting = existingRoutines.length > 0;
+    const nextVersion = existingRoutines.reduce((maxV, r) => Math.max(maxV, r.version || 1), 0) + 1;
+    const nowTs = Date.now();
+    const nowIso = new Date(nowTs).toISOString();
+    const stampedQuick: GeneratedWorkoutRoutine = {
+      ...quickRoutine,
+      id: `quick_routine_v${nextVersion}_${nowTs}_${Math.random().toString(36).slice(2, 6)}`,
+      name: `${quickRoutine.name} #${nextVersion}`,
+      order: existingRoutines.length,
+      version: nextVersion,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
 
-      const stampedNewRoutines: GeneratedWorkoutRoutine[] = newRoutines.map((r, idx) => ({
-        ...r,
-        id: `routine_${r.letter.toLowerCase()}_v${nextVersion}_${nowTs}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
-        name: hasExisting ? `${r.name} • v${nextVersion}` : r.name,
-        version: nextVersion,
-        createdAt: new Date(nowTs + idx).toISOString(),
-      }));
-
-      const updated = [...existingRoutines, ...stampedNewRoutines];
-      safeStorage.set(`alex_u_${currentUser.id}_routines`, updated);
-      if (!currentUser.isVisitor) {
-        syncRoutinesToCloud(currentUser.id, updated).catch(() => {});
-      }
-
-      return updated;
-    });
-    onShowToast(`+${newRoutines.length} novos treinos acumulados na sua lista (${weeklyBudget} séries/sem)!`);
-  }, [currentUser, split, strategy, weeklyBudget, level, equip, restSeconds, periodizationStrategy, onShowToast]);
-
-  const handleGenerateQuickWorkout = useCallback(() => {
-    if (!currentUser) return;
-    const quickRoutine = generateQuickWorkoutRoutine({
-      user: currentUser,
-      equip,
-      restSeconds,
-    });
-    setRoutines((prev) => {
-      const stored = safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${currentUser.id}_routines`, []);
-      const mergedMap = new Map<string, GeneratedWorkoutRoutine>();
-      stored.forEach((r) => mergedMap.set(r.id, r));
-      prev.forEach((r) => mergedMap.set(r.id, r));
-      const existingRoutines = Array.from(mergedMap.values());
-
-      const nextVersion = existingRoutines.reduce((maxV, r) => Math.max(maxV, r.version || 1), 0) + 1;
-      const nowTs = Date.now();
-      const stampedQuick: GeneratedWorkoutRoutine = {
-        ...quickRoutine,
-        id: `quick_routine_v${nextVersion}_${nowTs}_${Math.random().toString(36).slice(2, 6)}`,
-        name: `${quickRoutine.name} #${nextVersion}`,
-        version: nextVersion,
-        createdAt: new Date(nowTs).toISOString(),
-      };
-
-      const updated = [...existingRoutines, stampedQuick];
-      safeStorage.set(`alex_u_${currentUser.id}_routines`, updated);
-      if (!currentUser.isVisitor) {
-        syncRoutinesToCloud(currentUser.id, updated).catch(() => {});
-      }
-
-      return updated;
-    });
+    const updated = [...existingRoutines, stampedQuick];
+    routinesRef.current = updated;
+    setRoutines(updated);
+    safeStorage.set(`alex_u_${targetUser.id}_routines`, updated);
+    if (!targetUser.isVisitor) {
+      syncRoutinesToCloud(targetUser.id, updated).catch(() => {});
+    }
     onShowToast(`⚡ Treino Rápido acumulado na sua lista de treinos!`);
-  }, [currentUser, equip, restSeconds, onShowToast]);
+  }, [equip, restSeconds, periodizationStrategy, onShowToast]);
 
   const handleShareRoutine = useCallback((routine: GeneratedWorkoutRoutine) => {
     const shareText = `🏋️ Treino ${routine.letter} - ${routine.name}\n` +
@@ -788,77 +1188,106 @@ export const WorkoutProvider: React.FC<{
       `\n\nCriado no MeuTreino Pro`;
     if (navigator.share) {
       navigator.share({ title: routine.name, text: shareText }).catch(() => {});
-    } else {
+    } else if (navigator.clipboard) {
       navigator.clipboard.writeText(shareText).then(() => {
         onShowToast('Treino copiado para a área de transferência!');
-      });
+      }).catch(() => {});
     }
   }, [onShowToast]);
 
   const handleSaveManualRoutine = useCallback((routine: GeneratedWorkoutRoutine) => {
-    setRoutines((prev) => {
-      const stored = uid
-        ? safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${uid}_routines`, [])
-        : [];
-      const baseList = prev.length >= stored.length ? prev : stored;
-      const existingIdx = baseList.findIndex((r) => r.id === routine.id);
-      let updated: GeneratedWorkoutRoutine[];
-      if (existingIdx >= 0) {
-        updated = [...baseList];
-        updated[existingIdx] = {
-          ...routine,
-          version: routine.version || baseList[existingIdx].version || 1,
-          createdAt: routine.createdAt || baseList[existingIdx].createdAt || new Date().toISOString(),
-        };
-      } else {
-        const nextVersion = baseList.reduce((maxV, r) => Math.max(maxV, r.version || 1), 0) + 1;
-        const nowTs = Date.now();
-        const stampedRoutine: GeneratedWorkoutRoutine = {
-          ...routine,
-          id: routine.id ? `${routine.id}_v${nextVersion}` : `custom_routine_${nowTs}_v${nextVersion}`,
-          version: nextVersion,
-          createdAt: new Date(nowTs).toISOString(),
-        };
-        updated = [...baseList, stampedRoutine];
+    const nowIso = new Date().toISOString();
+    const stored = uid
+      ? safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${uid}_routines`, [])
+      : [];
+    const baseList = routinesRef.current.length >= stored.length ? routinesRef.current : stored;
+    const existingIdx = baseList.findIndex((r) => r.id === routine.id);
+    let updated: GeneratedWorkoutRoutine[];
+    let savedRoutine: GeneratedWorkoutRoutine;
+
+    if (existingIdx >= 0) {
+      updated = [...baseList];
+      const nextVersion = Math.max(
+        (baseList[existingIdx].version || 1) + 1,
+        routine.version || 1
+      );
+      savedRoutine = {
+        ...routine,
+        order: routine.order ?? baseList[existingIdx].order ?? existingIdx,
+        version: nextVersion,
+        createdAt: routine.createdAt || baseList[existingIdx].createdAt || nowIso,
+        updatedAt: nowIso,
+      };
+      updated[existingIdx] = savedRoutine;
+    } else {
+      const nextVersion = baseList.reduce((maxV, r) => Math.max(maxV, r.version || 1), 0) + 1;
+      const nowTs = Date.now();
+      savedRoutine = {
+        ...routine,
+        id: routine.id ? `${routine.id}_v${nextVersion}` : `custom_routine_${nowTs}_v${nextVersion}`,
+        order: baseList.length,
+        version: nextVersion,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      updated = [...baseList, savedRoutine];
+    }
+
+    routinesRef.current = updated;
+    setRoutines(updated);
+    if (uid) {
+      safeStorage.set(`alex_u_${uid}_routines`, updated);
+      if (currentUserRef.current && !currentUserRef.current.isVisitor) {
+        syncRoutineToCloud(uid, savedRoutine).catch(() => {});
       }
+    }
+
+    // Se a rotina editada for a que está atualmente em andamento, atualiza o treino aberto imediatamente
+    if (activeRoutineIdRef.current && routine.id === activeRoutineIdRef.current) {
+      workoutItemsRef.current = routine.items;
+      setWorkoutItems(routine.items);
       if (uid) {
-        safeStorage.set(`alex_u_${uid}_routines`, updated);
-        if (currentUser && !currentUser.isVisitor) {
-          syncRoutinesToCloud(uid, updated).catch(() => {});
-        }
+        safeStorage.set(`alex_u_${uid}_workout`, routine.items);
       }
-      return updated;
-    });
+    }
+
     onShowToast(`Treino "${routine.name}" salvo e acumulado na sua lista!`);
-  }, [uid, currentUser, onShowToast]);
+  }, [uid, onShowToast]);
 
   const handleDeleteRoutine = useCallback((routineId: string) => {
-    setRoutines((prev) => {
-      const updated = prev.filter((r) => r.id !== routineId);
-      if (uid) {
-        safeStorage.set(`alex_u_${uid}_routines`, updated);
-        if (currentUser && !currentUser.isVisitor) {
-          syncRoutinesToCloud(uid, updated).catch(() => {});
-        }
-      } else {
-        safeStorage.set('alex_guest_routines', updated);
+    const updated = routinesRef.current.filter((r) => r.id !== routineId);
+    routinesRef.current = updated;
+    setRoutines(updated);
+    if (uid) {
+      safeStorage.set(`alex_u_${uid}_routines`, updated);
+      recordDeletedTombstone(uid, 'routines', routineId);
+      if (currentUserRef.current && !currentUserRef.current.isVisitor) {
+        deleteRoutineFromCloud(uid, routineId).catch(() => {});
       }
-      return updated;
-    });
+    } else {
+      safeStorage.set('alex_guest_routines', updated);
+    }
 
-    setActiveRoutineId((curr) => {
-      if (curr === routineId) {
-        if (uid) {
-          safeStorage.remove(`alex_u_${uid}_active_routine_id`);
-          safeStorage.remove(`alex_u_${uid}_active_routine_started_at`);
-        }
-        return null;
+    if (activeRoutineIdRef.current === routineId) {
+      activeRoutineIdRef.current = null;
+      workoutItemsRef.current = [];
+      logsRef.current = {};
+      setActiveRoutineId(null);
+      setActiveRoutineStartedAt(null);
+      setWorkoutItems([]);
+      setLogs({});
+      setWorkoutNotes('');
+      if (uid) {
+        safeStorage.remove(`alex_u_${uid}_active_routine_id`);
+        safeStorage.remove(`alex_u_${uid}_active_routine_started_at`);
+        safeStorage.remove(`alex_u_${uid}_workout`);
+        safeStorage.remove(`alex_u_${uid}_current_logs`);
+        safeStorage.remove(`alex_u_${uid}_workout_notes`);
       }
-      return curr;
-    });
+    }
 
     onShowToast('Treino removido da lista com sucesso.');
-  }, [uid, currentUser, onShowToast]);
+  }, [uid, onShowToast]);
 
   const handleOpenCreateManualRoutine = useCallback(() => {
     setEditingRoutine(null);
@@ -871,26 +1300,29 @@ export const WorkoutProvider: React.FC<{
   }, []);
 
   const handleDuplicateRoutine = useCallback((routine: GeneratedWorkoutRoutine): GeneratedWorkoutRoutine => {
-    const duplicated = duplicateWorkoutRoutine(routine, routines);
-    setRoutines((prev) => {
-      const freshDuplicate = duplicateWorkoutRoutine(routine, prev);
-      // Keep deterministic id/name when prev matches routines, else update via freshDuplicate
-      const toInsert = prev === routines ? duplicated : freshDuplicate;
-      const updated = insertDuplicatedRoutine(prev, routine.id, toInsert);
-      if (uid) {
-        safeStorage.set(`alex_u_${uid}_routines`, updated);
-        if (currentUser && !currentUser.isVisitor) {
-          syncRoutineToCloud(uid, toInsert).catch(() => {});
-        }
-      } else {
-        safeStorage.set('alex_guest_routines', updated);
+    const prev = routinesRef.current;
+    const nowIso = new Date().toISOString();
+    const duplicated = duplicateWorkoutRoutine(routine, prev);
+    const updated = insertDuplicatedRoutine(prev, routine.id, duplicated).map((r, idx) => ({
+      ...r,
+      order: idx,
+      updatedAt: r.id === duplicated.id || r.order !== idx ? nowIso : r.updatedAt,
+    }));
+    routinesRef.current = updated;
+    setRoutines(updated);
+    if (uid) {
+      safeStorage.set(`alex_u_${uid}_routines`, updated);
+      if (currentUserRef.current && !currentUserRef.current.isVisitor) {
+        // Bug #13: Sincroniza todas as rotinas cuja ordem mudou após inserção da cópia
+        syncRoutinesToCloud(uid, updated).catch(() => {});
       }
-      return updated;
-    });
+    } else {
+      safeStorage.set('alex_guest_routines', updated);
+    }
     soundManager.vibrate(15);
     onShowToast(`Treino "${duplicated.name}" duplicado com sucesso!`);
     return duplicated;
-  }, [routines, uid, currentUser, onShowToast]);
+  }, [uid, onShowToast]);
 
   return (
     <WorkoutContext.Provider
@@ -933,6 +1365,7 @@ export const WorkoutProvider: React.FC<{
         isMuted,
         setIsMuted,
         timerTriggerKey,
+        timerResetKey,
         timerRestSeconds,
         activeExerciseName,
         completedSetsByMuscle,
@@ -946,6 +1379,7 @@ export const WorkoutProvider: React.FC<{
         handleToggleSet,
         handleAddSet,
         handleRemoveSet,
+        handleDeleteSet,
         handleMoveUp,
         handleMoveDown,
         handleReorderExercises,

@@ -6,7 +6,7 @@
  */
 
 // Identificador único da versão do Service Worker e dos Caches
-const SW_VERSION = 'meutreino-sw-v6.0';
+const SW_VERSION = 'meutreino-sw-v6.2';
 const ASSETS_CACHE_NAME = `${SW_VERSION}-assets`;
 const APP_SHELL_CACHE_NAME = `${SW_VERSION}-shell`;
 const RUNTIME_CACHE_NAME = `${SW_VERSION}-runtime`;
@@ -112,11 +112,15 @@ function shouldIgnoreRequest(request, url) {
   if (!url.protocol.startsWith('http')) return true;
 
   // Ignora APIs de backend externas (Firebase Auth, Firestore, Google APIs) para não interferir na autenticação
+  // Mantém fonts.googleapis.com e fonts.gstatic.com elegíveis para cache de fontes
   if (
     url.hostname.includes('firestore.googleapis.com') ||
     url.hostname.includes('identitytoolkit.googleapis.com') ||
     url.hostname.includes('securetoken.googleapis.com') ||
-    url.hostname.includes('googleapis.com') ||
+    url.hostname.includes('firebaseinstallations.googleapis.com') ||
+    url.hostname.includes('firebasestorage.googleapis.com') ||
+    url.hostname.includes('oauth2.googleapis.com') ||
+    url.hostname.includes('www.googleapis.com') ||
     url.hostname.includes('firebaseio.com')
   ) {
     return true;
@@ -128,8 +132,6 @@ function shouldIgnoreRequest(request, url) {
     url.pathname.includes('@vite') ||
     url.pathname.includes('__vite') ||
     url.pathname.startsWith('/src/') ||
-    url.searchParams.has('v') ||
-    url.searchParams.has('t') ||
     url.hostname.includes('ais-dev') ||
     url.hostname === 'localhost' ||
     url.hostname === '127.0.0.1' ||
@@ -165,12 +167,13 @@ async function staleWhileRevalidate(request, event) {
       }
       return networkResponse;
     })
-    .catch((err) => {
-      // Falha de rede: se for imagem e não tiver no cache, tenta fallback
+    .catch(async () => {
+      // Falha de rede: se for imagem e não tiver no cache, tenta fallback aguardando cada Promise corretamente
       if (request.destination === 'image') {
         return (
-          cache.match('/pwa-192x192.png') ||
-          cache.match('/icon.svg')
+          (await cache.match('/pwa-192x192.png')) ||
+          (await cache.match('/icon.svg')) ||
+          null
         );
       }
       return null;
@@ -198,46 +201,45 @@ async function staleWhileRevalidate(request, event) {
     if (fallback) return fallback;
   }
 
-  throw new Error(`Asset offline não disponível em cache: ${request.url}`);
+  // Fallback seguro offline para evitar rejeição não tratada em event.respondWith
+  return new Response('', {
+    status: 503,
+    statusText: 'Offline',
+  });
 }
 
 /**
  * Manipula navegações de página (SPA App Shell):
- * Garante que qualquer rota recarregada offline exiba o App Shell (/index.html)
+ * Estratégia Network-First com fallback para cache offline — garante que novos deploys
+ * carreguem imediatamente o index.html atualizado com hashes válidos de chunks Vite.
  */
-async function handleNavigation(request, event) {
+async function handleNavigation(request) {
   const shellCache = await caches.open(APP_SHELL_CACHE_NAME);
   const assetsCache = await caches.open(ASSETS_CACHE_NAME);
 
-  // Busca index.html em cache primeiro
-  const cachedShell =
-    (await shellCache.match('/index.html')) ||
-    (await assetsCache.match('/index.html')) ||
-    (await shellCache.match('/'));
-
-  // Revalida index.html na rede em segundo plano
-  const networkPromise = fetch(request)
-    .then(async (networkResponse) => {
-      if (networkResponse && networkResponse.status === 200) {
-        await shellCache.put('/index.html', networkResponse.clone());
-      }
+  try {
+    const networkResponse = await fetch(request);
+    if (networkResponse && networkResponse.status === 200) {
+      await shellCache.put('/index.html', networkResponse.clone());
       return networkResponse;
-    })
-    .catch(() => null);
-
-  if (event && typeof event.waitUntil === 'function') {
-    event.waitUntil(networkPromise);
-  }
-
-  // Se já tivermos o shell em cache, entrega imediatamente
-  if (cachedShell) {
-    return cachedShell;
-  }
-
-  // Se não houver cache, aguarda a rede
-  const networkResponse = await networkPromise;
-  if (networkResponse) {
+    }
+    // Se servidor retornar erro inesperado mas houver shell em cache, usa cache
+    const cachedOnError =
+      (await shellCache.match('/index.html')) ||
+      (await assetsCache.match('/index.html')) ||
+      (await shellCache.match('/'));
+    if (cachedOnError) {
+      return cachedOnError;
+    }
     return networkResponse;
+  } catch {
+    const cachedShell =
+      (await shellCache.match('/index.html')) ||
+      (await assetsCache.match('/index.html')) ||
+      (await shellCache.match('/'));
+    if (cachedShell) {
+      return cachedShell;
+    }
   }
 
   // Fallback offline estático resiliente caso o precache ainda não tenha concluído
@@ -259,24 +261,27 @@ self.addEventListener('install', (event) => {
     self.skipWaiting();
   }
 
-  // Faz o pré-carregamento dos assets essenciais do App Shell
+  // Faz o pré-carregamento único de cada asset essencial e replica nos caches sem buscar duas vezes
   event.waitUntil(
-    Promise.all([
-      caches.open(APP_SHELL_CACHE_NAME).then((cache) =>
+    Promise.all([caches.open(APP_SHELL_CACHE_NAME), caches.open(ASSETS_CACHE_NAME)]).then(
+      ([shellCache, assetsCache]) =>
         Promise.allSettled(
-          PRECACHE_ASSETS.map((url) =>
-            cache.add(new Request(url, { cache: 'reload' })).catch(() => null)
-          )
+          PRECACHE_ASSETS.map(async (url) => {
+            try {
+              const req = new Request(url, { cache: 'reload' });
+              const res = await fetch(req);
+              if (res && res.ok) {
+                await Promise.all([
+                  shellCache.put(url, res.clone()),
+                  assetsCache.put(url, res.clone()),
+                ]);
+              }
+            } catch {
+              // Ignora falhas individuais de precache
+            }
+          })
         )
-      ),
-      caches.open(ASSETS_CACHE_NAME).then((cache) =>
-        Promise.allSettled(
-          PRECACHE_ASSETS.map((url) =>
-            cache.add(new Request(url, { cache: 'reload' })).catch(() => null)
-          )
-        )
-      ),
-    ])
+    )
   );
 });
 
@@ -365,6 +370,33 @@ self.addEventListener('message', (event) => {
     return;
   }
 
+  // Sincronização de configuração de lembretes habituais enviada pelo cliente
+  if (type === 'SYNC_HABIT_SCHEDULE' && event.data.payload && typeof event.data.payload === 'object') {
+    const schedulePayload = event.data.payload;
+    event.waitUntil(
+      caches
+        .open(RUNTIME_CACHE_NAME)
+        .then((cache) =>
+          cache.put(
+            new Request('/__meutreino_habit_schedule__'),
+            new Response(JSON.stringify({ ...schedulePayload, syncedAt: Date.now() }), {
+              headers: { 'Content-Type': 'application/json' },
+            })
+          )
+        )
+        .then(() => {
+          if (event.source && typeof event.source.postMessage === 'function') {
+            event.source.postMessage({
+              type: 'HABIT_SCHEDULE_SYNCED',
+              syncedAt: Date.now(),
+            });
+          }
+        })
+        .catch(() => {})
+    );
+    return;
+  }
+
   // Força limpeza imediata de caches legados
   if (type === 'PURGE_LEGACY_CACHES') {
     event.waitUntil(
@@ -417,6 +449,94 @@ self.addEventListener('push', (event) => {
   );
 });
 
+self.addEventListener('periodicsync', (event) => {
+  if (event.tag !== 'meutreino-habit-reminder') return;
+
+  event.waitUntil(
+    (async () => {
+      try {
+        const cache = await caches.open(RUNTIME_CACHE_NAME);
+        const storedRes = await cache.match('/__meutreino_habit_schedule__');
+        if (!storedRes) return;
+        const schedule = await storedRes.json();
+        if (!schedule || !schedule.enabled) return;
+
+        const now = new Date();
+        const currentDay = now.getDay();
+        if (!Array.isArray(schedule.days) || !schedule.days.includes(currentDay)) return;
+
+        const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+          now.getDate()
+        ).padStart(2, '0')}`;
+        const currentTotalMin = now.getHours() * 60 + now.getMinutes();
+
+        const times =
+          Array.isArray(schedule.times) && schedule.times.length > 0
+            ? schedule.times
+            : schedule.time
+            ? [schedule.time]
+            : [];
+        const notifiedSlots = Array.isArray(schedule.notifiedSlots)
+          ? schedule.notifiedSlots.filter((s) => typeof s === 'string' && s.startsWith(todayStr))
+          : [];
+
+        let updated = false;
+        for (const timeSlot of times) {
+          if (typeof timeSlot !== 'string' || !/^\d{2}:\d{2}$/.test(timeSlot)) continue;
+          const slotKey = `${todayStr}@${timeSlot}`;
+          if (notifiedSlots.includes(slotKey)) continue;
+
+          const [h, m] = timeSlot.split(':').map((v) => parseInt(v, 10));
+          const diff = currentTotalMin - (h * 60 + m);
+          // Janela de 30 minutos para compensar latência do Periodic Background Sync do SO
+          if (diff >= 0 && diff <= 30) {
+            const title =
+              schedule.customTitle && schedule.customTitle.trim()
+                ? `${schedule.customTitle.trim()} • ${timeSlot}`
+                : `Hora do treino ⚡ • ${timeSlot}`;
+            const body =
+              schedule.customMessage && schedule.customMessage.trim()
+                ? schedule.customMessage.trim()
+                : 'Hora do treino! Mantenha sua consistência e sobrecarga progressiva em dia 💪';
+
+            await self.registration.showNotification(title, {
+              body,
+              icon: '/pwa-192x192.png',
+              badge: '/pwa-192x192.png',
+              tag: `meutreino-push-${slotKey}`,
+              vibrate: [200, 100, 200],
+              data: { url: '/?action=start-workout' },
+              actions: [
+                { action: 'start-workout', title: '🏋️ Iniciar Treino' },
+                { action: 'dismiss', title: 'Depois' },
+              ],
+            });
+            notifiedSlots.push(slotKey);
+            updated = true;
+          }
+        }
+
+        if (updated) {
+          await cache.put(
+            new Request('/__meutreino_habit_schedule__'),
+            new Response(
+              JSON.stringify({
+                ...schedule,
+                lastNotifiedDate: todayStr,
+                notifiedSlots,
+                syncedAt: Date.now(),
+              }),
+              { headers: { 'Content-Type': 'application/json' } }
+            )
+          );
+        }
+      } catch {
+        // Ignora falhas não críticas em background sync
+      }
+    })()
+  );
+});
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
@@ -424,22 +544,27 @@ self.addEventListener('notificationclick', (event) => {
     return;
   }
 
+  const targetUrl =
+    (event.notification.data && typeof event.notification.data.url === 'string' && event.notification.data.url) ||
+    '/?action=start-workout';
+
   event.waitUntil(
     self.clients
       .matchAll({ type: 'window', includeUncontrolled: true })
-      .then((clientList) => {
+      .then(async (clientList) => {
         for (const client of clientList) {
           if ('focus' in client) {
-            client.focus();
+            await client.focus();
             client.postMessage({
               type: 'NOTIFICATION_CLICK_ACTION',
               action: event.action || 'start-workout',
+              url: targetUrl,
             });
             return;
           }
         }
         if (self.clients.openWindow) {
-          return self.clients.openWindow('/?action=start-workout');
+          return self.clients.openWindow(targetUrl);
         }
       })
   );

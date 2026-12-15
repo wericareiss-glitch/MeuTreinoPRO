@@ -19,6 +19,7 @@ export const MemoizedWorkoutItemRow: React.FC<WorkoutItemRowProps> = React.memo(
     dragOffsetY,
     isHoldingDrag,
     isDropTarget,
+    hideDragHandle,
     onMoveUp,
     onMoveDown,
     onDeleteExercise,
@@ -29,6 +30,7 @@ export const MemoizedWorkoutItemRow: React.FC<WorkoutItemRowProps> = React.memo(
     onOpenSwap,
     onAddSet,
     onRemoveSet,
+    onDeleteSet,
     onOpenAnalytics,
     onDragStartCard,
     onDragOverCard,
@@ -55,11 +57,13 @@ export const MemoizedWorkoutItemRow: React.FC<WorkoutItemRowProps> = React.memo(
         onOpenSwap={onOpenSwap}
         onAddSet={onAddSet}
         onRemoveSet={onRemoveSet}
+        onDeleteSet={onDeleteSet ? (setNum) => onDeleteSet(index, setNum) : undefined}
         onOpenAnalytics={onOpenAnalytics}
         isDragging={isDragging}
         dragOffsetY={dragOffsetY}
         isHoldingDrag={isHoldingDrag}
         isDropTarget={isDropTarget}
+        hideDragHandle={hideDragHandle}
         onDragStartCard={onDragStartCard}
         onDragOverCard={onDragOverCard}
         onDropCard={onDropCard}

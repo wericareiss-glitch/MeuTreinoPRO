@@ -6,6 +6,8 @@
 import React, { useEffect, useRef } from 'react';
 import { Check, ChevronLeft, ChevronRight, Focus, List } from 'lucide-react';
 import { WorkoutItem, WorkoutLogs } from '../../types/workout';
+import { getWorkoutSetLog } from '../../utils/workoutLogKeys';
+import { useI18n } from '../../utils/i18n';
 
 export type ActiveWorkoutViewMode = 'focus' | 'list';
 
@@ -24,7 +26,7 @@ export function getExerciseCompletionStats(
 ): { doneSets: number; totalSets: number; isComplete: boolean } {
   let doneSets = 0;
   for (let s = 1; s <= item.sets; s++) {
-    if (logs[`${item.exercise.id}_${s}`]?.done) {
+    if (getWorkoutSetLog(logs, item, s)?.done) {
       doneSets++;
     }
   }
@@ -73,6 +75,7 @@ export const ActiveExerciseNav: React.FC<ActiveExerciseNavProps> = ({
   onSelectExercise,
   onChangeViewMode,
 }) => {
+  const { t } = useI18n();
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const chipRefs = useRef<Record<number, HTMLButtonElement | null>>({});
 
@@ -94,50 +97,52 @@ export const ActiveExerciseNav: React.FC<ActiveExerciseNavProps> = ({
   const safeFocused = Math.max(0, Math.min(focusedIndex, workoutItems.length - 1));
 
   return (
-    <div className="bg-[#0b1220] border border-slate-800/90 rounded-2xl p-2 sm:p-2.5 shadow-md space-y-2">
+    <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl p-2.5 sm:p-3 shadow-sm space-y-2.5">
       {/* Linha superior: Contador + Seletor de Modo (1 por vez | Lista) */}
       <div className="flex items-center justify-between gap-2 px-1">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 tabular-nums whitespace-nowrap">
-            Exercício {safeFocused + 1} de {workoutItems.length}
+          <span className="text-xs font-semibold text-slate-400 tabular-nums whitespace-nowrap">
+            {t.active.exerciseOf
+              .replace('{current}', String(safeFocused + 1))
+              .replace('{total}', String(workoutItems.length))}
           </span>
-          <span className="text-slate-700 hidden sm:inline">·</span>
-          <span className="text-xs font-bold text-slate-200 truncate hidden sm:inline">
+          <span aria-hidden="true" className="text-slate-700 hidden sm:inline">·</span>
+          <span className="text-xs font-bold text-slate-100 truncate hidden sm:inline">
             {workoutItems[safeFocused]?.exercise.name}
           </span>
         </div>
 
         <div
-          className="inline-flex items-center p-0.5 rounded-xl bg-slate-950 border border-slate-800 shrink-0"
+          className="inline-flex items-center p-0.5 rounded-xl bg-[#090f1d] border border-slate-800 shrink-0"
           role="group"
-          aria-label="Modo de exibição dos exercícios"
+          aria-label={t.active.viewModeFocus}
         >
           <button
             type="button"
             onClick={() => onChangeViewMode('focus')}
-            className={`min-h-[36px] px-2.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               viewMode === 'focus'
-                ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm'
+                : 'text-slate-400 hover:text-slate-100'
             }`}
-            title="Mostrar 1 exercício por vez para evitar rolagem"
+            title={t.active.viewModeFocus}
           >
             <Focus className="w-3.5 h-3.5 shrink-0" />
-            <span>1 por vez</span>
+            <span>{t.active.viewModeFocus}</span>
           </button>
 
           <button
             type="button"
             onClick={() => onChangeViewMode('list')}
-            className={`min-h-[36px] px-2.5 rounded-lg text-[11px] font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
               viewMode === 'list'
-                ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm'
+                : 'text-slate-400 hover:text-slate-100'
             }`}
-            title="Mostrar todos os exercícios em lista contínua"
+            title={t.active.viewModeList}
           >
             <List className="w-3.5 h-3.5 shrink-0" />
-            <span>Lista</span>
+            <span>{t.active.viewModeList}</span>
           </button>
         </div>
       </div>
@@ -221,6 +226,7 @@ export const FocusExercisePager: React.FC<FocusExercisePagerProps> = ({
   focusedIndex,
   onSelectExercise,
 }) => {
+  const { t, language } = useI18n();
   if (workoutItems.length <= 1) return null;
 
   const hasPrev = focusedIndex > 0;
@@ -228,6 +234,10 @@ export const FocusExercisePager: React.FC<FocusExercisePagerProps> = ({
   const prevItem = hasPrev ? workoutItems[focusedIndex - 1] : null;
   const nextItem = hasNext ? workoutItems[focusedIndex + 1] : null;
   const nextDone = nextItem ? getExerciseCompletionStats(nextItem, logs).isComplete : false;
+  const startLabel =
+    language === 'en' ? 'Start of workout' : language === 'es' ? 'Inicio del entrenamiento' : 'Início do treino';
+  const endLabel =
+    language === 'en' ? 'Last exercise' : language === 'es' ? 'Último ejercicio' : 'Último exercício';
 
   return (
     <div className="grid grid-cols-2 gap-2.5 pt-1">
@@ -244,10 +254,10 @@ export const FocusExercisePager: React.FC<FocusExercisePagerProps> = ({
         <ChevronLeft className="w-4 h-4 shrink-0 text-slate-400" />
         <div className="min-w-0 flex-1">
           <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
-            Anterior
+            {t.active.prevExercise}
           </span>
           <span className="block text-xs font-bold truncate">
-            {prevItem ? `${focusedIndex}. ${prevItem.exercise.name}` : 'Início do treino'}
+            {prevItem ? `${focusedIndex}. ${prevItem.exercise.name}` : startLabel}
           </span>
         </div>
       </button>
@@ -266,10 +276,10 @@ export const FocusExercisePager: React.FC<FocusExercisePagerProps> = ({
       >
         <div className="min-w-0 flex-1">
           <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-            Próximo
+            {t.active.nextExercise}
           </span>
           <span className="block text-xs font-bold truncate">
-            {nextItem ? `${focusedIndex + 2}. ${nextItem.exercise.name}` : 'Último exercício'}
+            {nextItem ? `${focusedIndex + 2}. ${nextItem.exercise.name}` : endLabel}
           </span>
         </div>
         <ChevronRight className="w-4 h-4 shrink-0 text-sky-400" />

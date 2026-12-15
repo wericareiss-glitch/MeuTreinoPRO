@@ -4,8 +4,29 @@
  * Gerador de Payload PIX (Padrão EMVCo BR Code do Banco Central do Brasil)
  */
 
+function getUtf8Bytes(value: string): Uint8Array {
+  if (typeof TextEncoder !== 'undefined') {
+    return new TextEncoder().encode(value);
+  }
+  const arr = new Uint8Array(value.length);
+  for (let i = 0; i < value.length; i++) {
+    arr[i] = value.charCodeAt(i) & 0xff;
+  }
+  return arr;
+}
+
+function normalizeBacenAscii(input: string, maxLen: number): string {
+  return input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\x20-\x7E]/g, '')
+    .trim()
+    .slice(0, maxLen);
+}
+
 function formatField(id: string, value: string): string {
-  const len = value.length.toString().padStart(2, '0');
+  const byteLen = getUtf8Bytes(value).length;
+  const len = byteLen.toString().padStart(2, '0');
   return `${id}${len}${value}`;
 }
 
@@ -14,9 +35,10 @@ function formatField(id: string, value: string): string {
  * Exigido pelo padrão BACEN BR Code.
  */
 function calculateCRC16(payload: string): string {
+  const bytes = getUtf8Bytes(payload);
   let crc = 0xFFFF;
-  for (let i = 0; i < payload.length; i++) {
-    crc ^= payload.charCodeAt(i) << 8;
+  for (let i = 0; i < bytes.length; i++) {
+    crc ^= bytes[i] << 8;
     for (let j = 0; j < 8; j++) {
       if ((crc & 0x8000) !== 0) {
         crc = ((crc << 1) ^ 0x1021) & 0xFFFF;
@@ -46,11 +68,11 @@ export function generatePixPayload({
   merchantCity = 'SAO PAULO',
   txid = '***',
 }: PixPayloadOptions): string {
-  // Higienizar parâmetros de acordo com o limite de caracteres do Bacen
+  // Higienizar parâmetros de acordo com o limite de caracteres e padrão ASCII do Bacen
   const sanitizedKey = pixKey.trim();
-  const sanitizedName = merchantName.trim().slice(0, 25);
-  const sanitizedCity = merchantCity.trim().slice(0, 15);
-  const sanitizedTxid = (txid || '***').trim().slice(0, 25);
+  const sanitizedName = normalizeBacenAscii(merchantName, 25) || 'MEUTREINO PRO';
+  const sanitizedCity = normalizeBacenAscii(merchantCity, 15) || 'SAO PAULO';
+  const sanitizedTxid = normalizeBacenAscii(txid || '***', 25) || '***';
 
   // 00: Formato do Payload (versão '01')
   const field00 = formatField('00', '01');

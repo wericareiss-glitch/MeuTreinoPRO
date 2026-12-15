@@ -6,6 +6,44 @@
 import { Exercise, MuscleGroup } from '../types/workout';
 import { EXERCISE_DATABASE, MUSCLE_NAMES } from '../data/exerciseDatabase';
 import { ALL_MUSCLE_GROUPS } from './auth';
+import { safeStorage } from './storage';
+
+const LEGACY_CUSTOM_EXERCISES_KEY = 'mtp_custom_exercises';
+const ACTIVE_USER_STORAGE_KEY = 'alex_active_user_id';
+
+export function getCustomExercisesStorageKey(userId?: string | null): string {
+  const uid = userId || safeStorage.get<string | null>(ACTIVE_USER_STORAGE_KEY, null);
+  return uid ? `alex_u_${uid}_custom_exercises` : LEGACY_CUSTOM_EXERCISES_KEY;
+}
+
+export function getStoredCustomExercises(userId?: string | null): Exercise[] {
+  const key = getCustomExercisesStorageKey(userId);
+  const list = safeStorage.get<Exercise[]>(key, []);
+  if (Array.isArray(list) && list.length > 0) {
+    return list;
+  }
+  if (key !== LEGACY_CUSTOM_EXERCISES_KEY) {
+    const legacy = safeStorage.get<Exercise[]>(LEGACY_CUSTOM_EXERCISES_KEY, []);
+    if (Array.isArray(legacy) && legacy.length > 0) {
+      safeStorage.set(key, legacy);
+      safeStorage.remove(LEGACY_CUSTOM_EXERCISES_KEY);
+      return legacy;
+    }
+  }
+  return Array.isArray(list) ? list : [];
+}
+
+export function saveCustomExercise(exercise: Exercise, userId?: string | null): Exercise[] {
+  const key = getCustomExercisesStorageKey(userId);
+  const existing = getStoredCustomExercises(userId);
+  const normalizedName = exercise.name.trim().toLowerCase();
+  const filtered = existing.filter(
+    (ex) => ex.id !== exercise.id && ex.name.trim().toLowerCase() !== normalizedName
+  );
+  const updated = [exercise, ...filtered];
+  safeStorage.set(key, updated);
+  return updated;
+}
 
 export type EquipmentFilterOption =
   | 'all'
@@ -50,6 +88,7 @@ export function matchesEquipmentFilter(
     case 'bodyweight':
       return (
         cat.includes('livre') ||
+        cat.includes('corporal') ||
         name.includes('barra fixa') ||
         name.includes('chin-up') ||
         name.includes('paralelas') ||
@@ -70,10 +109,22 @@ export function filterExercisesCatalog(params: {
   const { muscle, equipment, searchQuery } = params;
   const query = searchQuery.trim().toLowerCase();
 
-  const pool: Exercise[] =
+  const customExercises = getStoredCustomExercises().filter(
+    (ex) => muscle === 'all' || ex.muscleKey === muscle
+  );
+
+  const builtInPool: Exercise[] =
     muscle === 'all'
       ? ALL_MUSCLE_GROUPS.flatMap((m) => EXERCISE_DATABASE[m] || [])
       : EXERCISE_DATABASE[muscle] || [];
+
+  const seenIds = new Set<string>();
+  const pool: Exercise[] = [];
+  for (const ex of [...customExercises, ...builtInPool]) {
+    if (!ex?.id || seenIds.has(ex.id)) continue;
+    seenIds.add(ex.id);
+    pool.push(ex);
+  }
 
   return pool.filter((ex) => {
     if (!matchesEquipmentFilter(ex, equipment)) return false;

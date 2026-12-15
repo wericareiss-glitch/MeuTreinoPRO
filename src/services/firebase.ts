@@ -19,11 +19,12 @@ import {
   getFirestore, 
   doc, 
   setDoc, 
+  deleteDoc,
   getDoc, 
   getDocs, 
-  deleteDoc,
   collection, 
   query, 
+  limit,
   getDocFromServer,
   serverTimestamp 
 } from 'firebase/firestore';
@@ -31,33 +32,20 @@ import firebaseConfig from '../../firebase-applet-config.json';
 import { UserProfile, GeneratedWorkoutRoutine, WorkoutSessionSummary, BodyMeasurement } from '../types/workout';
 import { safeStorage } from '../utils/storage';
 
-// Configuração padrão de fallback garantida para deploy (Vercel ou local)
-const DEFAULT_FIREBASE_CONFIG = {
-  projectId: "gen-lang-client-0990478631",
-  appId: "1:1052704553147:web:79ca7c8e7e376d3d88d19e",
-  apiKey: "AIzaSyDeJL9oASD2pi0n6QZDeC7scwoFPL70mus",
-  authDomain: "gen-lang-client-0990478631.firebaseapp.com",
-  firestoreDatabaseId: "ai-studio-meutreinopro-9e757c82-c0c5-4f9b-a123-67e3b74f2876",
-  storageBucket: "gen-lang-client-0990478631.firebasestorage.app",
-  messagingSenderId: "1052704553147",
-  measurementId: "",
-};
-
-// Inicialização do Firebase App com suporte a variáveis de ambiente da Vercel ou config local
+// Inicialização do Firebase App usando firebase-applet-config.json com override opcional por env vars
 const resolvedFirebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || firebaseConfig?.apiKey || DEFAULT_FIREBASE_CONFIG.apiKey,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || firebaseConfig?.authDomain || DEFAULT_FIREBASE_CONFIG.authDomain,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || firebaseConfig?.projectId || DEFAULT_FIREBASE_CONFIG.projectId,
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || firebaseConfig?.storageBucket || DEFAULT_FIREBASE_CONFIG.storageBucket,
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || firebaseConfig?.messagingSenderId || DEFAULT_FIREBASE_CONFIG.messagingSenderId,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || firebaseConfig?.appId || DEFAULT_FIREBASE_CONFIG.appId,
-  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || firebaseConfig?.measurementId || DEFAULT_FIREBASE_CONFIG.measurementId,
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || firebaseConfig.apiKey,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || firebaseConfig.authDomain,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || firebaseConfig.projectId,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || firebaseConfig.storageBucket,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || firebaseConfig.messagingSenderId,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || firebaseConfig.appId,
+  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || (firebaseConfig as any).measurementId || '',
 };
 
 const resolvedDatabaseId =
   import.meta.env.VITE_FIREBASE_DATABASE_ID ||
-  firebaseConfig?.firestoreDatabaseId ||
-  DEFAULT_FIREBASE_CONFIG.firestoreDatabaseId;
+  firebaseConfig.firestoreDatabaseId;
 
 const app = getApps().length > 0 ? getApp() : initializeApp(resolvedFirebaseConfig);
 
@@ -98,7 +86,9 @@ export async function testConnection(): Promise<boolean> {
     return false;
   }
 }
-testConnection();
+if (typeof window !== 'undefined') {
+  testConnection().catch(() => {});
+}
 
 // Tipos de Operação e Error Handler conforme Skill
 export enum OperationType {
@@ -315,7 +305,169 @@ export function isFirebaseCloudSyncAvailable(userId?: string): boolean {
   if (userId && (userId.startsWith('user_guest_') || userId.startsWith('alex_guest_'))) {
     return false;
   }
+  if (userId && auth.currentUser.uid !== userId) {
+    return false;
+  }
   return true;
+}
+
+function clampNumberOpt(val: unknown, min: number, max: number): number | undefined {
+  const num = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(num)) return undefined;
+  return Math.min(max, Math.max(min, num));
+}
+
+function trimStringOpt(val: unknown, maxLen: number): string | undefined {
+  if (typeof val !== 'string') return undefined;
+  return val.slice(0, maxLen);
+}
+
+export const FIRESTORE_SESSIONS_LIMIT = 500;
+export const FIRESTORE_ROUTINES_LIMIT = 200;
+export const FIRESTORE_MEASUREMENTS_LIMIT = 300;
+
+export function normalizeRemoteProfile(raw: any): UserProfile {
+  const cleaned: Record<string, any> = { ...raw };
+  if (cleaned.bodyFatPercent === null) cleaned.bodyFatPercent = undefined;
+  if (cleaned.nutritionPlan === null) cleaned.nutritionPlan = undefined;
+  if (cleaned.age === null) cleaned.age = undefined;
+  if (cleaned.email === null) cleaned.email = undefined;
+  return cleaned as UserProfile;
+}
+
+export function normalizeRemoteMeasurement(raw: any): BodyMeasurement {
+  const cleaned: Record<string, any> = { ...raw };
+  const optionalFields = [
+    'waistCm', 'chestCm', 'armsCm', 'thighsCm', 'calvesCm', 'hipsCm',
+    'bodyFatPercent', 'photoFront', 'photoBack', 'photoSide', 'notes',
+  ];
+  for (const field of optionalFields) {
+    if (cleaned[field] === null) cleaned[field] = undefined;
+  }
+  return cleaned as BodyMeasurement;
+}
+
+function buildAllowedUserProfilePayload(profile: UserProfile, currentUid: string): Record<string, any> {
+  const safeName = (typeof profile.name === 'string' && profile.name.trim() ? profile.name.trim() : 'Atleta').slice(0, 120);
+  const rawRest = (profile as any).restSeconds;
+  const payload: Record<string, any> = {
+    id: currentUid,
+    userId: currentUid,
+    name: safeName,
+    username: trimStringOpt(profile.username, 64),
+    email: trimStringOpt(profile.email, 160),
+    weightKg: clampNumberOpt(profile.weightKg, 0, 500),
+    heightM: clampNumberOpt(profile.heightM, 0, 300),
+    age: clampNumberOpt(profile.age, 0, 150) ?? null,
+    bodyFatPercent: clampNumberOpt(profile.bodyFatPercent, 0, 100) ?? null,
+    gender: trimStringOpt(profile.gender, 16),
+    level: trimStringOpt(profile.level, 32),
+    focus: trimStringOpt(profile.focus, 32),
+    frequency: clampNumberOpt(profile.frequency, 1, 7),
+    preferredSplit: trimStringOpt(profile.preferredSplit, 40),
+    exercisesPerMuscle: clampNumberOpt(profile.exercisesPerMuscle, 1, 10),
+    weeklyBudget: clampNumberOpt(profile.weeklyBudget, 0, 500),
+    restSeconds: clampNumberOpt(rawRest, 10, 600),
+    muscleBudgets:
+      profile.muscleBudgets && typeof profile.muscleBudgets === 'object'
+        ? Object.fromEntries(Object.entries(profile.muscleBudgets).slice(0, 20))
+        : undefined,
+    periodizationStrategy: trimStringOpt(profile.periodizationStrategy, 32),
+    nutritionPlan:
+      profile.nutritionPlan && typeof profile.nutritionPlan === 'object' ? profile.nutritionPlan : null,
+    isVisitor: Boolean(profile.isVisitor),
+    createdAt: trimStringOpt(profile.createdAt, 64),
+    updatedAt: trimStringOpt(profile.updatedAt, 64) || new Date().toISOString(),
+    serverTimestamp: serverTimestamp(),
+  };
+  return deepCleanForFirestore(payload);
+}
+
+function buildAllowedRoutinePayload(routine: GeneratedWorkoutRoutine, currentUid: string): Record<string, any> {
+  const r = routine as GeneratedWorkoutRoutine & {
+    order?: number;
+    splitFocus?: string;
+    strategy?: string;
+    volumeDistribution?: string;
+    isQuickWorkout?: boolean;
+  };
+  const safeName = (typeof r.name === 'string' && r.name.trim() ? r.name.trim() : 'Treino').slice(0, 160);
+  const payload: Record<string, any> = {
+    id: r.id,
+    userId: currentUid,
+    letter: trimStringOpt(r.letter, 12),
+    name: safeName,
+    subtitle: trimStringOpt(r.subtitle, 240),
+    split: trimStringOpt(r.split, 40),
+    strategy: trimStringOpt(r.strategy, 40),
+    periodizationStrategy: trimStringOpt(r.periodizationStrategy, 40),
+    volumeDistribution: trimStringOpt(r.volumeDistribution, 40),
+    splitFocus: trimStringOpt(r.splitFocus, 40),
+    muscleGroups: Array.isArray(r.muscleGroups) ? r.muscleGroups.slice(0, 20) : undefined,
+    items: Array.isArray(r.items) ? r.items.slice(0, 60) : undefined,
+    totalSets: clampNumberOpt(r.totalSets, 0, 300),
+    estimatedMinutes: clampNumberOpt(r.estimatedMinutes, 0, 600),
+    isCustom: typeof r.isCustom === 'boolean' ? r.isCustom : undefined,
+    isQuickWorkout: typeof r.isQuickWorkout === 'boolean' ? r.isQuickWorkout : undefined,
+    version: clampNumberOpt(r.version, 0, 1000000),
+    order: clampNumberOpt(r.order, 0, 10000),
+    createdAt: trimStringOpt(r.createdAt, 64),
+    updatedAt: trimStringOpt(r.updatedAt, 64) || new Date().toISOString(),
+    deleted: false,
+    deletedAt: null,
+  };
+  return deepCleanForFirestore(payload);
+}
+
+function buildAllowedSessionPayload(session: WorkoutSessionSummary, currentUid: string): Record<string, any> {
+  const s = session as WorkoutSessionSummary & {
+    routineId?: string;
+    createdAt?: string;
+    durationMinutes?: number;
+  };
+  const payload: Record<string, any> = {
+    id: s.id,
+    userId: currentUid,
+    date: trimStringOpt(s.date, 64) || new Date().toISOString(),
+    splitName: trimStringOpt(s.splitName, 160),
+    totalSets: clampNumberOpt(s.totalSets, 0, 500),
+    totalVolumeLoadKg: clampNumberOpt(s.totalVolumeLoadKg, 0, 5000000),
+    completedExercises: Array.isArray(s.completedExercises) ? s.completedExercises.slice(0, 60) : undefined,
+    notes: trimStringOpt(s.notes ?? '', 4000),
+    durationMinutes: clampNumberOpt(s.durationMinutes, 0, 1440),
+    routineId: trimStringOpt(s.routineId, 128),
+    createdAt: trimStringOpt(s.createdAt, 64),
+    updatedAt: trimStringOpt(s.updatedAt, 64) || new Date().toISOString(),
+    deleted: false,
+    deletedAt: null,
+  };
+  return deepCleanForFirestore(payload);
+}
+
+function buildAllowedMeasurementPayload(measurement: BodyMeasurement, currentUid: string): Record<string, any> {
+  const m = measurement as BodyMeasurement & { createdAt?: string };
+  const payload: Record<string, any> = {
+    id: m.id,
+    userId: currentUid,
+    date: trimStringOpt(m.date, 64) || new Date().toISOString(),
+    weightKg: clampNumberOpt(m.weightKg, 0, 500),
+    waistCm: clampNumberOpt(m.waistCm, 0, 300) ?? null,
+    chestCm: clampNumberOpt(m.chestCm, 0, 300) ?? null,
+    armsCm: clampNumberOpt(m.armsCm, 0, 150) ?? null,
+    thighsCm: clampNumberOpt(m.thighsCm, 0, 200) ?? null,
+    calvesCm: clampNumberOpt(m.calvesCm, 0, 150) ?? null,
+    hipsCm: clampNumberOpt(m.hipsCm, 0, 300) ?? null,
+    bodyFatPercent: clampNumberOpt(m.bodyFatPercent, 0, 100) ?? null,
+    photoFront: trimStringOpt(m.photoFront, 250000) ?? null,
+    photoBack: trimStringOpt(m.photoBack, 250000) ?? null,
+    photoSide: trimStringOpt(m.photoSide, 250000) ?? null,
+    notes: trimStringOpt(m.notes, 2000) ?? null,
+    createdAt: trimStringOpt(m.createdAt, 64),
+    updatedAt: trimStringOpt(m.updatedAt, 64) || new Date().toISOString(),
+    deleted: false,
+    deletedAt: null,
+  };
+  return deepCleanForFirestore(payload);
 }
 
 export async function syncUserProfileToCloud(profile: UserProfile): Promise<boolean> {
@@ -323,18 +475,13 @@ export async function syncUserProfileToCloud(profile: UserProfile): Promise<bool
   if (!auth.currentUser || !profile.id || profile.isVisitor || profile.id.startsWith('user_guest_')) {
     return false;
   }
+  if (auth.currentUser.uid !== profile.id) {
+    return false;
+  }
   const currentUid = auth.currentUser.uid;
   const path = `users/${currentUid}`;
   try {
-    const rawData = {
-      ...profile,
-      id: currentUid,
-      userId: currentUid,
-      updatedAt: new Date().toISOString(),
-      serverTimestamp: serverTimestamp(),
-    };
-    delete (rawData as any).password;
-    const sanitized = deepCleanForFirestore(rawData);
+    const sanitized = buildAllowedUserProfilePayload(profile, currentUid);
     await setDoc(doc(db, 'users', currentUid), sanitized, { merge: true });
     return true;
   } catch (err) {
@@ -349,17 +496,13 @@ export async function syncUserProfileToCloud(profile: UserProfile): Promise<bool
 
 export async function syncRoutineToCloud(userId: string, routine: GeneratedWorkoutRoutine): Promise<boolean> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
-  if (!auth.currentUser || userId.startsWith('user_guest_')) {
+  if (!auth.currentUser || userId.startsWith('user_guest_') || auth.currentUser.uid !== userId) {
     return false;
   }
   const currentUid = auth.currentUser.uid;
   const path = `users/${currentUid}/routines/${routine.id}`;
   try {
-    const sanitized = deepCleanForFirestore({
-      ...routine,
-      userId: currentUid,
-      updatedAt: new Date().toISOString(),
-    });
+    const sanitized = buildAllowedRoutinePayload(routine, currentUid);
     await setDoc(doc(db, 'users', currentUid, 'routines', routine.id), sanitized, { merge: true });
     return true;
   } catch (err) {
@@ -374,34 +517,53 @@ export async function syncRoutineToCloud(userId: string, routine: GeneratedWorko
 
 export async function syncRoutinesToCloud(userId: string, routines: GeneratedWorkoutRoutine[]): Promise<boolean> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
-  if (!auth.currentUser || userId.startsWith('user_guest_')) {
+  if (!auth.currentUser || userId.startsWith('user_guest_') || auth.currentUser.uid !== userId) {
     return false;
   }
   const currentUid = auth.currentUser.uid;
-  try {
-    for (const routine of routines) {
-      await syncRoutineToCloud(currentUid, routine);
+  let allSucceeded = true;
+  for (let i = 0; i < routines.length; i++) {
+    const routine = routines[i];
+    try {
+      const ok = await syncRoutineToCloud(currentUid, {
+        ...routine,
+        order: typeof (routine as any).order === 'number' ? (routine as any).order : i,
+      } as GeneratedWorkoutRoutine);
+      if (!ok) allSucceeded = false;
+    } catch (err) {
+      allSucceeded = false;
+      if (isOfflineError(err)) {
+        console.warn('Firebase Firestore offline: sincronização de rotinas adiada.');
+        return false;
+      }
+      console.warn(`Falha ao sincronizar rotina ${routine.id}, continuando com as demais:`, err);
     }
-    return true;
-  } catch (err) {
-    if (isOfflineError(err)) {
-      console.warn('Firebase Firestore offline: sincronização de rotinas adiada.');
-      return false;
-    }
-    console.error('Erro ao sincronizar rotinas com o Firestore:', err);
-    return false;
   }
+  return allSucceeded;
 }
 
 export async function deleteRoutineFromCloud(userId: string, routineId: string): Promise<boolean> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
-  if (!auth.currentUser || userId.startsWith('user_guest_')) {
+  if (!auth.currentUser || userId.startsWith('user_guest_') || auth.currentUser.uid !== userId) {
     return false;
   }
   const currentUid = auth.currentUser.uid;
   const path = `users/${currentUid}/routines/${routineId}`;
+  const nowIso = new Date().toISOString();
   try {
-    await deleteDoc(doc(db, 'users', currentUid, 'routines', routineId));
+    // Grava tombstone de exclusão para evitar que outro dispositivo ressuscite a rotina removida
+    await setDoc(
+      doc(db, 'users', currentUid, 'routines', routineId),
+      deepCleanForFirestore({
+        id: routineId,
+        userId: currentUid,
+        name: 'deleted',
+        deleted: true,
+        deletedAt: nowIso,
+        updatedAt: nowIso,
+      }),
+      { merge: true }
+    );
     return true;
   } catch (err) {
     if (isOfflineError(err)) {
@@ -415,18 +577,13 @@ export async function deleteRoutineFromCloud(userId: string, routineId: string):
 
 export async function syncSessionToCloud(userId: string, session: WorkoutSessionSummary): Promise<boolean> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
-  if (!auth.currentUser || userId.startsWith('user_guest_')) {
+  if (!auth.currentUser || userId.startsWith('user_guest_') || auth.currentUser.uid !== userId) {
     return false;
   }
   const currentUid = auth.currentUser.uid;
   const path = `users/${currentUid}/sessions/${session.id}`;
   try {
-    const sanitized = deepCleanForFirestore({
-      ...session,
-      notes: session.notes ?? '',
-      userId: currentUid,
-      updatedAt: new Date().toISOString(),
-    });
+    const sanitized = buildAllowedSessionPayload(session, currentUid);
     await setDoc(doc(db, 'users', currentUid, 'sessions', session.id), sanitized, { merge: true });
     return true;
   } catch (err) {
@@ -441,13 +598,25 @@ export async function syncSessionToCloud(userId: string, session: WorkoutSession
 
 export async function deleteSessionFromCloud(userId: string, sessionId: string): Promise<boolean> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
-  if (!auth.currentUser || userId.startsWith('user_guest_')) {
+  if (!auth.currentUser || userId.startsWith('user_guest_') || auth.currentUser.uid !== userId) {
     return false;
   }
   const currentUid = auth.currentUser.uid;
   const path = `users/${currentUid}/sessions/${sessionId}`;
+  const nowIso = new Date().toISOString();
   try {
-    await deleteDoc(doc(db, 'users', currentUid, 'sessions', sessionId));
+    await setDoc(
+      doc(db, 'users', currentUid, 'sessions', sessionId),
+      deepCleanForFirestore({
+        id: sessionId,
+        userId: currentUid,
+        date: nowIso,
+        deleted: true,
+        deletedAt: nowIso,
+        updatedAt: nowIso,
+      }),
+      { merge: true }
+    );
     return true;
   } catch (err) {
     if (isOfflineError(err)) {
@@ -459,19 +628,85 @@ export async function deleteSessionFromCloud(userId: string, sessionId: string):
   }
 }
 
+export async function clearAllSessionsFromCloud(userId: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+  if (!auth.currentUser || userId.startsWith('user_guest_') || auth.currentUser.uid !== userId) {
+    return false;
+  }
+  const currentUid = auth.currentUser.uid;
+  const path = `users/${currentUid}/sessions`;
+  const nowIso = new Date().toISOString();
+  try {
+    const snap = await getDocs(query(collection(db, 'users', currentUid, 'sessions'), limit(FIRESTORE_SESSIONS_LIMIT)));
+    await Promise.all(
+      snap.docs.map((docItem) =>
+        setDoc(
+          doc(db, 'users', currentUid, 'sessions', docItem.id),
+          deepCleanForFirestore({
+            id: docItem.id,
+            userId: currentUid,
+            date: (docItem.data() as any)?.date || nowIso,
+            deleted: true,
+            deletedAt: nowIso,
+            updatedAt: nowIso,
+          }),
+          { merge: true }
+        )
+      )
+    );
+    return true;
+  } catch (err) {
+    if (isOfflineError(err)) {
+      console.warn('Firebase Firestore offline: limpeza de sessões será sincronizada mais tarde.');
+      return false;
+    }
+    handleFirestoreError(err, OperationType.DELETE, path);
+    return false;
+  }
+}
+
+/**
+ * Exclui definitivamente perfil e subcoleções do usuário no Firestore quando o usuário apaga sua conta.
+ */
+export async function deleteAllUserDataFromCloud(userId: string): Promise<boolean> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+  if (!auth.currentUser || userId.startsWith('user_guest_') || auth.currentUser.uid !== userId) {
+    return false;
+  }
+  const currentUid = auth.currentUser.uid;
+  try {
+    const subcollections: Array<{ name: 'routines' | 'sessions' | 'measurements'; max: number }> = [
+      { name: 'routines', max: FIRESTORE_ROUTINES_LIMIT },
+      { name: 'sessions', max: FIRESTORE_SESSIONS_LIMIT },
+      { name: 'measurements', max: FIRESTORE_MEASUREMENTS_LIMIT },
+    ];
+    for (const sub of subcollections) {
+      const snap = await getDocs(query(collection(db, 'users', currentUid, sub.name), limit(sub.max)));
+      await Promise.all(
+        snap.docs.map((docItem) => deleteDoc(doc(db, 'users', currentUid, sub.name, docItem.id)))
+      );
+    }
+    await deleteDoc(doc(db, 'users', currentUid));
+    return true;
+  } catch (err) {
+    if (isOfflineError(err)) {
+      console.warn('Firebase Firestore offline: exclusão em nuvem não pôde ser concluída agora.');
+      return false;
+    }
+    console.warn('Erro ao excluir dados do usuário no Firestore:', err);
+    return false;
+  }
+}
+
 export async function syncMeasurementToCloud(userId: string, measurement: BodyMeasurement): Promise<boolean> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
-  if (!auth.currentUser || userId.startsWith('user_guest_')) {
+  if (!auth.currentUser || userId.startsWith('user_guest_') || auth.currentUser.uid !== userId) {
     return false;
   }
   const currentUid = auth.currentUser.uid;
   const path = `users/${currentUid}/measurements/${measurement.id}`;
   try {
-    const sanitized = deepCleanForFirestore({
-      ...measurement,
-      userId: currentUid,
-      updatedAt: new Date().toISOString(),
-    });
+    const sanitized = buildAllowedMeasurementPayload(measurement, currentUid);
     await setDoc(doc(db, 'users', currentUid, 'measurements', measurement.id), sanitized, { merge: true });
     return true;
   } catch (err) {
@@ -486,13 +721,25 @@ export async function syncMeasurementToCloud(userId: string, measurement: BodyMe
 
 export async function deleteMeasurementFromCloud(userId: string, measurementId: string): Promise<boolean> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
-  if (!auth.currentUser || userId.startsWith('user_guest_')) {
+  if (!auth.currentUser || userId.startsWith('user_guest_') || auth.currentUser.uid !== userId) {
     return false;
   }
   const currentUid = auth.currentUser.uid;
   const path = `users/${currentUid}/measurements/${measurementId}`;
+  const nowIso = new Date().toISOString();
   try {
-    await deleteDoc(doc(db, 'users', currentUid, 'measurements', measurementId));
+    await setDoc(
+      doc(db, 'users', currentUid, 'measurements', measurementId),
+      deepCleanForFirestore({
+        id: measurementId,
+        userId: currentUid,
+        date: nowIso,
+        deleted: true,
+        deletedAt: nowIso,
+        updatedAt: nowIso,
+      }),
+      { merge: true }
+    );
     return true;
   } catch (err) {
     if (isOfflineError(err)) {
@@ -505,42 +752,64 @@ export async function deleteMeasurementFromCloud(userId: string, measurementId: 
 }
 
 /**
- * Envia todos os dados locais do atleta para o Firestore de uma só vez
+ * Envia todos os dados locais do atleta para o Firestore de forma tolerante a falhas individuais
  */
 export async function syncAllToFirebase(userId: string, userProfile: UserProfile): Promise<boolean> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
-  if (!auth.currentUser || userProfile.isVisitor || userId.startsWith('user_guest_')) {
+  if (!auth.currentUser || userProfile.isVisitor || userId.startsWith('user_guest_') || auth.currentUser.uid !== userId) {
     return false;
   }
   const currentUid = auth.currentUser.uid;
+  let hadSuccess = false;
+  let hadFailure = false;
+
   try {
-    await syncUserProfileToCloud({ ...userProfile, id: currentUid });
-
-    const routines = safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${userId}_routines`, []);
-    if (routines.length > 0) {
-      await syncRoutinesToCloud(currentUid, routines);
-    }
-
-    const sessions = safeStorage.get<WorkoutSessionSummary[]>(`alex_u_${userId}_sessions`, []);
-    for (const session of sessions) {
-      await syncSessionToCloud(currentUid, session);
-    }
-
-    const measurements = safeStorage.get<BodyMeasurement[]>(`alex_u_${userId}_measurements`, []);
-    for (const m of measurements) {
-      await syncMeasurementToCloud(currentUid, m);
-    }
-
-    safeStorage.set(`firebase_last_sync_${currentUid}`, new Date().toISOString());
-    return true;
+    const okProfile = await syncUserProfileToCloud({ ...userProfile, id: currentUid });
+    if (okProfile) hadSuccess = true;
+    else hadFailure = true;
   } catch (err) {
-    if (isOfflineError(err)) {
-      console.warn('Firebase Firestore offline: sincronização completa adiada.');
-      return false;
-    }
-    console.error('Erro na sincronização completa para o Firestore:', err);
-    return false;
+    if (isOfflineError(err)) return false;
+    hadFailure = true;
+    console.warn('Falha ao enviar perfil, continuando sincronização dos demais itens:', err);
   }
+
+  const routines = safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${userId}_routines`, []);
+  if (routines.length > 0) {
+    const okRoutines = await syncRoutinesToCloud(currentUid, routines);
+    if (okRoutines) hadSuccess = true;
+    else hadFailure = true;
+  }
+
+  const sessions = safeStorage.get<WorkoutSessionSummary[]>(`alex_u_${userId}_sessions`, []);
+  for (const session of sessions) {
+    try {
+      const ok = await syncSessionToCloud(currentUid, session);
+      if (ok) hadSuccess = true;
+      else hadFailure = true;
+    } catch (err) {
+      if (isOfflineError(err)) return false;
+      hadFailure = true;
+      console.warn(`Falha ao enviar sessão ${session.id}, continuando:`, err);
+    }
+  }
+
+  const measurements = safeStorage.get<BodyMeasurement[]>(`alex_u_${userId}_measurements`, []);
+  for (const m of measurements) {
+    try {
+      const ok = await syncMeasurementToCloud(currentUid, m);
+      if (ok) hadSuccess = true;
+      else hadFailure = true;
+    } catch (err) {
+      if (isOfflineError(err)) return false;
+      hadFailure = true;
+      console.warn(`Falha ao enviar medida ${m.id}, continuando:`, err);
+    }
+  }
+
+  if (hadSuccess) {
+    safeStorage.set(`firebase_last_sync_${currentUid}`, new Date().toISOString());
+  }
+  return hadSuccess || !hadFailure;
 }
 
 /**
@@ -552,7 +821,7 @@ export async function fetchUserDataFromFirebase(userId: string): Promise<{
   sessions?: WorkoutSessionSummary[];
   measurements?: BodyMeasurement[];
 } | null> {
-  if (!auth.currentUser || userId.startsWith('user_guest_') || userId.startsWith('alex_guest_')) {
+  if (!auth.currentUser || userId.startsWith('user_guest_') || userId.startsWith('alex_guest_') || auth.currentUser.uid !== userId) {
     return null;
   }
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -565,29 +834,48 @@ export async function fetchUserDataFromFirebase(userId: string): Promise<{
     const userDocSnap = await getDoc(userDocRef);
     let profile: UserProfile | undefined = undefined;
     if (userDocSnap.exists()) {
-      profile = userDocSnap.data() as UserProfile;
+      profile = normalizeRemoteProfile(userDocSnap.data());
     }
 
-    // 2. Rotinas
-    const routinesSnap = await getDocs(collection(db, 'users', currentUid, 'routines'));
+    // 2. Rotinas (filtra tombstones excluídos e respeita ordem personalizada)
+    const routinesSnap = await getDocs(query(collection(db, 'users', currentUid, 'routines'), limit(FIRESTORE_ROUTINES_LIMIT)));
     const routines: GeneratedWorkoutRoutine[] = [];
     routinesSnap.forEach((docItem) => {
-      routines.push(docItem.data() as GeneratedWorkoutRoutine);
+      const data = docItem.data() as GeneratedWorkoutRoutine & { deleted?: boolean };
+      if (!data.deleted) {
+        routines.push(data);
+      }
+    });
+    routines.sort((a: any, b: any) => {
+      const aHasOrder = typeof a.order === 'number';
+      const bHasOrder = typeof b.order === 'number';
+      if (aHasOrder && bHasOrder) return a.order - b.order;
+      if (aHasOrder) return -1;
+      if (bHasOrder) return 1;
+      return String(a.letter || '').localeCompare(String(b.letter || ''));
     });
 
-    // 3. Sessões
-    const sessionsSnap = await getDocs(collection(db, 'users', currentUid, 'sessions'));
+    // 3. Sessões (filtra tombstones excluídos e ordena por data da sessão)
+    const sessionsSnap = await getDocs(query(collection(db, 'users', currentUid, 'sessions'), limit(FIRESTORE_SESSIONS_LIMIT)));
     const sessions: WorkoutSessionSummary[] = [];
     sessionsSnap.forEach((docItem) => {
-      sessions.push(docItem.data() as WorkoutSessionSummary);
+      const data = docItem.data() as WorkoutSessionSummary & { deleted?: boolean };
+      if (!data.deleted) {
+        sessions.push(data);
+      }
     });
+    sessions.sort((a, b) => (new Date(b.date).getTime() || 0) - (new Date(a.date).getTime() || 0));
 
-    // 4. Medidas
-    const measurementsSnap = await getDocs(collection(db, 'users', currentUid, 'measurements'));
+    // 4. Medidas (filtra tombstones excluídos e ordena por data da medição)
+    const measurementsSnap = await getDocs(query(collection(db, 'users', currentUid, 'measurements'), limit(FIRESTORE_MEASUREMENTS_LIMIT)));
     const measurements: BodyMeasurement[] = [];
     measurementsSnap.forEach((docItem) => {
-      measurements.push(docItem.data() as BodyMeasurement);
+      const data = normalizeRemoteMeasurement(docItem.data()) as BodyMeasurement & { deleted?: boolean };
+      if (!data.deleted) {
+        measurements.push(data);
+      }
     });
+    measurements.sort((a, b) => (new Date(b.date).getTime() || 0) - (new Date(a.date).getTime() || 0));
 
     return { profile, routines, sessions, measurements };
   } catch (err) {

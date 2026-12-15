@@ -172,5 +172,37 @@ describe('progressiveOverload', () => {
       expect(suggestion.suggestedWeight).toBe(80);
       expect(suggestion.reason).toContain('mesma carga antes de subir');
     });
+
+    it('parses hyphenated rep ranges (e.g. "8-10") accurately without treating floor as ceiling', () => {
+      const previousSession: WorkoutSessionSummary = {
+        id: 's-2',
+        splitName: 'Treino A',
+        date: '2026-03-01T10:00:00Z',
+        totalVolumeLoadKg: 3000,
+        totalSets: 2,
+        completedExercises: [
+          {
+            name: 'Supino no Smith',
+            muscleGroup: 'Peito',
+            muscleKey: 'chest',
+            sets: [
+              { weight: 80, reps: 8 },
+              { weight: 80, reps: 9 },
+            ],
+          },
+        ],
+      };
+
+      const suggestion = getOptimalProgressionSuggestion(
+        exercise,
+        '8-10',
+        {},
+        {},
+        [previousSession]
+      );
+
+      expect(suggestion.status).toBe('maintain');
+      expect(suggestion.suggestedWeight).toBe(80);
+    });
   });
 });

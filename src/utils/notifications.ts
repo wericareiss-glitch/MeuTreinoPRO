@@ -4,7 +4,8 @@
  */
 
 import { WorkoutSessionSummary } from '../types/workout';
-import { safeStorage } from './storage';
+import { safeStorage, getStartOfCurrentWeekMs } from './storage';
+import { soundManager } from './audio';
 
 export interface DailyReminderConfig {
   enabled: boolean;
@@ -56,11 +57,11 @@ export function getNotificationPermissionStatus(): NotificationPermission {
  * Dispara notificação local via Push (Service Worker registration.showNotification)
  * com fallback imediato para a API Notification nativa do navegador.
  */
-export function sendAppNotification(
+export async function sendAppNotification(
   title: string,
   body: string,
   tag: string = 'meutreino-workout-push'
-): boolean {
+): Promise<boolean> {
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return false;
   }
@@ -70,46 +71,28 @@ export function sendAppNotification(
   }
 
   try {
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      navigator.vibrate([200, 100, 200]);
-    }
+    soundManager.vibrate([200, 100, 200]);
 
     const iconUrl = '/pwa-192x192.png';
 
-    // Prioriza disparo via Service Worker Push Local quando ativo
+    // Prioriza disparo via Service Worker Push Local quando ativo e aguarda confirmação real
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker
-        .getRegistration()
-        .then((registration) => {
-          if (registration && typeof registration.showNotification === 'function') {
-            return registration.showNotification(title, {
-              body,
-              icon: iconUrl,
-              badge: iconUrl,
-              tag,
-              vibrate: [200, 100, 200],
-              data: { url: '/?action=start-workout' },
-            } as NotificationOptions);
-          } else {
-            new Notification(title, {
-              body,
-              icon: iconUrl,
-              badge: iconUrl,
-              tag,
-            });
-          }
-        })
-        .catch(() => {
-          try {
-            new Notification(title, {
-              body,
-              icon: iconUrl,
-              badge: iconUrl,
-              tag,
-            });
-          } catch {}
-        });
-      return true;
+      try {
+        const registration = await navigator.serviceWorker.getRegistration();
+        if (registration && typeof registration.showNotification === 'function') {
+          await registration.showNotification(title, {
+            body,
+            icon: iconUrl,
+            badge: iconUrl,
+            tag,
+            vibrate: [200, 100, 200],
+            data: { url: '/?action=start-workout' },
+          } as NotificationOptions);
+          return true;
+        }
+      } catch {
+        // Fallback para API Notification nativa abaixo
+      }
     }
 
     // Fallback direto para API Notification do navegador
@@ -125,8 +108,14 @@ export function sendAppNotification(
   }
 }
 
+export function isValidTimeString(timeStr: string): boolean {
+  if (!/^\d{2}:\d{2}$/.test(timeStr)) return false;
+  const [h, m] = timeStr.split(':').map((v) => parseInt(v, 10));
+  return !isNaN(h) && !isNaN(m) && h >= 0 && h <= 23 && m >= 0 && m <= 59;
+}
+
 /**
- * Normaliza a lista de horários definidos garantindo ordenação e formato HH:MM
+ * Normaliza a lista de horários definidos garantindo ordenação e formato HH:MM válido (00:00–23:59)
  */
 export function normalizeReminderTimes(config: DailyReminderConfig): string[] {
   const rawList =
@@ -140,7 +129,7 @@ export function normalizeReminderTimes(config: DailyReminderConfig): string[] {
     new Set(
       rawList
         .map((t) => (t || '').trim())
-        .filter((t) => /^\d{2}:\d{2}$/.test(t))
+        .filter((t) => isValidTimeString(t))
     )
   ).sort();
 
@@ -253,10 +242,10 @@ export function getNextScheduledReminderInfo(config: DailyReminderConfig): {
  * Verifica se no momento atual deve disparar o lembrete de treino agendado
  * Suporta múltiplos horários definidos pelo usuário no mesmo dia.
  */
-export function checkAndTriggerScheduledNotification(
+export async function checkAndTriggerScheduledNotification(
   userId: string,
   athleteName: string = 'Atleta'
-): boolean {
+): Promise<boolean> {
   if (!isNotificationSupported() || Notification.permission !== 'granted') {
     return false;
   }
@@ -288,7 +277,7 @@ export function checkAndTriggerScheduledNotification(
   let triggeredAny = false;
 
   for (const timeSlot of times) {
-    if (!timeSlot || !timeSlot.includes(':')) continue;
+    if (!timeSlot || !isValidTimeString(timeSlot)) continue;
 
     const slotKey = `${todayStr}@${timeSlot}`;
     if (notifiedSlots.includes(slotKey)) {
@@ -324,7 +313,7 @@ export function checkAndTriggerScheduledNotification(
           ? `${config.customTitle.trim()} • ${timeSlot}`
           : `Hora do treino ⚡ • ${timeSlot}`;
 
-      const success = sendAppNotification(
+      const success = await sendAppNotification(
         titleToSend,
         messageToSend,
         `meutreino-push-${slotKey}`
@@ -343,6 +332,75 @@ export function checkAndTriggerScheduledNotification(
   return triggeredAny;
 }
 
+export interface QuickReminderTarget {
+  targetAt: number;
+  title: string;
+  body: string;
+}
+
+function getQuickReminderKey(userId: string): string {
+  return `alex_quick_reminder_${userId}`;
+}
+
+export function getQuickReminderTarget(userId: string): QuickReminderTarget | null {
+  const raw = safeStorage.get<QuickReminderTarget | null>(getQuickReminderKey(userId), null);
+  if (!raw || typeof raw !== 'object' || typeof raw.targetAt !== 'number' || !Number.isFinite(raw.targetAt)) {
+    return null;
+  }
+  return raw;
+}
+
+export function setQuickReminderTarget(
+  userId: string,
+  targetAtMs: number,
+  title: string,
+  body: string
+): void {
+  const payload: QuickReminderTarget = { targetAt: targetAtMs, title, body };
+  safeStorage.set(getQuickReminderKey(userId), payload);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent('meutreino:quick-reminder-updated', { detail: { userId, target: payload } })
+    );
+  }
+}
+
+export function clearQuickReminderTarget(userId: string): void {
+  safeStorage.remove(getQuickReminderKey(userId));
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent('meutreino:quick-reminder-updated', { detail: { userId, target: null } })
+    );
+  }
+}
+
+export async function checkAndTriggerQuickReminder(userId: string): Promise<boolean> {
+  const target = getQuickReminderTarget(userId);
+  if (!target) return false;
+  if (Date.now() < target.targetAt) return false;
+
+  // Limpa imediatamente para evitar disparos duplicados entre abas/componentes
+  clearQuickReminderTarget(userId);
+
+  if (!isNotificationSupported() || Notification.permission !== 'granted') {
+    return false;
+  }
+
+  return sendAppNotification(target.title, target.body, 'meutreino-scheduled-timer');
+}
+
+/**
+ * Retorna o timestamp (ms) da segunda-feira 00:00:00 local da semana da data informada.
+ */
+function getCalendarWeekStartMs(date: Date): number {
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const day = start.getDay(); // 0 = Dom, 1 = Seg ...
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  start.setDate(start.getDate() + diffToMonday);
+  start.setHours(0, 0, 0, 0);
+  return start.getTime();
+}
+
 /**
  * Calcula o progresso do microciclo semanal e consistência do atleta.
  */
@@ -357,31 +415,53 @@ export function getWeeklyMicrocycleStatus(
   consecutiveWeeksStreak: number;
   statusMessage: string;
 } {
-  const now = new Date();
-  const oneWeekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+  const safeTarget = Math.max(1, targetFrequency);
+  const currentWeekStartMs = getStartOfCurrentWeekMs();
 
-  const thisWeekSessions = sessions.filter((s) => new Date(s.date) >= oneWeekAgo);
-  const completedThisWeek = thisWeekSessions.length;
-  const percentage = Math.min(100, Math.round((completedThisWeek / Math.max(1, targetFrequency)) * 100));
-
-  let statusMessage = '';
-  if (completedThisWeek >= targetFrequency) {
-    statusMessage = `🔥 Meta da semana batida (${completedThisWeek}/${targetFrequency} treinos)! Parabéns pela consistência.`;
-  } else {
-    const remaining = targetFrequency - completedThisWeek;
-    statusMessage = `Resta${remaining > 1 ? 'm' : ''} ${remaining} treino${remaining > 1 ? 's' : ''} para concluir a meta de ${targetFrequency}x nesta semana!`;
+  // Agrupa sessões por semana calendário (Segunda 00:00 local)
+  const sessionsPerWeek = new Map<number, number>();
+  for (const s of sessions) {
+    const d = new Date(s.date);
+    if (isNaN(d.getTime())) continue;
+    const weekMs = getCalendarWeekStartMs(d);
+    sessionsPerWeek.set(weekMs, (sessionsPerWeek.get(weekMs) || 0) + 1);
   }
 
-  let consecutiveWeeksStreak = completedThisWeek >= targetFrequency ? 1 : 0;
-  if (sessions.length >= targetFrequency * 2) {
-    consecutiveWeeksStreak = Math.min(12, Math.floor(sessions.length / targetFrequency));
+  const completedThisWeek = sessionsPerWeek.get(currentWeekStartMs) || 0;
+  const percentage = Math.min(100, Math.round((completedThisWeek / safeTarget) * 100));
+
+  let statusMessage = '';
+  if (completedThisWeek >= safeTarget) {
+    statusMessage = `🔥 Meta da semana batida (${completedThisWeek}/${safeTarget} treinos)! Parabéns pela consistência.`;
+  } else {
+    const remaining = safeTarget - completedThisWeek;
+    statusMessage = `Resta${remaining > 1 ? 'm' : ''} ${remaining} treino${remaining > 1 ? 's' : ''} para concluir a meta de ${safeTarget}x nesta semana!`;
+  }
+
+  // Conta semanas calendário consecutivas em que a meta semanal foi atingida
+  // Se a semana atual ainda está em andamento e não bateu a meta, verifica a sequência a partir da semana anterior
+  let consecutiveWeeksStreak = 0;
+  const cursorDate = new Date(currentWeekStartMs);
+  if (completedThisWeek < safeTarget) {
+    cursorDate.setDate(cursorDate.getDate() - 7);
+  }
+
+  while (consecutiveWeeksStreak < 104) {
+    const cursorWeekMs = getCalendarWeekStartMs(cursorDate);
+    const countInWeek = sessionsPerWeek.get(cursorWeekMs) || 0;
+    if (countInWeek >= safeTarget) {
+      consecutiveWeeksStreak += 1;
+      cursorDate.setDate(cursorDate.getDate() - 7);
+    } else {
+      break;
+    }
   }
 
   return {
     completedThisWeek,
-    targetFrequency,
+    targetFrequency: safeTarget,
     percentage,
-    isComplete: completedThisWeek >= targetFrequency ? 1 : 0,
+    isComplete: completedThisWeek >= safeTarget ? 1 : 0,
     consecutiveWeeksStreak,
     statusMessage,
   };
@@ -481,12 +561,34 @@ export function analyzeWorkoutHabits(sessions: WorkoutSessionSummary[]): HabitAn
 export function syncHabitsToServiceWorker(config: DailyReminderConfig): void {
   if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
     navigator.serviceWorker.ready
-      .then((reg) => {
+      .then(async (reg) => {
         if (reg.active) {
           reg.active.postMessage({
             type: 'SYNC_HABIT_SCHEDULE',
             payload: config,
           });
+        }
+
+        // Registra Periodic Background Sync quando o navegador suportar (Chrome/Edge PWA instalado)
+        const periodicSync = (reg as ServiceWorkerRegistration & {
+          periodicSync?: {
+            register: (tag: string, options?: { minInterval?: number }) => Promise<void>;
+            unregister: (tag: string) => Promise<void>;
+          };
+        }).periodicSync;
+
+        if (periodicSync) {
+          try {
+            if (config.enabled) {
+              await periodicSync.register('meutreino-habit-reminder', {
+                minInterval: 15 * 60 * 1000,
+              });
+            } else {
+              await periodicSync.unregister('meutreino-habit-reminder');
+            }
+          } catch {
+            // Navegador/SO pode restringir periodicSync sem permissão ou engajamento PWA
+          }
         }
       })
       .catch((err) => {

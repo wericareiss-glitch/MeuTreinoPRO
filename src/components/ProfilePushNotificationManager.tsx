@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   Bell,
   Clock,
@@ -27,12 +27,18 @@ import {
   isNotificationSupported,
   sendAppNotification,
   normalizeReminderTimes,
+  isValidTimeString,
   getNextScheduledReminderInfo,
   analyzeWorkoutHabits,
   syncHabitsToServiceWorker,
+  getQuickReminderTarget,
+  setQuickReminderTarget,
+  clearQuickReminderTarget,
+  checkAndTriggerQuickReminder,
 } from '../utils/notifications';
 import { WorkoutSessionSummary } from '../types/workout';
 import { Brain, Zap } from 'lucide-react';
+import { useI18n } from '../utils/i18n';
 
 interface ProfilePushNotificationManagerProps {
   userId: string;
@@ -63,6 +69,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
   userName,
   sessions,
 }) => {
+  const { t } = useI18n();
   const [config, setConfig] = useState<DailyReminderConfig>(() => getReminderConfig(userId));
   const [permStatus, setPermStatus] = useState<NotificationPermission>(() =>
     getNotificationPermissionStatus()
@@ -73,16 +80,45 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
     type: 'success' | 'warning' | 'error';
     text: string;
   } | null>(null);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Timer regressivo para lembrete rápido agendado (ex: testar agendamento em 10s, 1m, 5m)
-  const [quickTimerSecondsLeft, setQuickTimerSecondsLeft] = useState<number | null>(null);
+  // Timer regressivo persistido (sobrevive a troca de aba / desmontagem do componente)
+  const [quickTimerSecondsLeft, setQuickTimerSecondsLeft] = useState<number | null>(() => {
+    const existing = getQuickReminderTarget(userId);
+    if (!existing) return null;
+    return Math.max(0, Math.ceil((existing.targetAt - Date.now()) / 1000));
+  });
 
   const supported = isNotificationSupported();
+
+  const showFeedback = useCallback((type: 'success' | 'warning' | 'error', text: string) => {
+    setFeedbackBanner({ type, text });
+    if (feedbackTimerRef.current) {
+      clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = setTimeout(() => {
+      setFeedbackBanner((curr) => (curr?.text === text ? null : curr));
+      feedbackTimerRef.current = null;
+    }, 4000);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current) {
+        clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, []);
 
   // Sincroniza quando o usuário muda ou quando outro componente atualiza a agenda
   useEffect(() => {
     setConfig(getReminderConfig(userId));
     setPermStatus(getNotificationPermissionStatus());
+
+    const existingTarget = getQuickReminderTarget(userId);
+    setQuickTimerSecondsLeft(
+      existingTarget ? Math.max(0, Math.ceil((existingTarget.targetAt - Date.now()) / 1000)) : null
+    );
 
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
       navigator.serviceWorker
@@ -98,43 +134,61 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
       }
     };
 
+    const handleQuickSync = (e: Event) => {
+      const customEvent = e as CustomEvent<{ userId: string; target: { targetAt: number } | null }>;
+      if (customEvent.detail && customEvent.detail.userId === userId) {
+        const tgt = customEvent.detail.target;
+        setQuickTimerSecondsLeft(
+          tgt ? Math.max(0, Math.ceil((tgt.targetAt - Date.now()) / 1000)) : null
+        );
+      }
+    };
+
     window.addEventListener('meutreino:reminder-updated', handleSync);
-    return () => window.removeEventListener('meutreino:reminder-updated', handleSync);
+    window.addEventListener('meutreino:quick-reminder-updated', handleQuickSync);
+    return () => {
+      window.removeEventListener('meutreino:reminder-updated', handleSync);
+      window.removeEventListener('meutreino:quick-reminder-updated', handleQuickSync);
+    };
   }, [userId]);
 
-  // Contagem regressiva do lembrete rápido programado
+  // Contagem regressiva baseada em relógio real (wall-clock) para o lembrete rápido persistido
   useEffect(() => {
     if (quickTimerSecondsLeft === null) return;
 
-    if (quickTimerSecondsLeft <= 0) {
-      setQuickTimerSecondsLeft(null);
-      const title =
-        config.customTitle && config.customTitle.trim()
-          ? config.customTitle.trim()
-          : 'Hora do treino ⚡';
-      const body =
-        config.customMessage && config.customMessage.trim()
-          ? config.customMessage.trim()
-          : `Hora do treino, ${userName}! Lembrete agendado disparado com sucesso 💪`;
+    const tick = async () => {
+      const target = getQuickReminderTarget(userId);
+      if (!target) {
+        setQuickTimerSecondsLeft(null);
+        return;
+      }
+      const remaining = Math.max(0, Math.ceil((target.targetAt - Date.now()) / 1000));
+      if (remaining <= 0) {
+        setQuickTimerSecondsLeft(null);
+        const ok = await checkAndTriggerQuickReminder(userId);
+        if (ok) {
+          showFeedback('success', `Notificação "${target.title}" disparada no horário agendado!`);
+        }
+      } else {
+        setQuickTimerSecondsLeft(remaining);
+      }
+    };
 
-      sendAppNotification(title, body, 'meutreino-scheduled-timer');
-      showFeedback('success', `Notificação "${title}" disparada no horário agendado!`);
-      return;
-    }
-
-    const timer = setTimeout(() => {
-      setQuickTimerSecondsLeft((prev) => (prev !== null ? prev - 1 : null));
+    const interval = window.setInterval(() => {
+      tick().catch(() => {});
     }, 1000);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        tick().catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
 
-    return () => clearTimeout(timer);
-  }, [quickTimerSecondsLeft, config.customTitle, config.customMessage, userName]);
-
-  const showFeedback = (type: 'success' | 'warning' | 'error', text: string) => {
-    setFeedbackBanner({ type, text });
-    setTimeout(() => {
-      setFeedbackBanner((curr) => (curr?.text === text ? null : curr));
-    }, 4000);
-  };
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [quickTimerSecondsLeft !== null, userId, showFeedback]);
 
   const configuredTimes = useMemo(() => normalizeReminderTimes(config), [config]);
   const nextReminderInfo = useMemo(() => getNextScheduledReminderInfo(config), [config]);
@@ -182,7 +236,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
         'success',
         'Lembretes ativados com sucesso! Você já pode agendar seus alertas de treino.'
       );
-      sendAppNotification(
+      await sendAppNotification(
         'Lembretes Ativados ⚡',
         `Perfeito, ${userName}! Os avisos de treino do MeuTreino Pro estão prontos.`
       );
@@ -232,7 +286,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
 
   const handleAddTime = (timeVal?: string) => {
     const target = (timeVal || newTimeInput || '18:00').trim();
-    if (!/^\d{2}:\d{2}$/.test(target)) return;
+    if (!isValidTimeString(target)) return;
     const nextTimes = Array.from(new Set([...configuredTimes, target])).sort();
     updateAndSave({
       ...config,
@@ -243,7 +297,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
   };
 
   const handleUpdateTimeAt = (idx: number, newVal: string) => {
-    if (!newVal) return;
+    if (!newVal || !isValidTimeString(newVal)) return;
     const copy = [...configuredTimes];
     copy[idx] = newVal;
     const nextTimes = Array.from(new Set(copy)).sort();
@@ -297,7 +351,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
         ? config.customMessage.trim()
         : `Hora do treino, ${userName}! Seus lembretes estão funcionando perfeitamente 💪`;
 
-    const ok = sendAppNotification(title, body, 'meutreino-profile-test');
+    const ok = await sendAppNotification(title, body, 'meutreino-profile-test');
     if (ok) {
       showFeedback('success', `Alerta de teste "${title}" enviado para o seu aparelho!`);
     } else {
@@ -317,10 +371,19 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
         return;
       }
     }
+    const title =
+      config.customTitle && config.customTitle.trim()
+        ? config.customTitle.trim()
+        : 'Hora do treino ⚡';
+    const body =
+      config.customMessage && config.customMessage.trim()
+        ? config.customMessage.trim()
+        : `Hora do treino, ${userName}! Lembrete agendado disparado com sucesso 💪`;
+    setQuickReminderTarget(userId, Date.now() + seconds * 1000, title, body);
     setQuickTimerSecondsLeft(seconds);
     showFeedback(
       'success',
-      `Lembrete "${config.customTitle || 'Hora do treino'}" agendado para disparar em ${label}!`
+      `Lembrete "${title}" agendado para disparar em ${label}!`
     );
   };
 
@@ -335,14 +398,14 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-base sm:text-lg font-extrabold text-white">
-                Lembretes & Alertas de Treino
+                {t.notifications.title}
               </h2>
               <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                Avisos no Aparelho
+                {config.enabled ? t.notifications.enabledBadge : 'Push'}
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-0.5">
-              Escolha os dias e horários para receber lembretes personalizados no seu celular ou computador (ex: &ldquo;Hora do treino&rdquo;).
+              {t.notifications.subtitle}
             </p>
           </div>
         </div>
@@ -357,7 +420,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
           }`}
         >
           <Bell className="w-4 h-4" />
-          <span>{config.enabled ? 'Lembretes Ativos' : 'Ativar Lembretes'}</span>
+          <span>{config.enabled ? t.notifications.enabledBadge : t.notifications.enableBtn}</span>
         </button>
       </div>
 
@@ -434,8 +497,8 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
             </span>
             <span className="text-[11px] text-slate-400 block mt-0.5">
               {swReady
-                ? 'Com vibração e atalho rápido para abrir seu treino ao tocar.'
-                : 'Avisos diretos na tela do seu celular ou computador.'}
+                ? 'Dispara automaticamente com o app aberto e via sincronização em segundo plano nos navegadores compatíveis.'
+                : 'Avisos diretos na tela enquanto o navegador estiver aberto.'}
             </span>
           </div>
         </div>
@@ -600,7 +663,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
         <div className="bg-[#0a101d] p-4 rounded-2xl border border-slate-800 space-y-3">
           <label className="text-xs font-bold text-white flex items-center gap-1.5">
             <Clock className="w-4 h-4 text-emerald-400" />
-            <span>Horários Programados ({configuredTimes.length})</span>
+            <span>{t.notifications.timeLabel} ({configuredTimes.length})</span>
           </label>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -672,54 +735,47 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
         <div className="bg-[#0a101d] p-4 rounded-2xl border border-slate-800 space-y-4 flex flex-col justify-between">
           <div>
             <label className="text-xs font-bold text-white block mb-2">
-              Dias da Semana Ativos
+              {t.notifications.daysLabel}
             </label>
             <div className="grid grid-cols-7 gap-1.5">
-              {[
-                { day: 0, label: 'D', full: 'Domingo' },
-                { day: 1, label: 'S', full: 'Segunda' },
-                { day: 2, label: 'T', full: 'Terça' },
-                { day: 3, label: 'Q', full: 'Quarta' },
-                { day: 4, label: 'Q', full: 'Quinta' },
-                { day: 5, label: 'S', full: 'Sexta' },
-                { day: 6, label: 'S', full: 'Sábado' },
-              ].map((item) => {
-                const isDayActive = config.days.includes(item.day);
+              {[0, 1, 2, 3, 4, 5, 6].map((day) => {
+                const shortLabel = t.notifications.weekdaysShort[day] || ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'][day];
+                const isDayActive = config.days.includes(day);
                 return (
                   <button
-                    key={item.day}
+                    key={day}
                     type="button"
-                    onClick={() => handleToggleDay(item.day)}
+                    onClick={() => handleToggleDay(day)}
                     className={`h-9 rounded-xl font-bold text-xs transition-all cursor-pointer flex items-center justify-center ${
                       isDayActive
                         ? 'bg-emerald-500 text-slate-950 font-black shadow-md'
                         : 'bg-[#0f172a] text-slate-500 border border-slate-800 hover:text-slate-300'
                     }`}
-                    title={item.full}
+                    title={shortLabel}
                   >
-                    {item.label}
+                    {shortLabel.slice(0, 1).toUpperCase()}
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* Agendador Rápido por Contagem Regressiva (ex: lembrar em 10s, 1 min, 5 min, 15 min) */}
+          {/* Agendador Rápido por Contagem Regressiva (ex: lembrar em 5s, 1 min, 5 min, 15 min) */}
           <div className="pt-3 border-t border-slate-800/80">
             <div className="flex items-center justify-between mb-1.5">
               <span className="text-[11px] font-bold text-sky-400 flex items-center gap-1">
                 <Timer className="w-3.5 h-3.5" />
-                <span>Agendar Lembrete Rápido (Timer):</span>
+                <span>Timer:</span>
               </span>
               {quickTimerSecondsLeft !== null && (
                 <span className="text-[11px] font-mono font-bold text-amber-400 animate-pulse">
-                  Disparando em {quickTimerSecondsLeft}s...
+                  {quickTimerSecondsLeft}s...
                 </span>
               )}
             </div>
             <div className="flex items-center gap-1.5 flex-wrap">
               {[
-                { sec: 5, label: '5 seg (Teste)' },
+                { sec: 5, label: '5s' },
                 { sec: 60, label: '1 min' },
                 { sec: 300, label: '5 min' },
                 { sec: 900, label: '15 min' },
@@ -730,16 +786,19 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
                   onClick={() => handleScheduleQuickCountdown(item.sec, item.label)}
                   className="px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold bg-[#0f172a] hover:bg-slate-800 text-sky-300 border border-sky-500/30 cursor-pointer transition-all active:scale-95"
                 >
-                  Daqui a {item.label}
+                  +{item.label}
                 </button>
               ))}
               {quickTimerSecondsLeft !== null && (
                 <button
                   type="button"
-                  onClick={() => setQuickTimerSecondsLeft(null)}
+                  onClick={() => {
+                    clearQuickReminderTarget(userId);
+                    setQuickTimerSecondsLeft(null);
+                  }}
                   className="px-2 py-1 rounded-lg text-[10px] font-bold text-rose-400 hover:underline cursor-pointer"
                 >
-                  Cancelar
+                  {t.common.cancel}
                 </button>
               )}
             </div>
@@ -791,7 +850,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
             className="px-4 py-2.5 rounded-xl text-xs font-black bg-gradient-to-r from-amber-500 to-amber-400 hover:from-amber-400 hover:to-amber-300 text-slate-950 flex items-center gap-2 shadow-lg shadow-amber-500/20 cursor-pointer active:scale-95 transition-all"
           >
             <Send className="w-3.5 h-3.5" />
-            <span>Testar Notificação Push Agora</span>
+            <span>{t.notifications.testNotificationBtn}</span>
           </button>
         </div>
       </div>

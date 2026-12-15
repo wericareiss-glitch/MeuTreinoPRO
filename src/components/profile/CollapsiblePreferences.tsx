@@ -24,6 +24,7 @@ import { useI18n, LanguagePreference } from '../../utils/i18n';
 export interface CollapsiblePreferencesProps {
   user: UserProfile;
   sessions: WorkoutSessionSummary[];
+  onLockAppNow?: () => void;
 }
 
 type PrefSection = 'language' | 'theme' | 'biometric' | 'cloud' | 'notifications';
@@ -31,6 +32,7 @@ type PrefSection = 'language' | 'theme' | 'biometric' | 'cloud' | 'notifications
 export const CollapsiblePreferences: React.FC<CollapsiblePreferencesProps> = ({
   user,
   sessions,
+  onLockAppNow,
 }) => {
   const { t, language, languagePreference, setLanguagePreference } = useI18n();
   const [openPref, setOpenPref] = useState<PrefSection | null>(null);
@@ -183,7 +185,7 @@ export const CollapsiblePreferences: React.FC<CollapsiblePreferencesProps> = ({
         {openPref === 'biometric' && (
           <div className="p-3.5 pt-0 border-t border-slate-800 animate-fadeIn">
             <div className="pt-3">
-              <BiometricSettingsCard user={user} variant="full" />
+              <BiometricSettingsCard user={user} variant="full" onLockAppNow={onLockAppNow} />
             </div>
           </div>
         )}

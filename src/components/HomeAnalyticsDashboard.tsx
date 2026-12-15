@@ -62,23 +62,30 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
   onGoToWorkout,
   onOpenAnalyticsModal,
 }) => {
-  const { t, dateLocale } = useI18n();
+  const { t, language, dateLocale } = useI18n();
   const { isLight } = useTheme();
-  // Lista de todos os exercícios registrados em sessões concluídas
+  // Lista de todos os exercícios registrados em sessões concluídas (normalizados sem duplicatas por caixa)
   const loggedExercises = useMemo(() => {
-    const map = new Map<string, { count: number; lastDate: string }>();
+    const map = new Map<string, { displayName: string; count: number; lastDate: string }>();
     sessions.forEach((s) => {
-      s.completedExercises.forEach((ex) => {
-        if (ex.name && ex.sets.length > 0) {
-          const prev = map.get(ex.name) || { count: 0, lastDate: s.date };
-          map.set(ex.name, { count: prev.count + 1, lastDate: s.date });
+      (s.completedExercises || []).forEach((ex) => {
+        const cleanName = ex.name?.trim();
+        if (cleanName && Array.isArray(ex.sets) && ex.sets.length > 0) {
+          const normKey = cleanName.toLowerCase();
+          const prev = map.get(normKey);
+          if (prev) {
+            prev.count += 1;
+            prev.lastDate = s.date;
+          } else {
+            map.set(normKey, { displayName: cleanName, count: 1, lastDate: s.date });
+          }
         }
       });
     });
 
-    return Array.from(map.entries())
-      .sort((a, b) => b[1].count - a[1].count)
-      .map(([name]) => name);
+    return Array.from(map.values())
+      .sort((a, b) => b.count - a.count)
+      .map((entry) => entry.displayName);
   }, [sessions]);
 
   // Se o usuário não tiver treinos, podemos oferecer dados de exemplo para demonstração interativa
@@ -88,6 +95,13 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
   const [selectedExercise, setSelectedExercise] = useState<string>(() => {
     return loggedExercises[0] || 'Supino Reto com Barra';
   });
+
+  // Sai automaticamente do Modo Demonstração assim que existirem dados reais
+  React.useEffect(() => {
+    if (loggedExercises.length > 0 && showDemoData) {
+      setShowDemoData(false);
+    }
+  }, [loggedExercises.length, showDemoData]);
 
   // Atualiza exercício selecionado se a lista mudar e o atual não existir
   React.useEffect(() => {
@@ -119,8 +133,11 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
 
   // 1. Processamento dos dados de Progressão de Carga e 1RM
   const progressionData: ProgressionPoint[] = useMemo(() => {
-    if (showDemoData || loggedExercises.length === 0) {
+    if (showDemoData) {
       return demoProgressionData;
+    }
+    if (loggedExercises.length === 0) {
+      return [];
     }
 
     const points: ProgressionPoint[] = [];
@@ -130,31 +147,35 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
       (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
     );
 
+    const targetNorm = selectedExercise.trim().toLowerCase();
+
     sortedSessions.forEach((sess) => {
-      const match = sess.completedExercises.find(
-        (ex) => ex.name.toLowerCase() === selectedExercise.toLowerCase()
+      const matches = (sess.completedExercises || []).filter(
+        (ex) => (ex.name || '').trim().toLowerCase() === targetNorm && Array.isArray(ex.sets) && ex.sets.length > 0
       );
 
-      if (match && match.sets.length > 0) {
+      if (matches.length > 0) {
         let maxWeight = 0;
         let max1RM = 0;
         let volume = 0;
         let bestReps = 0;
 
-        match.sets.forEach((set) => {
-          const w = set.weight || 0;
-          const r = set.reps || 0;
-          volume += w * r;
+        matches.forEach((match) => {
+          match.sets.forEach((set) => {
+            const w = set.weight || 0;
+            const r = set.reps || 0;
+            volume += w * r;
 
-          if (w > maxWeight) {
-            maxWeight = w;
-            bestReps = r;
-          }
+            if (w > maxWeight || (w === maxWeight && r > bestReps)) {
+              maxWeight = w;
+              bestReps = r;
+            }
 
-          const calc1RM = calculate1RM(w.toString(), r.toString());
-          if (calc1RM && calc1RM > max1RM) {
-            max1RM = calc1RM;
-          }
+            const calc1RM = calculate1RM(w.toString(), r.toString());
+            if (calc1RM && calc1RM > max1RM) {
+              max1RM = calc1RM;
+            }
+          });
         });
 
         const d = new Date(sess.date);
@@ -178,28 +199,36 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
 
   // 2. Processamento do Volume Total Mensal (Agrupado por Ano/Mês)
   const monthlyData = useMemo(() => {
-    if (showDemoData || loggedExercises.length === 0) {
+    if (showDemoData) {
       return demoMonthlyData;
+    }
+    if (loggedExercises.length === 0) {
+      return [];
     }
 
     const monthMap = new Map<string, { label: string; volume: number; sets: number; sessionsCount: number; timestamp: number }>();
+
+    const targetNorm = selectedExercise.trim().toLowerCase();
 
     sessions.forEach((sess) => {
       const d = new Date(sess.date);
       const key = `${d.getFullYear()}-${(d.getMonth() + 1).toString().padStart(2, '0')}`;
       const label = d.toLocaleDateString(dateLocale, { month: 'short', year: '2-digit' });
 
-      // Busca volume deste exercício na sessão (ou volume total se o exercício estiver presente)
-      const match = sess.completedExercises.find(
-        (ex) => ex.name.toLowerCase() === selectedExercise.toLowerCase()
+      // Agrega todas as ocorrências do exercício na sessão
+      const matches = (sess.completedExercises || []).filter(
+        (ex) => (ex.name || '').trim().toLowerCase() === targetNorm && Array.isArray(ex.sets) && ex.sets.length > 0
       );
 
-      if (match && match.sets.length > 0) {
+      if (matches.length > 0) {
         let exVolume = 0;
-        let exSets = match.sets.length;
+        let exSets = 0;
 
-        match.sets.forEach((set) => {
-          exVolume += (set.weight || 0) * (set.reps || 0);
+        matches.forEach((match) => {
+          exSets += match.sets.length;
+          match.sets.forEach((set) => {
+            exVolume += (set.weight || 0) * (set.reps || 0);
+          });
         });
 
         const current = monthMap.get(key) || {
@@ -229,6 +258,20 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
 
   // 3. Algoritmo de Identificação de Estagnações & Métricas de Performance
   const diagnosis = useMemo(() => {
+    if (progressionData.length === 0) {
+      return {
+        status: 'baseline' as const,
+        badgeTitle: 'Aguardando Primeiro Treino',
+        message: 'Conclua seu primeiro treino para desbloquear recordes pessoais, 1RM estimado e diagnóstico automático de sobrecarga.',
+        color: 'sky',
+        prWeight: 0,
+        pr1RM: 0,
+        totalVolume: 0,
+        growthPercent: 0,
+        isPlateau: false,
+      };
+    }
+
     if (progressionData.length < 2) {
       return {
         status: 'baseline' as const,
@@ -253,15 +296,20 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
       ? Math.round(((last.maxWeight - first.maxWeight) / first.maxWeight) * 100)
       : 0;
 
-    // Detecção de Estagnação: verifica as últimas 3 sessões
+    // Detecção de Estagnação (Bug #28): ignora exercícios peso-corporal (0kg) e verifica se houve ganho em carga, 1RM ou repetições
     const recent = progressionData.slice(-3);
-    const isPlateau = recent.length >= 3 && recent.every((p) => p.maxWeight === recent[0].maxWeight);
+    const isPlateau =
+      recent.length >= 3 &&
+      last.maxWeight > 0 &&
+      recent.every((p) => p.maxWeight === recent[0].maxWeight) &&
+      recent[2].max1RM <= recent[0].max1RM &&
+      recent[2].reps <= recent[0].reps;
 
     if (isPlateau) {
       return {
         status: 'plateau' as const,
         badgeTitle: '⚠️ Estagnação de Força Detectada',
-        message: `Carga travada em ${last.maxWeight}kg nas últimas ${recent.length} sessões. Intervenção sugerida: Realize um microciclo de deload (-10% a -15% volume), alterne para uma faixa de repetições mais baixa (ex: 5-6 reps para recrutamento motor) ou varie o ângulo de pegada.`,
+        message: `Carga travada em ${last.maxWeight}kg nas últimas ${recent.length} sessões sem aumento de repetições. Intervenção sugerida: realize um microciclo de deload (-10% a -15% volume), alterne para uma faixa de repetições mais baixa ou varie o ângulo de pegada.`,
         color: 'amber',
         prWeight,
         pr1RM,
@@ -271,11 +319,12 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
       };
     }
 
-    if (last.maxWeight > first.maxWeight) {
+    const weightGain = Math.round((last.maxWeight - first.maxWeight) * 10) / 10;
+    if (weightGain > 0) {
       return {
         status: 'progressing' as const,
         badgeTitle: '🚀 Sobrecarga Progressiva Ativa',
-        message: `Evolução sólida de +${last.maxWeight - first.maxWeight}kg (+${growthPercent}%) desde o início. O estímulo adaptativo está ocorrendo conforme o planejado. Continue incrementando 2.5% a 5% ao atingir o teto de repetições.`,
+        message: `Evolução sólida de +${weightGain}kg (+${growthPercent}%) desde o início. O estímulo adaptativo está ocorrendo conforme o planejado. Continue incrementando 2.5% a 5% ao atingir o teto de repetições.`,
         color: 'emerald',
         prWeight,
         pr1RM,
@@ -332,7 +381,17 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
                   : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
               }`}
             >
-              {showDemoData ? 'Modo Demonstração (Ativo)' : 'Ver Dados Exemplo'}
+              {showDemoData
+                ? language === 'en'
+                  ? 'Demo Mode (Active)'
+                  : language === 'es'
+                  ? 'Modo Demo (Activo)'
+                  : 'Modo Demonstração (Ativo)'
+                : language === 'en'
+                ? 'View Sample Data'
+                : language === 'es'
+                ? 'Ver Datos de Ejemplo'
+                : 'Ver Dados Exemplo'}
             </button>
           )}
 
@@ -341,10 +400,16 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
               type="button"
               onClick={() => onOpenAnalyticsModal(selectedExercise)}
               className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#142036] hover:bg-[#1a2d4f] text-sky-300 border border-sky-500/30 flex items-center gap-1.5 transition-colors cursor-pointer"
-              title="Abrir em tela cheia com histórico completo"
+              title={t.modals.exerciseAnalyticsTitle}
             >
               <ArrowUpRight className="w-3.5 h-3.5" />
-              <span>Modal Detalhado</span>
+              <span>
+                {language === 'en'
+                  ? 'Detailed Modal'
+                  : language === 'es'
+                  ? 'Vista Detallada'
+                  : 'Modal Detalhado'}
+              </span>
             </button>
           )}
         </div>
@@ -392,10 +457,14 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
             }`}
           >
             <TrendingUp className="w-3.5 h-3.5" />
-            <span>Cargas & 1RM</span>
+            <span>
+              {language === 'en'
+                ? 'Loads & 1RM'
+                : language === 'es'
+                ? 'Cargas y 1RM'
+                : 'Cargas & 1RM'}
+            </span>
           </button>
-
-
 
           <button
             type="button"
@@ -407,7 +476,13 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
             }`}
           >
             <BarChart3 className="w-3.5 h-3.5" />
-            <span>Volume Mensal (kg)</span>
+            <span>
+              {language === 'en'
+                ? 'Monthly Volume (kg)'
+                : language === 'es'
+                ? 'Volumen Mensual (kg)'
+                : 'Volume Mensal (kg)'}
+            </span>
           </button>
         </div>
       </div>
@@ -416,7 +491,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <div className="bg-[#090f1d] p-3.5 rounded-2xl border border-slate-800 shadow-sm">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-            Recorde Pessoal (PR)
+            {t.modals.exerciseAnalyticsPR}
           </span>
           <div className="flex items-baseline gap-1.5">
             <span className="text-xl sm:text-2xl font-black font-mono text-emerald-400">
@@ -425,13 +500,13 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
             <span className="text-xs text-slate-400 font-mono">kg</span>
           </div>
           <span className="text-[10px] text-slate-500 block mt-0.5">
-            Carga máxima levantada
+            {t.analytics.maxLoadLabel}
           </span>
         </div>
 
         <div className="bg-[#090f1d] p-3.5 rounded-2xl border border-slate-800 shadow-sm">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-            1RM Máximo Estimado
+            {t.modals.exerciseAnalyticsEst1RM}
           </span>
           <div className="flex items-baseline gap-1.5">
             <span className="text-xl sm:text-2xl font-black font-mono text-sky-400">
@@ -440,13 +515,13 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
             <span className="text-xs text-slate-400 font-mono">kg</span>
           </div>
           <span className="text-[10px] text-slate-500 block mt-0.5">
-            Força máxima teórica (1 rep)
+            1RM (1 rep)
           </span>
         </div>
 
         <div className="bg-[#090f1d] p-3.5 rounded-2xl border border-slate-800 shadow-sm">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-            Volume Total Acumulado
+            {t.modals.exerciseAnalyticsTotalVol}
           </span>
           <div className="flex items-baseline gap-1.5">
             <span className="text-xl sm:text-2xl font-black font-mono text-teal-300">
@@ -455,13 +530,17 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
             <span className="text-xs text-slate-400 font-mono">kg</span>
           </div>
           <span className="text-[10px] text-slate-500 block mt-0.5">
-            Séries × Reps × Cargas
+            {t.analytics.setsSeriesLabel} × {t.colReps} × kg
           </span>
         </div>
 
         <div className="bg-[#090f1d] p-3.5 rounded-2xl border border-slate-800 shadow-sm">
           <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-            Evolução de Carga
+            {language === 'en'
+              ? 'Load Progression'
+              : language === 'es'
+              ? 'Evolución de Carga'
+              : 'Evolução de Carga'}
           </span>
           <div className="flex items-baseline gap-1.5">
             <span className={`text-xl sm:text-2xl font-black font-mono ${
@@ -471,7 +550,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
             </span>
           </div>
           <span className="text-[10px] text-slate-500 block mt-0.5">
-            {progressionData.length} sessões registradas
+            {progressionData.length} {t.analytics.sessionsSeriesLabel.toLowerCase()}
           </span>
         </div>
       </div>

@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Flame, ShieldAlert, Zap } from 'lucide-react';
 
 interface WarmupModalProps {
@@ -19,15 +19,25 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
   exerciseName,
   initialWeight,
 }) => {
-  const [targetWeight, setTargetWeight] = useState(
-    parseFloat(initialWeight) > 0 ? parseFloat(initialWeight) : 60
-  );
+  const [targetWeightInput, setTargetWeightInput] = useState<string>(() => {
+    const parsed = parseFloat(initialWeight);
+    return Number.isFinite(parsed) && parsed > 0 ? String(parsed) : '60';
+  });
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const parsed = parseFloat(initialWeight);
+    setTargetWeightInput(Number.isFinite(parsed) && parsed > 0 ? String(parsed) : '60');
+  }, [isOpen, initialWeight]);
 
   if (!isOpen) return null;
 
-  const w1 = Math.round(targetWeight * 0.5);
-  const w2 = Math.round(targetWeight * 0.7);
-  const w3 = Math.round(targetWeight * 0.85);
+  const parsedTarget = parseFloat(targetWeightInput);
+  const safeTargetWeight = Number.isFinite(parsedTarget) ? Math.max(0, parsedTarget) : 0;
+
+  const w1 = Math.round(safeTargetWeight * 0.5);
+  const w2 = Math.round(safeTargetWeight * 0.7);
+  const w3 = Math.round(safeTargetWeight * 0.85);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
@@ -69,9 +79,28 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
           <div className="flex items-center gap-1.5 shrink-0">
             <input
               type="number"
+              min="0"
+              max="1000"
               step="2.5"
-              value={targetWeight}
-              onChange={(e) => setTargetWeight(parseFloat(e.target.value) || 0)}
+              value={targetWeightInput}
+              onChange={(e) => {
+                const raw = e.target.value;
+                if (raw === '') {
+                  setTargetWeightInput('');
+                  return;
+                }
+                const parsed = parseFloat(raw);
+                if (Number.isFinite(parsed) && parsed < 0) {
+                  setTargetWeightInput('0');
+                  return;
+                }
+                setTargetWeightInput(raw);
+              }}
+              onBlur={() => {
+                const parsed = parseFloat(targetWeightInput);
+                const clamped = Number.isFinite(parsed) ? Math.max(0, Math.min(1000, parsed)) : 0;
+                setTargetWeightInput(String(clamped));
+              }}
               className="w-20 bg-[#131d31] border border-slate-700 rounded-xl px-2.5 py-1.5 text-center font-mono font-bold text-white text-base focus:outline-none focus:border-amber-400"
             />
             <span className="text-xs font-bold text-slate-400 font-mono">kg</span>

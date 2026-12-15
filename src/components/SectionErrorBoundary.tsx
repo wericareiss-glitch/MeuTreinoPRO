@@ -73,9 +73,16 @@ export class SectionErrorBoundary extends Component<Props, State> {
         caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))).catch(() => {});
       }
       const reloadKey = 'meutreino_section_reload';
-      const last = Number(sessionStorage.getItem(reloadKey) || '0');
+      let last = 0;
+      try {
+        last = Number(sessionStorage.getItem(reloadKey) || '0');
+      } catch {
+        last = 0;
+      }
       if (Date.now() - last > 3000) {
-        sessionStorage.setItem(reloadKey, String(Date.now()));
+        try {
+          sessionStorage.setItem(reloadKey, String(Date.now()));
+        } catch {}
         window.location.reload();
       }
     }

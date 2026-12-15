@@ -7,7 +7,7 @@ import './index.css';
 
 // Registra Service Worker (/sw.js) com escopo raiz para suporte PWA offline nativo e instalação WebAPK no Android
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  window.addEventListener('load', () => {
+  const initServiceWorker = () => {
     const isDevHost =
       window.location.hostname === 'localhost' ||
       window.location.hostname === '127.0.0.1' ||
@@ -29,7 +29,7 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
         .keys()
         .then((names) => {
           names.forEach((name) => {
-            if (!name.includes('meutreino-sw-v6.0')) {
+            if (!name.includes('meutreino-sw-v6.1')) {
               caches.delete(name);
             }
           });
@@ -37,7 +37,7 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
         .catch(() => {});
     }
 
-    navigator.serviceWorker
+    const regPromise = navigator.serviceWorker
       .register('/sw.js', { scope: '/' })
       .then((registration) => {
         registration.update().catch(() => {});
@@ -55,11 +55,19 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
             }
           });
         });
+
+        return registration;
       })
-      .catch(() => {
-        // Ignora falhas silenciosamente em ambiente restrito
-      });
-  });
+      .catch(() => null);
+
+    (window as Window & { __meutreinoSwRegPromise?: Promise<ServiceWorkerRegistration | null> }).__meutreinoSwRegPromise = regPromise;
+  };
+
+  if (document.readyState === 'complete') {
+    initServiceWorker();
+  } else {
+    window.addEventListener('load', initServiceWorker, { once: true });
+  }
 }
 
 interface ErrorBoundaryProps {
@@ -91,9 +99,16 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
         msg.includes('Failed to fetch dynamically imported module'))
     ) {
       const reloadKey = 'meutreino_vite_chunk_reload';
-      const lastReload = Number(sessionStorage.getItem(reloadKey) || '0');
+      let lastReload = 0;
+      try {
+        lastReload = Number(sessionStorage.getItem(reloadKey) || '0');
+      } catch {
+        lastReload = 0;
+      }
       if (Date.now() - lastReload > 10000) {
-        sessionStorage.setItem(reloadKey, String(Date.now()));
+        try {
+          sessionStorage.setItem(reloadKey, String(Date.now()));
+        } catch {}
         if (typeof window.caches !== 'undefined') {
           window.caches
             .keys()

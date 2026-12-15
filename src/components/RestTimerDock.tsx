@@ -22,10 +22,12 @@ import {
 import { soundManager } from '../utils/audio';
 import { wakeLockManager } from '../utils/wakeLock';
 import { sendAppNotification, requestNotificationPermission } from '../utils/notifications';
+import { useI18n } from '../utils/i18n';
 
 interface RestTimerDockProps {
   initialSeconds: number;
   triggerKey: number; // Incrementing counter to reset & restart timer
+  resetKey?: number; // Incrementing counter to stop and hide timer (e.g. session end / logout)
   isMuted: boolean;
   onToggleMute: () => void;
   activeExerciseName?: string;
@@ -35,11 +37,13 @@ interface RestTimerDockProps {
 export const RestTimerDock: React.FC<RestTimerDockProps> = ({
   initialSeconds,
   triggerKey,
+  resetKey = 0,
   isMuted,
   onToggleMute,
   activeExerciseName,
   hasBottomNav = false,
 }) => {
+  const { t, language } = useI18n();
   const [timeLeft, setTimeLeft] = useState(initialSeconds);
   const [totalTime, setTotalTime] = useState(initialSeconds);
   const [isRunning, setIsRunning] = useState(false);
@@ -47,10 +51,29 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
   const [isPip, setIsPip] = useState(true); // Modo discreto padrão (Mini pill flutuante)
   const [hasStartedEver, setHasStartedEver] = useState(false);
 
+  const restLabel = language === 'en' ? 'Rest' : 'Descanso';
+  const resetLabel = language === 'en' ? 'Reset' : 'Reiniciar';
+  const pocketAlertLabel =
+    language === 'en' ? 'Pocket Alert' : language === 'es' ? 'Alerta en Bolsillo' : 'Alerta no Bolso';
+  const lockscreenLabel =
+    language === 'en'
+      ? 'Lock Screen & Smartwatch Controls Active'
+      : language === 'es'
+      ? 'Controles en Pantalla de Bloqueo y Reloj Activos'
+      : 'Controles na Tela de Bloqueio & Smartwatch Ativos';
+
   const prevTriggerRef = useRef(triggerKey);
+  const prevResetRef = useRef(resetKey);
   const endTimeRef = useRef<number | null>(null);
   const lastBeepSecRef = useRef<number | null>(null);
   const hasFinishedAlertedRef = useRef<boolean>(false);
+  const timeLeftRef = useRef<number>(timeLeft);
+  const isRunningRef = useRef<boolean>(isRunning);
+  const totalTimeRef = useRef<number>(totalTime);
+
+  timeLeftRef.current = timeLeft;
+  isRunningRef.current = isRunning;
+  totalTimeRef.current = totalTime;
 
   // Auto start or reset timer when triggerKey changes (e.g. set completed)
   useEffect(() => {
@@ -58,6 +81,8 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
       prevTriggerRef.current = triggerKey;
       setTimeLeft(initialSeconds);
       setTotalTime(initialSeconds);
+      timeLeftRef.current = initialSeconds;
+      totalTimeRef.current = initialSeconds;
       endTimeRef.current = Date.now() + initialSeconds * 1000;
       lastBeepSecRef.current = null;
       hasFinishedAlertedRef.current = false;
@@ -65,25 +90,50 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
       setHasStartedEver(true);
       setIsPip(true);
       soundManager.startBackgroundKeepAlive();
-      wakeLockManager.request().catch(() => {});
+      wakeLockManager.request('rest_timer').catch(() => {});
     }
   }, [triggerKey, initialSeconds]);
 
-  // Request notification permission once timer starts or mounts
+  // Stop & dismiss timer when resetKey increments (session finished/discarded or user changed)
   useEffect(() => {
-    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
-      requestNotificationPermission().catch(() => {});
+    if (resetKey !== prevResetRef.current) {
+      prevResetRef.current = resetKey;
+      endTimeRef.current = null;
+      lastBeepSecRef.current = null;
+      hasFinishedAlertedRef.current = true;
+      setIsRunning(false);
+      setHasStartedEver(false);
+      setIsExpanded(false);
+      setTimeLeft(initialSeconds);
+      setTotalTime(initialSeconds);
+      timeLeftRef.current = initialSeconds;
+      totalTimeRef.current = initialSeconds;
+      soundManager.stopBackgroundKeepAlive();
+      wakeLockManager.release('rest_timer').catch(() => {});
+      if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+        try {
+          navigator.mediaSession.playbackState = 'none';
+          navigator.mediaSession.metadata = null;
+        } catch {
+          // Ignore mediaSession cleanup errors
+        }
+      }
     }
-  }, []);
+  }, [resetKey, initialSeconds]);
 
-  // Gerenciamento de WakeLock e Áudio contínuo em background durante o descanso
+  // Gerenciamento de WakeLock (por token) e Áudio contínuo em background somente durante o descanso ativo
   useEffect(() => {
     if (isRunning) {
       soundManager.startBackgroundKeepAlive();
-      wakeLockManager.request().catch(() => {});
+      wakeLockManager.request('rest_timer').catch(() => {});
     } else {
       soundManager.stopBackgroundKeepAlive();
+      wakeLockManager.release('rest_timer').catch(() => {});
     }
+    return () => {
+      soundManager.stopBackgroundKeepAlive();
+      wakeLockManager.release('rest_timer').catch(() => {});
+    };
   }, [isRunning]);
 
   const triggerCompletionAlert = useCallback(() => {
@@ -93,40 +143,59 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
     soundManager.vibrate([300, 150, 300, 150, 500]);
 
     sendAppNotification(
-      'Descanso finalizado! Hora da próxima série 🔥',
+      t.active.restCompleteToast,
       activeExerciseName
-        ? `Recuperação concluída para ${activeExerciseName}. Volte com foco máximo!`
-        : 'Seu tempo de recuperação terminou. Volte para a próxima série com foco máximo!',
+        ? language === 'en'
+          ? `Recovery complete for ${activeExerciseName}. Back to full focus!`
+          : language === 'es'
+          ? `Recuperación completada para ${activeExerciseName}. ¡Vuelve con foco máximo!`
+          : `Recuperação concluída para ${activeExerciseName}. Volte com foco máximo!`
+        : t.active.restNextExercise,
       'rest-timer-alert'
     );
-  }, [activeExerciseName]);
+  }, [activeExerciseName, language, t.active.restCompleteToast, t.active.restNextExercise]);
 
   const handleAdjust = useCallback((delta: number) => {
-    setTimeLeft((prev) => {
-      const next = Math.max(5, prev + delta);
-      setTotalTime((curr) => Math.max(curr, next));
-      if (endTimeRef.current) {
-        endTimeRef.current = Date.now() + next * 1000;
-      }
-      return next;
-    });
+    if (delta < 0 && timeLeftRef.current <= 0) {
+      return;
+    }
+    const next = Math.max(0, timeLeftRef.current + delta);
+    timeLeftRef.current = next;
+    setTimeLeft(next);
+
+    if (next === 0) {
+      endTimeRef.current = null;
+      hasFinishedAlertedRef.current = true;
+      lastBeepSecRef.current = null;
+      setIsRunning(false);
+      return;
+    }
+
+    if (next > totalTimeRef.current) {
+      totalTimeRef.current = next;
+      setTotalTime(next);
+    }
+    hasFinishedAlertedRef.current = false;
+    lastBeepSecRef.current = null;
+    if (isRunningRef.current) {
+      endTimeRef.current = Date.now() + next * 1000;
+    }
   }, []);
 
   const handleToggleRunning = useCallback(() => {
-    setIsRunning((prevRunning) => {
-      if (prevRunning) {
-        endTimeRef.current = null;
-        return false;
-      } else {
-        setTimeLeft((currLeft) => {
-          const base = currLeft > 0 ? currLeft : totalTime;
-          endTimeRef.current = Date.now() + base * 1000;
-          return base;
-        });
-        return true;
-      }
-    });
-  }, [totalTime]);
+    if (isRunningRef.current) {
+      endTimeRef.current = null;
+      setIsRunning(false);
+    } else {
+      const base = timeLeftRef.current > 0 ? timeLeftRef.current : Math.max(5, totalTimeRef.current);
+      timeLeftRef.current = base;
+      setTimeLeft(base);
+      hasFinishedAlertedRef.current = false;
+      lastBeepSecRef.current = null;
+      endTimeRef.current = Date.now() + base * 1000;
+      setIsRunning(true);
+    }
+  }, []);
 
   const handleStopAndClose = useCallback(() => {
     setIsRunning(false);
@@ -167,19 +236,19 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
     };
   }, [isRunning, triggerCompletionAlert]);
 
-  // Timer countdown loop based on wall-clock time
+  // Timer countdown loop based on wall-clock time (stable interval — no per-second teardown)
   useEffect(() => {
     if (!isRunning) return;
 
     if (!endTimeRef.current) {
-      endTimeRef.current = Date.now() + timeLeft * 1000;
+      endTimeRef.current = Date.now() + Math.max(1, timeLeftRef.current) * 1000;
       hasFinishedAlertedRef.current = false;
     }
 
     const interval = setInterval(() => {
       if (!endTimeRef.current) return;
       const remaining = Math.max(0, Math.ceil((endTimeRef.current - Date.now()) / 1000));
-      setTimeLeft(remaining);
+      setTimeLeft((prev) => (prev === remaining ? prev : remaining));
 
       if (remaining <= 0) {
         clearInterval(interval);
@@ -195,7 +264,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
     }, 250);
 
     return () => clearInterval(interval);
-  }, [isRunning, timeLeft, triggerCompletionAlert]);
+  }, [isRunning, triggerCompletionAlert]);
 
   const minutes = Math.floor(timeLeft / 60);
   const seconds = timeLeft % 60;
@@ -300,6 +369,10 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
   const handlePreset = (secs: number) => {
     setTotalTime(secs);
     setTimeLeft(secs);
+    totalTimeRef.current = secs;
+    timeLeftRef.current = secs;
+    hasFinishedAlertedRef.current = false;
+    lastBeepSecRef.current = null;
     endTimeRef.current = Date.now() + secs * 1000;
     setIsRunning(true);
   };
@@ -307,6 +380,9 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
   const handleReset = () => {
     setIsRunning(false);
     endTimeRef.current = null;
+    hasFinishedAlertedRef.current = false;
+    lastBeepSecRef.current = null;
+    timeLeftRef.current = totalTime;
     setTimeLeft(totalTime);
   };
 
@@ -322,22 +398,22 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
   if (isPip) {
     return (
       <div className={`fixed ${bottomPositionClass} left-1/2 -translate-x-1/2 z-30 animate-fadeIn transition-all duration-200`}>
-        <div className="bg-[#080d1a]/95 backdrop-blur-xl border border-sky-500/40 rounded-full px-3.5 py-1.5 shadow-2xl shadow-black/90 flex items-center gap-2.5 ring-1 ring-sky-400/20">
+        <div className="bg-[#0b1220]/95 backdrop-blur-xl border border-sky-500/35 rounded-2xl px-3.5 py-2 shadow-2xl shadow-black/70 flex items-center gap-2.5 ring-1 ring-sky-400/15">
           <div className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-sky-400 animate-ping" />
-            <span className="text-[10px] uppercase font-black tracking-wider text-slate-400 hidden sm:inline">
-              Descanso
+            <Clock className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+            <span className="text-xs font-semibold text-slate-400 hidden sm:inline">
+              {restLabel}
             </span>
           </div>
 
-          <span className="text-xs sm:text-sm font-mono font-black text-sky-300 tracking-tight">
+          <span className={`text-sm font-mono font-extrabold tabular-nums tracking-tight ${timeLeft <= 5 ? 'text-amber-400' : 'text-sky-300'}`}>
             {formattedTime}
           </span>
 
           <button
             type="button"
             onClick={() => handleAdjust(30)}
-            className="px-2 py-0.5 rounded-full bg-slate-800/90 hover:bg-slate-700 text-sky-300 text-[10px] font-mono font-bold border border-slate-700 cursor-pointer active:scale-95 transition-all"
+            className="min-h-[34px] px-2.5 py-1 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-sky-300 text-xs font-mono font-semibold border border-slate-700/80 cursor-pointer active:scale-95 transition-colors"
             title="Mais 30s"
           >
             +30s
@@ -346,19 +422,21 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
           <button
             type="button"
             onClick={handleToggleRunning}
-            className={`w-6 h-6 rounded-full flex items-center justify-center transition-all cursor-pointer active:scale-95 ${
-              isRunning ? 'bg-amber-500 text-slate-950' : 'bg-emerald-500 text-slate-950'
+            className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors cursor-pointer active:scale-95 ${
+              isRunning ? 'bg-amber-400 hover:bg-amber-300 text-slate-950' : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
             }`}
             title={isRunning ? 'Pausar' : 'Retomar'}
+            aria-label={isRunning ? 'Pausar descanso' : 'Retomar descanso'}
           >
-            {isRunning ? <Pause className="w-3 h-3 fill-current" /> : <Play className="w-3 h-3 fill-current ml-0.5" />}
+            {isRunning ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
           </button>
 
           <button
             type="button"
             onClick={() => setIsPip(false)}
-            className="p-1 text-slate-400 hover:text-white transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70 flex items-center justify-center transition-colors cursor-pointer"
             title="Expandir barra"
+            aria-label="Expandir barra de descanso"
           >
             <Maximize2 className="w-3.5 h-3.5" />
           </button>
@@ -366,8 +444,9 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
           <button
             type="button"
             onClick={handleStopAndClose}
-            className="p-1 text-slate-400 hover:text-rose-400 transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 flex items-center justify-center transition-colors cursor-pointer"
             title="Fechar descanso"
+            aria-label="Fechar descanso"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -379,32 +458,31 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
   // 2. MODO PADRÃO COMPACTO & RESPONSIVO (Capsule Moderna)
   return (
     <div className={`fixed ${bottomPositionClass} left-1/2 -translate-x-1/2 z-30 w-[calc(100vw-1.5rem)] max-w-md animate-fadeIn transition-all duration-200`}>
-      <div className="bg-[#0b1220]/95 backdrop-blur-xl border border-sky-500/30 rounded-2xl p-2.5 sm:p-3 shadow-2xl shadow-black/80 ring-1 ring-sky-400/20 transition-all">
+      <div className="bg-[#0e1628]/95 backdrop-blur-xl border border-sky-500/30 rounded-2xl p-3 sm:p-3.5 shadow-2xl shadow-black/75 ring-1 ring-sky-400/15 transition-all">
         {/* Barra de Progresso Fina no Topo */}
-        <div className="w-full h-1 bg-slate-800/90 rounded-full overflow-hidden mb-2">
+        <div className="w-full h-1.5 bg-slate-800/90 rounded-full overflow-hidden mb-2.5">
           <div
-            className={`h-full transition-all duration-300 ${
-              timeLeft <= 5 ? 'bg-amber-400 animate-pulse' : 'bg-sky-400'
+            className={`h-full rounded-full transition-all duration-300 ${
+              timeLeft <= 5 ? 'bg-amber-400' : 'bg-sky-400'
             }`}
             style={{ width: `${progressPercent}%` }}
           />
         </div>
 
-        {/* Linha Principal de Controle (Compacta & Espaçosa) */}
+        {/* Linha Principal de Controle */}
         <div className="flex items-center justify-between gap-2.5">
-          {/* Esquerda: Indicador & Relógio */}
-          <div className="flex items-center gap-2 shrink-0">
-            <div className="w-8 h-8 rounded-lg bg-sky-500/15 border border-sky-500/30 flex items-center justify-center shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-sky-500/12 border border-sky-500/25 flex items-center justify-center shrink-0">
               <Clock className="w-4 h-4 text-sky-400" />
             </div>
 
             <div className="flex flex-col">
-              <span className="text-[9px] font-black uppercase tracking-wider text-slate-400 leading-none">
-                Descanso
+              <span className="text-[10px] font-semibold text-slate-400 leading-none">
+                {restLabel}
               </span>
               <span
-                className={`text-lg sm:text-xl font-black font-mono tracking-tight tabular-nums leading-tight ${
-                  timeLeft <= 5 ? 'text-amber-400 animate-pulse' : 'text-sky-300'
+                className={`text-xl font-extrabold font-mono tracking-tight tabular-nums leading-tight ${
+                  timeLeft <= 5 ? 'text-amber-400' : 'text-sky-300'
                 }`}
               >
                 {formattedTime}
@@ -412,12 +490,11 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
             </div>
           </div>
 
-          {/* Centro / Ajustes Rápidos */}
           <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => handleAdjust(-15)}
-              className="min-h-[36px] px-2.5 py-1 bg-slate-800/90 hover:bg-slate-700 text-slate-200 font-mono text-xs font-bold rounded-xl border border-slate-700 transition-colors active:scale-95 cursor-pointer"
+              className="min-h-[38px] px-2.5 py-1 bg-slate-800/90 hover:bg-slate-700 text-slate-200 font-mono text-xs font-semibold rounded-xl border border-slate-700/80 transition-colors active:scale-95 cursor-pointer"
               title="Menos 15s (também disponível na tela de bloqueio ⏮)"
             >
               -15s
@@ -425,54 +502,54 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
             <button
               type="button"
               onClick={() => handleAdjust(30)}
-              className="min-h-[36px] px-2.5 py-1 bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 font-mono text-xs font-bold rounded-xl border border-sky-500/30 transition-colors active:scale-95 cursor-pointer"
-              title="Mais 30s (também disponível na tela de bloqueio ⏭)"
+              className="min-h-[38px] px-2.5 py-1 bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 font-mono text-xs font-semibold rounded-xl border border-sky-500/30 transition-colors active:scale-95 cursor-pointer"
+              title="Mais 30s (na tela de bloqueio ⏭ adiciona +15s)"
             >
               +30s
             </button>
           </div>
 
-          {/* Direita: Play/Pause, Expansão e Fechar */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
               onClick={handleToggleRunning}
-              className={`w-9 h-9 rounded-xl font-bold flex items-center justify-center transition-all cursor-pointer shadow-md active:scale-95 ${
+              className={`w-10 h-10 rounded-xl font-bold flex items-center justify-center transition-colors cursor-pointer shadow-sm active:scale-95 ${
                 isRunning
-                  ? 'bg-amber-500 text-slate-950 hover:bg-amber-400 shadow-amber-500/20'
-                  : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400 shadow-emerald-500/20'
+                  ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
+                  : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
               }`}
               title={isRunning ? 'Pausar Cronômetro' : 'Continuar Cronômetro'}
+              aria-label={isRunning ? 'Pausar Cronômetro' : 'Continuar Cronômetro'}
             >
               {isRunning ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
             </button>
 
-            {/* Alternar Mini-Pip */}
             <button
               type="button"
               onClick={() => setIsPip(true)}
-              className="w-7 h-7 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
               title="Minimizar para chip compacto"
+              aria-label="Minimizar descanso"
             >
               <Minimize2 className="w-3.5 h-3.5" />
             </button>
 
-            {/* Alternar Detalhes/Presets */}
             <button
               type="button"
               onClick={() => setIsExpanded((prev) => !prev)}
-              className="w-7 h-7 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
               title={isExpanded ? 'Ocultar opções' : 'Mais opções e presets'}
+              aria-label={isExpanded ? 'Ocultar opções' : 'Mais opções e presets'}
             >
               {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
             </button>
 
-            {/* Fechar Timer */}
             <button
               type="button"
               onClick={handleStopAndClose}
-              className="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-950/30 flex items-center justify-center transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 flex items-center justify-center transition-colors cursor-pointer"
               title="Fechar descanso"
+              aria-label="Fechar descanso"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -507,7 +584,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
               <div className="px-2.5 py-1.5 rounded-xl bg-sky-500/10 border border-sky-500/25 flex items-center justify-between gap-2 text-[10px] text-sky-300">
                 <div className="flex items-center gap-1.5">
                   <Smartphone className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                  <span className="font-bold">Controles na Tela de Bloqueio & Smartwatch Ativos</span>
+                  <span className="font-bold">{lockscreenLabel}</span>
                 </div>
                 <span className="font-mono text-[9px] text-slate-400">⏮ -15s · ⏯ · ⏭ +15s</span>
               </div>
@@ -520,35 +597,33 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
                   type="button"
                   onClick={handleReset}
                   className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 flex items-center gap-1 text-[11px] font-medium cursor-pointer"
-                  title="Reiniciar tempo"
+                  title={resetLabel}
                 >
                   <RotateCcw className="w-3 h-3 text-slate-400" />
-                  <span>Reiniciar</span>
+                  <span>{resetLabel}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={onToggleMute}
                   className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 flex items-center gap-1 text-[11px] font-medium cursor-pointer"
-                  title={isMuted ? 'Ativar som' : 'Silenciar'}
+                  title={isMuted ? t.nav.enableSounds : t.nav.muteSounds}
                 >
                   {isMuted ? <VolumeX className="w-3 h-3 text-slate-500" /> : <Volume2 className="w-3 h-3 text-emerald-400" />}
-                  <span>{isMuted ? 'Mudo' : 'Som'}</span>
+                  <span>{isMuted ? t.nav.offLabel : t.nav.onLabel}</span>
                 </button>
               </div>
 
               <button
                 type="button"
                 onClick={() => {
-                  if (typeof window !== 'undefined' && 'Notification' in window) {
-                    Notification.requestPermission();
-                  }
+                  requestNotificationPermission().catch(() => {});
                 }}
                 className="px-2 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1 text-[11px] font-medium cursor-pointer"
-                title="Ativar alerta sonoro no bolso"
+                title={pocketAlertLabel}
               >
                 <Bell className="w-3 h-3 text-amber-400" />
-                <span>Alerta no Bolso</span>
+                <span>{pocketAlertLabel}</span>
               </button>
             </div>
           </div>

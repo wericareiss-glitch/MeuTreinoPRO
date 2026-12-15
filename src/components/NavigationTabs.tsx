@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Home, Dumbbell, User, Zap, LogOut } from 'lucide-react';
 import { TabType } from '../types/navigation';
@@ -27,7 +27,6 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
   onLogout,
   activeSetsCount = 0,
   completedSetsCount = 0,
-  sessionsCount = 0,
   hasActiveWorkout = false,
 }) => {
   const { t } = useI18n();
@@ -35,21 +34,35 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
   const longPressTimerRef = useRef<NodeJS.Timeout | null>(null);
   const isLongPressTriggeredRef = useRef(false);
 
-  const startLongPress = (tabId: TabType) => {
-    if (tabId !== 'perfil') return;
-    isLongPressTriggeredRef.current = false;
-    longPressTimerRef.current = setTimeout(() => {
-      isLongPressTriggeredRef.current = true;
-      soundManager.vibrate([40, 30, 40]);
-      setShowLogoutConfirm(true);
-    }, 600);
-  };
-
   const cancelLongPress = () => {
     if (longPressTimerRef.current) {
       clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;
     }
+  };
+
+  useEffect(() => {
+    return () => {
+      cancelLongPress();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'treino_ativo') {
+      cancelLongPress();
+    }
+  }, [activeTab]);
+
+  const startLongPress = (tabId: TabType) => {
+    if (tabId !== 'perfil') return;
+    cancelLongPress();
+    isLongPressTriggeredRef.current = false;
+    longPressTimerRef.current = setTimeout(() => {
+      longPressTimerRef.current = null;
+      isLongPressTriggeredRef.current = true;
+      soundManager.vibrate([40, 30, 40]);
+      setShowLogoutConfirm(true);
+    }, 600);
   };
 
   const handleTabClick = (tabId: TabType) => {
@@ -64,43 +77,7 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
     }
   };
 
-  const desktopTabs: {
-    id: TabType;
-    label: string;
-    icon: React.ComponentType<{ className?: string }>;
-    badge?: string | number | null;
-    isHighlight?: boolean;
-  }[] = [
-    {
-      id: 'inicio',
-      label: t.tabHome,
-      icon: Home,
-      badge: sessionsCount > 0 ? sessionsCount : null,
-    },
-    {
-      id: 'treino',
-      label: t.tabWorkout,
-      icon: Dumbbell,
-    },
-  ];
-
-  if (hasActiveWorkout) {
-    desktopTabs.push({
-      id: 'treino_ativo',
-      label: t.tabActiveWorkout || 'Treino Ativo',
-      icon: Zap,
-      badge: activeSetsCount > 0 ? `${completedSetsCount}/${activeSetsCount}` : null,
-      isHighlight: true,
-    });
-  }
-
-  desktopTabs.push({
-    id: 'perfil',
-    label: t.tabProfile,
-    icon: User,
-  });
-
-  // Mobile Tabs (Clean, large touch targets)
+  // Mobile Tabs (Clean, large thumb targets)
   const mobileTabs = hasActiveWorkout
     ? [
         { id: 'inicio' as TabType, label: t.tabHome, icon: Home, badge: null },
@@ -130,81 +107,10 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
 
   return (
     <>
-      {/* Desktop / Tablet Subheader Tab Switcher */}
-      <div className="w-full max-w-full overflow-x-clip bg-[#0b101c] border-b border-[#1c273e] px-4 py-2 hidden md:block">
-        <div className="max-w-5xl mx-auto flex items-center justify-between">
-          <div className="flex items-center gap-1.5 p-1 bg-[#101726] rounded-2xl border border-slate-800">
-            {desktopTabs.map((tab) => {
-              const Icon = tab.icon;
-              const isActive = activeTab === tab.id;
-              const isHighlight = tab.isHighlight;
-
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => handleTabClick(tab.id)}
-                  onPointerDown={() => startLongPress(tab.id)}
-                  onPointerUp={cancelLongPress}
-                  onPointerLeave={cancelLongPress}
-                  onPointerCancel={cancelLongPress}
-                  className={`flex items-center gap-2 px-3.5 lg:px-4 py-2 rounded-xl font-bold text-xs sm:text-sm transition-colors relative cursor-pointer ${
-                    isActive
-                      ? 'text-slate-950 font-black'
-                      : isHighlight
-                      ? 'text-emerald-300 hover:text-emerald-200'
-                      : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/40'
-                  }`}
-                >
-                  {isActive && (
-                    <motion.div
-                      layoutId="desktopActiveTabIndicator"
-                      className={`absolute inset-0 rounded-xl ${
-                        isHighlight
-                          ? 'bg-gradient-to-r from-emerald-500 to-teal-400 shadow-lg shadow-emerald-500/30'
-                          : 'bg-gradient-to-r from-emerald-500 to-teal-500 shadow-lg shadow-emerald-500/25'
-                      }`}
-                      transition={{ type: 'spring', stiffness: 450, damping: 35 }}
-                    />
-                  )}
-                  <Icon className={`w-4 h-4 relative z-10 ${isActive ? 'text-slate-950 stroke-[2.5]' : isHighlight ? 'text-emerald-400' : 'text-slate-400'}`} />
-                  <span className="relative z-10">{tab.label}</span>
-                  {tab.badge !== null && tab.badge !== undefined && (
-                    <span
-                      className={`relative z-10 text-[10px] font-mono px-1.5 py-0.5 rounded-full font-extrabold ${
-                        isActive
-                          ? 'bg-slate-950/20 text-slate-950'
-                          : tab.badge === '●'
-                          ? 'bg-rose-500 text-white animate-pulse'
-                          : 'bg-slate-800 text-emerald-400 border border-emerald-500/30'
-                      }`}
-                    >
-                      {tab.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Quick info in subheader */}
-          <div className="text-xs text-slate-400 flex items-center gap-3">
-            <span className="flex items-center gap-1.5">
-              <span className={`w-2 h-2 rounded-full ${hasActiveWorkout ? 'bg-emerald-400 animate-ping' : 'bg-slate-500'}`} />
-              <span className="font-medium text-slate-300">
-                {activeTab === 'inicio' && t.historySectionSubtitle}
-                {activeTab === 'treino' && t.nav.selectWorkoutPrompt}
-                {activeTab === 'perfil' && t.nav.customizePrompt}
-              </span>
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* Mobile Sticky Bottom Navigation Dock (Native App Style, Thumb-Optimized) */}
+      {/* Mobile Sticky Bottom Navigation Dock (Thumb-Optimized, Compact) */}
       <nav
         aria-label={t.nav.mobileNavAria}
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 max-w-full overflow-x-clip bg-[#090f1d]/95 backdrop-blur-xl border-t border-[#1d2942] pb-[max(0.4rem,env(safe-area-inset-bottom))] pt-1.5 px-2 shadow-2xl touch-manipulation"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 max-w-full overflow-x-clip bg-[#090f1d]/94 backdrop-blur-xl border-t border-slate-800/80 pb-[max(0.35rem,env(safe-area-inset-bottom))] pt-1 px-2 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] touch-manipulation"
       >
         <div className={`grid ${hasActiveWorkout ? 'grid-cols-4' : 'grid-cols-3'} gap-1 max-w-md mx-auto`}>
           {mobileTabs.map((tab) => {
@@ -221,7 +127,7 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
                 onPointerUp={cancelLongPress}
                 onPointerLeave={cancelLongPress}
                 onPointerCancel={cancelLongPress}
-                className={`flex flex-col items-center justify-center py-2 px-0.5 rounded-2xl transition-colors relative overflow-hidden cursor-pointer touch-manipulation min-h-[50px] ${
+                className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl transition-colors relative overflow-hidden cursor-pointer touch-manipulation min-h-[48px] ${
                   isActive
                     ? 'text-emerald-300'
                     : isHighlight
@@ -229,51 +135,44 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
                     : 'text-slate-400 hover:text-slate-200 active:scale-95'
                 }`}
               >
-                {/* Top Active Indicator Pill & Background with layoutId */}
                 {isActive && (
                   <motion.div
                     layoutId="mobileActiveTabBg"
-                    className="absolute inset-0 bg-emerald-500/15 border border-emerald-500/40 rounded-2xl shadow-inner"
-                    transition={{ type: 'spring', stiffness: 450, damping: 35 }}
+                    className="absolute inset-x-1.5 inset-y-0.5 bg-emerald-500/12 rounded-xl"
+                    transition={{ type: 'spring', stiffness: 460, damping: 36 }}
                   />
                 )}
                 {isActive && (
                   <motion.div
                     layoutId="mobileActiveTabPill"
-                    className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-0.5 rounded-full bg-emerald-400 z-10"
-                    transition={{ type: 'spring', stiffness: 450, damping: 35 }}
+                    className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-[2.5px] rounded-full bg-emerald-400 z-10"
+                    transition={{ type: 'spring', stiffness: 460, damping: 36 }}
                   />
                 )}
 
-                <div className="relative z-10">
+                <div className="relative z-10 flex items-center justify-center">
                   <Icon
-                    className={`w-5 h-5 ${
+                    className={`w-[21px] h-[21px] ${
                       isActive
-                        ? 'stroke-[2.5] text-emerald-400'
+                        ? 'stroke-[2.4] text-emerald-400'
                         : isHighlight
-                        ? 'text-amber-400 fill-amber-400/20 animate-pulse'
+                        ? 'text-amber-400 fill-amber-400/20'
                         : 'text-slate-400'
                     }`}
                   />
                   {tab.badge !== null && tab.badge !== undefined && (
-                    <span
-                      className={`absolute -top-1.5 -right-4 text-[8px] font-mono px-1 py-0.2 rounded-full font-black ${
-                        tab.badge === '●'
-                          ? 'bg-rose-500 text-white animate-pulse'
-                          : 'bg-emerald-500 text-slate-950'
-                      } leading-tight shadow-sm`}
-                    >
+                    <span className="ml-1 text-[9px] font-mono font-bold tabular-nums text-amber-300">
                       {tab.badge}
                     </span>
                   )}
                 </div>
 
                 <span
-                  className={`text-[10px] font-bold mt-1 tracking-tight truncate max-w-full relative z-10 ${
+                  className={`text-[10.5px] font-semibold mt-0.5 tracking-tight truncate max-w-full relative z-10 ${
                     isActive
-                      ? 'text-emerald-300 font-extrabold'
+                      ? 'text-emerald-300 font-bold'
                       : isHighlight
-                      ? 'text-amber-300 font-extrabold'
+                      ? 'text-amber-300 font-bold'
                       : 'text-slate-400'
                   }`}
                 >
@@ -282,7 +181,7 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
 
                 {/* Mini Progress Bar on Treino Ativo Tab */}
                 {tab.id === 'treino_ativo' && activeSetsCount > 0 && (
-                  <span className="absolute bottom-0 left-1 right-1 h-0.5 bg-slate-800 rounded-full overflow-hidden z-10">
+                  <span className="absolute bottom-0.5 left-3 right-3 h-[2px] bg-slate-800 rounded-full overflow-hidden z-10">
                     <span
                       className="block h-full bg-emerald-400 transition-all duration-300"
                       style={{ width: `${workoutProgressPct}%` }}

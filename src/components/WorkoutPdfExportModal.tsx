@@ -26,6 +26,7 @@ import {
   exportCompletedSessionToPDF,
 } from '../utils/pdfExport';
 import { calculate1RM } from '../utils/storage';
+import { useI18n } from '../utils/i18n';
 
 interface WorkoutPdfExportModalProps {
   isOpen: boolean;
@@ -44,26 +45,48 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
   user,
   athleteName: propAthleteName,
 }) => {
+  const { t } = useI18n();
   const [includeCues, setIncludeCues] = useState(true);
   const [includeBlankBoxes, setIncludeBlankBoxes] = useState(true);
   const [downloadedToast, setDownloadedToast] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!isOpen) {
+      setDownloadedToast(false);
+      setDownloadError(null);
+      setIsDownloading(false);
+    }
+  }, [isOpen]);
 
   if (!isOpen || (!routine && !session)) return null;
 
   const athleteName = propAthleteName || user?.name || 'Atleta';
 
   const handleDownloadPdf = async () => {
-    if (routine) {
-      await exportRoutineToPDF(routine, user, {
-        includeBiomechanicalCues: includeCues,
-        includeBlankLogBoxes: includeBlankBoxes,
-        athleteName,
-      });
-    } else if (session) {
-      await exportCompletedSessionToPDF(session, athleteName);
+    if (isDownloading) return;
+    setIsDownloading(true);
+    setDownloadError(null);
+    setDownloadedToast(false);
+    try {
+      if (routine) {
+        await exportRoutineToPDF(routine, user, {
+          includeBiomechanicalCues: includeCues,
+          includeBlankLogBoxes: includeBlankBoxes,
+          athleteName,
+        });
+      } else if (session) {
+        await exportCompletedSessionToPDF(session, athleteName);
+      }
+      setDownloadedToast(true);
+      setTimeout(() => setDownloadedToast(false), 3000);
+    } catch (err) {
+      console.error('Erro ao gerar PDF:', err);
+      setDownloadError('Não foi possível gerar o PDF neste navegador. Tente usar "Imprimir Folha A4".');
+    } finally {
+      setIsDownloading(false);
     }
-    setDownloadedToast(true);
-    setTimeout(() => setDownloadedToast(false), 3000);
   };
 
   const handlePrintPage = () => {
@@ -71,24 +94,21 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
-      <div className="bg-[#0e1628] border border-slate-700 rounded-3xl w-full max-w-3xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+    <div className="print-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
+      <div className="print-modal-container bg-[#0e1628] border border-slate-700 rounded-3xl w-full max-w-3xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
         {/* Top Modal Header */}
-        <div className="p-4 sm:p-5 border-b border-slate-800 flex items-center justify-between gap-3 bg-[#0a101f]">
+        <div className="print-hidden p-4 sm:p-5 border-b border-slate-800 flex items-center justify-between gap-3 bg-[#0a101f]">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
               <FileText className="w-5 h-5" />
             </div>
             <div>
               <h3 className="text-base sm:text-lg font-black text-white tracking-tight">
-                {routine
-                  ? `Ficha de Treino Imprimível (PDF) — Treino ${routine.letter}`
-                  : 'Relatório de Sessão Concluída (PDF)'}
+                {t.modals.pdfExportTitle}
+                {routine ? ` — ${routine.letter}` : ''}
               </h3>
               <p className="text-xs text-slate-400">
-                {routine
-                  ? 'Formato A4 elegante para levar para a academia ou arquivar seu programa'
-                  : 'Arquivo de progresso de cargas, 1RM estimado e volume acumulado'}
+                {t.modals.pdfExportSubtitle}
               </p>
             </div>
           </div>
@@ -104,7 +124,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
 
         {/* Customization Controls (for Routine sheet) */}
         {routine && (
-          <div className="px-4 sm:px-5 py-3 bg-slate-900/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="print-hidden px-4 sm:px-5 py-3 bg-slate-900/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
             <span className="font-bold text-slate-300 uppercase tracking-wider text-[11px]">
               Opções da Ficha A4:
             </span>
@@ -133,10 +153,10 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
         )}
 
         {/* Printable A4 Sheet Preview */}
-        <div className="p-4 sm:p-6 overflow-y-auto flex-1 bg-slate-950/80">
-          <div className="bg-white text-slate-900 rounded-2xl p-5 sm:p-7 shadow-xl max-w-2xl mx-auto space-y-5 border border-slate-200">
+        <div className="print-modal-scroll p-4 sm:p-6 overflow-y-auto flex-1 bg-slate-950/80">
+          <div className="print-sheet-target bg-white text-slate-900 rounded-2xl p-5 sm:p-7 shadow-xl max-w-2xl mx-auto space-y-5 border border-slate-200">
             {/* Sheet Header */}
-            <div className="bg-slate-900 text-white rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="theme-preserve-dark-card bg-slate-900 text-white rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <span className="text-[10px] font-mono font-black uppercase tracking-widest text-emerald-400 block">
                   MEUTREINO PRO • HIPERTROFIA BASEADA EM EVIDÊNCIAS
@@ -343,15 +363,16 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
         </div>
 
         {/* Footer Action Bar */}
-        <div className="p-4 sm:p-5 border-t border-slate-800 bg-[#0a101f] flex flex-wrap items-center justify-between gap-3">
+        <div className="print-hidden p-4 sm:p-5 border-t border-slate-800 bg-[#0a101f] flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 flex-wrap">
             <button
               type="button"
+              disabled={isDownloading}
               onClick={handleDownloadPdf}
-              className="px-5 py-3 rounded-xl font-black text-xs sm:text-sm bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center gap-2 shadow-lg shadow-emerald-500/20 cursor-pointer transition-all active:scale-95"
+              className="px-5 py-3 rounded-xl font-black text-xs sm:text-sm bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center gap-2 shadow-lg shadow-emerald-500/20 cursor-pointer transition-all active:scale-95 disabled:opacity-60 disabled:cursor-wait"
             >
               <FileDown className="w-4 h-4 stroke-[2.5]" />
-              <span>Baixar Arquivo PDF (.pdf)</span>
+              <span>{isDownloading ? t.modals.pdfGenerating : t.modals.pdfDownloadBtn}</span>
             </button>
 
             <button
@@ -360,13 +381,19 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
               className="px-4 py-3 rounded-xl font-bold text-xs sm:text-sm bg-slate-800 hover:bg-slate-700 text-sky-300 border border-sky-500/30 flex items-center gap-2 cursor-pointer transition-colors"
             >
               <Printer className="w-4 h-4" />
-              <span>Imprimir Folha A4</span>
+              <span>A4 Print</span>
             </button>
 
             {downloadedToast && (
               <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-400 bg-emerald-500/15 px-3 py-1.5 rounded-xl border border-emerald-500/30 animate-fadeIn">
                 <Check className="w-3.5 h-3.5" />
-                <span>PDF gerado e baixado com sucesso!</span>
+                <span>{t.common.saved}</span>
+              </span>
+            )}
+
+            {downloadError && (
+              <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-300 bg-rose-500/15 px-3 py-1.5 rounded-xl border border-rose-500/30 animate-fadeIn">
+                <span>{downloadError}</span>
               </span>
             )}
           </div>
@@ -376,7 +403,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
             onClick={onClose}
             className="px-4 py-2.5 rounded-xl font-bold text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-300 cursor-pointer"
           >
-            Fechar
+            {t.common.close}
           </button>
         </div>
       </div>

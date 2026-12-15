@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useRef, useEffect } from 'react';
+import { motion } from 'framer-motion';
 import { 
   Share2, 
   Volume2, 
@@ -82,6 +83,7 @@ export const Header: React.FC<HeaderProps> = ({
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setToolsMenuOpen(false);
+        setProfileMenuOpen(false);
       }
     };
 
@@ -102,109 +104,119 @@ export const Header: React.FC<HeaderProps> = ({
     }
   }, [activeTab]);
 
+  const handleDesktopNavClick = (tab: TabType) => {
+    onSelectTab(tab);
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
   return (
-    <header className="sticky top-0 z-50 w-full max-w-full overflow-x-clip bg-[#0d1424]/95 backdrop-blur-md border-b border-[#1f2d47]">
-      <div className="max-w-5xl mx-auto w-full min-w-0 px-3 sm:px-5 h-13 sm:h-15 flex items-center justify-between gap-2">
-        {/* Lado Esquerdo: Marca / Logo */}
-        <div 
-          onClick={() => {
-            onSelectTab('inicio');
-          }}
-          className="flex items-center gap-2 sm:gap-2.5 shrink-0 cursor-pointer group"
+    <header className="sticky top-0 z-50 w-full max-w-full overflow-x-clip bg-[#0d1424]/92 backdrop-blur-xl border-b border-slate-800/80">
+      <div className="max-w-6xl mx-auto w-full min-w-0 px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-6">
+        {/* Zona 1: Marca (1 linha limpa) */}
+        <button
+          type="button"
+          onClick={() => handleDesktopNavClick('inicio')}
+          className="flex items-center gap-2.5 shrink-0 cursor-pointer group text-left whitespace-nowrap"
           title={t.nav.goHomeTitle}
         >
-          <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-transparent border border-emerald-500/35 hover:bg-emerald-500/10 flex items-center justify-center text-emerald-400 font-black shadow-sm group-hover:scale-105 transition-all">
-            <Dumbbell className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400 stroke-[2.5]" />
-          </div>
-          <div>
-            <span className="font-extrabold text-sm sm:text-base md:text-lg text-white tracking-tight block leading-tight">
-              {t.appTitle}
-            </span>
-            <p className="text-[10px] text-slate-400 hidden xl:block leading-none mt-0.5">
-              {t.nav.scientificSubtitle}
-            </p>
-          </div>
-        </div>
+          <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-emerald-500/12 border border-emerald-500/30 group-hover:border-emerald-400/60 flex items-center justify-center text-emerald-400 transition-colors">
+            <Dumbbell className="w-4 h-4 sm:w-[18px] sm:h-[18px] stroke-[2.25]" />
+          </span>
+          <span className="font-extrabold text-[15px] sm:text-base text-white tracking-tight whitespace-nowrap">
+            {t.appTitle}
+          </span>
+        </button>
 
-        {/* Centro: Abas Principais no Desktop / Tablet (Oculto em Treino Ativo para foco total) */}
+        {/* Zona 2: Navegação Principal Unificada no Desktop / Tablet (Tipografia limpa + linha ativa) */}
         {activeTab !== 'treino_ativo' && (
-          <nav className="hidden md:flex items-center gap-1 bg-[#121c32] p-1 rounded-2xl border border-slate-800">
-            <button
-              type="button"
-              onClick={() => onSelectTab('inicio')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                activeTab === 'inicio'
-                  ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 shadow-md shadow-emerald-500/20'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-              }`}
-            >
-              <Home className="w-3.5 h-3.5" />
-              <span>{t.tabHome}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onSelectTab('treino')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                activeTab === 'treino'
-                  ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 shadow-md shadow-emerald-500/20'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-              }`}
-            >
-              <Dumbbell className="w-3.5 h-3.5" />
-              <span>{t.tabWorkout}</span>
-            </button>
-
-            {hasActiveWorkout && (
-              <button
-                type="button"
-                onClick={() => onSelectTab('treino_ativo')}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer relative animate-pulse text-amber-400 hover:text-amber-300 hover:bg-amber-500/10"
-              >
-                <Zap className="w-3.5 h-3.5 fill-amber-400" />
-                <span>{t.tabActiveWorkout}</span>
-                {activeSetsCount > 0 && (
-                  <span className="text-[9px] font-mono px-1.5 py-0.2 rounded-full font-extrabold bg-amber-400 text-slate-950">
-                    {completedSetsCount}/{activeSetsCount}
-                  </span>
-                )}
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => onSelectTab('perfil')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                activeTab === 'perfil'
-                  ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 shadow-md shadow-emerald-500/20'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-              }`}
-            >
-              <User className="w-3.5 h-3.5" />
-              <span>{t.tabProfile}</span>
-            </button>
+          <nav
+            aria-label="Navegação principal"
+            className="hidden md:flex items-center gap-6 lg:gap-8 h-full"
+          >
+            {(
+              [
+                { id: 'inicio' as TabType, label: t.tabHome, icon: Home },
+                { id: 'treino' as TabType, label: t.tabWorkout, icon: Dumbbell },
+                ...(hasActiveWorkout
+                  ? [
+                      {
+                        id: 'treino_ativo' as TabType,
+                        label: t.tabActiveWorkout,
+                        icon: Zap,
+                        highlight: true,
+                        progress: activeSetsCount > 0 ? `${completedSetsCount}/${activeSetsCount}` : undefined,
+                      },
+                    ]
+                  : []),
+                { id: 'perfil' as TabType, label: t.tabProfile, icon: User },
+              ] as {
+                id: TabType;
+                label: string;
+                icon: React.ComponentType<{ className?: string }>;
+                highlight?: boolean;
+                progress?: string;
+              }[]
+            ).map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleDesktopNavClick(item.id)}
+                  className={`relative h-full inline-flex items-center gap-2 px-1 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    isActive
+                      ? 'text-white'
+                      : item.highlight
+                      ? 'text-amber-400 hover:text-amber-300'
+                      : 'text-slate-400 hover:text-slate-100'
+                  }`}
+                >
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${
+                      isActive
+                        ? 'text-emerald-400'
+                        : item.highlight
+                        ? 'text-amber-400'
+                        : 'text-slate-500'
+                    }`}
+                  />
+                  <span>{item.label}</span>
+                  {item.progress && (
+                    <span className="font-mono text-xs tabular-nums text-amber-300/90">
+                      {item.progress}
+                    </span>
+                  )}
+                  {isActive && (
+                    <motion.span
+                      layoutId="desktopHeaderTabIndicator"
+                      className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-emerald-400"
+                      transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                    />
+                  )}
+                </button>
+              );
+            })}
           </nav>
         )}
 
-        {/* Lado Direito: Ações Desktop e Ícone de Menu Mobile */}
-        <div className="flex items-center gap-1.5 sm:gap-2">
+        {/* Zona 3: Ações Contextuais */}
+        <div className="flex items-center gap-2 shrink-0">
           {activeTab === 'treino_ativo' ? (
-            /* Modo Foco no Treino Ativo: Menus completamente ocultos para máxima concentração e atenção */
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              <div className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-xl bg-amber-400/10 border border-amber-400/30 text-amber-300 text-[11px] sm:text-xs font-mono font-bold">
-                <span className="w-2 h-2 rounded-full bg-amber-400 animate-ping" />
-                <span className="hidden xs:inline">{t.nav.focusMode}</span>
-                <span className="xs:hidden">{t.nav.focusShort}</span>
-              </div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-amber-300/90 tracking-tight px-2 hidden xs:inline whitespace-nowrap">
+                {t.nav.focusMode}
+              </span>
 
-              {/* Botão de Som Rápido */}
               <button
                 type="button"
                 onClick={onToggleMute}
-                className={`p-2 rounded-xl border transition-all cursor-pointer active:scale-95 ${
+                className={`min-h-[38px] min-w-[38px] p-2 rounded-xl border transition-colors cursor-pointer active:scale-95 flex items-center justify-center ${
                   isMuted
                     ? 'bg-red-500/10 text-red-400 border-red-500/30 hover:bg-red-500/20'
-                    : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20'
+                    : 'bg-slate-800/80 text-emerald-400 border-slate-700/80 hover:border-emerald-500/40'
                 }`}
                 title={isMuted ? t.nav.enableSounds : t.nav.muteSounds}
                 aria-label={isMuted ? t.nav.enableSounds : t.nav.muteSounds}
@@ -212,39 +224,38 @@ export const Header: React.FC<HeaderProps> = ({
                 {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
               </button>
 
-              {/* Botão de Tema (Sempre visível) */}
               <ThemeToggle variant="compact" />
 
-              {/* Botão de Pausa / Retorno à lista de treinos */}
               <button
                 type="button"
                 onClick={() => onSelectTab('treino')}
-                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition-all cursor-pointer active:scale-95"
+                className="min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-100 border border-slate-700/80 text-xs font-semibold transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
                 title={t.nav.pauseWorkoutTitle}
               >
-                <ArrowLeft className="w-3.5 h-3.5" />
+                <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden sm:inline">{t.nav.pauseWorkout}</span>
               </button>
             </div>
           ) : (
             <>
-              {/* Indicador de Treino Ativo no Mobile/Desktop se não estiver na aba dele */}
+              {/* Atalho de Treino Ativo apenas no Mobile (no Desktop já está na barra de navegação) */}
               {hasActiveWorkout && (
                 <button
                   type="button"
                   onClick={() => onSelectTab('treino_ativo')}
-                  className="py-1 px-2.5 rounded-xl bg-amber-400 text-slate-950 font-black text-xs flex items-center gap-1 animate-pulse shadow-md shadow-amber-400/20 cursor-pointer active:scale-95"
+                  className="md:hidden min-h-[36px] py-1 px-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
                   title={t.nav.returnToActiveTitle}
                 >
-                  <Zap className="w-3.5 h-3.5 fill-slate-950" />
-                  <span>{completedSetsCount}/{activeSetsCount}</span>
+                  <Zap className="w-3.5 h-3.5 fill-slate-950 shrink-0" />
+                  <span className="font-mono tabular-nums">
+                    {completedSetsCount}/{activeSetsCount}
+                  </span>
                 </button>
               )}
 
-              {/* Botão de Tema (Sempre visível para 1-clique rápido) */}
               <ThemeToggle variant="compact" />
 
-              {/* Controles Exclusivos do Desktop */}
+              {/* Controles Desktop */}
               <div className="hidden md:flex items-center gap-2">
 
             {/* Menu Dropdown do Perfil */}

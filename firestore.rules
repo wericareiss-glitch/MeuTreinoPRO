@@ -14,6 +14,148 @@ service cloud.firestore {
       return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-\\.:]+$');
     }
 
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) || data[field] == null || ((data[field] is int || data[field] is float) && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) || data[field] == null || data[field] is bool;
+    }
+
+    function isOptionalTimestampOrString(data, field) {
+      return !(field in data) || data[field] == null || data[field] is timestamp || (data[field] is string && data[field].size() <= 64);
+    }
+
+    function isRequiredTimestampOrString(data, field) {
+      return (field in data) && data[field] != null && (data[field] is timestamp || (data[field] is string && data[field].size() > 0 && data[field].size() <= 64));
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data is map
+        && data.keys().hasAll(['userId', 'name'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'username', 'email', 'name', 'weightKg', 'heightM', 'age',
+          'bodyFatPercent', 'gender', 'level', 'focus', 'frequency', 'preferredSplit',
+          'exercisesPerMuscle', 'weeklyBudget', 'muscleBudgets', 'periodizationStrategy',
+          'nutritionPlan', 'isVisitor', 'createdAt', 'updatedAt', 'serverTimestamp', 'restSeconds'
+        ])
+        && data.userId == userId
+        && (!('id' in data) || data.id == userId)
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 120
+        && isOptionalString(data, 'username', 64)
+        && isOptionalString(data, 'email', 160)
+        && isOptionalNumber(data, 'weightKg', 0, 500)
+        && isOptionalNumber(data, 'heightM', 0, 300)
+        && isOptionalNumber(data, 'age', 0, 150)
+        && isOptionalNumber(data, 'bodyFatPercent', 0, 100)
+        && isOptionalString(data, 'gender', 16)
+        && isOptionalString(data, 'level', 32)
+        && isOptionalString(data, 'focus', 32)
+        && isOptionalNumber(data, 'frequency', 1, 7)
+        && isOptionalString(data, 'preferredSplit', 40)
+        && isOptionalNumber(data, 'exercisesPerMuscle', 1, 10)
+        && isOptionalNumber(data, 'weeklyBudget', 0, 500)
+        && isOptionalNumber(data, 'restSeconds', 10, 600)
+        && (!('muscleBudgets' in data) || data.muscleBudgets == null || (data.muscleBudgets is map && data.muscleBudgets.size() <= 20))
+        && isOptionalString(data, 'periodizationStrategy', 32)
+        && (!('nutritionPlan' in data) || data.nutritionPlan == null || data.nutritionPlan is map)
+        && isOptionalBool(data, 'isVisitor')
+        && isOptionalTimestampOrString(data, 'createdAt')
+        && isOptionalTimestampOrString(data, 'updatedAt')
+        && isOptionalTimestampOrString(data, 'serverTimestamp');
+    }
+
+    function isValidRoutine(data, userId, routineId) {
+      return data is map
+        && data.keys().hasAll(['id', 'userId', 'name'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'letter', 'name', 'subtitle', 'split', 'strategy',
+          'periodizationStrategy', 'volumeDistribution', 'splitFocus', 'muscleGroups',
+          'items', 'totalSets', 'estimatedMinutes', 'isCustom', 'isQuickWorkout',
+          'version', 'order', 'createdAt', 'updatedAt', 'deleted', 'deletedAt'
+        ])
+        && data.id == routineId
+        && data.userId == userId
+        && data.name is string && data.name.size() > 0 && data.name.size() <= 160
+        && isOptionalString(data, 'letter', 12)
+        && isOptionalString(data, 'subtitle', 240)
+        && isOptionalString(data, 'split', 40)
+        && isOptionalString(data, 'strategy', 40)
+        && isOptionalString(data, 'periodizationStrategy', 40)
+        && isOptionalString(data, 'volumeDistribution', 40)
+        && isOptionalString(data, 'splitFocus', 40)
+        && (!('muscleGroups' in data) || data.muscleGroups == null || (data.muscleGroups is list && data.muscleGroups.size() <= 20))
+        && (!('items' in data) || data.items == null || (data.items is list && data.items.size() <= 60))
+        && isOptionalNumber(data, 'totalSets', 0, 300)
+        && isOptionalNumber(data, 'estimatedMinutes', 0, 600)
+        && isOptionalBool(data, 'isCustom')
+        && isOptionalBool(data, 'isQuickWorkout')
+        && isOptionalNumber(data, 'version', 0, 1000000)
+        && isOptionalNumber(data, 'order', 0, 10000)
+        && isOptionalTimestampOrString(data, 'createdAt')
+        && isOptionalTimestampOrString(data, 'updatedAt')
+        && isOptionalBool(data, 'deleted')
+        && isOptionalTimestampOrString(data, 'deletedAt');
+    }
+
+    function isValidSession(data, userId, sessionId) {
+      return data is map
+        && data.keys().hasAll(['id', 'userId', 'date'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'date', 'splitName', 'totalSets', 'totalVolumeLoadKg',
+          'completedExercises', 'notes', 'durationMinutes', 'routineId',
+          'createdAt', 'updatedAt', 'deleted', 'deletedAt'
+        ])
+        && data.id == sessionId
+        && data.userId == userId
+        && isRequiredTimestampOrString(data, 'date')
+        && isOptionalString(data, 'splitName', 160)
+        && isOptionalNumber(data, 'totalSets', 0, 500)
+        && isOptionalNumber(data, 'totalVolumeLoadKg', 0, 5000000)
+        && (!('completedExercises' in data) || data.completedExercises == null || (data.completedExercises is list && data.completedExercises.size() <= 60))
+        && isOptionalString(data, 'notes', 4000)
+        && isOptionalNumber(data, 'durationMinutes', 0, 1440)
+        && isOptionalString(data, 'routineId', 128)
+        && isOptionalTimestampOrString(data, 'createdAt')
+        && isOptionalTimestampOrString(data, 'updatedAt')
+        && isOptionalBool(data, 'deleted')
+        && isOptionalTimestampOrString(data, 'deletedAt');
+    }
+
+    function isValidMeasurement(data, userId, measurementId) {
+      return data is map
+        && data.keys().hasAll(['id', 'userId', 'date'])
+        && data.keys().hasOnly([
+          'id', 'userId', 'date', 'weightKg', 'waistCm', 'chestCm', 'armsCm',
+          'thighsCm', 'calvesCm', 'hipsCm', 'bodyFatPercent',
+          'photoFront', 'photoBack', 'photoSide', 'notes',
+          'createdAt', 'updatedAt', 'deleted', 'deletedAt'
+        ])
+        && data.id == measurementId
+        && data.userId == userId
+        && isRequiredTimestampOrString(data, 'date')
+        && isOptionalNumber(data, 'weightKg', 0, 500)
+        && isOptionalNumber(data, 'waistCm', 0, 300)
+        && isOptionalNumber(data, 'chestCm', 0, 300)
+        && isOptionalNumber(data, 'armsCm', 0, 150)
+        && isOptionalNumber(data, 'thighsCm', 0, 200)
+        && isOptionalNumber(data, 'calvesCm', 0, 150)
+        && isOptionalNumber(data, 'hipsCm', 0, 300)
+        && isOptionalNumber(data, 'bodyFatPercent', 0, 100)
+        && isOptionalString(data, 'photoFront', 250000)
+        && isOptionalString(data, 'photoBack', 250000)
+        && isOptionalString(data, 'photoSide', 250000)
+        && isOptionalString(data, 'notes', 2000)
+        && isOptionalTimestampOrString(data, 'createdAt')
+        && isOptionalTimestampOrString(data, 'updatedAt')
+        && isOptionalBool(data, 'deleted')
+        && isOptionalTimestampOrString(data, 'deletedAt');
+    }
+
     // Default deny all
     match /{document=**} {
       allow read, write: if false;
@@ -21,26 +163,37 @@ service cloud.firestore {
 
     // Connection test document
     match /test/connection {
-      allow read: if true;
+      allow get: if true;
     }
 
     // User profile and subcollections: routines, sessions, measurements
     match /users/{userId} {
-      allow read, write: if isOwner(userId) && isValidId(userId);
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow create, update: if isOwner(userId) && isValidId(userId) && isValidUserProfile(request.resource.data, userId);
+      allow delete: if isOwner(userId) && isValidId(userId);
 
       // Subcollection: routines
       match /routines/{routineId} {
-        allow read, write: if isOwner(userId) && isValidId(routineId);
+        allow list: if isOwner(userId) && isValidId(userId);
+        allow get: if isOwner(userId) && isValidId(routineId);
+        allow create, update: if isOwner(userId) && isValidId(routineId) && isValidRoutine(request.resource.data, userId, routineId);
+        allow delete: if isOwner(userId) && isValidId(routineId);
       }
 
       // Subcollection: sessions
       match /sessions/{sessionId} {
-        allow read, write: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId) && isValidId(userId);
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow create, update: if isOwner(userId) && isValidId(sessionId) && isValidSession(request.resource.data, userId, sessionId);
+        allow delete: if isOwner(userId) && isValidId(sessionId);
       }
 
       // Subcollection: measurements
       match /measurements/{measurementId} {
-        allow read, write: if isOwner(userId) && isValidId(measurementId);
+        allow list: if isOwner(userId) && isValidId(userId);
+        allow get: if isOwner(userId) && isValidId(measurementId);
+        allow create, update: if isOwner(userId) && isValidId(measurementId) && isValidMeasurement(request.resource.data, userId, measurementId);
+        allow delete: if isOwner(userId) && isValidId(measurementId);
       }
     }
   }

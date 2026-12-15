@@ -25,7 +25,7 @@ import {
   Cell,
   CartesianGrid,
 } from 'recharts';
-import { MuscleGroup } from '../types/workout';
+import { MuscleGroup, LevelOption } from '../types/workout';
 import { MUSCLE_NAMES } from '../data/exerciseDatabase';
 import { getVolumeLandmarks, evaluateVolumeZone } from '../utils/volumeEngine';
 import { useI18n } from '../utils/i18n';
@@ -36,6 +36,7 @@ interface VolumeDashboardProps {
   activeWorkoutMuscles: MuscleGroup[];
   muscleBudgets?: Record<MuscleGroup, number>;
   totalWeeklyBudget?: number;
+  userLevel?: LevelOption;
   onOpenVolumeBudget?: () => void;
 }
 
@@ -70,9 +71,10 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
   activeWorkoutMuscles,
   muscleBudgets,
   totalWeeklyBudget,
+  userLevel = 'intermediate',
   onOpenVolumeBudget,
 }) => {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const { isLight } = useTheme();
   const [viewMode, setViewMode] = useState<'chart' | 'grid'>('chart');
 
@@ -92,23 +94,64 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
     ? Math.min(100, Math.round((totalCompletedSets / totalTargetSets) * 100))
     : 0;
 
+  const activeMusclesCount = useMemo(
+    () => ALL_MUSCLES.filter((m) => (muscleBudgets?.[m] ?? 8) > 0).length,
+    [muscleBudgets]
+  );
+
   const musclesAtTarget = useMemo(
-    () => ALL_MUSCLES.filter((m) => (completedSetsByMuscle[m] || 0) >= (muscleBudgets?.[m] || 8)).length,
+    () =>
+      ALL_MUSCLES.filter((m) => {
+        const target = muscleBudgets?.[m] ?? 8;
+        return target > 0 && (completedSetsByMuscle[m] || 0) >= target;
+      }).length,
     [completedSetsByMuscle, muscleBudgets]
   );
 
   const musclesWithProgress = useMemo(
-    () => ALL_MUSCLES.filter((m) => (completedSetsByMuscle[m] || 0) > 0).length,
-    [completedSetsByMuscle]
+    () =>
+      ALL_MUSCLES.filter((m) => {
+        const target = muscleBudgets?.[m] ?? 8;
+        return target > 0 && (completedSetsByMuscle[m] || 0) > 0;
+      }).length,
+    [completedSetsByMuscle, muscleBudgets]
   );
 
-  // Global progress cycle status
+  // Global progress cycle status (localized)
   const getCycleStatus = (pct: number) => {
-    if (pct === 0) return { title: 'Início da Semana', desc: 'Nenhuma série registrada ainda', badge: 'bg-slate-800 text-slate-400' };
-    if (pct < 30) return { title: 'Fase de Acúmulo Inicial', desc: 'Construindo volume mínimo efetivo', badge: 'bg-sky-500/15 text-sky-400 border border-sky-500/30' };
-    if (pct < 70) return { title: 'Faixa Adaptativa Ótima', desc: 'Estímulo de hipertrofia máxima em andamento', badge: 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30' };
-    if (pct < 100) return { title: 'Aproximação de Pico', desc: 'Volume semanal quase completo nas séries programadas', badge: 'bg-teal-500/15 text-teal-300 border border-teal-500/30' };
-    return { title: 'Meta Semanal Atingida', desc: '100% das séries semanais completas', badge: 'bg-amber-500/15 text-amber-400 border border-amber-500/30' };
+    if (pct === 0) {
+      return {
+        title: language === 'en' ? 'Start of Week' : language === 'es' ? 'Inicio de la Semana' : 'Início da Semana',
+        desc: language === 'en' ? 'No sets logged yet' : language === 'es' ? 'Aún no hay series registradas' : 'Nenhuma série registrada ainda',
+        badge: 'bg-slate-800 text-slate-400',
+      };
+    }
+    if (pct < 30) {
+      return {
+        title: language === 'en' ? 'Initial Accumulation' : language === 'es' ? 'Acumulación Inicial' : 'Fase de Acúmulo Inicial',
+        desc: language === 'en' ? 'Building minimum effective volume' : language === 'es' ? 'Construyendo volumen mínimo efectivo' : 'Construindo volume mínimo efetivo',
+        badge: 'bg-sky-500/15 text-sky-400 border border-sky-500/30',
+      };
+    }
+    if (pct < 70) {
+      return {
+        title: language === 'en' ? 'Optimal Adaptive Range' : language === 'es' ? 'Rango Adaptativo Óptimo' : 'Faixa Adaptativa Ótima',
+        desc: language === 'en' ? 'Hypertrophy stimulus on track' : language === 'es' ? 'Estímulo de hipertrofia en curso' : 'Estímulo de hipertrofia máxima em andamento',
+        badge: 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30',
+      };
+    }
+    if (pct < 100) {
+      return {
+        title: language === 'en' ? 'Approaching Peak' : language === 'es' ? 'Acercándose al Pico' : 'Aproximação de Pico',
+        desc: language === 'en' ? 'Weekly volume nearly complete' : language === 'es' ? 'Volumen semanal casi completo' : 'Volume semanal quase completo nas séries programadas',
+        badge: 'bg-teal-500/15 text-teal-300 border border-teal-500/30',
+      };
+    }
+    return {
+      title: language === 'en' ? 'Weekly Goal Reached' : language === 'es' ? 'Meta Semanal Alcanzada' : 'Meta Semanal Atingida',
+      desc: language === 'en' ? '100% of weekly sets completed' : language === 'es' ? '100% de las series semanales completadas' : '100% das séries semanais completas',
+      badge: 'bg-amber-500/15 text-amber-400 border border-amber-500/30',
+    };
   };
 
   const cycleStatus = getCycleStatus(globalPercentage);
@@ -122,15 +165,21 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
   const chartData = useMemo(() => {
     return ALL_MUSCLES.map((muscle) => {
       const sets = completedSetsByMuscle[muscle] || 0;
-      const muscleTarget = muscleBudgets?.[muscle] || 8;
+      const muscleTarget = muscleBudgets?.[muscle] ?? 8;
       const isActive = activeWorkoutMuscles.includes(muscle);
-      const landmarks = getVolumeLandmarks(muscle, 'intermediate');
+      const landmarks = getVolumeLandmarks(muscle, userLevel);
       const zone = evaluateVolumeZone(sets, landmarks);
       const translatedFullName = t.muscles[muscle] || MUSCLE_NAMES[muscle];
+      const shortAxisName =
+        translatedFullName.length > 10
+          ? language === 'pt'
+            ? SHORT_NAMES[muscle]
+            : `${translatedFullName.slice(0, 9)}.`
+          : translatedFullName;
 
       return {
         key: muscle,
-        name: translatedFullName.length > 10 ? SHORT_NAMES[muscle] : translatedFullName,
+        name: shortAxisName,
         fullName: translatedFullName,
         sets: sets,
         target: muscleTarget,
@@ -140,7 +189,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
         statusLabel: zone.badge,
       };
     });
-  }, [completedSetsByMuscle, muscleBudgets, activeWorkoutMuscles, t.muscles]);
+  }, [completedSetsByMuscle, muscleBudgets, activeWorkoutMuscles, userLevel, t.muscles, language]);
 
   return (
     <div className="bg-[#101828] border border-[#1e2c45] rounded-2xl p-4 sm:p-5 shadow-xl shadow-black/20 mb-6 transition-all">
@@ -191,7 +240,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                   {globalPercentage}%
                 </span>
                 <span className="text-[9px] uppercase font-bold text-slate-400 -mt-0.5">
-                  Meta
+                  {language === 'en' ? 'Goal' : 'Meta'}
                 </span>
               </div>
             </div>
@@ -212,7 +261,10 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                   {totalCompletedSets}
                 </span>
                 <span className="text-xs text-slate-400 font-mono">
-                  de <strong className="text-slate-200">{totalTargetSets} séries totais</strong>
+                  {t.home.microcycleOf}{' '}
+                  <strong className="text-slate-200">
+                    {totalTargetSets} {t.common.setsShort}
+                  </strong>
                 </span>
               </div>
 
@@ -228,10 +280,10 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
             <div className="bg-[#0f172a] p-2.5 rounded-xl border border-slate-800 text-center">
               <div className="flex items-center justify-center gap-1 text-[10px] text-slate-400 font-semibold mb-0.5">
                 <Target className="w-3 h-3 text-amber-400" />
-                <span>Na Meta</span>
+                <span>{language === 'en' ? 'At Target' : language === 'es' ? 'En Meta' : 'Na Meta'}</span>
               </div>
               <div className="text-sm sm:text-base font-black font-mono text-amber-400">
-                {musclesAtTarget} <span className="text-[10px] font-normal text-slate-500">/ 11</span>
+                {musclesAtTarget} <span className="text-[10px] font-normal text-slate-500">/ {activeMusclesCount}</span>
               </div>
             </div>
 
@@ -239,10 +291,10 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
             <div className="bg-[#0f172a] p-2.5 rounded-xl border border-slate-800 text-center">
               <div className="flex items-center justify-center gap-1 text-[10px] text-slate-400 font-semibold mb-0.5">
                 <Zap className="w-3 h-3 text-emerald-400" />
-                <span>Estimulados</span>
+                <span>{language === 'en' ? 'Trained' : 'Estimulados'}</span>
               </div>
               <div className="text-sm sm:text-base font-black font-mono text-emerald-400">
-                {musclesWithProgress} <span className="text-[10px] font-normal text-slate-500">/ 11</span>
+                {musclesWithProgress} <span className="text-[10px] font-normal text-slate-500">/ {activeMusclesCount || ALL_MUSCLES.length}</span>
               </div>
             </div>
 
@@ -250,10 +302,13 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
             <div className="bg-[#0f172a] p-2.5 rounded-xl border border-slate-800 text-center col-span-2 sm:col-span-1">
               <div className="flex items-center justify-center gap-1 text-[10px] text-slate-400 font-semibold mb-0.5">
                 <Layers className="w-3 h-3 text-sky-400" />
-                <span>Hoje</span>
+                <span>{t.common.today}</span>
               </div>
               <div className="text-sm sm:text-base font-black font-mono text-sky-400">
-                {activeWorkoutMuscles.length} <span className="text-[10px] font-normal text-slate-500">grupos</span>
+                {activeWorkoutMuscles.length}{' '}
+                <span className="text-[10px] font-normal text-slate-500">
+                  {language === 'en' ? 'groups' : 'grupos'}
+                </span>
               </div>
             </div>
           </div>
@@ -262,9 +317,11 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
         {/* Global Horizontal Progress Bar with Milestones */}
         <div className="mt-4 pt-3 border-t border-slate-800/80">
           <div className="flex items-center justify-between text-[10px] text-slate-400 mb-1.5 font-mono">
-            <span>0% (Início)</span>
-            <span className="text-sky-400">50% MEV Mínimo ({Math.round(totalTargetSets / 2)}s)</span>
-            <span className="text-emerald-400 font-bold">100% Meta Semanal ({totalTargetSets} séries)</span>
+            <span>0%</span>
+            <span className="text-sky-400">50% MEV ({Math.round(totalTargetSets / 2)}s)</span>
+            <span className="text-emerald-400 font-bold">
+              100% {t.volume.plannedLabel} ({totalTargetSets} {t.common.setsShort})
+            </span>
           </div>
 
           <div className="w-full h-2 bg-slate-800/90 rounded-full overflow-hidden p-0.5 border border-slate-700/60">
@@ -356,8 +413,8 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                   tick={{ fill: isLight ? '#475569' : '#94a3b8', fontSize: 11 }}
                   tickLine={false}
                   axisLine={false}
-                  domain={[0, (dataMax: number) => Math.max(18, dataMax + 2)]}
-                  ticks={[0, 6, 10, 16, 20]}
+                  allowDecimals={false}
+                  domain={[0, (dataMax: number) => Math.max(18, Math.ceil((dataMax + 2) / 2) * 2)]}
                 />
                 <Tooltip
                   cursor={{ fill: 'rgba(56, 189, 248, 0.06)' }}
@@ -365,7 +422,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                     if (active && payload && payload.length) {
                       const data = payload[0].payload;
                       const sets = data.sets;
-                      const target = data.target || 8;
+                      const target = data.target ?? 8;
                       const landmarks = data.landmarks;
                       const zone = data.zone;
 
@@ -382,7 +439,10 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                           <div className="text-slate-300 font-mono text-xs flex items-center justify-between">
                             <span>Séries Concluídas:</span>
                             <span className="text-base font-extrabold text-white">
-                              {sets} <span className="text-slate-500 text-[11px] font-normal">/ {target}s meta</span>
+                              {sets}{' '}
+                              <span className="text-slate-500 text-[11px] font-normal">
+                                {target === 0 ? '· Excluído' : `/ ${target}s meta`}
+                              </span>
                             </span>
                           </div>
                           <div className="flex items-center justify-between text-[11px] font-bold">
@@ -464,6 +524,16 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                 <span className="w-2.5 h-2.5 rounded-sm bg-[#f59e0b]" />
                 <span className="text-slate-300">{t.volume.statusAbove}</span>
               </span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-sm bg-[#f43f5e]" />
+                <span className="text-slate-300">
+                  {language === 'en'
+                    ? 'Overreaching (> MRV)'
+                    : language === 'es'
+                    ? 'Sobreentrenamiento (> MRV)'
+                    : 'Sobretreino (> MRV)'}
+                </span>
+              </span>
             </div>
             {onOpenVolumeBudget && (
               <button
@@ -480,7 +550,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
         /* Detailed Grid View with MEV and MRV references */
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-2.5">
           {chartData.map((item) => {
-            const target = item.target || 8;
+            const target = item.target ?? 8;
             const landmarks = item.landmarks;
             const zone = item.zone;
             const pct = Math.min(100, Math.round((item.sets / landmarks.mrv) * 100));
@@ -491,6 +561,8 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                 className={`rounded-2xl p-3 transition-all border ${
                   item.isActive
                     ? 'bg-[#0d1424] border-sky-500/40 ring-1 ring-sky-500/20'
+                    : target === 0
+                    ? 'bg-[#0a0f1d]/50 border-slate-800/50 opacity-65'
                     : 'bg-[#0a0f1d] border-slate-800/80 hover:border-slate-700'
                 }`}
               >
@@ -510,11 +582,33 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                       {item.sets}
                     </span>
                     <span className="text-[10px] font-medium text-slate-500 font-mono">
-                      / {target}s
+                      {target === 0
+                        ? language === 'en'
+                          ? '· Off'
+                          : language === 'es'
+                          ? '· Excluido'
+                          : '· Excluído'
+                        : `/ ${target}s`}
                     </span>
                   </div>
                   <span className={`text-[9px] font-bold font-mono px-1.5 py-0.2 rounded ${zone.bgColor} ${zone.color}`}>
-                    {zone.zone === 'over_mrv' ? 'Sobretreino' : zone.zone === 'mev_mav' ? 'Ótimo' : zone.zone === 'mav_mrv' ? 'Pico' : 'Sub-MEV'}
+                    {target === 0
+                      ? 'Off'
+                      : zone.zone === 'over_mrv'
+                      ? language === 'en'
+                        ? 'Over MRV'
+                        : language === 'es'
+                        ? 'Sobreentreno'
+                        : 'Sobretreino'
+                      : zone.zone === 'mev_mav'
+                      ? language === 'en'
+                        ? 'Optimal'
+                        : 'Ótimo'
+                      : zone.zone === 'mav_mrv'
+                      ? language === 'en'
+                        ? 'Peak'
+                        : 'Pico'
+                      : 'Sub-MEV'}
                   </span>
                 </div>
 

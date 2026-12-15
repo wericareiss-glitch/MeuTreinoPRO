@@ -26,6 +26,7 @@ import {
   RoutineEmptyState
 } from './workoutList';
 import { computeCenteredCardIndex, computeTargetScrollLeft } from './workoutList/carouselMath';
+import { useI18n } from '../utils/i18n';
 
 export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
   user,
@@ -58,6 +59,7 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
   setPeriodizationStrategy,
   onOpenVolumeBudget,
 }) => {
+  const { t } = useI18n();
   const listRef = useRef<List<CarouselItemData>>(null);
   const outerListRef = useRef<HTMLDivElement>(null);
   const carouselContainerRef = useRef<HTMLDivElement>(null);
@@ -133,18 +135,22 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
         'Exercícios:',
       ];
       routine.items.forEach((it, idx) => {
-        lines.push(`${idx + 1}. *${it.exercise.name}* (${MUSCLE_NAMES[it.muscleKey] || it.muscleKey}) — ${it.sets}×${it.reps}`);
+        lines.push(`${idx + 1}. *${it.exercise.name}* (${t.muscles[it.muscleKey] || MUSCLE_NAMES[it.muscleKey] || it.muscleKey}) — ${it.sets}×${it.reps}`);
       });
       const text = lines.join('\n');
       if (typeof navigator !== 'undefined' && navigator.share) {
         navigator.share({ title: routine.name, text }).catch(() => {});
       } else if (navigator.clipboard) {
-        navigator.clipboard.writeText(text);
-        setCopiedToast(true);
-        setTimeout(() => setCopiedToast(false), 2500);
+        navigator.clipboard
+          .writeText(text)
+          .then(() => {
+            setCopiedToast(true);
+            setTimeout(() => setCopiedToast(false), 2500);
+          })
+          .catch(() => {});
       }
     }
-  }, [onShareRoutine, user.frequency]);
+  }, [onShareRoutine, user.frequency, t.muscles]);
 
   // Ordem natural dos treinos cadastrados ou gerados (A, B, C, D...)
   const sortedEntries = useMemo<RoutineVisualEntry[]>(() => {
@@ -188,22 +194,26 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
     const finalFiltered = !q
       ? baseEntries
       : baseEntries.filter(({ routine }) => {
-          if (routine.name.toLowerCase().includes(q)) return true;
-          if (routine.subtitle.toLowerCase().includes(q)) return true;
-          if (routine.letter.toLowerCase().includes(q)) return true;
+          if ((routine.name || '').toLowerCase().includes(q)) return true;
+          if ((routine.subtitle || '').toLowerCase().includes(q)) return true;
+          if ((routine.letter || '').toLowerCase().includes(q)) return true;
           if (routine.version && `v${routine.version}`.includes(q)) return true;
-          return routine.items.some(
-            (it) =>
-              it.exercise.name.toLowerCase().includes(q) ||
-              (MUSCLE_NAMES[it.muscleKey] || it.muscleKey).toLowerCase().includes(q)
-          );
+          return (routine.items || []).some((it) => {
+            const localizedMuscle = (t.muscles[it.muscleKey] || '').toLowerCase();
+            const defaultMuscle = (MUSCLE_NAMES[it.muscleKey] || it.muscleKey || '').toLowerCase();
+            return (
+              (it.exercise?.name || '').toLowerCase().includes(q) ||
+              defaultMuscle.includes(q) ||
+              localizedMuscle.includes(q)
+            );
+          });
         });
 
     return finalFiltered.map((entry, idx) => ({
       routine: entry.routine,
       visualIdx: idx,
     }));
-  }, [sortedEntries, routines, versionFilter, activeRoutineId, searchQuery]);
+  }, [sortedEntries, routines, versionFilter, activeRoutineId, searchQuery, t.muscles]);
 
   // Mantém a aba selecionada válida (prioriza treino ativo ou primeiro treino para evitar scroll longo)
   useEffect(() => {
@@ -298,8 +308,36 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
   }, [filteredEntries.length]);
 
   const handleExecuteGenerate = useCallback((focus: FocusOption, frequency: number) => {
+    let updatedProfile = user;
+    const currentBudgets = user.muscleBudgets;
+    const hasExistingBudgets = Boolean(currentBudgets && Object.keys(currentBudgets).length > 0);
+    const focusChanged = focus !== user.focus;
+    const budgetChanged = weeklyBudget !== user.weeklyBudget;
+
+    let nextBudgets = currentBudgets;
+    if (!hasExistingBudgets || focusChanged) {
+      const presetWeights = getPresetWeights(focus);
+      const adjustedWeights = { ...presetWeights };
+      // Preserva explicitamente músculos excluídos (0 séries) pelo usuário
+      if (hasExistingBudgets && currentBudgets) {
+        (Object.keys(adjustedWeights) as Array<keyof typeof adjustedWeights>).forEach((m) => {
+          if (currentBudgets[m] === 0) {
+            adjustedWeights[m] = 0;
+          }
+        });
+      }
+      const hasAnyActive = Object.values(adjustedWeights).some((v) => v > 0);
+      nextBudgets = scaleWeightsToBudget(hasAnyActive ? adjustedWeights : presetWeights, weeklyBudget);
+    } else if (budgetChanged && currentBudgets) {
+      // Preserva as proporções personalizadas pelo atleta e músculos excluídos (0) ao alterar o orçamento semanal
+      const hasAnyActive = Object.values(currentBudgets).some((v) => v > 0);
+      nextBudgets = scaleWeightsToBudget(
+        hasAnyActive ? currentBudgets : getPresetWeights(focus),
+        weeklyBudget
+      );
+    }
+
     if (onUpdateUser) {
-      const currentBudgets = user.muscleBudgets;
       const updated = authStorage.updateProfile(user.id, {
         gender: user.gender || 'male',
         focus,
@@ -307,16 +345,15 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
         level,
         preferredSplit: split,
         weeklyBudget,
-        muscleBudgets: currentBudgets && Object.keys(currentBudgets).length > 0
-          ? currentBudgets
-          : scaleWeightsToBudget(getPresetWeights(focus), weeklyBudget),
+        muscleBudgets: nextBudgets,
         periodizationStrategy,
       });
       if (updated) {
+        updatedProfile = updated;
         onUpdateUser(updated);
       }
     }
-    onGenerateRoutines();
+    onGenerateRoutines(updatedProfile);
     soundManager.playCelebration();
     soundManager.vibrate([20, 50, 40]);
     setGenSuccess(true);
@@ -326,9 +363,7 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
       scrollToRoutineIndex(0);
     }, 1800);
   }, [
-    user.id,
-    user.gender,
-    user.muscleBudgets,
+    user,
     level,
     split,
     weeklyBudget,
@@ -400,10 +435,21 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
   // Pointer Hold-and-Drag on Routine Card Grip Handle (180ms hold delay for fast, responsive pickup)
   const HOLD_TO_DRAG_DELAY_MS = 180;
   const HOLD_MOVE_TOLERANCE_PX = 16;
+  const activeDragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      activeDragCleanupRef.current?.();
+      activeDragCleanupRef.current = null;
+    };
+  }, []);
 
   const handlePointerDownRoutineHandle = useCallback(
     (startVisualIdx: number, e: React.PointerEvent<HTMLButtonElement>) => {
       e.stopPropagation();
+      activeDragCleanupRef.current?.();
+      activeDragCleanupRef.current = null;
+
       const startX = e.clientX;
       const startY = e.clientY;
       let dragUnlocked = false;
@@ -425,6 +471,9 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
         window.removeEventListener('pointermove', handlePointerMove);
         window.removeEventListener('pointerup', handlePointerUp);
         window.removeEventListener('pointercancel', handlePointerUp);
+        if (activeDragCleanupRef.current === cleanupListeners) {
+          activeDragCleanupRef.current = null;
+        }
         setDragOffset({ x: 0, y: 0 });
       };
 
@@ -477,6 +526,7 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
         setDropTargetIdx(null);
       };
 
+      activeDragCleanupRef.current = cleanupListeners;
       window.addEventListener('pointermove', handlePointerMove, { passive: false });
       window.addEventListener('pointerup', handlePointerUp);
       window.addEventListener('pointercancel', handlePointerUp);
@@ -621,11 +671,11 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
   }, []);
 
   return (
-    <div className="space-y-4 animate-fadeIn pb-[max(6.5rem,calc(5.5rem+env(safe-area-inset-bottom)))] sm:pb-24 w-full max-w-4xl mx-auto min-w-0 touch-pan-y relative">
+    <div className="space-y-4 sm:space-y-5 animate-fadeIn pb-[max(6.5rem,calc(5.5rem+env(safe-area-inset-bottom)))] sm:pb-20 w-full max-w-6xl mx-auto min-w-0 touch-pan-y relative">
       {copiedToast && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-2xl bg-emerald-500 text-slate-950 font-black text-xs shadow-2xl flex items-center gap-1.5 animate-fadeIn border border-emerald-400">
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs shadow-xl flex items-center gap-1.5 animate-fadeIn border border-emerald-400">
           <span>✓</span>
-          <span>Treino copiado para a área de transferência!</span>
+          <span>{t.copiedToClipboard}</span>
         </div>
       )}
 
@@ -682,13 +732,13 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
           onCreateManualWorkout={onCreateManualWorkout}
         />
       ) : viewMode === 'grid' ? (
-        /* Navegação por Abas Horizontais + Card Focado (Zero Scroll desnecessário) */
-        <div className="space-y-3">
+        /* Navegação por Abas Horizontais + Card Focado */
+        <div className="space-y-4">
           {filteredEntries.length > 1 && (
             <div
               role="tablist"
               aria-label="Selecionar treino da semana"
-              className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 -mx-1 px-1 snap-x"
+              className="flex items-center gap-1 p-1 rounded-2xl bg-[#0c1322] border border-slate-800/80 overflow-x-auto no-scrollbar snap-x"
             >
               {filteredEntries.map(({ routine }) => {
                 const isSelected = selectedRoutineTab === routine.id;
@@ -707,30 +757,32 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
                       setSelectedRoutineTab(routine.id);
                       soundManager.vibrate(10);
                     }}
-                    className={`min-h-[44px] px-3.5 py-2 rounded-2xl text-xs font-extrabold transition-all flex items-center gap-2 cursor-pointer border whitespace-nowrap shrink-0 snap-start active:scale-[0.98] ${
+                    className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 snap-start active:scale-[0.98] ${
                       isSelected
-                        ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-lg shadow-emerald-500/20'
+                        ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm'
                         : isActiveRoutine
-                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/25'
-                        : 'bg-[#101828] text-slate-300 border-[#1e2c45] hover:border-slate-700 hover:text-white'
+                        ? 'text-amber-300 hover:bg-amber-500/10'
+                        : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
                     }`}
                   >
                     <span
-                      className={`font-black text-xs px-1.5 py-0.5 rounded-md ${
+                      className={`font-mono font-bold text-xs ${
                         isSelected
-                          ? 'bg-slate-950/15 text-slate-950'
-                          : 'bg-slate-800 text-emerald-400'
+                          ? 'text-slate-950'
+                          : isActiveRoutine
+                          ? 'text-amber-400'
+                          : 'text-emerald-400'
                       }`}
                     >
                       {routine.letter}
                     </span>
-                    <span className="max-w-[120px] truncate font-bold">
+                    <span className="max-w-[130px] truncate">
                       {cleanSubtitle || `Treino ${routine.letter}`}
                     </span>
                     {isActiveRoutine && (
                       <span
-                        className={`text-[10px] font-mono font-black uppercase ${
-                          isSelected ? 'text-slate-950/80' : 'text-emerald-400'
+                        className={`text-[11px] font-mono font-semibold ${
+                          isSelected ? 'text-slate-950/75' : 'text-amber-400/90'
                         }`}
                       >
                         · Ativo
@@ -748,13 +800,13 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
                   setSelectedRoutineTab('all');
                   soundManager.vibrate(10);
                 }}
-                className={`min-h-[44px] px-3.5 py-2 rounded-2xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer border whitespace-nowrap shrink-0 snap-start active:scale-[0.98] ${
+                className={`min-h-[42px] px-3.5 py-2 rounded-xl text-xs font-semibold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 snap-start active:scale-[0.98] ${
                   selectedRoutineTab === 'all'
-                    ? 'bg-sky-500 text-slate-950 border-sky-400 font-black shadow-lg shadow-sky-500/20'
-                    : 'bg-[#101828] text-slate-400 border-[#1e2c45] hover:border-slate-700 hover:text-slate-200'
+                    ? 'bg-slate-100 text-slate-950 font-bold shadow-sm'
+                    : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
                 }`}
               >
-                <span>Todos ({filteredEntries.length})</span>
+                <span>{t.common.all} ({filteredEntries.length})</span>
               </button>
             </div>
           )}

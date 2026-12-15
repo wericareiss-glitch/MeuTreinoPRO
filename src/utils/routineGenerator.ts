@@ -187,7 +187,8 @@ export function generateWeeklyRoutines(params: RoutineGeneratorParams): Generate
   const focus: FocusOption = user.focus || 'balanced';
   const level = params.level || user.level || 'intermediate';
   const equip = params.equip || 'full_gym';
-  const restSeconds = params.restSeconds || 30;
+  const hasExplicitRest = typeof params.restSeconds === 'number' && params.restSeconds > 0;
+  const restSeconds = hasExplicitRest ? params.restSeconds! : 60;
 
   // 1. Determina a divisão muscular solicitada (Split)
   // Padrão biomecânico: 2x ou 4x = Upper/Lower; 3x ou 6x = PPL; 5x = ABCDE (sempre corpo inteiro equilibrado)
@@ -260,8 +261,44 @@ export function generateWeeklyRoutines(params: RoutineGeneratorParams): Generate
       split: 'upper',
       muscleGroups: idx % 2 === 0 ? ['chest', 'shoulders', 'triceps'] : ['back', 'rear_delts', 'biceps'],
     }));
-  } else if (requestedSplit === 'ppl' || requestedSplit === 'push' || requestedSplit === 'pull' || requestedSplit === 'legs') {
-    if (frequency === 3) {
+  } else if (requestedSplit === 'push') {
+    const daysCount = Math.min(Math.max(1, frequency), 6);
+    dayPlans = Array.from({ length: daysCount }).map((_, idx) => ({
+      letter: letters[idx],
+      name: `Treino ${letters[idx]}`,
+      subtitle: 'Push · Peitoral, Ombros & Tríceps',
+      split: 'push',
+      muscleGroups: ['chest', 'shoulders', 'triceps'],
+    }));
+  } else if (requestedSplit === 'pull') {
+    const daysCount = Math.min(Math.max(1, frequency), 6);
+    dayPlans = Array.from({ length: daysCount }).map((_, idx) => ({
+      letter: letters[idx],
+      name: `Treino ${letters[idx]}`,
+      subtitle: 'Pull · Costas, Posterior & Bíceps',
+      split: 'pull',
+      muscleGroups: ['back', 'rear_delts', 'biceps'],
+    }));
+  } else if (requestedSplit === 'legs') {
+    const daysCount = Math.min(Math.max(1, frequency), 6);
+    dayPlans = Array.from({ length: daysCount }).map((_, idx) => ({
+      letter: letters[idx],
+      name: `Treino ${letters[idx]}`,
+      subtitle: idx % 2 === 0 ? 'Legs · Quadríceps, Glúteos & Panturrilhas' : 'Legs · Posteriores, Glúteos, Panturrilhas & Core',
+      split: 'legs',
+      muscleGroups: idx % 2 === 0 ? ['quadriceps', 'glutes', 'calves'] : ['hamstrings', 'glutes', 'calves', 'abs'],
+    }));
+  } else if (requestedSplit === 'ppl') {
+    if (frequency <= 1) {
+      dayPlans = [
+        { letter: 'A', name: 'Treino A', subtitle: 'Full Body · Corpo Inteiro (PPL Condensado)', split: 'fullbody', muscleGroups: ['chest', 'back', 'quadriceps', 'hamstrings', 'glutes', 'shoulders', 'biceps', 'triceps', 'calves', 'abs'] },
+      ];
+    } else if (frequency === 2) {
+      dayPlans = [
+        { letter: 'A', name: 'Treino A', subtitle: 'Push + Quadríceps · Empurrar & Pernas', split: 'ppl', muscleGroups: ['chest', 'shoulders', 'triceps', 'quadriceps', 'calves'] },
+        { letter: 'B', name: 'Treino B', subtitle: 'Pull + Posterior · Puxar, Glúteos & Core', split: 'ppl', muscleGroups: ['back', 'rear_delts', 'biceps', 'hamstrings', 'glutes', 'abs'] },
+      ];
+    } else if (frequency === 3) {
       dayPlans = [
         { letter: 'A', name: 'Treino A', subtitle: 'Push · Peitoral, Ombros & Tríceps', split: 'push', muscleGroups: ['chest', 'shoulders', 'triceps'] },
         { letter: 'B', name: 'Treino B', subtitle: 'Pull · Costas, Posterior & Bíceps', split: 'pull', muscleGroups: ['back', 'rear_delts', 'biceps'] },
@@ -301,22 +338,32 @@ export function generateWeeklyRoutines(params: RoutineGeneratorParams): Generate
         { letter: 'C', name: 'Treino C', subtitle: 'Upper · Costas, Ombros, Peito & Bíceps', split: 'upper', muscleGroups: ['back', 'chest', 'shoulders', 'rear_delts', 'biceps'] },
       ];
     } else {
-      dayPlans = [
-        { letter: 'A', name: 'Treino A', subtitle: 'Upper · Peitoral, Costas, Ombros & Tríceps', split: 'upper', muscleGroups: ['chest', 'back', 'shoulders', 'triceps'] },
-        { letter: 'B', name: 'Treino B', subtitle: 'Lower · Quadríceps, Glúteos & Panturrilhas', split: 'lower', muscleGroups: ['quadriceps', 'glutes', 'calves', 'abs'] },
-        { letter: 'C', name: 'Treino C', subtitle: 'Upper · Costas, Ombros, Bíceps & Peito', split: 'upper', muscleGroups: ['back', 'shoulders', 'rear_delts', 'biceps', 'chest'] },
-        { letter: 'D', name: 'Treino D', subtitle: 'Lower · Isquiotibiais, Glúteos & Panturrilhas', split: 'lower', muscleGroups: ['hamstrings', 'glutes', 'quadriceps', 'calves'] },
+      const daysCount = Math.min(Math.max(4, frequency), 6);
+      const templates: Omit<DayPlan, 'letter' | 'name'>[] = [
+        { subtitle: 'Upper · Peitoral, Costas, Ombros & Tríceps', split: 'upper', muscleGroups: ['chest', 'back', 'shoulders', 'triceps'] },
+        { subtitle: 'Lower · Quadríceps, Glúteos & Panturrilhas', split: 'lower', muscleGroups: ['quadriceps', 'glutes', 'calves', 'abs'] },
+        { subtitle: 'Upper · Costas, Ombros, Bíceps & Peito', split: 'upper', muscleGroups: ['back', 'shoulders', 'rear_delts', 'biceps', 'chest'] },
+        { subtitle: 'Lower · Isquiotibiais, Glúteos & Panturrilhas', split: 'lower', muscleGroups: ['hamstrings', 'glutes', 'quadriceps', 'calves'] },
+        { subtitle: 'Upper · Ombros, Braços & Dorsais', split: 'upper', muscleGroups: ['shoulders', 'rear_delts', 'biceps', 'triceps', 'back'] },
+        { subtitle: 'Lower · Pernas Completas & Core', split: 'lower', muscleGroups: ['quadriceps', 'hamstrings', 'glutes', 'calves', 'abs'] },
       ];
+      dayPlans = Array.from({ length: daysCount }).map((_, idx) => ({
+        letter: letters[idx],
+        name: `Treino ${letters[idx]}`,
+        ...templates[idx],
+      }));
     }
   }
 
   // =========================================================================
   // PERIODIZAÇÃO & REPETIÇÕES ALVO (FORÇA 3-5 | HIPERTROFIA 8-12 | METABÓLICO 15+)
   // =========================================================================
+  const validPeriodizations: PeriodizationStrategy[] = ['strength', 'hypertrophy', 'metabolic'];
+  const candidatePeriodization = params.periodizationStrategy || user.periodizationStrategy;
   const targetPeriodization: PeriodizationStrategy =
-    params.periodizationStrategy ||
-    (params.strategy as PeriodizationStrategy) ||
-    'hypertrophy';
+    candidatePeriodization && validPeriodizations.includes(candidatePeriodization)
+      ? candidatePeriodization
+      : 'hypertrophy';
 
   let repRange = '8 a 12';
 
@@ -394,8 +441,15 @@ export function generateWeeklyRoutines(params: RoutineGeneratorParams): Generate
       allocatedTotal += val;
     });
 
-    // Se houver séries sobrando (por exemplo após exclusão de músculos), distribui automaticamente baseado no FOCO
-    const leftover = totalWeeklyBudget - allocatedTotal;
+    // Verifica se o split atual cobre todos os músculos ativos configurados pelo usuário.
+    // Em splits parciais (ex.: apenas Upper, Lower, Push, Pull, Legs), NÃO despeja séries
+    // dos músculos não pertencentes ao split sobre os poucos músculos incluídos.
+    const activeConfiguredMuscles = (Object.keys(customBudgets) as MuscleGroup[]).filter(
+      (m) => (customBudgets[m] || 0) > 0
+    );
+    const isFullCoverageSplit = activeConfiguredMuscles.every((m) => sortedMuscles.includes(m));
+
+    const leftover = isFullCoverageSplit ? totalWeeklyBudget - allocatedTotal : 0;
     if (leftover > 0 && sortedMuscles.length > 0) {
       const baseWeights = getPresetWeights(focus);
       const sumActiveWeights = sortedMuscles.reduce((acc, m) => acc + (baseWeights[m] || 8), 0);
@@ -421,6 +475,40 @@ export function generateWeeklyRoutines(params: RoutineGeneratorParams): Generate
       sortedMuscles.forEach((m) => {
         muscleBudgets[m] += (extras[m] || 0);
       });
+    } else if (leftover < 0 && sortedMuscles.length > 0 && allocatedTotal > 0) {
+      // Escala proporcionalmente para baixo preservando proporções customizadas e músculos excluídos (0)
+      const activeMuscles = sortedMuscles.filter((m) => muscleBudgets[m] > 0);
+      const ratio = totalWeeklyBudget / allocatedTotal;
+      let scaledTotal = 0;
+      activeMuscles.forEach((m) => {
+        const minSets = totalWeeklyBudget >= activeMuscles.length ? 1 : 0;
+        const scaled = Math.max(minSets, Math.round(muscleBudgets[m] * ratio));
+        muscleBudgets[m] = scaled;
+        scaledTotal += scaled;
+      });
+
+      let diff = totalWeeklyBudget - scaledTotal;
+      let pIdx = 0;
+      let stalledSteps = 0;
+      while (diff !== 0 && activeMuscles.length > 0 && stalledSteps < activeMuscles.length * 2) {
+        if (diff > 0) {
+          const targetM = activeMuscles[pIdx % activeMuscles.length];
+          muscleBudgets[targetM] += 1;
+          diff -= 1;
+          stalledSteps = 0;
+        } else {
+          const lowPrioM = activeMuscles[activeMuscles.length - 1 - (pIdx % activeMuscles.length)];
+          const floor = totalWeeklyBudget >= activeMuscles.length ? 1 : 0;
+          if (muscleBudgets[lowPrioM] > floor) {
+            muscleBudgets[lowPrioM] -= 1;
+            diff += 1;
+            stalledSteps = 0;
+          } else {
+            stalledSteps += 1;
+          }
+        }
+        pIdx++;
+      }
     }
   } else if (totalWeeklyBudget <= sortedMuscles.length) {
     // Se o totalWeeklyBudget for menor que o número de músculos, distribui 1 a 1 para os de maior prioridade
@@ -440,23 +528,26 @@ export function generateWeeklyRoutines(params: RoutineGeneratorParams): Generate
       allocated += raw;
     });
 
-    // Ajusta resíduo exatamente pelo topo da prioridade do FOCO
+    // Ajusta resíduo exatamente pelo topo/base da prioridade do FOCO (Bug #23)
     let diff = totalWeeklyBudget - allocated;
     let pIdx = 0;
-    while (diff !== 0) {
-      const targetM = sortedMuscles[pIdx % sortedMuscles.length];
+    let stalledSteps = 0;
+    while (diff !== 0 && sortedMuscles.length > 0 && stalledSteps < sortedMuscles.length * 2) {
       if (diff > 0) {
+        const targetM = sortedMuscles[pIdx % sortedMuscles.length];
         muscleBudgets[targetM] += 1;
         diff -= 1;
-      } else if (diff < 0 && muscleBudgets[targetM] > 0) {
+        stalledSteps = 0;
+      } else {
         // Remove do final da lista de prioridade (músculos com menor foco)
         const lowPrioMuscle = sortedMuscles[sortedMuscles.length - 1 - (pIdx % sortedMuscles.length)];
         if (muscleBudgets[lowPrioMuscle] > 0) {
           muscleBudgets[lowPrioMuscle] -= 1;
           diff += 1;
+          stalledSteps = 0;
+        } else {
+          stalledSteps += 1;
         }
-      } else {
-        break;
       }
       pIdx++;
     }
@@ -538,15 +629,16 @@ export function generateWeeklyRoutines(params: RoutineGeneratorParams): Generate
         usedExerciseIdsByMuscle[mKey] = usedIds;
       }
 
-      // Descanso inteligente por categoria do exercício:
-      // Multiarticulares/Compostos pesados exigem 90s; Isoladores e acessórios 60s (ou padrão configurado)
+      // Descanso inteligente por categoria: no modo padrão (60s ou não informado), compostos recebem 90s;
+      // quando o atleta escolhe outro intervalo explícito (ex.: 30s, 45s, 90s, 120s), respeita integralmente.
       const isCompound = (chosen.category && chosen.category.toLowerCase().includes('compost')) ||
         ['Agachamento', 'Leg Press', 'Levantamento', 'Supino', 'Remada', 'Puxada', 'Desenvolvimento', 'Stiff', 'RDL', 'Barra'].some((kw) =>
           chosen.name.includes(kw)
         );
-      const calculatedRest = restSeconds && restSeconds !== 30
-        ? restSeconds
-        : (isCompound ? 90 : 60);
+      const calculatedRest =
+        !hasExplicitRest || restSeconds === 60
+          ? (isCompound ? 90 : 60)
+          : restSeconds;
 
       items.push({
         id: `${plan.letter.toLowerCase()}_${mKey}_${chosen.id}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
@@ -563,7 +655,11 @@ export function generateWeeklyRoutines(params: RoutineGeneratorParams): Generate
     // Conclui o setor inteiro (ex: Pernas completas) antes de transitar para outro setor da academia
     const sortedItems = sortWorkoutItemsByFocusAndAnatomy(items, focus);
     const totalSets = sortedItems.reduce((acc, curr) => acc + curr.sets, 0);
-    const estimatedMinutes = Math.round((totalSets * (45 + restSeconds)) / 60);
+    const totalDurationSeconds = sortedItems.reduce(
+      (acc, curr) => acc + curr.sets * (45 + (curr.rest || restSeconds)),
+      0
+    );
+    const estimatedMinutes = Math.round(totalDurationSeconds / 60);
 
     return {
       id: `routine_${plan.letter.toLowerCase()}_${Date.now()}_${planIdx}_${Math.random().toString(36).slice(2, 7)}`,
@@ -571,7 +667,7 @@ export function generateWeeklyRoutines(params: RoutineGeneratorParams): Generate
       name: plan.name,
       subtitle: plan.subtitle,
       split: plan.split,
-      strategy: targetPeriodization,
+      periodizationStrategy: targetPeriodization,
       muscleGroups: sortedPlanMuscles,
       items: sortedItems,
       totalSets,
@@ -698,13 +794,41 @@ export function sortWorkoutItemsByFatigueHierarchy(
  * 5. Padrão Acessório / Deltoide Lateral ou Core
  */
 export function generateQuickWorkoutRoutine(
-  optionsOrUser: UserProfile | { user: UserProfile; equip?: EquipmentRequirement; restSeconds?: number },
+  optionsOrUser:
+    | UserProfile
+    | {
+        user: UserProfile;
+        equip?: EquipmentRequirement;
+        restSeconds?: number;
+        periodizationStrategy?: PeriodizationStrategy;
+      },
   fallbackEquip: EquipmentRequirement = 'full_gym'
 ): GeneratedWorkoutRoutine {
   const user = 'user' in optionsOrUser ? optionsOrUser.user : optionsOrUser;
   const equip = 'equip' in optionsOrUser && optionsOrUser.equip ? optionsOrUser.equip : fallbackEquip;
   const restSeconds = 'restSeconds' in optionsOrUser && optionsOrUser.restSeconds ? optionsOrUser.restSeconds : 60;
   const userFocus: FocusOption = user.focus || 'balanced';
+  const validPeriodizations: PeriodizationStrategy[] = ['strength', 'hypertrophy', 'metabolic'];
+  const requestedPeriod =
+    ('periodizationStrategy' in optionsOrUser && optionsOrUser.periodizationStrategy) ||
+    user.periodizationStrategy;
+  const targetPeriodization: PeriodizationStrategy =
+    requestedPeriod && validPeriodizations.includes(requestedPeriod)
+      ? requestedPeriod
+      : 'hypertrophy';
+
+  const mainReps =
+    targetPeriodization === 'strength'
+      ? '3 a 5'
+      : targetPeriodization === 'metabolic'
+      ? '15 a 20'
+      : '8 a 10';
+  const accessoryReps =
+    targetPeriodization === 'strength'
+      ? '5 a 8'
+      : targetPeriodization === 'metabolic'
+      ? '15 a 20'
+      : '10 a 12';
 
   const getFilteredExercise = (mKey: MuscleGroup, preferredProfile?: string) => {
     const list = EXERCISE_DATABASE[mKey] || [];
@@ -722,6 +846,8 @@ export function generateQuickWorkoutRoutine(
     return pool[Math.floor(Math.random() * pool.length)] || pool[0];
   };
 
+  const compoundRest = restSeconds === 60 ? 90 : Math.max(30, restSeconds);
+  const accessoryRest = Math.max(30, Math.round(restSeconds * 0.75));
   const rawItems: WorkoutItem[] = [
     // 1. Joelho Dominante
     {
@@ -729,8 +855,8 @@ export function generateQuickWorkoutRoutine(
       muscleKey: 'quadriceps',
       exercise: getFilteredExercise('quadriceps', 'Alongamento'),
       sets: 3,
-      reps: '8 a 10',
-      rest: 60,
+      reps: mainReps,
+      rest: compoundRest,
       tagRole: 'Joelho Dominante',
     },
     // 2. Dobradiça de Quadril (Hinge)
@@ -739,8 +865,8 @@ export function generateQuickWorkoutRoutine(
       muscleKey: 'hamstrings',
       exercise: getFilteredExercise('hamstrings', 'Alongamento'),
       sets: 3,
-      reps: '8 a 10',
-      rest: 60,
+      reps: mainReps,
+      rest: compoundRest,
       tagRole: 'Dobradiça de Quadril (Hinge)',
     },
     // 3. Empurrar (Peitoral)
@@ -749,8 +875,8 @@ export function generateQuickWorkoutRoutine(
       muscleKey: 'chest',
       exercise: getFilteredExercise('chest'),
       sets: 3,
-      reps: '8 a 10',
-      rest: 60,
+      reps: mainReps,
+      rest: compoundRest,
       tagRole: 'Empurrar',
     },
     // 4. Puxar (Dorsal)
@@ -759,8 +885,8 @@ export function generateQuickWorkoutRoutine(
       muscleKey: 'back',
       exercise: getFilteredExercise('back'),
       sets: 3,
-      reps: '8 a 10',
-      rest: 60,
+      reps: mainReps,
+      rest: compoundRest,
       tagRole: 'Puxar',
     },
     // 5. Deltoide Lateral ou Glúteo (baseado no foco)
@@ -769,8 +895,8 @@ export function generateQuickWorkoutRoutine(
       muscleKey: userFocus === 'glutes' ? 'glutes' : 'shoulders',
       exercise: getFilteredExercise(userFocus === 'glutes' ? 'glutes' : 'shoulders'),
       sets: 3,
-      reps: '10 a 12',
-      rest: 45,
+      reps: accessoryReps,
+      rest: accessoryRest,
       tagRole: 'Acessório / Detalhe',
     },
   ];
@@ -778,6 +904,8 @@ export function generateQuickWorkoutRoutine(
   // Ordena os itens do treino rápido com base no foco e contiguidade anatômica
   const items = sortWorkoutItemsByFocusAndAnatomy(rawItems, userFocus);
   const totalSets = items.reduce((acc, curr) => acc + curr.sets, 0);
+  const totalDurationSeconds = items.reduce((acc, curr) => acc + curr.sets * (45 + curr.rest), 0);
+  const estimatedMinutes = Math.max(20, Math.round(totalDurationSeconds / 60));
 
   const nowTs = Date.now();
   const randSuffix = Math.random().toString(36).slice(2, 7);
@@ -789,10 +917,11 @@ export function generateQuickWorkoutRoutine(
     name: 'Treino Rápido Full Body',
     subtitle: 'Padrão Dobradiça, Joelho, Empurrar & Puxar (Alta Eficiência)',
     split: 'fullbody',
+    periodizationStrategy: targetPeriodization,
     muscleGroups: orderedMuscles,
     items,
     totalSets,
-    estimatedMinutes: 35,
+    estimatedMinutes,
     isCustom: true,
     createdAt: new Date(nowTs).toISOString(),
   };

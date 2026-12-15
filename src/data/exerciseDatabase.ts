@@ -4,7 +4,6 @@
  */
 
 import { Exercise, MuscleGroup, SplitOption } from '../types/workout';
-import { safeStorage } from '../utils/storage';
 
 export const MUSCLE_NAMES: Record<MuscleGroup, string> = {
   quadriceps: 'Quadríceps',
@@ -1627,22 +1626,8 @@ export const EXERCISE_DATABASE: Record<MuscleGroup, Exercise[]> = {
   ],
 };
 
-// Carrega exercícios customizados persistidos no localStorage
+// Exercícios customizados agora são carregados de forma isolada por usuário em exerciseFilters.ts
+// Mantemos este export como no-op apenas por compatibilidade.
 export function loadPersistedCustomExercises(): void {
-  try {
-    const customList = safeStorage.get<Exercise[]>('mtp_custom_exercises', []);
-    if (customList && customList.length > 0) {
-      customList.forEach((customEx) => {
-        const mKey = customEx.muscleKey;
-        if (EXERCISE_DATABASE[mKey] && !EXERCISE_DATABASE[mKey].some((e) => e.id === customEx.id)) {
-          EXERCISE_DATABASE[mKey].unshift(customEx);
-        }
-      });
-    }
-  } catch {
-    // safe fallback
-  }
+  // No-op: evita vazamento de exercícios customizados entre perfis na memória global
 }
-
-// Inicializa custom exercises
-loadPersistedCustomExercises();

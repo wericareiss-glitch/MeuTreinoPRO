@@ -5,7 +5,7 @@
 
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useDragControls } from 'framer-motion';
 import { X } from 'lucide-react';
 
 export interface ActionSheetProps {
@@ -29,6 +29,8 @@ export const ActionSheet: React.FC<ActionSheetProps> = ({
   children,
   closeLabel = 'Fechar',
 }) => {
+  const dragControls = useDragControls();
+
   // Prevent body scrolling when the ActionSheet is open
   useEffect(() => {
     if (!isOpen) return;
@@ -73,6 +75,8 @@ export const ActionSheet: React.FC<ActionSheetProps> = ({
             exit={{ y: '100%' }}
             transition={{ type: 'spring', damping: 28, stiffness: 320 }}
             drag="y"
+            dragListener={false}
+            dragControls={dragControls}
             dragConstraints={{ top: 0 }}
             dragElastic={0.2}
             onDragEnd={(_e, info) => {
@@ -86,7 +90,10 @@ export const ActionSheet: React.FC<ActionSheetProps> = ({
             aria-modal="true"
           >
             {/* Barra puxador (drag handle) para mobile */}
-            <div className="pt-3 pb-1 flex justify-center cursor-grab active:cursor-grabbing sm:hidden">
+            <div
+              onPointerDown={(e) => dragControls.start(e)}
+              className="pt-3 pb-2 flex justify-center cursor-grab active:cursor-grabbing touch-none select-none sm:hidden"
+            >
               <div className="w-12 h-1.5 rounded-full bg-slate-500/40" />
             </div>
 

@@ -14,7 +14,7 @@ import {
   Zap,
   Trash2,
 } from 'lucide-react';
-import { calculate1RM } from '../../utils/storage';
+import { calculate1RM, parseDecimalNumber } from '../../utils/storage';
 import { checkSetPR, ExercisePRData } from '../../utils/prEngine';
 import { soundManager } from '../../utils/audio';
 import { SetLogData, LocalSetLog } from './types';
@@ -62,6 +62,7 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
   const [swipeOffset, setSwipeOffset] = useState<number>(0);
   const [isSwiping, setIsSwiping] = useState<boolean>(false);
   const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
+  const swipePointerIdRef = useRef<number | null>(null);
 
   const currWeightVal = localLog.weight !== undefined ? localLog.weight : setLog.weight;
   const currRepsVal = localLog.reps !== undefined ? localLog.reps : setLog.reps;
@@ -70,14 +71,14 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
   const est1RM = calculate1RM(currWeightVal, currRepsVal);
 
   // Detecção de PR na série
-  const setWeightNum = parseFloat(currWeightVal) || 0;
+  const setWeightNum = parseDecimalNumber(currWeightVal) || 0;
   const setRepsNum = parseInt(currRepsVal, 10) || 0;
   const prResult = checkSetPR(exerciseName, setWeightNum, setRepsNum, historicalPR);
 
   // Valores de fallback inteligentes
   const smartFallbackWeight =
-    (prevSessionSet?.weight && parseFloat(prevSessionSet.weight) > 0 ? prevSessionSet.weight : '') ||
-    (prevSetRecord?.weight && parseFloat(prevSetRecord.weight) > 0 ? prevSetRecord.weight : '') ||
+    (prevSessionSet?.weight && parseDecimalNumber(prevSessionSet.weight) > 0 ? prevSessionSet.weight : '') ||
+    (prevSetRecord?.weight && parseDecimalNumber(prevSetRecord.weight) > 0 ? prevSetRecord.weight : '') ||
     (setAutoProgression?.suggestedKg ? setAutoProgression.suggestedKg.toString() : '');
 
   const smartFallbackReps =
@@ -86,7 +87,14 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
     targetMaxReps.toString();
 
   const adjustWeightByStep = (delta: number) => {
-    const baseW = parseFloat(currWeightVal) || parseFloat(smartFallbackWeight) || 20;
+    const parsedCurr = parseDecimalNumber(currWeightVal);
+    const parsedFallback = parseDecimalNumber(smartFallbackWeight);
+    const baseW =
+      currWeightVal.trim() !== '' && Number.isFinite(parsedCurr)
+        ? parsedCurr
+        : Number.isFinite(parsedFallback)
+        ? parsedFallback
+        : 20;
     const nextW = Math.max(0, Math.round((baseW + delta) * 10) / 10);
     onInputChange(logKey, 'weight', nextW.toString());
     soundManager.vibrate(15);
@@ -100,17 +108,11 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
   };
 
   const handleFinishSetClick = () => {
-    // Feedback tátil discreto e imediato via Vibration API no celular
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      try {
-        navigator.vibrate(setLog.done ? 20 : [35, 25, 45]);
-      } catch {}
-    } else {
-      soundManager.vibrate(setLog.done ? 20 : [35, 25, 45]);
-    }
+    soundManager.vibrate(setLog.done ? 20 : [35, 25, 45]);
 
+    const parsedCurrW = parseDecimalNumber(currWeightVal);
     const finalWeight =
-      currWeightVal && parseFloat(currWeightVal) > 0
+      currWeightVal.trim() !== '' && Number.isFinite(parsedCurrW) && parsedCurrW >= 0
         ? currWeightVal
         : smartFallbackWeight || currWeightVal;
     const finalReps =
@@ -121,6 +123,19 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
     onCompleteSet(logKey, finalWeight, finalReps);
   };
 
+  const releasePointerCapture = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (swipePointerIdRef.current !== null) {
+      try {
+        if (e.currentTarget.hasPointerCapture?.(swipePointerIdRef.current)) {
+          e.currentTarget.releasePointerCapture(swipePointerIdRef.current);
+        }
+      } catch {
+        // Ignore release errors
+      }
+      swipePointerIdRef.current = null;
+    }
+  };
+
   // Segurar e arrastar pro lado esquerdo para excluir a série individualmente
   // Permite rolagem vertical nativa sem bloqueio no touch
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -128,6 +143,7 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
       return;
     }
     pointerStartRef.current = { x: e.clientX, y: e.clientY };
+    swipePointerIdRef.current = null;
     setIsSwiping(false);
   };
 
@@ -136,8 +152,8 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
     const diffX = e.clientX - pointerStartRef.current.x;
     const diffY = e.clientY - pointerStartRef.current.y;
 
-    // Se o usuário estiver deslizando verticalmente, libera imediatamente para o scroll nativo
-    if (Math.abs(diffY) > 8 && Math.abs(diffY) > Math.abs(diffX)) {
+    // Se o usuário estiver deslizando verticalmente antes de engatar o swipe, libera para o scroll nativo
+    if (!isSwiping && Math.abs(diffY) > 8 && Math.abs(diffY) > Math.abs(diffX)) {
       pointerStartRef.current = null;
       setIsSwiping(false);
       setSwipeOffset(0);
@@ -145,8 +161,16 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
     }
 
     // Exige intenção horizontal nítida e movimento mínimo para ativar o swipe de exclusão
-    if (diffX < -25 && Math.abs(diffX) > Math.abs(diffY) * 2) {
+    if (isSwiping || (diffX < -25 && Math.abs(diffX) > Math.abs(diffY) * 2)) {
       e.stopPropagation();
+      if (swipePointerIdRef.current === null) {
+        try {
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+          swipePointerIdRef.current = e.pointerId;
+        } catch {
+          // Ignore environments without pointer capture
+        }
+      }
       setIsSwiping(true);
       setSwipeOffset(Math.max(-100, Math.min(0, diffX)));
     } else if (!isSwiping && Math.abs(diffY) > 12) {
@@ -155,6 +179,7 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    releasePointerCapture(e);
     if (pointerStartRef.current && isSwiping) {
       e.stopPropagation();
       if (swipeOffset <= -75 && onDeleteSet) {
@@ -167,7 +192,8 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
     setSwipeOffset(0);
   };
 
-  const handlePointerCancel = () => {
+  const handlePointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    releasePointerCapture(e);
     pointerStartRef.current = null;
     setIsSwiping(false);
     setSwipeOffset(0);
@@ -201,6 +227,7 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerCancel}
+        onLostPointerCapture={handlePointerCancel}
       >
         {/* ==========================================
             MODO A: SÉRIE CONCLUÍDA (Compacta)
@@ -313,7 +340,9 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                     value={currWeightVal}
                     onFocus={(e) => e.target.select()}
                     onChange={(e) => {
-                      const sanitized = e.target.value.replace(/,/g, '.');
+                      const raw = e.target.value.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+                      const parts = raw.split('.');
+                      const sanitized = parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : raw;
                       onInputChange(logKey, 'weight', sanitized);
                     }}
                     className="w-full h-9 sm:h-10 bg-[#060a12] border border-slate-700 focus:border-emerald-500 rounded-xl px-1 text-center font-mono font-black text-xs sm:text-base text-white focus:outline-none transition-colors"
@@ -435,7 +464,7 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
             {/* Botões Rápidos de Replicação da Série Anterior */}
             <div className="flex items-center justify-between gap-1.5 mt-2 px-0.5 text-[11px] text-slate-400 flex-wrap">
               <div className="flex items-center gap-1.5 flex-wrap">
-                {sIdx > 0 && prevSessionSet && (parseFloat(prevSessionSet.weight || '0') > 0) && (
+                {sIdx > 0 && prevSessionSet && (parseDecimalNumber(prevSessionSet.weight || '0') > 0) && (
                   <button
                     type="button"
                     onClick={() => onReplicateSet?.(setNum, setNum - 1)}

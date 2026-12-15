@@ -3,12 +3,22 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { WorkoutSessionSummary, WorkoutLogs, BodyMeasurement, MuscleGroup } from '../types/workout';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { WorkoutSessionSummary, WorkoutLogs, BodyMeasurement, MuscleGroup, GeneratedWorkoutRoutine } from '../types/workout';
 import { safeStorage } from '../utils/storage';
 import { recalculateSessionSummary, recomputeWeeklyVolumeFromSessions } from '../utils/sessionEditor';
 import { useAuth } from './AuthContext';
-import { syncSessionToCloud, syncMeasurementToCloud, deleteMeasurementFromCloud } from '../services/firebase';
+import {
+  syncSessionToCloud,
+  clearAllSessionsFromCloud,
+  syncMeasurementToCloud,
+  deleteMeasurementFromCloud,
+} from '../services/firebase';
+import {
+  rebuildHistoryLogsFromSessions,
+  recordDeletedTombstone,
+  recordDeletedTombstones,
+} from '../services/dataIntegritySync';
 
 export interface HistoryContextType {
   sessions: WorkoutSessionSummary[];
@@ -76,20 +86,56 @@ export const HistoryProvider: React.FC<{
   const [summaryModalSession, setSummaryModalSession] = useState<WorkoutSessionSummary | null>(null);
   const [summaryInitialEditMode, setSummaryInitialEditMode] = useState(false);
 
-  // Re-sync on user switch
+  const sessionsRef = useRef<WorkoutSessionSummary[]>(sessions);
+  sessionsRef.current = sessions;
+  const historyRef = useRef<WorkoutLogs>(history);
+  historyRef.current = history;
+  const measurementsRef = useRef<BodyMeasurement[]>(measurements);
+  measurementsRef.current = measurements;
+
+  const sortMeasurementsDesc = useCallback((list: BodyMeasurement[]): BodyMeasurement[] => {
+    return [...list].sort((a, b) => {
+      const timeA = new Date(a.date).getTime() || 0;
+      const timeB = new Date(b.date).getTime() || 0;
+      if (timeB !== timeA) return timeB - timeA;
+      const updA = new Date(a.updatedAt || 0).getTime() || 0;
+      const updB = new Date(b.updatedAt || 0).getTime() || 0;
+      return updB - updA;
+    });
+  }, []);
+
+  // Re-sync on user switch & close transient modals
   useEffect(() => {
+    setIsHistoryOpen(false);
+    setIsAnalyticsOpen(false);
+    setAnalyticsExerciseName(undefined);
+    setIsMeasurementsOpen(false);
+    setSummaryModalSession(null);
+    setSummaryInitialEditMode(false);
+
     if (!uid) {
+      sessionsRef.current = [];
+      historyRef.current = {};
+      measurementsRef.current = [];
       setSessions([]);
       setHistory({});
       setWeeklyCompletedSets({} as Record<MuscleGroup, number>);
       setMeasurements([]);
       return;
     }
-    setSessions(safeStorage.get(`alex_u_${uid}_sessions`, []));
-    setHistory(safeStorage.get(`alex_u_${uid}_history_logs`, {}));
-    setWeeklyCompletedSets(safeStorage.get(`alex_u_${uid}_weekly_volume`, {} as Record<MuscleGroup, number>));
-    setMeasurements(safeStorage.get(`alex_u_${uid}_measurements`, []));
-  }, [uid]);
+    const nextSessions = safeStorage.get<WorkoutSessionSummary[]>(`alex_u_${uid}_sessions`, []);
+    const nextHistory = safeStorage.get<WorkoutLogs>(`alex_u_${uid}_history_logs`, {});
+    const nextWeekly = safeStorage.get<Record<MuscleGroup, number>>(`alex_u_${uid}_weekly_volume`, {} as Record<MuscleGroup, number>);
+    const nextMeasurements = sortMeasurementsDesc(safeStorage.get<BodyMeasurement[]>(`alex_u_${uid}_measurements`, []));
+
+    sessionsRef.current = nextSessions;
+    historyRef.current = nextHistory;
+    measurementsRef.current = nextMeasurements;
+    setSessions(nextSessions);
+    setHistory(nextHistory);
+    setWeeklyCompletedSets(nextWeekly);
+    setMeasurements(nextMeasurements);
+  }, [uid, sortMeasurementsDesc]);
 
   // Listen to remote sync events
   useEffect(() => {
@@ -98,19 +144,34 @@ export const HistoryProvider: React.FC<{
       const customEvent = e as CustomEvent;
       if (customEvent.detail && customEvent.detail.userId === uid) {
         const detail = customEvent.detail;
-        if (detail.sessions) setSessions(detail.sessions);
-        if (detail.measurements) setMeasurements(detail.measurements);
-        setHistory(safeStorage.get(`alex_u_${uid}_history_logs`, {}));
+        if (detail.sessions) {
+          sessionsRef.current = detail.sessions;
+          setSessions(detail.sessions);
+        }
+        if (detail.measurements) {
+          const sortedM = sortMeasurementsDesc(detail.measurements);
+          measurementsRef.current = sortedM;
+          setMeasurements(sortedM);
+        }
+        const nextHistory = safeStorage.get<WorkoutLogs>(`alex_u_${uid}_history_logs`, {});
+        historyRef.current = nextHistory;
+        setHistory(nextHistory);
         setWeeklyCompletedSets(safeStorage.get(`alex_u_${uid}_weekly_volume`, {} as Record<MuscleGroup, number>));
       }
     };
     window.addEventListener('meutreino:remote-sync-applied', handleRemoteSync);
 
     const handleIdbHydrated = () => {
-      setSessions(safeStorage.get(`alex_u_${uid}_sessions`, []));
-      setHistory(safeStorage.get(`alex_u_${uid}_history_logs`, {}));
+      const nextSessions = safeStorage.get<WorkoutSessionSummary[]>(`alex_u_${uid}_sessions`, []);
+      const nextHistory = safeStorage.get<WorkoutLogs>(`alex_u_${uid}_history_logs`, {});
+      const nextMeasurements = sortMeasurementsDesc(safeStorage.get<BodyMeasurement[]>(`alex_u_${uid}_measurements`, []));
+      sessionsRef.current = nextSessions;
+      historyRef.current = nextHistory;
+      measurementsRef.current = nextMeasurements;
+      setSessions(nextSessions);
+      setHistory(nextHistory);
       setWeeklyCompletedSets(safeStorage.get(`alex_u_${uid}_weekly_volume`, {} as Record<MuscleGroup, number>));
-      setMeasurements(safeStorage.get(`alex_u_${uid}_measurements`, []));
+      setMeasurements(nextMeasurements);
     };
     window.addEventListener('meutreino:idb-hydrated', handleIdbHydrated);
 
@@ -118,36 +179,41 @@ export const HistoryProvider: React.FC<{
       window.removeEventListener('meutreino:remote-sync-applied', handleRemoteSync);
       window.removeEventListener('meutreino:idb-hydrated', handleIdbHydrated);
     };
-  }, [uid]);
+  }, [uid, sortMeasurementsDesc]);
 
   const handleSaveMeasurement = useCallback((item: BodyMeasurement) => {
     if (!uid) return;
-    setMeasurements((prev) => {
-      const existingIdx = prev.findIndex((m) => m.id === item.id);
-      let updated: BodyMeasurement[];
-      if (existingIdx >= 0) {
-        updated = [...prev];
-        updated[existingIdx] = item;
-      } else {
-        updated = [item, ...prev];
-      }
-      safeStorage.set(`alex_u_${uid}_measurements`, updated);
-      return updated;
-    });
+    const stampedItem: BodyMeasurement = {
+      ...item,
+      updatedAt: new Date().toISOString(),
+    };
+    const prev = measurementsRef.current;
+    const existingIdx = prev.findIndex((m) => m.id === stampedItem.id);
+    let updated: BodyMeasurement[];
+    if (existingIdx >= 0) {
+      updated = [...prev];
+      updated[existingIdx] = stampedItem;
+    } else {
+      updated = [stampedItem, ...prev];
+    }
+    updated = sortMeasurementsDesc(updated);
+    measurementsRef.current = updated;
+    setMeasurements(updated);
+    safeStorage.set(`alex_u_${uid}_measurements`, updated);
 
     if (currentUser && !currentUser.isVisitor) {
-      syncMeasurementToCloud(uid, item).catch(() => {});
+      syncMeasurementToCloud(uid, stampedItem).catch(() => {});
     }
     onShowToast('Check-in corporal salvo com sucesso!');
-  }, [uid, currentUser, onShowToast]);
+  }, [uid, currentUser, onShowToast, sortMeasurementsDesc]);
 
   const handleDeleteMeasurement = useCallback((id: string) => {
     if (!uid) return;
-    setMeasurements((prev) => {
-      const updated = prev.filter((m) => m.id !== id);
-      safeStorage.set(`alex_u_${uid}_measurements`, updated);
-      return updated;
-    });
+    recordDeletedTombstone(uid, 'measurements', id);
+    const updated = measurementsRef.current.filter((m) => m.id !== id);
+    measurementsRef.current = updated;
+    setMeasurements(updated);
+    safeStorage.set(`alex_u_${uid}_measurements`, updated);
 
     if (currentUser && !currentUser.isVisitor) {
       deleteMeasurementFromCloud(uid, id).catch(() => {});
@@ -162,10 +228,23 @@ export const HistoryProvider: React.FC<{
 
   const clearHistory = useCallback(() => {
     if (!uid) return;
+    const removedIds = sessionsRef.current.map((s) => s.id).filter(Boolean);
+    if (removedIds.length > 0) {
+      recordDeletedTombstones(uid, 'sessions', removedIds);
+    }
+    sessionsRef.current = [];
+    historyRef.current = {};
     setSessions([]);
+    setHistory({});
+    setWeeklyCompletedSets({} as Record<MuscleGroup, number>);
     safeStorage.remove(`alex_u_${uid}_sessions`);
+    safeStorage.remove(`alex_u_${uid}_history_logs`);
+    safeStorage.remove(`alex_u_${uid}_weekly_volume`);
+    if (currentUser && !currentUser.isVisitor) {
+      clearAllSessionsFromCloud(uid).catch(() => {});
+    }
     onShowToast('Histórico deste perfil foi apagado.');
-  }, [uid, onShowToast]);
+  }, [uid, currentUser, onShowToast]);
 
   const addCompletedSession = useCallback((
     newSession: WorkoutSessionSummary,
@@ -173,7 +252,9 @@ export const HistoryProvider: React.FC<{
     newWeeklyVolume: Record<MuscleGroup, number>
   ) => {
     if (!uid) return;
-    const updatedSessions = [newSession, ...sessions];
+    const updatedSessions = [newSession, ...sessionsRef.current];
+    sessionsRef.current = updatedSessions;
+    historyRef.current = newHistory;
     setSessions(updatedSessions);
     safeStorage.set(`alex_u_${uid}_sessions`, updatedSessions);
 
@@ -189,7 +270,7 @@ export const HistoryProvider: React.FC<{
     if (currentUser && !currentUser.isVisitor) {
       syncSessionToCloud(uid, newSession).catch(() => {});
     }
-  }, [uid, sessions, currentUser]);
+  }, [uid, currentUser]);
 
   const openSessionSummary = useCallback((sess: WorkoutSessionSummary, editMode = false) => {
     setSummaryInitialEditMode(editMode);
@@ -204,17 +285,21 @@ export const HistoryProvider: React.FC<{
   const handleUpdateSession = useCallback((updatedSession: WorkoutSessionSummary) => {
     if (!uid) return;
     const normalized = recalculateSessionSummary(updatedSession);
+    const nextSessions = sessionsRef.current.map((s) => (s.id === normalized.id ? normalized : s));
+    sessionsRef.current = nextSessions;
 
-    setSessions((prev) => {
-      const nextSessions = prev.map((s) => (s.id === normalized.id ? normalized : s));
-      safeStorage.set(`alex_u_${uid}_sessions`, nextSessions);
+    setSessions(nextSessions);
+    safeStorage.set(`alex_u_${uid}_sessions`, nextSessions);
 
-      const nextWeekly = recomputeWeeklyVolumeFromSessions(nextSessions);
-      setWeeklyCompletedSets(nextWeekly);
-      safeStorage.set(`alex_u_${uid}_weekly_volume`, nextWeekly);
+    const nextWeekly = recomputeWeeklyVolumeFromSessions(nextSessions);
+    setWeeklyCompletedSets(nextWeekly);
+    safeStorage.set(`alex_u_${uid}_weekly_volume`, nextWeekly);
 
-      return nextSessions;
-    });
+    const userRoutines = safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${uid}_routines`, []);
+    const rebuiltHistory = rebuildHistoryLogsFromSessions(nextSessions, userRoutines);
+    historyRef.current = rebuiltHistory;
+    setHistory(rebuiltHistory);
+    safeStorage.set(`alex_u_${uid}_history_logs`, rebuiltHistory);
 
     setSummaryModalSession((curr) => (curr && curr.id === normalized.id ? normalized : curr));
     setSummaryInitialEditMode(false);

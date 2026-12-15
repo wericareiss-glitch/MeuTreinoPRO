@@ -10,13 +10,20 @@ import { safeStorage } from '../utils/storage';
 import {
   auth,
   syncUserProfileToCloud,
-  syncAllToFirebase
+  logoutFirebase,
+  deleteAllUserDataFromCloud,
 } from '../services/firebase';
+import { verifyAndMergeDatabase, setupIntegrityAutoSync } from '../services/dataIntegritySync';
 import { onAuthStateChanged } from 'firebase/auth';
-import { checkAndTriggerScheduledNotification } from '../utils/notifications';
+import {
+  checkAndTriggerScheduledNotification,
+  checkAndTriggerQuickReminder,
+  getQuickReminderTarget,
+} from '../utils/notifications';
 import {
   isBiometricAppLockEnabled,
   isBiometricSessionUnlocked,
+  markBiometricSessionUnlocked,
   onBiometricChange,
 } from '../utils/biometricAuth';
 
@@ -45,11 +52,16 @@ export const AuthProvider: React.FC<{
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => authStorage.getActiveUser());
   const [isAuthOpen, setIsAuthOpen] = useState<boolean>(() => !authStorage.getActiveUser());
   const [isBudgetOpen, setIsBudgetOpen] = useState(false);
+  const [firebaseAuthUid, setFirebaseAuthUid] = useState<string | null>(() => auth.currentUser?.uid || null);
   const [isBiometricLocked, setIsBiometricLocked] = useState<boolean>(() => {
     const u = authStorage.getActiveUser();
     if (!u) return false;
     return isBiometricAppLockEnabled(u.id) && !isBiometricSessionUnlocked(u.id);
   });
+
+  const currentUserRef = useRef<UserProfile | null>(currentUser);
+  currentUserRef.current = currentUser;
+  const lastSyncedUidRef = useRef<string | null>(null);
 
   // Sync biometrics
   useEffect(() => {
@@ -65,14 +77,35 @@ export const AuthProvider: React.FC<{
     };
     syncBiometricLock();
     return onBiometricChange(syncBiometricLock);
-  }, [currentUser]);
+  }, [currentUser?.id]);
 
-  // Push notifications check
+  // Push notifications check (lembretes diários + timer rápido persistido em qualquer aba)
   useEffect(() => {
     if (!currentUser?.id) return;
-    const checkNow = () => {
-      checkAndTriggerScheduledNotification(currentUser.id, currentUser.name || 'Atleta');
+    const uid = currentUser.id;
+    const athleteName = currentUser.name || 'Atleta';
+    let quickTimeout: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleExactQuickCheck = () => {
+      if (quickTimeout) {
+        clearTimeout(quickTimeout);
+        quickTimeout = null;
+      }
+      const target = getQuickReminderTarget(uid);
+      if (!target) return;
+      const delay = Math.max(0, target.targetAt - Date.now());
+      quickTimeout = setTimeout(() => {
+        quickTimeout = null;
+        checkAndTriggerQuickReminder(uid).catch(() => {});
+      }, Math.min(delay, 2147483647));
     };
+
+    const checkNow = () => {
+      checkAndTriggerScheduledNotification(uid, athleteName).catch(() => {});
+      checkAndTriggerQuickReminder(uid).catch(() => {});
+      scheduleExactQuickCheck();
+    };
+
     checkNow();
     const interval = setInterval(checkNow, 25000);
     const handleVisibility = () => {
@@ -80,28 +113,69 @@ export const AuthProvider: React.FC<{
         checkNow();
       }
     };
+    const handleQuickUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<{ userId?: string }>)?.detail;
+      if (!detail || detail.userId === uid) {
+        scheduleExactQuickCheck();
+      }
+    };
     document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('meutreino:quick-reminder-updated', handleQuickUpdated);
     return () => {
       clearInterval(interval);
+      if (quickTimeout) clearTimeout(quickTimeout);
       document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('meutreino:quick-reminder-updated', handleQuickUpdated);
     };
   }, [currentUser?.id, currentUser?.name]);
 
-  // Sync to Firebase on login / load
+  // Atualiza perfil em memória caso um merge remoto tenha atualizado o usuário localmente
   useEffect(() => {
-    if (currentUser?.id && !currentUser.isVisitor && !currentUser.id.startsWith('user_guest_') && auth.currentUser) {
-      syncAllToFirebase(currentUser.id, currentUser).catch(() => {});
+    const handleRemoteSync = (ev: Event) => {
+      const detail = (ev as CustomEvent)?.detail;
+      const active = currentUserRef.current;
+      if (
+        active &&
+        detail?.userId === active.id &&
+        (detail?.report?.details?.profile?.status === 'merged_to_local' || detail?.profileUpdated)
+      ) {
+        const refreshed = authStorage.getActiveUser();
+        if (refreshed && refreshed.id === active.id) {
+          setCurrentUser(refreshed);
+        }
+      }
+    };
+    window.addEventListener('meutreino:remote-sync-applied', handleRemoteSync);
+    return () => window.removeEventListener('meutreino:remote-sync-applied', handleRemoteSync);
+  }, []);
+
+  // Sincronização bidirecional única por sessão autenticada + auto-sync em segundo plano (online / visibilitychange)
+  useEffect(() => {
+    const uid = currentUser?.id;
+    if (
+      uid &&
+      !currentUser.isVisitor &&
+      !uid.startsWith('user_guest_') &&
+      firebaseAuthUid === uid
+    ) {
+      if (lastSyncedUidRef.current !== uid) {
+        lastSyncedUidRef.current = uid;
+        verifyAndMergeDatabase(uid, { silent: true }).catch(() => {});
+      }
+      return setupIntegrityAutoSync(uid, undefined, { skipInitial: true });
     }
-  }, [currentUser?.id]);
+    return undefined;
+  }, [currentUser?.id, currentUser?.isVisitor, firebaseAuthUid]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
-      if (fbUser && currentUser && !currentUser.isVisitor && !currentUser.id.startsWith('user_guest_')) {
-        syncAllToFirebase(currentUser.id, currentUser).catch(() => {});
+      setFirebaseAuthUid(fbUser?.uid || null);
+      if (!fbUser) {
+        lastSyncedUidRef.current = null;
       }
     });
     return () => unsubscribe();
-  }, [currentUser]);
+  }, []);
 
   const handleAuthSuccess = useCallback((user: UserProfile) => {
     setCurrentUser(user);
@@ -111,34 +185,62 @@ export const AuthProvider: React.FC<{
   }, [onShowToast]);
 
   const handleLogout = useCallback(() => {
+    const prevUid = currentUserRef.current?.id;
+    if (prevUid) {
+      markBiometricSessionUnlocked(prevUid, false);
+    }
+    lastSyncedUidRef.current = null;
     authStorage.logout();
+    logoutFirebase().catch(() => {});
     setCurrentUser(null);
     setIsAuthOpen(true);
     onShowToast('Sessão encerrada.');
   }, [onShowToast]);
 
   const handleDeleteProfile = useCallback((userId: string) => {
+    const prevUid = currentUserRef.current?.id;
+    if (prevUid) {
+      markBiometricSessionUnlocked(prevUid, false);
+    }
+    markBiometricSessionUnlocked(userId, false);
+    lastSyncedUidRef.current = null;
+
+    const shouldDeleteCloud = Boolean(auth.currentUser && auth.currentUser.uid === userId);
     authStorage.deleteUser(userId);
     authStorage.logout();
     setCurrentUser(null);
     setIsAuthOpen(true);
+
+    if (shouldDeleteCloud) {
+      deleteAllUserDataFromCloud(userId)
+        .catch(() => {})
+        .finally(() => {
+          logoutFirebase().catch(() => {});
+        });
+    } else {
+      logoutFirebase().catch(() => {});
+    }
     onShowToast('Perfil excluído e sessão encerrada com segurança.');
   }, [onShowToast]);
 
   const handleSwitchProfile = useCallback(() => {
+    const prevUid = currentUserRef.current?.id;
+    if (prevUid) {
+      markBiometricSessionUnlocked(prevUid, false);
+    }
+    lastSyncedUidRef.current = null;
     authStorage.logout();
+    logoutFirebase().catch(() => {});
     setCurrentUser(null);
     setIsAuthOpen(true);
     onShowToast('Sessão bloqueada. Faça login para acessar outro perfil.');
   }, [onShowToast]);
 
   const updateUser = useCallback((updated: UserProfile) => {
-    setCurrentUser(updated);
-    authStorage.saveUsers(
-      authStorage.getUsers().map((u) => (u.id === updated.id ? updated : u))
-    );
-    if (!updated.isVisitor) {
-      syncUserProfileToCloud(updated).catch(() => {});
+    const saved = authStorage.updateUserPreservingPassword(updated);
+    setCurrentUser(saved);
+    if (!saved.isVisitor && auth.currentUser?.uid === saved.id) {
+      syncUserProfileToCloud(saved).catch(() => {});
     }
   }, []);
 
@@ -151,7 +253,7 @@ export const AuthProvider: React.FC<{
     if (updated) {
       setCurrentUser(updated);
       onShowToast(`Metas de volume atualizadas para ${weekly} séries/semana!`);
-      if (!updated.isVisitor) {
+      if (!updated.isVisitor && auth.currentUser?.uid === updated.id) {
         syncUserProfileToCloud(updated).catch(() => {});
       }
     }

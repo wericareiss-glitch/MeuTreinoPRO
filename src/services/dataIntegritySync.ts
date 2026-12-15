@@ -7,19 +7,26 @@ import {
   collection, 
   doc, 
   getDoc, 
-  getDocs, 
-  serverTimestamp 
+  getDocs,
+  query,
+  limit,
 } from 'firebase/firestore';
 import { 
   db, 
   auth, 
   testConnection, 
-  handleFirestoreError, 
-  OperationType,
   syncUserProfileToCloud,
   syncRoutineToCloud,
   syncSessionToCloud,
-  syncMeasurementToCloud
+  syncMeasurementToCloud,
+  deleteRoutineFromCloud,
+  deleteSessionFromCloud,
+  deleteMeasurementFromCloud,
+  normalizeRemoteProfile,
+  normalizeRemoteMeasurement,
+  FIRESTORE_SESSIONS_LIMIT,
+  FIRESTORE_ROUTINES_LIMIT,
+  FIRESTORE_MEASUREMENTS_LIMIT,
 } from './firebase';
 import { 
   UserProfile, 
@@ -29,8 +36,44 @@ import {
   WorkoutLogs,
   MuscleGroup
 } from '../types/workout';
-import { safeStorage } from '../utils/storage';
+import { safeStorage, getStartOfCurrentWeekMs } from '../utils/storage';
 import { authStorage } from '../utils/auth';
+import { EXERCISE_DATABASE } from '../data/exerciseDatabase';
+import { getStoredCustomExercises } from '../utils/exerciseFilters';
+import { resolveExerciseMuscleKey } from '../utils/sessionEditor';
+
+type TombstoneBucket = 'routines' | 'sessions' | 'measurements';
+type TombstoneStore = Record<TombstoneBucket, Record<string, string>>;
+
+function getTombstonesKey(userId: string): string {
+  return `alex_u_${userId}_deleted_tombstones`;
+}
+
+function readTombstones(userId: string): TombstoneStore {
+  const raw = safeStorage.get<Partial<TombstoneStore>>(getTombstonesKey(userId), {});
+  return {
+    routines: raw?.routines && typeof raw.routines === 'object' ? { ...raw.routines } : {},
+    sessions: raw?.sessions && typeof raw.sessions === 'object' ? { ...raw.sessions } : {},
+    measurements: raw?.measurements && typeof raw.measurements === 'object' ? { ...raw.measurements } : {},
+  };
+}
+
+export function recordDeletedTombstone(userId: string, bucket: TombstoneBucket, id: string): void {
+  if (!userId || !id) return;
+  const store = readTombstones(userId);
+  store[bucket][id] = new Date().toISOString();
+  safeStorage.set(getTombstonesKey(userId), store);
+}
+
+export function recordDeletedTombstones(userId: string, bucket: TombstoneBucket, ids: string[]): void {
+  if (!userId || !ids.length) return;
+  const store = readTombstones(userId);
+  const nowIso = new Date().toISOString();
+  ids.forEach((id) => {
+    if (id) store[bucket][id] = nowIso;
+  });
+  safeStorage.set(getTombstonesKey(userId), store);
+}
 
 export interface IntegrityReport {
   timestamp: string;
@@ -74,49 +117,43 @@ export interface IntegrityReport {
   };
 }
 
-// Throttle para sincronização automática em segundo plano
-let lastAutoSyncTimestamp = 0;
+// Throttle e deduplicação por usuário para sincronização automática em segundo plano
+const lastAutoSyncByUser = new Map<string, number>();
 const AUTO_SYNC_THROTTLE_MS = 15000; // 15 segundos
+const inFlightSyncByUser = new Map<string, Promise<IntegrityReport>>();
 
 /**
- * Extrai de forma robusta um timestamp numérico em milissegundos de qualquer entidade
- * Suporta objetos de Timestamp do Firestore (.toDate() / .seconds), strings ISO 8601 (updatedAt, date, createdAt)
- * ou números unix.
+ * Extrai timestamp de última modificação (para resolução de conflitos / merge entre dispositivos).
  */
 export function extractTimestamp(item: any): number {
   if (!item) return 0;
-  
-  // Objeto Timestamp nativo do Firestore
+
   if (typeof item.toDate === 'function') {
     try {
       return item.toDate().getTime();
     } catch {
-      // continua para outros fallbacks
+      // fallback
     }
   }
   if (typeof item.seconds === 'number') {
     return item.seconds * 1000;
   }
 
-  // Campo explícito updatedAt
   if (item.updatedAt) {
     const ms = new Date(item.updatedAt).getTime();
     if (!isNaN(ms) && ms > 0) return ms;
   }
 
-  // Campo data/date (sessões e medidas)
   if (item.date) {
     const ms = new Date(item.date).getTime();
     if (!isNaN(ms) && ms > 0) return ms;
   }
 
-  // Campo createdAt
   if (item.createdAt) {
     const ms = new Date(item.createdAt).getTime();
     if (!isNaN(ms) && ms > 0) return ms;
   }
 
-  // Unix timestamp numérico
   if (typeof item.timestamp === 'number' && item.timestamp > 0) {
     return item.timestamp;
   }
@@ -125,27 +162,90 @@ export function extractTimestamp(item: any): number {
 }
 
 /**
- * Reconstrói histórico de logs de cargas a partir de uma lista de sessões concluídas
+ * Extrai a data real do evento (prioriza `date` sobre `updatedAt`), garantindo que editar
+ * treinos ou medidas antigas nunca altere a ordem cronológica, o volume semanal atual nem as cargas mais recentes.
  */
-function rebuildHistoryLogsFromSessions(sessions: WorkoutSessionSummary[]): WorkoutLogs {
+export function extractEventDateTimestamp(item: any): number {
+  if (!item) return 0;
+
+  if (item.date) {
+    const ms = new Date(item.date).getTime();
+    if (!isNaN(ms) && ms > 0) return ms;
+  }
+
+  if (item.createdAt) {
+    const ms = new Date(item.createdAt).getTime();
+    if (!isNaN(ms) && ms > 0) return ms;
+  }
+
+  if (typeof item.timestamp === 'number' && item.timestamp > 0) {
+    return item.timestamp;
+  }
+
+  return extractTimestamp(item);
+}
+
+/**
+ * Resolve o ID canônico de um exercício a partir de exerciseId explícito, rotinas do usuário ou base de exercícios
+ */
+function resolveExerciseIdForHistory(
+  ex: { exerciseId?: string; name: string },
+  routines: GeneratedWorkoutRoutine[] = []
+): string {
+  if (ex.exerciseId) return ex.exerciseId;
+  const normalizedName = ex.name.trim().toLowerCase();
+
+  for (const routine of routines) {
+    for (const item of routine.items || []) {
+      if (item.exercise?.name?.trim().toLowerCase() === normalizedName && item.exercise?.id) {
+        return item.exercise.id;
+      }
+    }
+  }
+
+  for (const customEx of getStoredCustomExercises()) {
+    if (customEx.name.trim().toLowerCase() === normalizedName && customEx.id) {
+      return customEx.id;
+    }
+  }
+
+  for (const muscleExercises of Object.values(EXERCISE_DATABASE)) {
+    const dbMatch = muscleExercises.find(
+      (entry) => entry.name.trim().toLowerCase() === normalizedName
+    );
+    if (dbMatch) return dbMatch.id;
+  }
+
+  return ex.name;
+}
+
+/**
+ * Reconstrói histórico de logs de cargas a partir de uma lista de sessões concluídas,
+ * ordenando pela data real da sessão (`date`) para que sessões mais recentes prevaleçam.
+ */
+export function rebuildHistoryLogsFromSessions(
+  sessions: WorkoutSessionSummary[],
+  routines: GeneratedWorkoutRoutine[] = []
+): WorkoutLogs {
   const history: WorkoutLogs = {};
-  
-  // Ordena cronologicamente para que as sessões mais recentes sobrescrevam
+
   const sorted = [...sessions].sort(
-    (a, b) => extractTimestamp(a) - extractTimestamp(b)
+    (a, b) => extractEventDateTimestamp(a) - extractEventDateTimestamp(b)
   );
 
   for (const session of sorted) {
     if (!session.completedExercises) continue;
+    const sessionEventTs = extractEventDateTimestamp(session);
     for (const ex of session.completedExercises) {
       if (!ex.sets || !Array.isArray(ex.sets)) continue;
+      const resolvedId = resolveExerciseIdForHistory(ex, routines);
       ex.sets.forEach((set, sIdx) => {
-        const key = `${ex.name}_${sIdx + 1}`;
+        const key = `${resolvedId}_${sIdx + 1}`;
         history[key] = {
           weight: set.weight?.toString() || '0',
           reps: set.reps?.toString() || '0',
           done: true,
-          timestamp: extractTimestamp(session),
+          timestamp: sessionEventTs,
         };
       });
     }
@@ -155,21 +255,23 @@ function rebuildHistoryLogsFromSessions(sessions: WorkoutSessionSummary[]): Work
 }
 
 /**
- * Recalcula o volume semanal realizado com base nas sessões dos últimos 7 dias
+ * Recalcula o volume semanal realizado com base na semana calendário atual (segunda-feira 00:00),
+ * usando a data real da sessão (`date`) em vez de `updatedAt`.
  */
-function recalculateWeeklyVolumeFromSessions(sessions: WorkoutSessionSummary[]): Record<MuscleGroup, number> {
+export function recalculateWeeklyVolumeFromSessions(sessions: WorkoutSessionSummary[]): Record<MuscleGroup, number> {
   const weeklyVolume: Record<string, number> = {};
-  const oneWeekAgo = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const startOfWeekMs = getStartOfCurrentWeekMs();
 
   for (const session of sessions) {
-    const sTime = extractTimestamp(session);
-    if (sTime < oneWeekAgo) continue;
+    const sTime = extractEventDateTimestamp(session);
+    if (sTime < startOfWeekMs) continue;
 
     if (session.completedExercises && Array.isArray(session.completedExercises)) {
       for (const ex of session.completedExercises) {
-        if (ex.muscleKey) {
+        const muscleKey = resolveExerciseMuscleKey(ex);
+        if (muscleKey) {
           const setsCount = ex.sets?.length || 0;
-          weeklyVolume[ex.muscleKey] = (weeklyVolume[ex.muscleKey] || 0) + setsCount;
+          weeklyVolume[muscleKey] = (weeklyVolume[muscleKey] || 0) + setsCount;
         }
       }
     }
@@ -180,17 +282,36 @@ function recalculateWeeklyVolumeFromSessions(sessions: WorkoutSessionSummary[]):
 
 /**
  * Executa a verificação completa de integridade comparando as chaves salvas no safeStorage com o Firestore.
- * Se encontrar timestamps mais recentes no servidor, realiza o merge automático e atualiza o estado local
- * de routines, sessions e measurements para garantir que o PWA permaneça 100% sincronizado entre dispositivos.
  */
 export async function verifyAndMergeDatabase(
+  userId: string,
+  options?: { force?: boolean; silent?: boolean }
+): Promise<IntegrityReport> {
+  const existingInFlight = inFlightSyncByUser.get(userId);
+  if (existingInFlight) {
+    return existingInFlight;
+  }
+  const promise = runVerifyAndMergeDatabase(userId, options).finally(() => {
+    inFlightSyncByUser.delete(userId);
+  });
+  inFlightSyncByUser.set(userId, promise);
+  return promise;
+}
+
+async function runVerifyAndMergeDatabase(
   userId: string,
   options?: { force?: boolean; silent?: boolean }
 ): Promise<IntegrityReport> {
   const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
   const localUser = authStorage.getActiveUser() || authStorage.getUsers().find((u) => u.id === userId);
   const currentUid = auth.currentUser?.uid || null;
-  const isGuest = !userId || userId.startsWith('user_guest_') || userId.startsWith('alex_guest_') || localUser?.isVisitor || !currentUid;
+  const isGuest =
+    !userId ||
+    userId.startsWith('user_guest_') ||
+    userId.startsWith('alex_guest_') ||
+    localUser?.isVisitor ||
+    !currentUid ||
+    currentUid !== userId;
   const nowIso = new Date().toISOString();
 
   const report: IntegrityReport = {
@@ -218,7 +339,6 @@ export async function verifyAndMergeDatabase(
     return report;
   }
 
-  // Se o usuário não está autenticado no Firebase Auth ou é um perfil visitante/local:
   if (isGuest || !currentUid) {
     report.status = 'healthy';
     report.summaryMessage = 'Modo visitante/local ativo. Dados mantidos com segurança no armazenamento local.';
@@ -241,13 +361,17 @@ export async function verifyAndMergeDatabase(
     return report;
   }
 
+  lastAutoSyncByUser.set(userId, Date.now());
+
   try {
     // ========================================================
-    // A. CARREGAR AS CHAVES LOCAIS DO SAFESTORAGE
+    // A. CARREGAR AS CHAVES LOCAIS E TOMBSTONES DO SAFESTORAGE
     // ========================================================
     const localSessions = safeStorage.get<WorkoutSessionSummary[]>(`alex_u_${userId}_sessions`, []);
     const localRoutines = safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${userId}_routines`, []);
     const localMeasurements = safeStorage.get<BodyMeasurement[]>(`alex_u_${userId}_measurements`, []);
+    const tombstones = readTombstones(userId);
+    let tombstonesChanged = false;
 
     report.details.sessions.localCount = localSessions.length;
     report.details.routines.localCount = localRoutines.length;
@@ -258,51 +382,55 @@ export async function verifyAndMergeDatabase(
     // B. CONSULTAR DADOS E TIMESTAMPS DO FIRESTORE
     // ========================================================
     let remoteProfile: UserProfile | null = null;
-    const remoteSessions: WorkoutSessionSummary[] = [];
-    const remoteRoutines: GeneratedWorkoutRoutine[] = [];
-    const remoteMeasurements: BodyMeasurement[] = [];
+    const remoteSessions: (WorkoutSessionSummary & { deleted?: boolean; deletedAt?: string })[] = [];
+    const remoteRoutines: (GeneratedWorkoutRoutine & { deleted?: boolean; deletedAt?: string; order?: number })[] = [];
+    const remoteMeasurements: (BodyMeasurement & { deleted?: boolean; deletedAt?: string })[] = [];
 
-    // 1. Perfil remoto
     try {
       const userDocRef = doc(db, 'users', currentUid);
       const userSnap = await getDoc(userDocRef);
       if (userSnap.exists()) {
-        remoteProfile = userSnap.data() as UserProfile;
+        remoteProfile = normalizeRemoteProfile(userSnap.data());
         report.details.profile.remoteFound = true;
       }
     } catch (err) {
       console.warn('Erro ao consultar perfil remoto no Firestore:', err);
     }
 
-    // 2. Subcoleção de Sessões remotas
     try {
-      const sessionsSnap = await getDocs(collection(db, 'users', currentUid, 'sessions'));
+      const sessionsSnap = await getDocs(
+        query(collection(db, 'users', currentUid, 'sessions'), limit(FIRESTORE_SESSIONS_LIMIT))
+      );
       sessionsSnap.forEach((docSnap) => {
-        remoteSessions.push(docSnap.data() as WorkoutSessionSummary);
+        remoteSessions.push(docSnap.data() as WorkoutSessionSummary & { deleted?: boolean; deletedAt?: string });
       });
-      report.details.sessions.remoteCount = remoteSessions.length;
+      report.details.sessions.remoteCount = remoteSessions.filter((s) => !s.deleted).length;
     } catch (err) {
       console.warn('Erro ao consultar sessões remotas:', err);
     }
 
-    // 3. Subcoleção de Rotinas remotas
     try {
-      const routinesSnap = await getDocs(collection(db, 'users', currentUid, 'routines'));
+      const routinesSnap = await getDocs(
+        query(collection(db, 'users', currentUid, 'routines'), limit(FIRESTORE_ROUTINES_LIMIT))
+      );
       routinesSnap.forEach((docSnap) => {
-        remoteRoutines.push(docSnap.data() as GeneratedWorkoutRoutine);
+        remoteRoutines.push(docSnap.data() as GeneratedWorkoutRoutine & { deleted?: boolean; deletedAt?: string; order?: number });
       });
-      report.details.routines.remoteCount = remoteRoutines.length;
+      report.details.routines.remoteCount = remoteRoutines.filter((r) => !r.deleted).length;
     } catch (err) {
       console.warn('Erro ao consultar rotinas remotas:', err);
     }
 
-    // 4. Subcoleção de Medidas remotas
     try {
-      const measurementsSnap = await getDocs(collection(db, 'users', currentUid, 'measurements'));
+      const measurementsSnap = await getDocs(
+        query(collection(db, 'users', currentUid, 'measurements'), limit(FIRESTORE_MEASUREMENTS_LIMIT))
+      );
       measurementsSnap.forEach((docSnap) => {
-        remoteMeasurements.push(docSnap.data() as BodyMeasurement);
+        remoteMeasurements.push(
+          normalizeRemoteMeasurement(docSnap.data()) as BodyMeasurement & { deleted?: boolean; deletedAt?: string }
+        );
       });
-      report.details.measurements.remoteCount = remoteMeasurements.length;
+      report.details.measurements.remoteCount = remoteMeasurements.filter((m) => !m.deleted).length;
     } catch (err) {
       console.warn('Erro ao consultar medidas remotas:', err);
     }
@@ -310,44 +438,81 @@ export async function verifyAndMergeDatabase(
     let hasLocalChangesMade = false;
 
     // ========================================================
-    // C. MERGE DE SESSÕES COM BASE EM TIMESTAMPS E CONTEÚDO
+    // C. MERGE DE SESSÕES COM TOMBSTONES & DATA REAL DO EVENTO
     // ========================================================
     const sessionsMap = new Map<string, WorkoutSessionSummary>();
     let sessionsPushed = 0;
     let sessionsPulled = 0;
     let sessionsUpdatedFromRemote = 0;
 
-    // Indexa sessões locais primeiro
     for (const lSession of localSessions) {
       const key = lSession.id || `session_${lSession.date}`;
       sessionsMap.set(key, { ...lSession, id: key });
     }
 
-    // Compara com as sessões remotas
+    let failedCloudWrites = 0;
+
+    const safeCloudWrite = async (fn: () => Promise<boolean>, label: string): Promise<boolean> => {
+      try {
+        const ok = await fn();
+        if (!ok) failedCloudWrites++;
+        return ok;
+      } catch (err) {
+        failedCloudWrites++;
+        console.warn(`Falha parcial ao sincronizar ${label}, continuando demais coleções:`, err);
+        return false;
+      }
+    };
+
     for (const rSession of remoteSessions) {
       const key = rSession.id || `session_${rSession.date}`;
       const localItem = sessionsMap.get(key);
+      const localDeletedAt = tombstones.sessions[key] ? new Date(tombstones.sessions[key]).getTime() : 0;
+
+      if (rSession.deleted) {
+        const remoteDeletedAt = new Date(rSession.deletedAt || rSession.updatedAt || 0).getTime() || Date.now();
+        if (localItem && extractTimestamp(localItem) > remoteDeletedAt) {
+          // Item local foi restaurado (ex.: importação de backup) com timestamp mais recente que o tombstone remoto
+          if (await safeCloudWrite(() => syncSessionToCloud(currentUid, { ...localItem, id: key }), `restauração sessão ${key}`)) {
+            sessionsPushed++;
+          }
+          continue;
+        }
+        if (localItem && extractTimestamp(localItem) <= remoteDeletedAt) {
+          sessionsMap.delete(key);
+          hasLocalChangesMade = true;
+          sessionsUpdatedFromRemote++;
+        }
+        if (remoteDeletedAt > localDeletedAt) {
+          tombstones.sessions[key] = rSession.deletedAt || nowIso;
+          tombstonesChanged = true;
+        }
+        continue;
+      }
+
+      const remoteTs = extractTimestamp(rSession);
+      if (localDeletedAt > 0 && localDeletedAt >= remoteTs) {
+        if (await safeCloudWrite(() => deleteSessionFromCloud(currentUid, key), `exclusão sessão ${key}`)) {
+          sessionsPushed++;
+        }
+        continue;
+      }
 
       if (!localItem) {
-        // Sessão do servidor que não existe no safeStorage local: absorve imediatamente
         sessionsMap.set(key, { ...rSession, id: key });
         sessionsPulled++;
         hasLocalChangesMade = true;
       } else {
-        const remoteTs = extractTimestamp(rSession);
         const localTs = extractTimestamp(localItem);
-
-        // Se o timestamp do servidor for mais recente, atualiza o item local com o do servidor
         if (remoteTs > localTs) {
           sessionsMap.set(key, { ...rSession, id: key });
           sessionsUpdatedFromRemote++;
           hasLocalChangesMade = true;
         } else if (localTs > remoteTs) {
-          // Versão local mais recente: propaga para o servidor
-          await syncSessionToCloud(currentUid, { ...localItem, id: key });
-          sessionsPushed++;
+          if (await safeCloudWrite(() => syncSessionToCloud(currentUid, { ...localItem, id: key }), `sessão ${key}`)) {
+            sessionsPushed++;
+          }
         } else {
-          // Mesmo timestamp: verifica se o remoto tem mais dados (ex: séries concluídas adicionais)
           const localSets = localItem.completedExercises?.reduce((acc, ex) => acc + (ex.sets?.length || 0), 0) || 0;
           const remoteSets = rSession.completedExercises?.reduce((acc, ex) => acc + (ex.sets?.length || 0), 0) || 0;
           if (remoteSets > localSets) {
@@ -355,33 +520,32 @@ export async function verifyAndMergeDatabase(
             sessionsUpdatedFromRemote++;
             hasLocalChangesMade = true;
           } else if (localSets > remoteSets) {
-            await syncSessionToCloud(currentUid, { ...localItem, id: key });
-            sessionsPushed++;
+            if (await safeCloudWrite(() => syncSessionToCloud(currentUid, { ...localItem, id: key }), `sessão ${key}`)) {
+              sessionsPushed++;
+            }
           }
         }
       }
     }
 
-    // Verifica se há sessões locais que ainda não estão no servidor
     const remoteSessionKeys = new Set(remoteSessions.map((s) => s.id || `session_${s.date}`));
     for (const lSession of localSessions) {
       const key = lSession.id || `session_${lSession.date}`;
-      if (!remoteSessionKeys.has(key)) {
-        await syncSessionToCloud(currentUid, { ...lSession, id: key });
-        sessionsPushed++;
+      if (!remoteSessionKeys.has(key) && sessionsMap.has(key)) {
+        if (await safeCloudWrite(() => syncSessionToCloud(currentUid, { ...lSession, id: key }), `sessão ${key}`)) {
+          sessionsPushed++;
+        }
       }
     }
 
     const mergedSessions = Array.from(sessionsMap.values()).sort(
-      (a, b) => extractTimestamp(b) - extractTimestamp(a)
+      (a, b) => extractEventDateTimestamp(b) - extractEventDateTimestamp(a)
     );
 
-    // Se houve novos treinos ou atualizações vindas do servidor, atualiza o safeStorage
     if (sessionsPulled > 0 || sessionsUpdatedFromRemote > 0 || mergedSessions.length !== localSessions.length) {
       safeStorage.set(`alex_u_${userId}_sessions`, mergedSessions);
-      const rebuiltHistory = rebuildHistoryLogsFromSessions(mergedSessions);
-      const currentHistory = safeStorage.get<WorkoutLogs>(`alex_u_${userId}_history_logs`, {});
-      safeStorage.set(`alex_u_${userId}_history_logs`, { ...currentHistory, ...rebuiltHistory });
+      const rebuiltHistory = rebuildHistoryLogsFromSessions(mergedSessions, [...localRoutines, ...remoteRoutines.filter((r) => !r.deleted)]);
+      safeStorage.set(`alex_u_${userId}_history_logs`, rebuiltHistory);
 
       const newWeeklyVol = recalculateWeeklyVolumeFromSessions(mergedSessions);
       safeStorage.set(`alex_u_${userId}_weekly_volume`, newWeeklyVol);
@@ -393,63 +557,128 @@ export async function verifyAndMergeDatabase(
     report.details.sessions.updatedFromRemoteTimestamp = sessionsUpdatedFromRemote;
 
     // ========================================================
-    // D. MERGE DE ROTINAS COM BASE EM TIMESTAMPS E VERSÕES
+    // D. MERGE DE ROTINAS PRESERVANDO ORDEM PERSONALIZADA & TOMBSTONES
     // ========================================================
-    const routinesMap = new Map<string, GeneratedWorkoutRoutine>();
+    const routinesMap = new Map<string, GeneratedWorkoutRoutine & { order?: number }>();
+    const localOrderMap = new Map<string, number>();
     let routinesPushed = 0;
     let routinesPulled = 0;
     let routinesUpdatedFromRemote = 0;
 
-    for (const lRoutine of localRoutines) {
-      const key = lRoutine.id || `routine_${lRoutine.letter}`;
+    localRoutines.forEach((lRoutine, idx) => {
+      const key = lRoutine.id || `routine_${lRoutine.letter || idx}`;
+      localOrderMap.set(key, typeof (lRoutine as any).order === 'number' ? (lRoutine as any).order : idx);
       routinesMap.set(key, { ...lRoutine, id: key });
-    }
+    });
 
     for (const rRoutine of remoteRoutines) {
-      const key = rRoutine.id || `routine_${rRoutine.letter}`;
+      const key = rRoutine.id || `routine_${rRoutine.letter || 'A'}`;
       const localItem = routinesMap.get(key);
+      const localDeletedAt = tombstones.routines[key] ? new Date(tombstones.routines[key]).getTime() : 0;
+
+      if (rRoutine.deleted) {
+        const remoteDeletedAt = new Date(rRoutine.deletedAt || rRoutine.updatedAt || 0).getTime() || Date.now();
+        if (localItem && extractTimestamp(localItem) > remoteDeletedAt) {
+          if (
+            await safeCloudWrite(
+              () =>
+                syncRoutineToCloud(currentUid, {
+                  ...localItem,
+                  id: key,
+                  order: localOrderMap.get(key),
+                } as GeneratedWorkoutRoutine),
+              `restauração rotina ${key}`
+            )
+          ) {
+            routinesPushed++;
+          }
+          continue;
+        }
+        if (localItem && extractTimestamp(localItem) <= remoteDeletedAt) {
+          routinesMap.delete(key);
+          hasLocalChangesMade = true;
+          routinesUpdatedFromRemote++;
+        }
+        if (remoteDeletedAt > localDeletedAt) {
+          tombstones.routines[key] = rRoutine.deletedAt || nowIso;
+          tombstonesChanged = true;
+        }
+        continue;
+      }
+
+      const remoteTs = extractTimestamp(rRoutine);
+      if (localDeletedAt > 0 && localDeletedAt >= remoteTs) {
+        if (await safeCloudWrite(() => deleteRoutineFromCloud(currentUid, key), `exclusão rotina ${key}`)) {
+          routinesPushed++;
+        }
+        continue;
+      }
 
       if (!localItem) {
-        // Rotina criada em outro aparelho e presente no Firestore: absorve localmente
         routinesMap.set(key, { ...rRoutine, id: key });
         routinesPulled++;
         hasLocalChangesMade = true;
       } else {
-        const remoteTs = extractTimestamp(rRoutine);
         const localTs = extractTimestamp(localItem);
         const remoteVer = rRoutine.version || 1;
         const localVer = localItem.version || 1;
 
-        // Se o timestamp ou versão no servidor for mais recente, atualiza a rotina local
-        if (remoteTs > localTs || remoteVer > localVer) {
+        if (remoteTs > localTs || (remoteTs === localTs && remoteVer > localVer)) {
           routinesMap.set(key, { ...rRoutine, id: key });
           routinesUpdatedFromRemote++;
           hasLocalChangesMade = true;
-        } else if (localTs > remoteTs || localVer > remoteVer) {
-          // Versão local é mais recente: envia para o Firestore
-          await syncRoutineToCloud(currentUid, { ...localItem, id: key });
+        } else if (localTs > remoteTs || (localTs === remoteTs && localVer > remoteVer)) {
+          if (
+            await safeCloudWrite(
+              () =>
+                syncRoutineToCloud(currentUid, {
+                  ...localItem,
+                  id: key,
+                  order: localOrderMap.get(key),
+                } as GeneratedWorkoutRoutine),
+              `rotina ${key}`
+            )
+          ) {
+            routinesPushed++;
+          }
+        }
+      }
+    }
+
+    const remoteRoutineKeys = new Set(remoteRoutines.map((r) => r.id || `routine_${r.letter || 'A'}`));
+    for (const lRoutine of localRoutines) {
+      const key = lRoutine.id || `routine_${lRoutine.letter || 'A'}`;
+      if (!remoteRoutineKeys.has(key) && routinesMap.has(key)) {
+        if (
+          await safeCloudWrite(
+            () =>
+              syncRoutineToCloud(currentUid, {
+                ...lRoutine,
+                id: key,
+                order: localOrderMap.get(key),
+              } as GeneratedWorkoutRoutine),
+            `rotina ${key}`
+          )
+        ) {
           routinesPushed++;
         }
       }
     }
 
-    // Envia rotinas locais que ainda não estão na nuvem
-    const remoteRoutineKeys = new Set(remoteRoutines.map((r) => r.id || `routine_${r.letter}`));
-    for (const lRoutine of localRoutines) {
-      const key = lRoutine.id || `routine_${lRoutine.letter}`;
-      if (!remoteRoutineKeys.has(key)) {
-        await syncRoutineToCloud(currentUid, { ...lRoutine, id: key });
-        routinesPushed++;
+    const mergedRoutines = Array.from(routinesMap.values()).sort((a, b) => {
+      const aOrder = typeof a.order === 'number' ? a.order : localOrderMap.get(a.id);
+      const bOrder = typeof b.order === 'number' ? b.order : localOrderMap.get(b.id);
+      if (aOrder !== undefined && bOrder !== undefined && aOrder !== bOrder) {
+        return aOrder - bOrder;
       }
-    }
-
-    const mergedRoutines = Array.from(routinesMap.values()).sort((a, b) =>
-      a.letter.localeCompare(b.letter)
-    );
+      if (aOrder !== undefined && bOrder === undefined) return -1;
+      if (aOrder === undefined && bOrder !== undefined) return 1;
+      return String(a.letter || '').localeCompare(String(b.letter || ''));
+    });
 
     if (routinesPulled > 0 || routinesUpdatedFromRemote > 0 || mergedRoutines.length !== localRoutines.length) {
+      safeStorage.set(`alex_u_${userId}_routines`, mergedRoutines);
       if (mergedRoutines.length > 0) {
-        safeStorage.set(`alex_u_${userId}_routines`, mergedRoutines);
         safeStorage.set(`alex_u_${userId}_has_init_routines`, true);
       }
     }
@@ -460,7 +689,7 @@ export async function verifyAndMergeDatabase(
     report.details.routines.updatedFromRemoteTimestamp = routinesUpdatedFromRemote;
 
     // ========================================================
-    // E. MERGE DE MEDIDAS CORPORAIS COM BASE EM TIMESTAMPS
+    // E. MERGE DE MEDIDAS CORPORAIS COM TOMBSTONES & DATA REAL
     // ========================================================
     const measurementsMap = new Map<string, BodyMeasurement>();
     let measurementsPushed = 0;
@@ -475,23 +704,50 @@ export async function verifyAndMergeDatabase(
     for (const rM of remoteMeasurements) {
       const key = rM.id || `m_${rM.date}`;
       const localItem = measurementsMap.get(key);
+      const localDeletedAt = tombstones.measurements[key] ? new Date(tombstones.measurements[key]).getTime() : 0;
+
+      if (rM.deleted) {
+        const remoteDeletedAt = new Date(rM.deletedAt || rM.updatedAt || 0).getTime() || Date.now();
+        if (localItem && extractTimestamp(localItem) > remoteDeletedAt) {
+          if (await safeCloudWrite(() => syncMeasurementToCloud(currentUid, { ...localItem, id: key }), `restauração medida ${key}`)) {
+            measurementsPushed++;
+          }
+          continue;
+        }
+        if (localItem && extractTimestamp(localItem) <= remoteDeletedAt) {
+          measurementsMap.delete(key);
+          hasLocalChangesMade = true;
+          measurementsUpdatedFromRemote++;
+        }
+        if (remoteDeletedAt > localDeletedAt) {
+          tombstones.measurements[key] = rM.deletedAt || nowIso;
+          tombstonesChanged = true;
+        }
+        continue;
+      }
+
+      const remoteTs = extractTimestamp(rM);
+      if (localDeletedAt > 0 && localDeletedAt >= remoteTs) {
+        if (await safeCloudWrite(() => deleteMeasurementFromCloud(currentUid, key), `exclusão medida ${key}`)) {
+          measurementsPushed++;
+        }
+        continue;
+      }
 
       if (!localItem) {
-        // Medida registrada em outro dispositivo: absorve localmente
         measurementsMap.set(key, { ...rM, id: key });
         measurementsPulled++;
         hasLocalChangesMade = true;
       } else {
-        const remoteTs = extractTimestamp(rM);
         const localTs = extractTimestamp(localItem);
-
         if (remoteTs > localTs) {
           measurementsMap.set(key, { ...rM, id: key });
           measurementsUpdatedFromRemote++;
           hasLocalChangesMade = true;
         } else if (localTs > remoteTs) {
-          await syncMeasurementToCloud(currentUid, { ...localItem, id: key });
-          measurementsPushed++;
+          if (await safeCloudWrite(() => syncMeasurementToCloud(currentUid, { ...localItem, id: key }), `medida ${key}`)) {
+            measurementsPushed++;
+          }
         }
       }
     }
@@ -499,18 +755,23 @@ export async function verifyAndMergeDatabase(
     const remoteMeasurementKeys = new Set(remoteMeasurements.map((m) => m.id || `m_${m.date}`));
     for (const lM of localMeasurements) {
       const key = lM.id || `m_${lM.date}`;
-      if (!remoteMeasurementKeys.has(key)) {
-        await syncMeasurementToCloud(currentUid, { ...lM, id: key });
-        measurementsPushed++;
+      if (!remoteMeasurementKeys.has(key) && measurementsMap.has(key)) {
+        if (await safeCloudWrite(() => syncMeasurementToCloud(currentUid, { ...lM, id: key }), `medida ${key}`)) {
+          measurementsPushed++;
+        }
       }
     }
 
     const mergedMeasurements = Array.from(measurementsMap.values()).sort(
-      (a, b) => extractTimestamp(b) - extractTimestamp(a)
+      (a, b) => extractEventDateTimestamp(b) - extractEventDateTimestamp(a)
     );
 
     if (measurementsPulled > 0 || measurementsUpdatedFromRemote > 0 || mergedMeasurements.length !== localMeasurements.length) {
       safeStorage.set(`alex_u_${userId}_measurements`, mergedMeasurements);
+    }
+
+    if (tombstonesChanged) {
+      safeStorage.set(getTombstonesKey(userId), tombstones);
     }
 
     report.details.measurements.mergedTotal = mergedMeasurements.length;
@@ -526,29 +787,31 @@ export async function verifyAndMergeDatabase(
       const remoteTs = extractTimestamp(remoteProfile);
 
       if (remoteTs > localTs) {
-        // Perfil no servidor é mais recente: atualiza o perfil local mantendo senha local
+        const rawUsers = authStorage._getRawUsers();
+        const rawLocal = rawUsers.find((u) => u.id === localUser.id);
         const mergedUser: UserProfile = {
           ...localUser,
           ...remoteProfile,
-          password: localUser.password, // Preserva credencial de autenticação local
+          password: rawLocal?.password || '',
           id: localUser.id,
           updatedAt: remoteProfile.updatedAt || new Date(remoteTs).toISOString(),
         };
         authStorage.saveUsers(
-          authStorage._getRawUsers().map((u) => (u.id === localUser.id ? mergedUser : u))
+          rawUsers.map((u) => (u.id === localUser.id ? mergedUser : u))
         );
         report.details.profile.status = 'merged_to_local';
         hasLocalChangesMade = true;
       } else if (localTs > remoteTs) {
-        // Local é mais recente: envia perfil para o Firestore
-        await syncUserProfileToCloud({ ...localUser, id: currentUid });
-        report.details.profile.status = 'pushed_to_cloud';
+        if (await safeCloudWrite(() => syncUserProfileToCloud({ ...localUser, id: currentUid }), 'perfil')) {
+          report.details.profile.status = 'pushed_to_cloud';
+        }
       } else {
         report.details.profile.status = 'in_sync';
       }
     } else if (localUser && !remoteProfile) {
-      await syncUserProfileToCloud({ ...localUser, id: currentUid });
-      report.details.profile.status = 'pushed_to_cloud';
+      if (await safeCloudWrite(() => syncUserProfileToCloud({ ...localUser, id: currentUid }), 'perfil')) {
+        report.details.profile.status = 'pushed_to_cloud';
+      }
     } else if (!localUser && remoteProfile) {
       const restoredUser: UserProfile = {
         ...remoteProfile,
@@ -563,7 +826,6 @@ export async function verifyAndMergeDatabase(
       hasLocalChangesMade = true;
     }
 
-    // Calcula discrepâncias totais que foram reconciliadas
     const totalDiscrepancies =
       sessionsPushed + sessionsPulled + sessionsUpdatedFromRemote +
       routinesPushed + routinesPulled + routinesUpdatedFromRemote +
@@ -572,11 +834,19 @@ export async function verifyAndMergeDatabase(
 
     report.discrepanciesResolved = totalDiscrepancies;
     report.hasLocalUpdates = hasLocalChangesMade;
-    safeStorage.set(`firebase_last_sync_${userId}`, nowIso);
+    if (failedCloudWrites === 0 || totalDiscrepancies > 0) {
+      safeStorage.set(`firebase_last_sync_${userId}`, nowIso);
+    }
     safeStorage.set(`firebase_last_integrity_check_${userId}`, nowIso);
     safeStorage.set(`firebase_last_integrity_report_${userId}`, report);
 
-    if (totalDiscrepancies > 0) {
+    if (failedCloudWrites > 0) {
+      report.status = totalDiscrepancies > 0 ? 'merged' : 'error';
+      report.summaryMessage =
+        totalDiscrepancies > 0
+          ? `Sincronização parcial: ${totalDiscrepancies} item(ns) reconciliados, mas ${failedCloudWrites} envio(s) falharam e serão tentados novamente.`
+          : `Falha ao enviar ${failedCloudWrites} item(ns) para a nuvem. Seus dados locais permanecem intactos.`;
+    } else if (totalDiscrepancies > 0) {
       report.status = 'merged';
       report.summaryMessage = `Sincronização concluída: ${totalDiscrepancies} item(ns) reconciliados entre seus dispositivos com base nos timestamps mais recentes.`;
     } else {
@@ -621,7 +891,8 @@ export async function verifyAndMergeDatabase(
  */
 export function setupIntegrityAutoSync(
   userId: string,
-  onMergeComplete?: (report: IntegrityReport) => void
+  onMergeComplete?: (report: IntegrityReport) => void,
+  options?: { skipInitial?: boolean }
 ): () => void {
   if (!userId || userId.startsWith('user_guest_') || userId.startsWith('alex_guest_') || !auth.currentUser) {
     return () => {};
@@ -632,10 +903,10 @@ export function setupIntegrityAutoSync(
       return;
     }
     const now = Date.now();
-    if (!force && now - lastAutoSyncTimestamp < AUTO_SYNC_THROTTLE_MS) {
+    const lastTs = lastAutoSyncByUser.get(userId) || 0;
+    if (!force && now - lastTs < AUTO_SYNC_THROTTLE_MS) {
       return;
     }
-    lastAutoSyncTimestamp = now;
 
     try {
       const report = await verifyAndMergeDatabase(userId, { silent: true });
@@ -660,13 +931,14 @@ export function setupIntegrityAutoSync(
   window.addEventListener('online', handleOnline);
   document.addEventListener('visibilitychange', handleVisibilityChange);
 
-  // Executa uma sincronização imediata logo após o PWA carregar (100ms)
-  const timer = setTimeout(() => {
-    triggerAutoSync();
-  }, 100);
+  const timer = options?.skipInitial
+    ? null
+    : setTimeout(() => {
+        triggerAutoSync();
+      }, 100);
 
   return () => {
-    clearTimeout(timer);
+    if (timer) clearTimeout(timer);
     window.removeEventListener('online', handleOnline);
     document.removeEventListener('visibilitychange', handleVisibilityChange);
   };

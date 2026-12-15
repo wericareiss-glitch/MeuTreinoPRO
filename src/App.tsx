@@ -19,9 +19,12 @@ import {
   BodyMeasurement
 } from './types/workout';
 import { MUSCLE_NAMES } from './data/exerciseDatabase';
-import { safeStorage } from './utils/storage';
+import { safeStorage, safeJsonParse } from './utils/storage';
+import { authStorage } from './utils/auth';
+import { markBiometricSessionUnlocked } from './utils/biometricAuth';
+import { getWorkoutSetLog } from './utils/workoutLogKeys';
 import { TabType } from './types/navigation';
-import { getPersistedTab, persistActiveTab } from './utils/navigationState';
+import { getPersistedTab, persistActiveTab, getTabFromUrlQuery } from './utils/navigationState';
 import { useI18n } from './utils/i18n';
 import { useTheme } from './utils/theme';
 
@@ -113,6 +116,7 @@ function AppContent({ toastMessage, showToast }: AppContentProps) {
     setEquip,
     restSeconds,
     setRestSeconds,
+    exercisesPerMuscle,
     routines,
     setRoutines,
     editingRoutine,
@@ -134,6 +138,7 @@ function AppContent({ toastMessage, showToast }: AppContentProps) {
     isMuted,
     setIsMuted,
     timerTriggerKey,
+    timerResetKey: workoutTimerResetKey,
     timerRestSeconds,
     activeExerciseName,
     completedSetsByMuscle,
@@ -147,6 +152,7 @@ function AppContent({ toastMessage, showToast }: AppContentProps) {
     handleToggleSet,
     handleAddSet,
     handleRemoveSet,
+    handleDeleteSet,
     handleMoveUp,
     handleMoveDown,
     handleReorderExercises,
@@ -170,7 +176,25 @@ function AppContent({ toastMessage, showToast }: AppContentProps) {
   const [activeTab, setActiveTabState] = useState<TabType>(() =>
     getPersistedTab(currentUser?.id, !!activeRoutineId)
   );
+  const [timerResetKey, setTimerResetKey] = useState(0);
   const prevUidRef = useRef<string | undefined>(currentUser?.id);
+  const activeRoutineIdRef = useRef<string | null>(activeRoutineId);
+  activeRoutineIdRef.current = activeRoutineId;
+
+  // Estabiliza startedAt de fallback para evitar re-renders redefinindo Date.now() (Bug #20)
+  const fallbackStartedAtRef = useRef<number>(Date.now());
+  useEffect(() => {
+    fallbackStartedAtRef.current = activeRoutineStartedAt || Date.now();
+  }, [activeRoutineId, activeRoutineStartedAt]);
+
+  // Sinaliza ao controlador global do SW se há treino ativo em andamento (Bug #42)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    (window as unknown as { __meutreinoHasActiveWorkout?: boolean }).__meutreinoHasActiveWorkout = Boolean(activeRoutineId);
+    if (!activeRoutineId) {
+      window.dispatchEvent(new CustomEvent('meutreino:active-workout-ended'));
+    }
+  }, [activeRoutineId]);
 
   const setActiveTab = useCallback(
     (nextTab: TabType) => {
@@ -180,16 +204,62 @@ function AppContent({ toastMessage, showToast }: AppContentProps) {
     [currentUser?.id]
   );
 
-  // Sync tab when active user switches or logs out
+  // Clean up ?tab= and ?action=start-workout query params on initial mount (Bug #44)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    const urlAction = url.searchParams.get('action');
+    const urlTab = getTabFromUrlQuery();
+    let shouldReplace = false;
+
+    if (urlAction === 'start-workout') {
+      const targetTab: TabType = activeRoutineIdRef.current ? 'treino_ativo' : 'treino';
+      setActiveTabState(targetTab);
+      persistActiveTab(targetTab, currentUser?.id);
+      url.searchParams.delete('action');
+      shouldReplace = true;
+    } else if (urlTab) {
+      persistActiveTab(urlTab === 'treino_ativo' && !activeRoutineIdRef.current ? 'treino' : urlTab, currentUser?.id);
+      url.searchParams.delete('tab');
+      shouldReplace = true;
+    }
+
+    if (shouldReplace && window.history?.replaceState) {
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Escuta cliques em notificações Push enviados pelo Service Worker (Bug #44)
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const handleSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'NOTIFICATION_CLICK_ACTION') {
+        const targetTab: TabType = activeRoutineIdRef.current ? 'treino_ativo' : 'treino';
+        setActiveTab(targetTab);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+    };
+  }, [setActiveTab]);
+
+  // Sync tab when active user switches or logs out (Bug #39 — lê active_routine_id do novo usuário no storage)
   useEffect(() => {
     if (prevUidRef.current === currentUser?.id) return;
     prevUidRef.current = currentUser?.id;
+    setTimerResetKey((k) => k + 1);
     if (!currentUser?.id) {
       setActiveTabState('inicio');
       return;
     }
-    setActiveTabState(getPersistedTab(currentUser.id, !!activeRoutineId));
-  }, [currentUser?.id, activeRoutineId]);
+    const persistedActiveRoutineId = safeStorage.get<string | null>(
+      `alex_u_${currentUser.id}_active_routine_id`,
+      null
+    );
+    setActiveTabState(getPersistedTab(currentUser.id, Boolean(persistedActiveRoutineId)));
+  }, [currentUser?.id]);
 
   // Ensure active tab redirects to treino if active routine is cleared
   useEffect(() => {
@@ -218,9 +288,9 @@ function AppContent({ toastMessage, showToast }: AppContentProps) {
       
       const loggedSets: string[] = [];
       for (let s = 1; s <= item.sets; s++) {
-        const k = `${item.exercise.id}_${s}`;
-        if (logs[k]?.done) {
-          loggedSets.push(`S${s}: ${logs[k].weight || 0}kg x ${logs[k].reps || 0}`);
+        const entry = getWorkoutSetLog(logs, item, s);
+        if (entry?.done) {
+          loggedSets.push(`S${s}: ${entry.weight || 0}kg x ${entry.reps || 0}`);
         }
       }
       if (loggedSets.length > 0) {
@@ -242,9 +312,14 @@ function AppContent({ toastMessage, showToast }: AppContentProps) {
         text: text,
       }).catch(() => {});
     } else if (navigator.clipboard) {
-      navigator.clipboard.writeText(text).then(() => {
-        showToast(t.copiedToClipboard);
-      });
+      navigator.clipboard
+        .writeText(text)
+        .then(() => {
+          showToast(t.copiedToClipboard);
+        })
+        .catch(() => {
+          showToast(t.common.exportError);
+        });
     }
   };
 
@@ -254,14 +329,34 @@ function AppContent({ toastMessage, showToast }: AppContentProps) {
       ...currentUser,
       password: '',
     };
+    const customExercises = safeStorage.get<Exercise[]>(
+      `alex_u_${currentUser.id}_custom_exercises`,
+      []
+    );
+    const activeRoutineStartedAt = safeStorage.get<number | null>(
+      `alex_u_${currentUser.id}_active_routine_started_at`,
+      null
+    );
     const backup = {
       app: 'MeuTreinoPro',
-      version: '4.1',
+      version: '4.3',
       exportedAt: new Date().toISOString(),
       user: sanitizedUser,
-      settings: { split, strategy, level, equip, restSeconds, weeklyBudget },
+      settings: {
+        split,
+        strategy,
+        level,
+        equip,
+        restSeconds,
+        weeklyBudget,
+        periodizationStrategy,
+        exercisesPerMuscle,
+      },
+      customExercises,
       routines,
       measurements,
+      activeRoutineId: activeRoutineId || null,
+      activeRoutineStartedAt: activeRoutineId ? activeRoutineStartedAt : null,
       workoutItems,
       currentLogs: logs,
       historyLogs: history,
@@ -270,76 +365,195 @@ function AppContent({ toastMessage, showToast }: AppContentProps) {
       workoutNotes,
     };
 
-    const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(backup, null, 2));
+    const jsonString = JSON.stringify(backup, null, 2);
+    const blob = new Blob([jsonString], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = dataStr;
+    a.href = url;
     a.download = `alex_team_${currentUser.username}_${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     showToast(t.backupSuccess);
   };
 
   const handleImportBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const inputEl = e.target;
+    const file = inputEl.files?.[0];
     if (!file || !currentUser) return;
     const uid = currentUser.id;
 
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       try {
-        const parsed = JSON.parse(event.target?.result as string);
-        if (!parsed || typeof parsed !== 'object') {
+        const parsed = safeJsonParse<Record<string, any>>(
+          event.target?.result as string
+        );
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
           throw new Error('Invalid backup structure');
         }
-        if (parsed.currentLogs) {
+
+        // Validação estrita: rejeita arquivos JSON genéricos ou vazios como "{}" (Bug #7)
+        const hasValidAppTag = parsed.app === 'MeuTreinoPro';
+        const hasRecognizedPayload =
+          (parsed.user && typeof parsed.user === 'object' && !Array.isArray(parsed.user)) ||
+          (parsed.settings && typeof parsed.settings === 'object' && !Array.isArray(parsed.settings)) ||
+          Array.isArray(parsed.routines) ||
+          Array.isArray(parsed.sessions) ||
+          Array.isArray(parsed.measurements) ||
+          Array.isArray(parsed.workoutItems) ||
+          Array.isArray(parsed.customExercises);
+
+        if (!hasValidAppTag && !hasRecognizedPayload) {
+          throw new Error('Unrecognized backup format');
+        }
+        if (hasValidAppTag && !hasRecognizedPayload) {
+          throw new Error('Empty backup payload');
+        }
+
+        const nowIso = new Date().toISOString();
+
+        // Limpa tombstones antigos para evitar que dados restaurados sejam removidos no sync
+        safeStorage.remove(`alex_u_${uid}_deleted_tombstones`);
+
+        if (parsed.user && typeof parsed.user === 'object' && !Array.isArray(parsed.user)) {
+          const rawHeight = Number(parsed.user.heightM);
+          const normalizedHeight =
+            Number.isFinite(rawHeight) && rawHeight > 0 && rawHeight <= 3
+              ? Math.round(rawHeight * 100)
+              : parsed.user.heightM;
+          const restoredUser: UserProfile = {
+            ...currentUser,
+            ...parsed.user,
+            heightM: normalizedHeight ?? currentUser.heightM,
+            id: uid,
+            username: currentUser.username,
+            email: currentUser.email,
+            password: '',
+            updatedAt: nowIso,
+          };
+          authStorage.updateUserPreservingPassword(restoredUser);
+        }
+        if (parsed.settings && typeof parsed.settings === 'object' && !Array.isArray(parsed.settings)) {
+          if (parsed.settings.split) safeStorage.set(`alex_u_${uid}_split`, parsed.settings.split);
+          if (parsed.settings.strategy) safeStorage.set(`alex_u_${uid}_strategy`, parsed.settings.strategy);
+          if (parsed.settings.level) safeStorage.set(`alex_u_${uid}_level`, parsed.settings.level);
+          if (parsed.settings.equip) safeStorage.set(`alex_u_${uid}_equip`, parsed.settings.equip);
+          if (typeof parsed.settings.restSeconds === 'number' && parsed.settings.restSeconds > 0) {
+            safeStorage.set(`alex_u_${uid}_rest_seconds`, parsed.settings.restSeconds);
+          }
+          if (typeof parsed.settings.weeklyBudget === 'number' && parsed.settings.weeklyBudget > 0) {
+            safeStorage.set(`alex_u_${uid}_weekly_budget`, parsed.settings.weeklyBudget);
+          }
+          if (typeof parsed.settings.exercisesPerMuscle === 'number' && parsed.settings.exercisesPerMuscle > 0) {
+            safeStorage.set(`alex_u_${uid}_ex_per_muscle`, parsed.settings.exercisesPerMuscle);
+          }
+          if (parsed.settings.periodizationStrategy) {
+            safeStorage.set(`alex_u_${uid}_periodization_strategy`, parsed.settings.periodizationStrategy);
+          }
+        }
+        if (Array.isArray(parsed.customExercises)) {
+          safeStorage.set(`alex_u_${uid}_custom_exercises`, parsed.customExercises);
+        }
+        if (parsed.currentLogs && typeof parsed.currentLogs === 'object' && !Array.isArray(parsed.currentLogs)) {
           safeStorage.set(`alex_u_${uid}_current_logs`, parsed.currentLogs);
         }
-        if (parsed.historyLogs) {
+        if (parsed.historyLogs && typeof parsed.historyLogs === 'object' && !Array.isArray(parsed.historyLogs)) {
           safeStorage.set(`alex_u_${uid}_history_logs`, parsed.historyLogs);
         }
         if (Array.isArray(parsed.sessions)) {
-          safeStorage.set(`alex_u_${uid}_sessions`, parsed.sessions);
+          const stampedSessions = parsed.sessions.map((s: any) =>
+            s && typeof s === 'object' ? { ...s, updatedAt: nowIso } : s
+          );
+          safeStorage.set(`alex_u_${uid}_sessions`, stampedSessions);
         }
-        if (parsed.weeklyVolume) {
+        if (parsed.weeklyVolume && typeof parsed.weeklyVolume === 'object' && !Array.isArray(parsed.weeklyVolume)) {
           safeStorage.set(`alex_u_${uid}_weekly_volume`, parsed.weeklyVolume);
         }
+        let restoredRoutines: any[] = [];
         if (Array.isArray(parsed.routines)) {
-          safeStorage.set(`alex_u_${uid}_routines`, parsed.routines);
+          restoredRoutines = parsed.routines.map((r: any) =>
+            r && typeof r === 'object' ? { ...r, updatedAt: nowIso } : r
+          );
+          safeStorage.set(`alex_u_${uid}_routines`, restoredRoutines);
+          if (restoredRoutines.length > 0) {
+            safeStorage.set(`alex_u_${uid}_has_init_routines`, true);
+          }
         }
         if (Array.isArray(parsed.measurements)) {
-          safeStorage.set(`alex_u_${uid}_measurements`, parsed.measurements);
+          const stampedMeasurements = parsed.measurements.map((m: any) =>
+            m && typeof m === 'object' ? { ...m, updatedAt: nowIso } : m
+          );
+          safeStorage.set(`alex_u_${uid}_measurements`, stampedMeasurements);
         }
         if (Array.isArray(parsed.workoutItems)) {
           safeStorage.set(`alex_u_${uid}_workout`, parsed.workoutItems);
         }
-        if (parsed.workoutNotes !== undefined) {
+        if (typeof parsed.workoutNotes === 'string') {
           safeStorage.set(`alex_u_${uid}_workout_notes`, parsed.workoutNotes);
         }
+        // Restaura estado do treino em andamento (activeRoutineId & startedAt) para não ser limpo no reload
+        const importedActiveId =
+          typeof parsed.activeRoutineId === 'string' && parsed.activeRoutineId.trim()
+            ? parsed.activeRoutineId
+            : null;
+        if (importedActiveId) {
+          safeStorage.set(`alex_u_${uid}_active_routine_id`, importedActiveId);
+          const startedAt =
+            typeof parsed.activeRoutineStartedAt === 'number' && Number.isFinite(parsed.activeRoutineStartedAt)
+              ? parsed.activeRoutineStartedAt
+              : Date.now();
+          safeStorage.set(`alex_u_${uid}_active_routine_started_at`, startedAt);
+        } else if (Array.isArray(parsed.workoutItems) && parsed.workoutItems.length > 0 && restoredRoutines.length > 0) {
+          // Compatibilidade com backups v4.2 sem activeRoutineId: tenta casar pela lista de exercícios
+          const itemExIds = new Set(parsed.workoutItems.map((it: any) => it?.exercise?.id).filter(Boolean));
+          const matchedRoutine =
+            restoredRoutines.find((r: any) =>
+              Array.isArray(r?.items) && r.items.some((it: any) => itemExIds.has(it?.exercise?.id))
+            ) || restoredRoutines[0];
+          if (matchedRoutine?.id) {
+            safeStorage.set(`alex_u_${uid}_active_routine_id`, matchedRoutine.id);
+            safeStorage.set(`alex_u_${uid}_active_routine_started_at`, Date.now());
+          }
+        } else {
+          safeStorage.remove(`alex_u_${uid}_active_routine_id`);
+          safeStorage.remove(`alex_u_${uid}_active_routine_started_at`);
+        }
+
+        await safeStorage.flush();
         showToast(t.backupRestored);
         window.location.reload();
       } catch {
         showToast(t.common.importInvalidError);
       } finally {
-        e.target.value = '';
+        inputEl.value = '';
       }
     };
     reader.readAsText(file);
   };
 
   return (
-    <div className="min-h-screen max-w-full w-full bg-theme-app text-theme-body pb-32 transition-colors duration-200 touch-pan-y">
+    <div className="min-h-screen max-w-full w-full bg-theme-app text-theme-body pb-28 md:pb-16 transition-colors duration-200 touch-pan-y">
       {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed top-5 left-1/2 -translate-x-1/2 z-50 bg-emerald-500 text-slate-950 font-extrabold text-xs sm:text-sm px-5 py-2.5 rounded-full shadow-2xl shadow-emerald-500/40 animate-bounce">
-          {toastMessage}
-        </div>
-      )}
+      <AnimatePresence>
+        {toastMessage && (
+          <motion.div
+            initial={{ opacity: 0, y: -14, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -10, scale: 0.96 }}
+            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] bg-emerald-500 text-slate-950 font-bold text-xs sm:text-sm px-5 py-2.5 rounded-xl shadow-xl shadow-emerald-500/25 border border-emerald-400/50 whitespace-nowrap max-w-[calc(100vw-2rem)] truncate"
+          >
+            {toastMessage}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Offline Connectivity Notification */}
       <OfflineIndicator />
 
-      {/* Header with Navigation and Fast Tools */}
+      {/* Header with Unified Desktop Navigation and Fast Tools */}
       <Header
         user={currentUser}
         activeTab={activeTab}
@@ -357,7 +571,7 @@ function AppContent({ toastMessage, showToast }: AppContentProps) {
         hasActiveWorkout={!!activeRoutineId}
       />
 
-      {/* Responsive Navigation Tabs (Subheader on Desktop, Dock on Mobile) */}
+      {/* Mobile Bottom Navigation Dock */}
       {activeTab !== 'treino_ativo' && (
         <NavigationTabs
           activeTab={activeTab}
@@ -370,34 +584,33 @@ function AppContent({ toastMessage, showToast }: AppContentProps) {
         />
       )}
 
-      {/* Main Container - Renders the selected Tab View (Proporção confortável para notebooks e monitores) */}
-      <main className="w-full max-w-5xl mx-auto min-w-0 px-3 sm:px-5 pt-3 sm:pt-5 touch-pan-y">
-        {/* Banner Flutuante Rápido de Retorno ao Treino Ativo */}
+      {/* Main Container */}
+      <main className="w-full max-w-6xl mx-auto min-w-0 px-4 sm:px-6 pt-4 sm:pt-6 touch-pan-y">
+        {/* Banner Rápido de Retorno ao Treino Ativo */}
         {activeRoutine && activeTab !== 'treino_ativo' && (
-          <div className="mb-4 p-3 rounded-2xl bg-gradient-to-r from-amber-500/20 via-emerald-500/15 to-teal-500/20 border border-amber-400/50 shadow-lg flex items-center justify-between gap-3 animate-fadeIn">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-amber-400 text-slate-950 font-black flex items-center justify-center shrink-0 shadow-md">
-                <Zap className="w-4 h-4 fill-slate-950" />
+          <div className="mb-5 px-4 py-3 rounded-2xl bg-[#11192c] border border-amber-400/35 shadow-lg flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-amber-400/15 border border-amber-400/30 text-amber-400 flex items-center justify-center shrink-0">
+                <Zap className="w-4 h-4 fill-amber-400" />
               </div>
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-[10px] font-mono font-black uppercase tracking-wider px-1.5 py-0.2 rounded bg-amber-400/20 text-amber-300 border border-amber-400/40">
-                    {t.home.activeWorkoutBannerTitle}
-                  </span>
-                  <span className="text-xs font-extrabold text-white truncate">
-                    {activeRoutine.name}
+                <div className="flex items-center gap-2 text-xs font-bold text-white truncate">
+                  <span className="truncate">{activeRoutine.name}</span>
+                </div>
+                <div className="flex items-center gap-1.5 text-xs text-slate-400 mt-0.5 flex-wrap">
+                  <span className="text-amber-300 font-medium">{t.home.activeWorkoutBannerTitle}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono tabular-nums text-slate-300">
+                    {totalCompletedSetsInWorkout} {t.home.microcycleOf} {totalSetsInWorkout} {t.home.activeWorkoutBannerSets}
                   </span>
                 </div>
-                <p className="text-[11px] text-slate-300 font-mono mt-0.5">
-                  {totalCompletedSetsInWorkout} {t.home.microcycleOf} {totalSetsInWorkout} {t.home.activeWorkoutBannerSets}
-                </p>
               </div>
             </div>
 
             <button
               type="button"
               onClick={() => setActiveTab('treino_ativo')}
-              className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs flex items-center gap-1.5 shrink-0 cursor-pointer shadow-md active:scale-95 transition-all"
+              className="min-h-[40px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap"
             >
               <span>{t.home.resumeNow}</span>
               <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
@@ -477,7 +690,7 @@ function AppContent({ toastMessage, showToast }: AppContentProps) {
                     setEquip={setEquip}
                     restSeconds={restSeconds}
                     setRestSeconds={setRestSeconds}
-                    onGenerateRoutines={handleGenerateWeeklyRoutines}
+                    onGenerateRoutines={(overrideUser) => handleGenerateWeeklyRoutines(undefined, overrideUser)}
                     onUpdateUser={updateUser}
                     periodizationStrategy={periodizationStrategy}
                     setPeriodizationStrategy={handleSelectPeriodizationStrategy}
@@ -496,7 +709,7 @@ function AppContent({ toastMessage, showToast }: AppContentProps) {
                     history={history}
                     sessions={sessions}
                     onOpenAnalytics={handleOpenAnalytics}
-                    startedAt={activeRoutineStartedAt || Date.now()}
+                    startedAt={activeRoutineStartedAt || fallbackStartedAtRef.current}
                     workoutNotes={workoutNotes}
                     onUpdateWorkoutNotes={setWorkoutNotes}
                     onOpenAddExercise={() => setIsAddExerciseOpen(true)}
@@ -518,11 +731,18 @@ function AppContent({ toastMessage, showToast }: AppContentProps) {
                     }
                     onAddSet={handleAddSet}
                     onRemoveSet={handleRemoveSet}
+                    onDeleteSet={handleDeleteSet}
                     periodizationStrategy={periodizationStrategy}
                     userFocus={currentUser?.focus}
                     onSelectPeriodizationStrategy={handleSelectPeriodizationStrategy}
-                    onFinishSession={() => finishAndSaveSession(() => setActiveTab('inicio'))}
-                    onDiscardSession={() => handleDiscardActiveWorkout(() => setActiveTab('treino'))}
+                    onFinishSession={() => {
+                      setTimerResetKey((k) => k + 1);
+                      finishAndSaveSession(() => setActiveTab('inicio'));
+                    }}
+                    onDiscardSession={() => {
+                      setTimerResetKey((k) => k + 1);
+                      handleDiscardActiveWorkout(() => setActiveTab('treino'));
+                    }}
                     onBackToList={() => setActiveTab('treino')}
                   />
                 </SectionErrorBoundary>
@@ -536,6 +756,10 @@ function AppContent({ toastMessage, showToast }: AppContentProps) {
                     sessions={sessions}
                     onUpdateUser={updateUser}
                     onLogout={handleLogout}
+                    onLockAppNow={() => {
+                      markBiometricSessionUnlocked(currentUser.id, false);
+                      setIsBiometricLocked(true);
+                    }}
                     onOpenVolumeBudget={() => setIsBudgetOpen(true)}
                     onExportBackup={handleExportBackup}
                     onImportBackup={handleImportBackup}
@@ -553,6 +777,7 @@ function AppContent({ toastMessage, showToast }: AppContentProps) {
       <RestTimerDock
         initialSeconds={timerRestSeconds}
         triggerKey={timerTriggerKey}
+        resetKey={timerResetKey + workoutTimerResetKey}
         isMuted={isMuted}
         onToggleMute={() => setIsMuted(!isMuted)}
         activeExerciseName={activeExerciseName}
@@ -650,6 +875,7 @@ function AppContent({ toastMessage, showToast }: AppContentProps) {
             onClose={() => setIsAnalyticsOpen(false)}
             sessions={sessions}
             initialExerciseName={analyticsExerciseName}
+            userId={currentUser?.id}
           />
         )}
 
@@ -671,6 +897,7 @@ function AppContent({ toastMessage, showToast }: AppContentProps) {
             onSaveRoutine={handleSaveManualRoutine}
             editingRoutine={editingRoutine}
             existingRoutinesCount={routines.length}
+            existingLetters={routines.map((r) => r.letter)}
           />
         )}
       </React.Suspense>
@@ -682,72 +909,6 @@ export default function App() {
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Detecção e atualização automática transparente do Service Worker nos estados 'installed' e 'waiting'
-  useEffect(() => {
-    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
-      return;
-    }
-
-    let refreshing = false;
-
-    // Recarregar a página automaticamente com window.location.reload() quando o novo SW assumir o controle
-    const handleControllerChange = () => {
-      if (!refreshing) {
-        refreshing = true;
-        window.location.reload();
-      }
-    };
-
-    navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
-
-    // Enviar SKIP_WAITING para forçar ativação imediata do novo Service Worker
-    const triggerSkipWaiting = (worker: ServiceWorker | null | undefined) => {
-      if (!worker) return;
-      try {
-        worker.postMessage({ type: 'SKIP_WAITING' });
-      } catch {
-        // Fallback caso postMessage falhe
-      }
-    };
-
-    // Monitorar registros e estados 'installed' e 'waiting'
-    navigator.serviceWorker.getRegistration().then((registration) => {
-      if (!registration) return;
-
-      // 1. Caso o Service Worker já esteja no estado 'waiting'
-      if (registration.waiting) {
-        triggerSkipWaiting(registration.waiting);
-      }
-
-      // 2. Detectar quando o Service Worker em instalação atinge o estado 'installed'
-      const checkInstallingWorker = (worker: ServiceWorker | null) => {
-        if (!worker) return;
-        if (worker.state === 'installed') {
-          triggerSkipWaiting(worker);
-        } else {
-          worker.addEventListener('statechange', () => {
-            if (worker.state === 'installed') {
-              triggerSkipWaiting(worker);
-            }
-          });
-        }
-      };
-
-      if (registration.installing) {
-        checkInstallingWorker(registration.installing);
-      }
-
-      // 3. Ouvir por novas atualizações descobertas durante a sessão
-      registration.addEventListener('updatefound', () => {
-        checkInstallingWorker(registration.installing);
-      });
-    });
-
-    return () => {
-      navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
-    };
-  }, []);
-
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
     if (toastTimerRef.current) {
@@ -758,6 +919,94 @@ export default function App() {
       toastTimerRef.current = null;
     }, 2800);
   }, []);
+
+  // Detecção e atualização segura do Service Worker unificada com main.tsx (nunca recarrega na primeira instalação nem durante treino ativo)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
+      return;
+    }
+
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let refreshing = false;
+    let pendingWorker: ServiceWorker | null = null;
+    let pendingReloadAfterWorkout = false;
+    let cancelled = false;
+
+    const hasActiveWorkout = () =>
+      Boolean((window as unknown as { __meutreinoHasActiveWorkout?: boolean }).__meutreinoHasActiveWorkout);
+
+    const triggerSkipWaiting = (worker: ServiceWorker | null | undefined) => {
+      if (!worker || cancelled) return;
+      if (hasActiveWorkout()) {
+        pendingWorker = worker;
+        showToast('Nova versão pronta — será aplicada ao finalizar o treino.');
+        return;
+      }
+      try {
+        worker.postMessage({ type: 'SKIP_WAITING' });
+      } catch {
+        // Fallback caso postMessage falhe
+      }
+    };
+
+    const handleControllerChange = () => {
+      if (!hadController) {
+        return;
+      }
+      if (hasActiveWorkout()) {
+        pendingReloadAfterWorkout = true;
+        return;
+      }
+      if (!refreshing) {
+        refreshing = true;
+        window.location.reload();
+      }
+    };
+
+    const handleSwUpdateAvailable = (event: Event) => {
+      const reg = (event as CustomEvent<{ registration?: ServiceWorkerRegistration }>)?.detail?.registration;
+      if (reg?.waiting) {
+        triggerSkipWaiting(reg.waiting);
+      }
+    };
+
+    const handleActiveWorkoutEnded = () => {
+      if (pendingWorker) {
+        const w = pendingWorker;
+        pendingWorker = null;
+        triggerSkipWaiting(w);
+      } else if (pendingReloadAfterWorkout && !refreshing) {
+        refreshing = true;
+        window.location.reload();
+      }
+    };
+
+    navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
+    window.addEventListener('meutreino:sw-update-available', handleSwUpdateAvailable);
+    window.addEventListener('meutreino:active-workout-ended', handleActiveWorkoutEnded);
+
+    const swRegPromise = (
+      window as Window & { __meutreinoSwRegPromise?: Promise<ServiceWorkerRegistration | null> }
+    ).__meutreinoSwRegPromise;
+
+    if (swRegPromise) {
+      swRegPromise
+        .then((registration) => {
+          if (cancelled || !registration) return;
+          if (registration.waiting && navigator.serviceWorker.controller) {
+            triggerSkipWaiting(registration.waiting);
+          }
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      cancelled = true;
+      navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
+      window.removeEventListener('meutreino:sw-update-available', handleSwUpdateAvailable);
+      window.removeEventListener('meutreino:active-workout-ended', handleActiveWorkoutEnded);
+    };
+  }, [showToast]);
 
   return (
     <AuthProvider onShowToast={showToast}>

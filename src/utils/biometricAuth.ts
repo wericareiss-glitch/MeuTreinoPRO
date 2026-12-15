@@ -20,6 +20,107 @@ export interface StoredBiometricCredential {
   deviceLabel: string;
   createdAt: string;
   lastUsedAt: string;
+  publicKeySpki?: string; // Base64URL encoded SPKI public key
+  publicKeyAlgorithm?: number; // COSE algorithm (-7 ES256, -257 RS256)
+}
+
+/**
+ * Converte assinatura ECDSA DER (ASN.1) retornada pelo WebAuthn para formato raw IEEE P1363 (64 bytes r||s) exigido pelo Web Crypto
+ */
+function derSignatureToRawEcdsa(der: Uint8Array, coordinateSize = 32): Uint8Array | null {
+  if (der.length < 8 || der[0] !== 0x30) return null;
+  let offset = 2;
+  if ((der[1] & 0x80) !== 0) {
+    const lenBytes = der[1] & 0x7f;
+    offset = 2 + lenBytes;
+  }
+  if (offset >= der.length || der[offset] !== 0x02) return null;
+  const rLen = der[offset + 1];
+  const rStart = offset + 2;
+  const rBytes = der.slice(rStart, rStart + rLen);
+  offset = rStart + rLen;
+  if (offset >= der.length || der[offset] !== 0x02) return null;
+  const sLen = der[offset + 1];
+  const sStart = offset + 2;
+  const sBytes = der.slice(sStart, sStart + sLen);
+
+  const trimPad = (bytes: Uint8Array): Uint8Array | null => {
+    let start = 0;
+    while (start < bytes.length - 1 && bytes[start] === 0x00) start++;
+    const trimmed = bytes.slice(start);
+    if (trimmed.length > coordinateSize) return null;
+    const out = new Uint8Array(coordinateSize);
+    out.set(trimmed, coordinateSize - trimmed.length);
+    return out;
+  };
+
+  const r = trimPad(rBytes);
+  const s = trimPad(sBytes);
+  if (!r || !s) return null;
+  const raw = new Uint8Array(coordinateSize * 2);
+  raw.set(r, 0);
+  raw.set(s, coordinateSize);
+  return raw;
+}
+
+async function verifyWebAuthnAssertionSignature(params: {
+  publicKeySpkiB64: string;
+  algorithm: number;
+  authenticatorData: Uint8Array;
+  clientDataJSON: ArrayBuffer;
+  signature: Uint8Array;
+}): Promise<boolean> {
+  if (typeof crypto === 'undefined' || !crypto.subtle) return false;
+  try {
+    const clientDataHash = new Uint8Array(
+      await crypto.subtle.digest('SHA-256', params.clientDataJSON)
+    );
+    const signedData = new Uint8Array(params.authenticatorData.byteLength + clientDataHash.byteLength);
+    signedData.set(params.authenticatorData, 0);
+    signedData.set(clientDataHash, params.authenticatorData.byteLength);
+
+    const spkiBytes = base64UrlToUint8Array(params.publicKeySpkiB64);
+
+    if (params.algorithm === -7) {
+      // ES256 (ECDSA P-256 + SHA-256)
+      const key = await crypto.subtle.importKey(
+        'spki',
+        spkiBytes as BufferSource,
+        { name: 'ECDSA', namedCurve: 'P-256' },
+        false,
+        ['verify']
+      );
+      const rawSig = derSignatureToRawEcdsa(params.signature, 32);
+      if (!rawSig) return false;
+      return await crypto.subtle.verify(
+        { name: 'ECDSA', hash: 'SHA-256' },
+        key,
+        rawSig as BufferSource,
+        signedData as BufferSource
+      );
+    }
+
+    if (params.algorithm === -257) {
+      // RS256 (RSASSA-PKCS1-v1_5 + SHA-256)
+      const key = await crypto.subtle.importKey(
+        'spki',
+        spkiBytes as BufferSource,
+        { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+        false,
+        ['verify']
+      );
+      return await crypto.subtle.verify(
+        { name: 'RSASSA-PKCS1-v1_5' },
+        key,
+        params.signature as BufferSource,
+        signedData as BufferSource
+      );
+    }
+
+    return false;
+  } catch {
+    return false;
+  }
 }
 
 export interface BiometricAvailability {
@@ -332,6 +433,32 @@ export async function registerBiometricCredential(
       };
     }
 
+    const attestationResponse = createdCredential.response as AuthenticatorAttestationResponse;
+    let publicKeySpki: string | undefined;
+    let publicKeyAlgorithm: number | undefined;
+    try {
+      if (typeof attestationResponse.getPublicKey === 'function') {
+        const spkiBuf = attestationResponse.getPublicKey();
+        if (spkiBuf) {
+          publicKeySpki = bufferToBase64Url(spkiBuf);
+          publicKeyAlgorithm =
+            typeof attestationResponse.getPublicKeyAlgorithm === 'function'
+              ? attestationResponse.getPublicKeyAlgorithm()
+              : -7;
+        }
+      }
+    } catch {
+      // Ignore if browser does not expose getPublicKey()
+    }
+
+    if (!publicKeySpki) {
+      return {
+        success: false,
+        error:
+          'Este navegador não disponibilizou a chave pública criptográfica do sensor biométrico. Atualize o navegador ou utilize senha para maior segurança.',
+      };
+    }
+
     const credentialId = bufferToBase64Url(createdCredential.rawId);
     const nowIso = new Date().toISOString();
     const record: StoredBiometricCredential = {
@@ -342,6 +469,8 @@ export async function registerBiometricCredential(
       deviceLabel: getDeviceBiometricLabel(),
       createdAt: nowIso,
       lastUsedAt: nowIso,
+      publicKeySpki,
+      publicKeyAlgorithm,
     };
 
     const all = getStoredBiometricCredentials().filter(
@@ -492,27 +621,52 @@ export async function authenticateWithBiometrics(options?: {
       };
     }
 
-    // 2. Verifica authenticatorData: exige flags UP (User Present = 0x01) e UV (User Verified = 0x04)
-    if (assertionResponse.authenticatorData) {
-      const authData = new Uint8Array(assertionResponse.authenticatorData);
-      if (authData.byteLength < 37) {
-        return {
-          success: false,
-          error: 'AuthenticatorData WebAuthn inválido.',
-        };
+    // 2. Exige authenticatorData válido (fail-closed), verifica rpIdHash e flags UP (0x01) + UV (0x04)
+    if (!assertionResponse.authenticatorData || !assertionResponse.signature) {
+      return {
+        success: false,
+        error: 'Resposta criptográfica WebAuthn incompleta. Autenticação bloqueada.',
+      };
+    }
+
+    const authData = new Uint8Array(assertionResponse.authenticatorData);
+    if (authData.byteLength < 37) {
+      return {
+        success: false,
+        error: 'AuthenticatorData WebAuthn inválido.',
+      };
+    }
+
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+      const expectedRpIdHash = new Uint8Array(
+        await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rpId))
+      );
+      let rpMatch = true;
+      for (let i = 0; i < 32; i++) {
+        if (authData[i] !== expectedRpIdHash[i]) {
+          rpMatch = false;
+          break;
+        }
       }
-      const flags = authData[32];
-      const isUserPresent = (flags & 0x01) !== 0;
-      const isUserVerified = (flags & 0x04) !== 0;
-      if (!isUserPresent || !isUserVerified) {
+      if (!rpMatch) {
         return {
           success: false,
-          error: 'Verificação biométrica presencial não confirmada pelo sensor do dispositivo.',
+          error: 'Domínio WebAuthn (rpIdHash) não corresponde a esta aplicação.',
         };
       }
     }
 
-    // 3. Exige correspondência exata do credentialId retornado pelo autenticador (sem fallback inseguro)
+    const flags = authData[32];
+    const isUserPresent = (flags & 0x01) !== 0;
+    const isUserVerified = (flags & 0x04) !== 0;
+    if (!isUserPresent || !isUserVerified) {
+      return {
+        success: false,
+        error: 'Verificação biométrica presencial não confirmada pelo sensor do dispositivo.',
+      };
+    }
+
+    // 3. Exige correspondência exata do credentialId retornado pelo autenticador
     const assertedCredentialId = bufferToBase64Url(assertion.rawId);
     const matchedRecord = candidateCredentials.find(
       (c) => c.credentialId === assertedCredentialId
@@ -525,9 +679,39 @@ export async function authenticateWithBiometrics(options?: {
       };
     }
 
+    // 4. Verifica assinatura criptográfica contra a chave pública armazenada no registro
+    const sigBytes = new Uint8Array(assertionResponse.signature);
+    if (sigBytes.byteLength === 0) {
+      return {
+        success: false,
+        error: 'Assinatura WebAuthn ausente ou vazia.',
+      };
+    }
+    if (!matchedRecord.publicKeySpki) {
+      return {
+        success: false,
+        error:
+          'Esta credencial biométrica foi cadastrada sem chave pública criptográfica. Entre com sua senha e cadastre a biometria novamente no Perfil.',
+      };
+    }
+
+    const sigValid = await verifyWebAuthnAssertionSignature({
+      publicKeySpkiB64: matchedRecord.publicKeySpki,
+      algorithm: matchedRecord.publicKeyAlgorithm ?? -7,
+      authenticatorData: authData,
+      clientDataJSON: assertionResponse.clientDataJSON,
+      signature: sigBytes,
+    });
+    if (!sigValid) {
+      return {
+        success: false,
+        error: 'Assinatura biométrica inválida. Autenticação bloqueada.',
+      };
+    }
+
     // Atualiza timestamp de último uso da credencial
     const updatedAll = allCredentials.map((c) =>
-      c.credentialId === matchedRecord!.credentialId
+      c.credentialId === matchedRecord.credentialId
         ? { ...c, lastUsedAt: new Date().toISOString() }
         : c
     );

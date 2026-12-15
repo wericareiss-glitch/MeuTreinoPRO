@@ -165,7 +165,9 @@ function recordFailedAttempt(identifier: string): void {
   const map = safeStorage.get<Record<string, LoginAttemptRecord>>(LOGIN_RATE_LIMIT_KEY, {});
   const now = Date.now();
   const prev = map[key];
-  const nextCount = prev && prev.lockedUntil <= now ? prev.count + 1 : 1;
+  // Se já passou por um bloqueio que expirou (lockedUntil > 0 && lockedUntil <= now), reseta o contador para 1
+  const wasExpiredLockout = Boolean(prev && prev.lockedUntil > 0 && prev.lockedUntil <= now);
+  const nextCount = prev && !wasExpiredLockout ? prev.count + 1 : 1;
   map[key] = {
     count: nextCount,
     lockedUntil: nextCount >= MAX_FAILED_ATTEMPTS ? now + LOCKOUT_DURATION_MS : 0,
@@ -493,20 +495,72 @@ export const authStorage = {
     return found ? sanitizeUserProfile(found) : null;
   },
 
-  verifyUserPassword(userId: string, passwordAttempt: string): boolean {
+  userHasPassword(userId: string): boolean {
+    const users = this._getRawUsers();
+    const user = users.find((u) => u.id === userId);
+    return Boolean(user && !user.isVisitor && user.password);
+  },
+
+  updateUserPreservingPassword(updated: UserProfile): UserProfile {
+    const users = this._getRawUsers();
+    const nowIso = new Date().toISOString();
+    const cleanUpdated = sanitizeUntrustedObject(updated);
+    const idx = users.findIndex((u) => u.id === updated.id);
+    if (idx !== -1) {
+      const existing = users[idx];
+      const merged: UserProfile = {
+        ...existing,
+        ...cleanUpdated,
+        password: cleanUpdated.password
+          ? isHashedPassword(cleanUpdated.password)
+            ? cleanUpdated.password
+            : hashPassword(cleanUpdated.password)
+          : existing.password,
+        updatedAt: nowIso,
+      };
+      users[idx] = merged;
+      this.saveUsers(users);
+      return sanitizeUserProfile(merged);
+    }
+    const created: UserProfile = {
+      ...cleanUpdated,
+      updatedAt: nowIso,
+    };
+    users.push(created);
+    this.saveUsers(users);
+    return sanitizeUserProfile(created);
+  },
+
+  verifyUserPasswordWithStatus(
+    userId: string,
+    passwordAttempt: string
+  ): { valid: boolean; blocked: boolean; remainingSec: number } {
     const rate = checkRateLimit(`uid:${userId}`);
-    if (rate.blocked) return false;
+    if (rate.blocked) {
+      return { valid: false, blocked: true, remainingSec: rate.remainingSec };
+    }
 
     const users = this._getRawUsers();
     const user = users.find((u) => u.id === userId);
-    if (!user || user.isVisitor || !user.password) return false;
+    if (!user || user.isVisitor || !user.password) {
+      return { valid: false, blocked: false, remainingSec: 0 };
+    }
     const isValid = verifyPasswordHash(passwordAttempt, user.password);
     if (!isValid) {
       recordFailedAttempt(`uid:${userId}`);
-      return false;
+      const updatedRate = checkRateLimit(`uid:${userId}`);
+      return {
+        valid: false,
+        blocked: updatedRate.blocked,
+        remainingSec: updatedRate.remainingSec,
+      };
     }
     clearFailedAttempts(`uid:${userId}`);
-    return true;
+    return { valid: true, blocked: false, remainingSec: 0 };
+  },
+
+  verifyUserPassword(userId: string, passwordAttempt: string): boolean {
+    return this.verifyUserPasswordWithStatus(userId, passwordAttempt).valid;
   },
 
   createGuestUser(): UserProfile {
@@ -565,15 +619,30 @@ export const authStorage = {
     const idx = users.findIndex((u) => u.id === userId);
     if (idx === -1) return { error: 'Usuário não encontrado.' };
 
+    const oldUser = users[idx];
+    const shouldGenerateNewId =
+      oldUser.id.startsWith('user_guest_') || oldUser.id.startsWith('alex_guest_');
+    const finalUserId = shouldGenerateNewId
+      ? `user_${Date.now()}_${generateSecureRandomHex(6)}`
+      : oldUser.id;
+
     users[idx] = {
-      ...users[idx],
+      ...oldUser,
+      id: finalUserId,
       name: data.name.trim().slice(0, 80),
       username: cleanUsername.slice(0, 40),
       password: hashPassword(data.password),
       isVisitor: false,
+      updatedAt: new Date().toISOString(),
     };
 
     this.saveUsers(users);
+    if (finalUserId !== userId) {
+      this.migrateUserData(userId, finalUserId);
+      if (this.getActiveUserId() === userId) {
+        this.setActiveUserId(finalUserId);
+      }
+    }
     return { user: sanitizeUserProfile(users[idx]) };
   },
 
@@ -595,6 +664,7 @@ export const authStorage = {
 
     const budget = data.weeklyBudget || calculateDefaultBudget(data.level, data.gender);
     const focus = data.focus || 'v_taper';
+    const nowIso = new Date().toISOString();
     const newUser: UserProfile = {
       ...data,
       name: data.name.trim().slice(0, 80),
@@ -603,7 +673,8 @@ export const authStorage = {
       id: `user_${Date.now()}_${generateSecureRandomHex(6)}`,
       weeklyBudget: budget,
       muscleBudgets: createDefaultBudgets(budget, focus),
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso,
+      updatedAt: nowIso,
     };
 
     users.push(newUser);
@@ -667,6 +738,16 @@ export const authStorage = {
     const users = this._getRawUsers().filter((u) => u.id !== userId);
     this.saveUsers(users);
 
+    const userRoutines = safeStorage.get<any[]>(`alex_u_${userId}_routines`, []);
+    if (Array.isArray(userRoutines)) {
+      userRoutines.forEach((r) => {
+        if (r && r.id) {
+          safeStorage.remove(`meutreino_periodization_${userId}_${r.id}`);
+          safeStorage.remove(`meutreino_periodization_${r.id}`);
+        }
+      });
+    }
+
     const keysToRemove = [
       `alex_u_${userId}_split`,
       `alex_u_${userId}_strategy`,
@@ -677,6 +758,7 @@ export const authStorage = {
       `alex_u_${userId}_routines`,
       `alex_u_${userId}_active_routine_id`,
       `alex_u_${userId}_active_routine_started_at`,
+      `alex_u_${userId}_active_tab`,
       `alex_u_${userId}_workout`,
       `alex_u_${userId}_workout_items`,
       `alex_u_${userId}_current_logs`,
@@ -686,14 +768,44 @@ export const authStorage = {
       `alex_u_${userId}_workout_notes`,
       `alex_u_${userId}_measurements`,
       `alex_u_${userId}_has_init_routines`,
+      `alex_u_${userId}_periodization_strategy`,
+      `alex_u_${userId}_rest_seconds`,
+      `alex_u_${userId}_deleted_tombstones`,
+      `alex_u_${userId}_custom_exercises`,
+      `alex_reminder_cfg_${userId}`,
+      `alex_quick_reminder_${userId}`,
       `mtp_reminder_${userId}`,
       `mtp_feedback_history_${userId}`,
       `mtp_cardio_active_${userId}`,
       `mtp_cardio_logs_${userId}`,
       `mtp_water_tracker_${userId}`,
       `mtp_deload_${userId}`,
+      `firebase_last_sync_${userId}`,
+      `firebase_last_integrity_check_${userId}`,
+      `firebase_last_integrity_report_${userId}`,
     ];
     keysToRemove.forEach((k) => safeStorage.remove(k));
+
+    // Limpa metas de 1RM, periodizações escopadas e aba ativa em sessionStorage
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem(`alex_u_${userId}_active_tab`);
+      }
+      if (typeof localStorage !== 'undefined') {
+        const goalPrefix = `meutreino_1rm_goal_${userId}_`;
+        const periodPrefix = `meutreino_periodization_${userId}_`;
+        const keysToDelete: string[] = [];
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && (k.startsWith(goalPrefix) || k.startsWith(periodPrefix))) {
+            keysToDelete.push(k);
+          }
+        }
+        keysToDelete.forEach((k) => safeStorage.remove(k));
+      }
+    } catch {
+      // Ignore storage access errors
+    }
 
     // Remove credenciais biométricas vinculadas ao usuário excluído
     const bioCreds = safeStorage.get<any[]>('mtp_webauthn_credentials_v1', []);
@@ -743,7 +855,11 @@ export const authStorage = {
     if (idx === -1) return null;
 
     const cleanUpdates = sanitizeUntrustedObject(updates);
-    users[idx] = { ...users[idx], ...cleanUpdates };
+    users[idx] = {
+      ...users[idx],
+      ...cleanUpdates,
+      updatedAt: new Date().toISOString(),
+    };
     this.saveUsers(users);
     return sanitizeUserProfile(users[idx]);
   },
@@ -771,8 +887,12 @@ export const authStorage = {
       return { success: false, error: 'A nova senha deve ter pelo menos 6 caracteres.' };
     }
 
-    users[idx].password = hashPassword(newPass);
-    this.saveUsers(users);
+    const updatedUsers = users.map((u, i) =>
+      i === idx
+        ? { ...u, password: hashPassword(newPass), updatedAt: new Date().toISOString() }
+        : u
+    );
+    this.saveUsers(updatedUsers);
     return { success: true };
   },
 
@@ -793,6 +913,30 @@ export const authStorage = {
       const cleanUsername = String(rawUser.username).trim().toLowerCase().slice(0, 40);
       const cleanName = String(rawUser.name || cleanUsername).trim().slice(0, 80);
       const safeId = sanitizeSafeId(rawUser.id);
+      const nowIso = new Date().toISOString();
+
+      const clampNum = (v: unknown, min: number, max: number, fallback: number): number => {
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+      };
+      const clampedWeeklyBudget = Math.round(clampNum(rawUser.weeklyBudget, 30, 300, 88));
+      const sanitizedMuscleBudgets = (() => {
+        const base = createDefaultBudgets(clampedWeeklyBudget, rawUser.focus || 'balanced');
+        if (rawUser.muscleBudgets && typeof rawUser.muscleBudgets === 'object') {
+          ALL_MUSCLE_GROUPS.forEach((m) => {
+            if (rawUser.muscleBudgets[m] !== undefined) {
+              base[m] = Math.round(clampNum(rawUser.muscleBudgets[m], 0, 60, base[m]));
+            }
+          });
+        }
+        return base;
+      })();
+
+      const rawHeightNum = Number(rawUser.heightM);
+      const normalizedHeightInput =
+        Number.isFinite(rawHeightNum) && rawHeightNum > 0 && rawHeightNum <= 3
+          ? Math.round(rawHeightNum * 100)
+          : rawUser.heightM;
 
       const importedUser: UserProfile = {
         ...rawUser,
@@ -800,6 +944,18 @@ export const authStorage = {
         name: cleanName,
         username: cleanUsername,
         password: rawUser.password ? hashPassword(String(rawUser.password)) : '',
+        weightKg: clampNum(rawUser.weightKg, 20, 300, 75),
+        heightM: clampNum(normalizedHeightInput, 100, 250, 175),
+        age: rawUser.age !== undefined ? Math.round(clampNum(rawUser.age, 12, 100, 28)) : undefined,
+        bodyFatPercent:
+          rawUser.bodyFatPercent !== undefined
+            ? clampNum(rawUser.bodyFatPercent, 2, 70, 15)
+            : undefined,
+        frequency: Math.round(clampNum(rawUser.frequency, 1, 7, 4)),
+        exercisesPerMuscle: Math.round(clampNum(rawUser.exercisesPerMuscle, 1, 6, 2)),
+        weeklyBudget: clampedWeeklyBudget,
+        muscleBudgets: sanitizedMuscleBudgets,
+        updatedAt: nowIso,
       };
 
       const users = this._getRawUsers();
@@ -815,13 +971,22 @@ export const authStorage = {
           Boolean(rawUser.password) &&
           (verifyPasswordHash(String(rawUser.password), existingUser.password) ||
             constantTimeEqual(String(rawUser.password), existingUser.password));
+        const isExistingGoogleAccount =
+          !existingUser.isVisitor &&
+          !existingUser.id.startsWith('user_') &&
+          !existingUser.id.startsWith('alex_') &&
+          Boolean(existingUser.email);
 
-        // Previne Account Takeover: se a conta já existe no aparelho e possui senha,
-        // um arquivo de backup sem autenticação na tela de login não pode sobrescrever nem logar na conta existente.
-        if (!isAlreadyAuthenticatedAsOwner && existingUser.password && !hasValidBackupPassword) {
+        // Previne Account Takeover: contas protegidas por senha ou vinculadas ao Google não podem
+        // ser sobrescritas por um arquivo de backup sem o proprietário já estar autenticado.
+        if (
+          !isAlreadyAuthenticatedAsOwner &&
+          ((existingUser.password && !hasValidBackupPassword) || isExistingGoogleAccount)
+        ) {
           return {
-            error:
-              'Já existe uma conta protegida por senha com este usuário neste dispositivo. Faça login com sua senha antes de restaurar o backup.',
+            error: isExistingGoogleAccount
+              ? 'Já existe uma conta vinculada ao Google com este usuário neste dispositivo. Entre com o Google antes de restaurar o backup.'
+              : 'Já existe uma conta protegida por senha com este usuário neste dispositivo. Faça login com sua senha antes de restaurar o backup.',
           };
         }
 
@@ -830,10 +995,10 @@ export const authStorage = {
           ...importedUser,
           id: existingUser.id,
           password: preservedPassword,
+          updatedAt: nowIso,
         };
         importedUser.id = existingUser.id;
       } else {
-        // Se um novo perfil é importado sem senha, cria como conta protegida ou exige configuração
         users.push(importedUser);
       }
 
@@ -841,16 +1006,45 @@ export const authStorage = {
       const uid = importedUser.id;
       this.setActiveUserId(uid);
 
+      // Limpa tombstones antigos para evitar que itens restaurados sejam removidos no próximo sync
+      safeStorage.remove(`alex_u_${uid}_deleted_tombstones`);
+
       if (sanitizedBackup.settings && typeof sanitizedBackup.settings === 'object') {
         if (sanitizedBackup.settings.split) safeStorage.set(`alex_u_${uid}_split`, sanitizedBackup.settings.split);
         if (sanitizedBackup.settings.strategy) safeStorage.set(`alex_u_${uid}_strategy`, sanitizedBackup.settings.strategy);
         if (sanitizedBackup.settings.level) safeStorage.set(`alex_u_${uid}_level`, sanitizedBackup.settings.level);
         if (sanitizedBackup.settings.equip) safeStorage.set(`alex_u_${uid}_equip`, sanitizedBackup.settings.equip);
         if (sanitizedBackup.settings.weeklyBudget) safeStorage.set(`alex_u_${uid}_weekly_budget`, sanitizedBackup.settings.weeklyBudget);
+        if (typeof sanitizedBackup.settings.exercisesPerMuscle === 'number' && sanitizedBackup.settings.exercisesPerMuscle > 0) {
+          safeStorage.set(`alex_u_${uid}_ex_per_muscle`, sanitizedBackup.settings.exercisesPerMuscle);
+        }
+        if (typeof sanitizedBackup.settings.restSeconds === 'number' && sanitizedBackup.settings.restSeconds > 0) {
+          safeStorage.set(`alex_u_${uid}_rest_seconds`, sanitizedBackup.settings.restSeconds);
+        }
+        if (sanitizedBackup.settings.periodizationStrategy) {
+          safeStorage.set(`alex_u_${uid}_periodization_strategy`, sanitizedBackup.settings.periodizationStrategy);
+        }
       }
 
-      if (Array.isArray(sanitizedBackup.routines)) safeStorage.set(`alex_u_${uid}_routines`, sanitizedBackup.routines);
-      if (Array.isArray(sanitizedBackup.measurements)) safeStorage.set(`alex_u_${uid}_measurements`, sanitizedBackup.measurements);
+      if (Array.isArray(sanitizedBackup.customExercises)) {
+        safeStorage.set(`alex_u_${uid}_custom_exercises`, sanitizedBackup.customExercises);
+      }
+      let restoredRoutines: any[] = [];
+      if (Array.isArray(sanitizedBackup.routines)) {
+        restoredRoutines = sanitizedBackup.routines.map((r: any) =>
+          r && typeof r === 'object' ? { ...r, updatedAt: nowIso } : r
+        );
+        safeStorage.set(`alex_u_${uid}_routines`, restoredRoutines);
+        if (restoredRoutines.length > 0) {
+          safeStorage.set(`alex_u_${uid}_has_init_routines`, true);
+        }
+      }
+      if (Array.isArray(sanitizedBackup.measurements)) {
+        const stampedMeasurements = sanitizedBackup.measurements.map((m: any) =>
+          m && typeof m === 'object' ? { ...m, updatedAt: nowIso } : m
+        );
+        safeStorage.set(`alex_u_${uid}_measurements`, stampedMeasurements);
+      }
       if (Array.isArray(sanitizedBackup.workoutItems)) safeStorage.set(`alex_u_${uid}_workout`, sanitizedBackup.workoutItems);
       if (sanitizedBackup.currentLogs && typeof sanitizedBackup.currentLogs === 'object') {
         safeStorage.set(`alex_u_${uid}_current_logs`, sanitizedBackup.currentLogs);
@@ -858,12 +1052,39 @@ export const authStorage = {
       if (sanitizedBackup.historyLogs && typeof sanitizedBackup.historyLogs === 'object') {
         safeStorage.set(`alex_u_${uid}_history_logs`, sanitizedBackup.historyLogs);
       }
-      if (Array.isArray(sanitizedBackup.sessions)) safeStorage.set(`alex_u_${uid}_sessions`, sanitizedBackup.sessions);
+      if (Array.isArray(sanitizedBackup.sessions)) {
+        const stampedSessions = sanitizedBackup.sessions.map((s: any) =>
+          s && typeof s === 'object' ? { ...s, updatedAt: nowIso } : s
+        );
+        safeStorage.set(`alex_u_${uid}_sessions`, stampedSessions);
+      }
       if (sanitizedBackup.weeklyVolume && typeof sanitizedBackup.weeklyVolume === 'object') {
         safeStorage.set(`alex_u_${uid}_weekly_volume`, sanitizedBackup.weeklyVolume);
       }
       if (typeof sanitizedBackup.workoutNotes === 'string') {
         safeStorage.set(`alex_u_${uid}_workout_notes`, sanitizedBackup.workoutNotes);
+      }
+      if (typeof sanitizedBackup.activeRoutineId === 'string' && sanitizedBackup.activeRoutineId.trim()) {
+        safeStorage.set(`alex_u_${uid}_active_routine_id`, sanitizedBackup.activeRoutineId);
+        const startedAt =
+          typeof sanitizedBackup.activeRoutineStartedAt === 'number' && Number.isFinite(sanitizedBackup.activeRoutineStartedAt)
+            ? sanitizedBackup.activeRoutineStartedAt
+            : Date.now();
+        safeStorage.set(`alex_u_${uid}_active_routine_started_at`, startedAt);
+      } else if (
+        Array.isArray(sanitizedBackup.workoutItems) &&
+        sanitizedBackup.workoutItems.length > 0 &&
+        restoredRoutines.length > 0
+      ) {
+        const itemExIds = new Set(sanitizedBackup.workoutItems.map((it: any) => it?.exercise?.id).filter(Boolean));
+        const matchedRoutine =
+          restoredRoutines.find((r: any) =>
+            Array.isArray(r?.items) && r.items.some((it: any) => itemExIds.has(it?.exercise?.id))
+          ) || restoredRoutines[0];
+        if (matchedRoutine?.id) {
+          safeStorage.set(`alex_u_${uid}_active_routine_id`, matchedRoutine.id);
+          safeStorage.set(`alex_u_${uid}_active_routine_started_at`, Date.now());
+        }
       }
 
       return { user: sanitizeUserProfile(importedUser) };
@@ -872,7 +1093,7 @@ export const authStorage = {
     }
   },
 
-  migrateUserData(oldUserId: string, newUserId: string): void {
+  migrateUserData(oldUserId: string, newUserId: string, preserveExistingTarget = false): void {
     if (!oldUserId || !newUserId || oldUserId === newUserId) return;
     const suffixes = [
       '_split',
@@ -884,6 +1105,7 @@ export const authStorage = {
       '_routines',
       '_active_routine_id',
       '_active_routine_started_at',
+      '_active_tab',
       '_workout',
       '_workout_items',
       '_current_logs',
@@ -893,61 +1115,174 @@ export const authStorage = {
       '_workout_notes',
       '_measurements',
       '_has_init_routines',
+      '_periodization_strategy',
+      '_rest_seconds',
+      '_deleted_tombstones',
+      '_custom_exercises',
     ];
+    const mergeByIdSuffixes = new Set(['_routines', '_sessions', '_measurements', '_custom_exercises']);
     suffixes.forEach((suffix) => {
-      const oldVal = safeStorage.get(`alex_u_${oldUserId}${suffix}`, null);
+      const oldKey = `alex_u_${oldUserId}${suffix}`;
+      const newKey = `alex_u_${newUserId}${suffix}`;
+      const oldVal = safeStorage.get<any>(oldKey, null);
       if (oldVal !== null) {
-        safeStorage.set(`alex_u_${newUserId}${suffix}`, oldVal);
-        safeStorage.remove(`alex_u_${oldUserId}${suffix}`);
+        const existingTarget = preserveExistingTarget ? safeStorage.get<any>(newKey, null) : null;
+        if (
+          preserveExistingTarget &&
+          mergeByIdSuffixes.has(suffix) &&
+          Array.isArray(existingTarget) &&
+          Array.isArray(oldVal)
+        ) {
+          const seenIds = new Set(existingTarget.map((item: any) => item?.id).filter(Boolean));
+          const merged = [
+            ...existingTarget,
+            ...oldVal.filter((item: any) => !item?.id || !seenIds.has(item.id)),
+          ];
+          safeStorage.set(newKey, merged);
+        } else if (!preserveExistingTarget || existingTarget === null) {
+          safeStorage.set(newKey, oldVal);
+        }
+        safeStorage.remove(oldKey);
       }
     });
 
     const singleKeys = [
+      'alex_reminder_cfg_',
+      'alex_quick_reminder_',
       'mtp_reminder_',
       'mtp_feedback_history_',
       'mtp_cardio_active_',
       'mtp_cardio_logs_',
       'mtp_water_tracker_',
       'mtp_deload_',
+      'firebase_last_sync_',
+      'firebase_last_integrity_check_',
+      'firebase_last_integrity_report_',
     ];
     singleKeys.forEach((prefix) => {
       const oldVal = safeStorage.get(`${prefix}${oldUserId}`, null);
       if (oldVal !== null) {
-        safeStorage.set(`${prefix}${newUserId}`, oldVal);
+        const existingTarget = preserveExistingTarget ? safeStorage.get(`${prefix}${newUserId}`, null) : null;
+        if (!preserveExistingTarget || existingTarget === null) {
+          safeStorage.set(`${prefix}${newUserId}`, oldVal);
+        }
         safeStorage.remove(`${prefix}${oldUserId}`);
       }
     });
+
+    // Migra metas de 1RM, periodizações escopadas e aba ativa no sessionStorage
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        const oldTab = sessionStorage.getItem(`alex_u_${oldUserId}_active_tab`);
+        if (oldTab) {
+          if (!preserveExistingTarget || !sessionStorage.getItem(`alex_u_${newUserId}_active_tab`)) {
+            sessionStorage.setItem(`alex_u_${newUserId}_active_tab`, oldTab);
+          }
+          sessionStorage.removeItem(`alex_u_${oldUserId}_active_tab`);
+        }
+      }
+      if (typeof localStorage !== 'undefined') {
+        const prefixPairs: Array<[string, string]> = [
+          [`meutreino_1rm_goal_${oldUserId}_`, `meutreino_1rm_goal_${newUserId}_`],
+          [`meutreino_periodization_${oldUserId}_`, `meutreino_periodization_${newUserId}_`],
+        ];
+        for (const [oldPrefix, newPrefix] of prefixPairs) {
+          const keysToMigrate: string[] = [];
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k && k.startsWith(oldPrefix)) keysToMigrate.push(k);
+          }
+          keysToMigrate.forEach((oldKey) => {
+            const val = safeStorage.get(oldKey, null);
+            const targetKey = newPrefix + oldKey.slice(oldPrefix.length);
+            if (val !== null && (!preserveExistingTarget || safeStorage.get(targetKey, null) === null)) {
+              safeStorage.set(targetKey, val);
+            }
+            safeStorage.remove(oldKey);
+          });
+        }
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+
+    // Migra credenciais biométricas e preferência de bloqueio para o novo ID
+    const bioCreds = safeStorage.get<any[]>('mtp_webauthn_credentials_v1', []);
+    if (Array.isArray(bioCreds) && bioCreds.some((c) => c && c.userId === oldUserId)) {
+      safeStorage.set(
+        'mtp_webauthn_credentials_v1',
+        bioCreds.map((c) => (c && c.userId === oldUserId ? { ...c, userId: newUserId } : c))
+      );
+    }
+    const bioLockMap = safeStorage.get<Record<string, boolean>>('mtp_webauthn_app_lock_v1', {});
+    if (bioLockMap && typeof bioLockMap === 'object' && oldUserId in bioLockMap) {
+      if (!preserveExistingTarget || !(newUserId in bioLockMap)) {
+        bioLockMap[newUserId] = bioLockMap[oldUserId];
+      }
+      delete bioLockMap[oldUserId];
+      safeStorage.set('mtp_webauthn_app_lock_v1', bioLockMap);
+    }
   },
 
   linkGoogleAccount(
-    currentUserId: string, 
+    currentUserId: string,
     firebaseUser: { uid: string; email?: string | null; displayName?: string | null }
   ): UserProfile {
     const users = this._getRawUsers();
-    const idx = users.findIndex((u) => u.id === currentUserId);
     const newUid = firebaseUser.uid;
     const newEmail = firebaseUser.email || undefined;
-    
-    const existingIdx = users.findIndex((u) => u.id === newUid);
-    if (existingIdx !== -1 && existingIdx !== idx) {
-      users.splice(existingIdx, 1);
+    const nowIso = new Date().toISOString();
+
+    const current = users.find((u) => u.id === currentUserId);
+    const existingTarget = currentUserId !== newUid ? users.find((u) => u.id === newUid) : undefined;
+    const remainingUsers = users.filter((u) => u.id !== newUid && u.id !== currentUserId);
+
+    // Se já existe um perfil local com o UID do Google e o atual é apenas visitante, preserva o perfil existente do Google
+    if (existingTarget && current?.isVisitor) {
+      const merged: UserProfile = {
+        ...existingTarget,
+        email: newEmail || existingTarget.email,
+        isVisitor: false,
+        password: '',
+        updatedAt: nowIso,
+      };
+      remainingUsers.push(merged);
+      this.saveUsers(remainingUsers);
+      this.setActiveUserId(newUid);
+      this.migrateUserData(currentUserId, newUid, true);
+      return sanitizeUserProfile(merged);
     }
 
-    if (idx !== -1) {
-      const current = users[idx];
+    if (current) {
       const updated: UserProfile = {
+        ...(existingTarget || {}),
         ...current,
         id: newUid,
-        email: newEmail,
+        email: newEmail || existingTarget?.email,
         isVisitor: false,
         password: '', // Platform auth delegated to Google / Firebase Auth
-        name: current.name === 'Atleta Visitante' && firebaseUser.displayName ? firebaseUser.displayName : current.name,
+        name:
+          current.name === 'Atleta Visitante' && (existingTarget?.name || firebaseUser.displayName)
+            ? existingTarget?.name || firebaseUser.displayName || current.name
+            : current.name,
+        updatedAt: nowIso,
       };
-      users[idx] = updated;
-      this.saveUsers(users);
+      remainingUsers.push(updated);
+      this.saveUsers(remainingUsers);
       this.setActiveUserId(newUid);
-      this.migrateUserData(currentUserId, newUid);
+      this.migrateUserData(currentUserId, newUid, Boolean(existingTarget));
       return sanitizeUserProfile(updated);
+    } else if (existingTarget) {
+      const preserved: UserProfile = {
+        ...existingTarget,
+        email: newEmail || existingTarget.email,
+        isVisitor: false,
+        password: '',
+      };
+      remainingUsers.push(preserved);
+      this.saveUsers(remainingUsers);
+      this.setActiveUserId(newUid);
+      return sanitizeUserProfile(preserved);
     } else {
       const budget = calculateDefaultBudget('intermediate', 'male');
       const newUser: UserProfile = {
@@ -967,10 +1302,11 @@ export const authStorage = {
         exercisesPerMuscle: 1,
         weeklyBudget: budget,
         muscleBudgets: createDefaultBudgets(budget, 'balanced'),
-        createdAt: new Date().toISOString(),
+        createdAt: nowIso,
+        updatedAt: nowIso,
       };
-      users.push(newUser);
-      this.saveUsers(users);
+      remainingUsers.push(newUser);
+      this.saveUsers(remainingUsers);
       this.setActiveUserId(newUid);
       return sanitizeUserProfile(newUser);
     }

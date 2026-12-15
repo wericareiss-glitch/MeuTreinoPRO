@@ -118,74 +118,76 @@ export function applyAccentToDOM(accent: AccentColor) {
   if (styleEl) {
     styleEl.textContent = `
       @supports (-moz-appearance: none) {
-        *, *::before, *::after {
-          scrollbar-width: thin !important;
-          scrollbar-color: ${thumbIdle} transparent !important;
+        *:not(.no-scrollbar), *::before, *::after {
+          scrollbar-width: thin;
+          scrollbar-color: ${thumbIdle} transparent;
+        }
+        .no-scrollbar {
+          scrollbar-width: none !important;
         }
       }
-      ::-webkit-scrollbar,
-      html::-webkit-scrollbar,
-      body::-webkit-scrollbar,
-      *::-webkit-scrollbar,
-      .theme-scrollbar::-webkit-scrollbar {
-        width: 6px !important;
-        height: 6px !important;
-        background: transparent !important;
-        background-color: transparent !important;
+      @media (pointer: fine) {
+        html::-webkit-scrollbar,
+        body::-webkit-scrollbar,
+        *:not(.no-scrollbar)::-webkit-scrollbar,
+        .theme-scrollbar::-webkit-scrollbar {
+          width: 6px;
+          height: 6px;
+          background: transparent;
+          background-color: transparent;
+        }
       }
-      ::-webkit-scrollbar-track,
-      ::-webkit-scrollbar-track-piece,
       html::-webkit-scrollbar-track,
       html::-webkit-scrollbar-track-piece,
       body::-webkit-scrollbar-track,
       body::-webkit-scrollbar-track-piece,
-      *::-webkit-scrollbar-track,
-      *::-webkit-scrollbar-track-piece,
+      *:not(.no-scrollbar)::-webkit-scrollbar-track,
+      *:not(.no-scrollbar)::-webkit-scrollbar-track-piece,
       .theme-scrollbar::-webkit-scrollbar-track,
       .theme-scrollbar::-webkit-scrollbar-track-piece {
-        background: transparent !important;
-        background-color: transparent !important;
-        border: none !important;
-        box-shadow: none !important;
+        background: transparent;
+        background-color: transparent;
+        border: none;
+        box-shadow: none;
       }
-      ::-webkit-scrollbar-thumb,
       html::-webkit-scrollbar-thumb,
       body::-webkit-scrollbar-thumb,
-      *::-webkit-scrollbar-thumb,
+      *:not(.no-scrollbar)::-webkit-scrollbar-thumb,
       .theme-scrollbar::-webkit-scrollbar-thumb {
-        background: ${thumbIdle} !important;
-        background-color: ${thumbIdle} !important;
-        border-radius: 9999px !important;
-        border: none !important;
+        background: ${thumbIdle};
+        background-color: ${thumbIdle};
+        border-radius: 9999px;
+        border: none;
       }
-      ::-webkit-scrollbar-thumb:hover,
       html::-webkit-scrollbar-thumb:hover,
       body::-webkit-scrollbar-thumb:hover,
-      *::-webkit-scrollbar-thumb:hover,
+      *:not(.no-scrollbar)::-webkit-scrollbar-thumb:hover,
       .theme-scrollbar::-webkit-scrollbar-thumb:hover {
-        background: ${thumbHover} !important;
-        background-color: ${thumbHover} !important;
+        background: ${thumbHover};
+        background-color: ${thumbHover};
       }
-      ::-webkit-scrollbar-thumb:active,
       html::-webkit-scrollbar-thumb:active,
       body::-webkit-scrollbar-thumb:active,
-      *::-webkit-scrollbar-thumb:active,
+      *:not(.no-scrollbar)::-webkit-scrollbar-thumb:active,
       .theme-scrollbar::-webkit-scrollbar-thumb:active {
-        background: ${thumbActive} !important;
-        background-color: ${thumbActive} !important;
+        background: ${thumbActive};
+        background-color: ${thumbActive};
       }
-      ::-webkit-scrollbar-button,
-      ::-webkit-scrollbar-corner,
       html::-webkit-scrollbar-button,
       html::-webkit-scrollbar-corner,
       body::-webkit-scrollbar-button,
       body::-webkit-scrollbar-corner,
-      *::-webkit-scrollbar-button,
-      *::-webkit-scrollbar-corner {
+      *:not(.no-scrollbar)::-webkit-scrollbar-button,
+      *:not(.no-scrollbar)::-webkit-scrollbar-corner {
+        display: none;
+        width: 0;
+        height: 0;
+        background: transparent;
+      }
+      .no-scrollbar::-webkit-scrollbar {
         display: none !important;
         width: 0 !important;
         height: 0 !important;
-        background: transparent !important;
       }
     `;
   }

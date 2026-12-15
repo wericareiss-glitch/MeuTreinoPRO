@@ -34,6 +34,7 @@ export interface ExerciseCardProps {
   dragOffsetY?: number;
   isHoldingDrag?: boolean;
   isDropTarget?: boolean;
+  hideDragHandle?: boolean;
   onDragStartCard?: (index: number, e: React.DragEvent<HTMLDivElement>) => void;
   onDragOverCard?: (index: number, e: React.DragEvent<HTMLDivElement>) => void;
   onDropCard?: (index: number, e: React.DragEvent<HTMLDivElement>) => void;

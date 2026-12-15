@@ -3,11 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { X, Check, Plus, Dumbbell, Sparkles, Search } from 'lucide-react';
 import { Exercise, EquipmentRequirement, MuscleGroup } from '../types/workout';
 import { EXERCISE_DATABASE, MUSCLE_NAMES } from '../data/exerciseDatabase';
-import { safeStorage } from '../utils/storage';
+import { getStoredCustomExercises, saveCustomExercise } from '../utils/exerciseFilters';
 
 interface SwapExerciseModalProps {
   isOpen: boolean;
@@ -35,10 +35,32 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
   const [customEquip, setCustomEquip] = useState<'full_gym' | 'cables_free' | 'dumbbells_only'>('full_gym');
   const [customCategory, setCustomCategory] = useState<'compound' | 'isolation'>('compound');
 
+  useEffect(() => {
+    if (!isOpen) return;
+    setIsCreatingNew(false);
+    setSearchQuery('');
+    setCustomName('');
+    setCustomCategory('compound');
+  }, [isOpen, targetItemIndex, muscleKey]);
+
+  const muscleList = useMemo(() => {
+    const dbList = EXERCISE_DATABASE[muscleKey as keyof typeof EXERCISE_DATABASE] || [];
+    const customList = getStoredCustomExercises().filter((ex) => ex.muscleKey === muscleKey);
+    const seen = new Set<string>();
+    const combined: Exercise[] = [];
+    for (const ex of [...customList, ...dbList]) {
+      const key = `${ex.id}::${ex.name.toLowerCase()}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        combined.push(ex);
+      }
+    }
+    return combined;
+  }, [muscleKey, isOpen]);
+
   if (!isOpen || targetItemIndex === null) return null;
 
   const muscleName = MUSCLE_NAMES[muscleKey as keyof typeof MUSCLE_NAMES] || muscleKey;
-  const muscleList = EXERCISE_DATABASE[muscleKey as keyof typeof EXERCISE_DATABASE] || [];
 
   // Filter options by equipment
   const filteredExercises = muscleList.filter((ex) => {
@@ -65,6 +87,13 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
     e.preventDefault();
     if (!customName.trim()) return;
 
+    const equipList: EquipmentRequirement[] =
+      customEquip === 'dumbbells_only'
+        ? ['full_gym', 'cables_free', 'dumbbells_only']
+        : customEquip === 'cables_free'
+        ? ['full_gym', 'cables_free']
+        : ['full_gym'];
+
     const newEx: Exercise = {
       id: `custom_${Date.now()}`,
       name: customName.trim(),
@@ -74,18 +103,11 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
       cue: 'Mantenha cadência controlada e amplitude completa com segurança.',
       profile: customProfile,
       stability: customCategory === 'compound' ? 'Média' : 'Alta',
-      equip: [customEquip],
+      equip: equipList,
       category: customCategory,
     };
 
-    // Insere no banco em memória e persiste no safeStorage para não perder no refresh
-    if (EXERCISE_DATABASE[muscleKey as keyof typeof EXERCISE_DATABASE]) {
-      EXERCISE_DATABASE[muscleKey as keyof typeof EXERCISE_DATABASE].unshift(newEx);
-    }
-    try {
-      const existing = safeStorage.get<Exercise[]>('mtp_custom_exercises', []);
-      safeStorage.set('mtp_custom_exercises', [newEx, ...existing]);
-    } catch {}
+    saveCustomExercise(newEx);
 
     onSelectExercise(targetItemIndex, newEx);
     setIsCreatingNew(false);
@@ -161,7 +183,21 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div>
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+                    Tipo
+                  </label>
+                  <select
+                    value={customCategory}
+                    onChange={(e) => setCustomCategory(e.target.value as 'compound' | 'isolation')}
+                    className="w-full bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                  >
+                    <option value="compound">Composto (Multiarticular)</option>
+                    <option value="isolation">Isolador (Monoarticular)</option>
+                  </select>
+                </div>
+
                 <div>
                   <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
                     Perfil

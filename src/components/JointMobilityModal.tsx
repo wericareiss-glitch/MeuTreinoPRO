@@ -41,17 +41,19 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
   const [secondsRemaining, setSecondsRemaining] = useState<number>(0);
   const [isRunning, setIsRunning] = useState(false);
   const [isCompleted, setIsCompleted] = useState(false);
-  const [isMuted, setIsMuted] = useState(false);
+  const [isMuted, setIsMuted] = useState(() => soundManager.getMuted());
   const timerRef = useRef<NodeJS.Timeout | null>(null);
 
+  const routineSignature = `${routine.title}::${routine.exercises.map((ex) => ex.id).join(',')}`;
   const currentExercise: MobilityExercise | undefined = routine.exercises[currentIndex];
 
-  // Reseta estado ao abrir o modal
+  // Reseta estado apenas ao abrir o modal ou quando a rotina realmente muda
   useEffect(() => {
     if (isOpen) {
       setCurrentIndex(0);
       setIsCompleted(false);
       setIsRunning(false);
+      setIsMuted(soundManager.getMuted());
       if (routine.exercises[0]) {
         setSecondsRemaining(routine.exercises[0].durationSeconds);
       }
@@ -59,7 +61,8 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
       setIsRunning(false);
       if (timerRef.current) clearInterval(timerRef.current);
     }
-  }, [isOpen]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, routineSignature]);
 
   // Atualiza tempo ao avançar/retroceder exercício
   useEffect(() => {
@@ -67,9 +70,9 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
       setSecondsRemaining(currentExercise.durationSeconds);
       setIsRunning(false);
     }
-  }, [currentIndex]);
+  }, [currentIndex, isOpen, currentExercise?.id, currentExercise?.durationSeconds]);
 
-  // Contagem regressiva
+  // Contagem regressiva pura (sem side effects dentro do updater)
   useEffect(() => {
     if (!isRunning || !isOpen) {
       if (timerRef.current) clearInterval(timerRef.current);
@@ -77,39 +80,45 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
     }
 
     timerRef.current = setInterval(() => {
-      setSecondsRemaining((prev) => {
-        if (prev <= 1) {
-          // Finalizou o exercício atual
-          if (!isMuted) {
-            soundManager.playTimerFinish();
-          }
-          if (currentIndex < routine.exercises.length - 1) {
-            setCurrentIndex((idx) => idx + 1);
-          } else {
-            setIsRunning(false);
-            setIsCompleted(true);
-            if (!isMuted) {
-              soundManager.playCelebration();
-            }
-          }
-          return 0;
-        }
-        return prev - 1;
-      });
+      setSecondsRemaining((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
 
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [isRunning, isOpen, currentIndex, routine.exercises.length, isMuted]);
+  }, [isRunning, isOpen]);
+
+  // Transição segura quando o cronômetro zera
+  useEffect(() => {
+    if (!isOpen || !isRunning || isCompleted || secondsRemaining > 0) return;
+
+    const shouldPlaySound = !isMuted;
+    if (shouldPlaySound) {
+      soundManager.playTimerFinish();
+    }
+    if (currentIndex < routine.exercises.length - 1) {
+      setIsRunning(false);
+      setCurrentIndex((idx) => idx + 1);
+    } else {
+      setIsRunning(false);
+      setIsCompleted(true);
+      if (shouldPlaySound) {
+        soundManager.playCelebration();
+      }
+    }
+  }, [secondsRemaining, isRunning, isOpen, isCompleted, currentIndex, routine.exercises.length, isMuted]);
 
   if (!isOpen) return null;
 
-  const progressPercent = currentExercise 
+  const progressPercent = currentExercise && currentExercise.durationSeconds > 0
     ? Math.round(((currentExercise.durationSeconds - secondsRemaining) / currentExercise.durationSeconds) * 100)
     : 0;
 
-  const totalProgressPercent = Math.round(((currentIndex + (progressPercent / 100)) / routine.exercises.length) * 100);
+  const totalProgressPercent = isCompleted
+    ? 100
+    : routine.exercises.length > 0
+    ? Math.min(100, Math.max(0, Math.round(((currentIndex + progressPercent / 100) / routine.exercises.length) * 100)))
+    : 0;
 
   const handleToggleTimer = () => {
     setIsRunning((prev) => !prev);
@@ -126,6 +135,8 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
     if (currentIndex < routine.exercises.length - 1) {
       setCurrentIndex((prev) => prev + 1);
     } else {
+      setIsRunning(false);
+      setSecondsRemaining(0);
       setIsCompleted(true);
     }
   };
@@ -166,7 +177,11 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setIsMuted(!isMuted)}
+              onClick={() => {
+                const nextMuted = !isMuted;
+                setIsMuted(nextMuted);
+                soundManager.setMuted(nextMuted);
+              }}
               className="p-2 rounded-xl text-slate-400 hover:text-white bg-slate-800/80 border border-slate-700 transition-colors cursor-pointer"
               title={isMuted ? 'Ativar avisos sonoros' : 'Silenciar'}
             >
@@ -258,7 +273,8 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
               <div className="bg-[#080d19] p-5 rounded-2xl border border-slate-800 flex flex-col items-center justify-center relative overflow-hidden">
                 <div className="relative z-10 flex flex-col items-center">
                   <span className="text-4xl sm:text-5xl font-mono font-black text-white tracking-wider">
-                    00:{secondsRemaining < 10 ? `0${secondsRemaining}` : secondsRemaining}
+                    {String(Math.floor(secondsRemaining / 60)).padStart(2, '0')}:
+                    {String(secondsRemaining % 60).padStart(2, '0')}
                   </span>
                   <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">
                     {isRunning ? 'Em Execução' : 'Pausado'}

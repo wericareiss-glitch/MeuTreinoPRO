@@ -24,14 +24,19 @@ import {
 } from 'lucide-react';
 import { UserProfile, GenderOption, LevelOption, FocusOption, SplitOption } from '../types/workout';
 import { authStorage, calculateDefaultBudget, createDefaultBudgets } from '../utils/auth';
-import { safeStorage } from '../utils/storage';
-import { loginWithGoogle, fetchUserDataFromFirebase, syncUserProfileToCloud } from '../services/firebase';
+import { safeStorage, safeJsonParse } from '../utils/storage';
+import { auth, loginWithGoogle, fetchUserDataFromFirebase, syncUserProfileToCloud } from '../services/firebase';
+import {
+  rebuildHistoryLogsFromSessions,
+  recalculateWeeklyVolumeFromSessions,
+} from '../services/dataIntegritySync';
 import {
   checkBiometricAvailability,
   getStoredBiometricCredentials,
   authenticateWithBiometrics,
   registerBiometricCredential,
   markBiometricSessionUnlocked,
+  isBiometricAppLockEnabled,
   StoredBiometricCredential,
   BiometricAvailability,
 } from '../utils/biometricAuth';
@@ -77,8 +82,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
   const [regUsername, setRegUsername] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [regPasswordConfirm, setRegPasswordConfirm] = useState('');
-  const [regWeight, setRegWeight] = useState(72);
-  const [regHeight, setRegHeight] = useState(175);
+  const [regWeight, setRegWeight] = useState('72');
+  const [regHeight, setRegHeight] = useState('175');
 
   const [regGender, setRegGender] = useState<GenderOption>('male');
   const [regLevel, setRegLevel] = useState<LevelOption>('beginner');
@@ -93,13 +98,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
     onSuccess(guest);
   };
 
+  const isGoogleLinkedProfile = (u: UserProfile) =>
+    Boolean(u.email) && !u.isVisitor && !u.id.startsWith('user_') && !authStorage.userHasPassword(u.id);
+
   const handleImportBackupAuth = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const inputEl = e.target;
+    const file = inputEl.files?.[0];
     if (!file) return;
     const reader = new FileReader();
     reader.onload = (event) => {
       try {
-        const parsed = JSON.parse(event.target?.result as string);
+        const parsed = safeJsonParse<Record<string, unknown>>(event.target?.result as string);
         const res = authStorage.importBackupFile(parsed);
         if (res.error) {
           setError(res.error);
@@ -108,7 +117,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
         }
       } catch {
         setError('Arquivo de backup inválido ou corrompido.');
+      } finally {
+        inputEl.value = '';
       }
+    };
+    reader.onerror = () => {
+      setError('Não foi possível ler o arquivo de backup.');
+      inputEl.value = '';
     };
     reader.readAsText(file);
   };
@@ -116,79 +131,144 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
   const handleGoogleSignIn = async () => {
     setError(null);
     setIsGoogleLoading(true);
-    const res = await loginWithGoogle();
-    setIsGoogleLoading(false);
+    try {
+      const res = await loginWithGoogle();
 
-    if (res.error || !res.user) {
-      setError(res.error || 'Não foi possível entrar com o Google agora.');
-      return;
-    }
+      if (res.error || !res.user) {
+        setError(res.error || 'Não foi possível entrar com o Google agora.');
+        return;
+      }
 
-    const gUser = res.user;
-    const allUsers = authStorage.getUsers();
-    let existing = allUsers.find(
-      (u) => u.id === gUser.uid || (u.email && u.email.toLowerCase() === gUser.email?.toLowerCase())
-    );
+      const gUser = res.user;
+      const allUsers = authStorage.getUsers();
+      const existing = allUsers.find(
+        (u) => u.id === gUser.uid || (u.email && u.email.toLowerCase() === gUser.email?.toLowerCase())
+      );
 
-    if (existing) {
-      authStorage.setActiveUserId(existing.id);
-      markBiometricSessionUnlocked(existing.id, true);
-      await syncUserProfileToCloud(existing);
-      onSuccess(existing);
-      return;
-    }
+      if (existing) {
+        const linked =
+          existing.id !== gUser.uid
+            ? authStorage.linkGoogleAccount(existing.id, gUser)
+            : existing;
+        authStorage.setActiveUserId(linked.id);
+        markBiometricSessionUnlocked(linked.id, true);
 
-    // Tenta carregar dados do Firestore caso o usuário já tenha treinos no banco online
-    const remoteData = await fetchUserDataFromFirebase(gUser.uid);
-    if (remoteData?.profile) {
-      const rawUsers = (authStorage as any)._getRawUsers();
-      rawUsers.push(remoteData.profile);
+        // Busca o perfil mais recente da nuvem ANTES de sobrescrever no Firestore
+        let remoteExisting = null;
+        try {
+          remoteExisting = await fetchUserDataFromFirebase(linked.id);
+        } catch (cloudErr) {
+          console.warn('Falha ao consultar perfil remoto no login Google:', cloudErr);
+        }
+
+        if (remoteExisting?.profile) {
+          const remoteTs = remoteExisting.profile.updatedAt
+            ? new Date(remoteExisting.profile.updatedAt).getTime()
+            : 0;
+          const localTs = linked.updatedAt ? new Date(linked.updatedAt).getTime() : 0;
+          if (remoteTs >= localTs) {
+            const mergedProfile: UserProfile = {
+              ...linked,
+              ...remoteExisting.profile,
+              id: linked.id,
+              password: '',
+            };
+            authStorage.updateUserPreservingPassword(mergedProfile);
+            onSuccess(mergedProfile);
+            return;
+          }
+        }
+
+        try {
+          await syncUserProfileToCloud(linked);
+        } catch (syncErr) {
+          console.warn('Falha ao enviar perfil ao Firestore durante login Google:', syncErr);
+        }
+        onSuccess(linked);
+        return;
+      }
+
+      // Tenta carregar dados do Firestore caso o usuário já tenha treinos no banco online
+      let remoteData = null;
+      try {
+        remoteData = await fetchUserDataFromFirebase(gUser.uid);
+      } catch (cloudErr) {
+        console.warn('Falha ao buscar dados remotos no login Google:', cloudErr);
+      }
+
+      if (remoteData?.profile) {
+        const normalizedProfile: UserProfile = {
+          ...remoteData.profile,
+          id: gUser.uid,
+          password: '',
+        };
+        const rawUsers = authStorage._getRawUsers().filter((u) => u.id !== gUser.uid);
+        rawUsers.push(normalizedProfile);
+        authStorage.saveUsers(rawUsers);
+        authStorage.setActiveUserId(normalizedProfile.id);
+        markBiometricSessionUnlocked(normalizedProfile.id, true);
+
+        const restoredRoutines = remoteData.routines || [];
+        if (restoredRoutines.length > 0) {
+          safeStorage.set(`alex_u_${normalizedProfile.id}_routines`, restoredRoutines);
+          safeStorage.set(`alex_u_${normalizedProfile.id}_has_init_routines`, true);
+        }
+        const restoredSessions = remoteData.sessions || [];
+        if (restoredSessions.length > 0) {
+          safeStorage.set(`alex_u_${normalizedProfile.id}_sessions`, restoredSessions);
+          const rebuiltHistory = rebuildHistoryLogsFromSessions(restoredSessions, restoredRoutines);
+          safeStorage.set(`alex_u_${normalizedProfile.id}_history_logs`, rebuiltHistory);
+          const rebuiltWeeklyVol = recalculateWeeklyVolumeFromSessions(restoredSessions);
+          safeStorage.set(`alex_u_${normalizedProfile.id}_weekly_volume`, rebuiltWeeklyVol);
+        }
+        if (remoteData.measurements && remoteData.measurements.length > 0) {
+          safeStorage.set(`alex_u_${normalizedProfile.id}_measurements`, remoteData.measurements);
+        }
+
+        onSuccess(normalizedProfile);
+        return;
+      }
+
+      // Cria novo perfil vinculado à conta Google do usuário
+      const budget = calculateDefaultBudget('intermediate', 'male');
+      const nowIso = new Date().toISOString();
+      const newUser: UserProfile = {
+        id: gUser.uid,
+        name: gUser.displayName || 'Atleta',
+        username: (gUser.email?.split('@')[0] || `user_${Date.now()}`).toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 30),
+        email: gUser.email || '',
+        password: '',
+        weightKg: 75,
+        heightM: 175,
+        gender: 'male',
+        level: 'intermediate',
+        focus: 'balanced',
+        frequency: 4,
+        preferredSplit: 'upper_lower',
+        exercisesPerMuscle: 1,
+        weeklyBudget: budget,
+        muscleBudgets: createDefaultBudgets(budget, 'balanced'),
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      const rawUsers = authStorage._getRawUsers().filter((u) => u.id !== newUser.id);
+      rawUsers.push(newUser);
       authStorage.saveUsers(rawUsers);
-      authStorage.setActiveUserId(remoteData.profile.id);
-      markBiometricSessionUnlocked(remoteData.profile.id, true);
-
-      if (remoteData.routines && remoteData.routines.length > 0) {
-        safeStorage.set(`alex_u_${remoteData.profile.id}_routines`, remoteData.routines);
+      authStorage.setActiveUserId(newUser.id);
+      markBiometricSessionUnlocked(newUser.id, true);
+      try {
+        await syncUserProfileToCloud(newUser);
+      } catch (syncErr) {
+        console.warn('Falha ao salvar novo perfil no Firestore:', syncErr);
       }
-      if (remoteData.sessions && remoteData.sessions.length > 0) {
-        safeStorage.set(`alex_u_${remoteData.profile.id}_sessions`, remoteData.sessions);
-      }
-      if (remoteData.measurements && remoteData.measurements.length > 0) {
-        safeStorage.set(`alex_u_${remoteData.profile.id}_measurements`, remoteData.measurements);
-      }
-
-      onSuccess(remoteData.profile);
-      return;
+      onSuccess(newUser);
+    } catch (err) {
+      console.error('Erro inesperado no login com Google:', err);
+      setError('Não foi possível concluir o login com Google agora. Tente novamente.');
+    } finally {
+      setIsGoogleLoading(false);
     }
-
-    // Cria novo perfil vinculado à conta Google do usuário
-    const budget = calculateDefaultBudget('intermediate', 'male');
-    const newUser: UserProfile = {
-      id: gUser.uid,
-      name: gUser.displayName || 'Atleta',
-      username: (gUser.email?.split('@')[0] || `user_${Date.now()}`).toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 30),
-      email: gUser.email || '',
-      password: '',
-      weightKg: 75,
-      heightM: 175,
-      gender: 'male',
-      level: 'intermediate',
-      focus: 'balanced',
-      frequency: 4,
-      preferredSplit: 'upper_lower',
-      exercisesPerMuscle: 1,
-      weeklyBudget: budget,
-      muscleBudgets: createDefaultBudgets(budget, 'balanced'),
-      createdAt: new Date().toISOString(),
-    };
-
-    const rawUsers = (authStorage as any)._getRawUsers();
-    rawUsers.push(newUser);
-    authStorage.saveUsers(rawUsers);
-    authStorage.setActiveUserId(newUser.id);
-    markBiometricSessionUnlocked(newUser.id, true);
-    await syncUserProfileToCloud(newUser);
-    onSuccess(newUser);
   };
 
   const handleBiometricQuickLogin = async (targetUserId?: string) => {
@@ -240,18 +320,40 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
       return;
     }
 
-    // Perfil local sem senha no navegador
-    authStorage.setActiveUserId(found.id);
-    markBiometricSessionUnlocked(found.id, true);
-    if (enableBiometricOnLogin && biometricAvailability.isWebAuthnSupported) {
-      await registerBiometricCredential(found);
+    // Perfil vinculado ao Google: exige autenticação Firebase/Google quando a sessão nuvem não está ativa
+    const sanitizedFound = authStorage.getUsers().find((u) => u.id === found.id) || { ...found, password: '' };
+    if (isGoogleLinkedProfile(sanitizedFound) && auth.currentUser?.uid !== sanitizedFound.id) {
+      await handleGoogleSignIn();
+      return;
     }
-    onSuccess(found);
+
+    // Perfil local sem senha no navegador: respeita bloqueio biométrico se ativo
+    if (isBiometricAppLockEnabled(found.id)) {
+      await handleBiometricQuickLogin(found.id);
+      return;
+    }
+
+    authStorage.setActiveUserId(found.id);
+    if (enableBiometricOnLogin && biometricAvailability.isWebAuthnSupported) {
+      await registerBiometricCredential(sanitizedFound);
+    }
+    onSuccess(sanitizedFound);
   };
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    const parsedWeight = parseFloat(regWeight.replace(',', '.'));
+    const parsedHeight = parseInt(regHeight, 10);
+    if (!Number.isFinite(parsedWeight) || parsedWeight < 20 || parsedWeight > 300) {
+      setError('Informe um peso corporal válido entre 20 kg e 300 kg.');
+      return;
+    }
+    if (!Number.isFinite(parsedHeight) || parsedHeight < 100 || parsedHeight > 250) {
+      setError('Informe uma altura válida entre 100 cm e 250 cm.');
+      return;
+    }
 
     const calculatedBudget = calculateDefaultBudget(regLevel, regGender);
 
@@ -259,8 +361,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
       name: regName,
       username: regUsername,
       password: '',
-      weightKg: regWeight,
-      heightM: regHeight,
+      weightKg: parsedWeight,
+      heightM: parsedHeight,
       gender: regGender,
       level: regLevel,
       focus: regFocus,
@@ -474,26 +576,54 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
                   Perfis Salvos Neste Aparelho
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {authStorage.getUsers().filter((u) => !u.isVisitor).map((u) => (
-                    <button
-                      key={u.id}
-                      type="button"
-                      onClick={() => {
-                        authStorage.setActiveUserId(u.id);
-                        markBiometricSessionUnlocked(u.id, true);
-                        onSuccess(u);
-                      }}
-                      className="p-2.5 rounded-xl bg-[#0b1220] hover:bg-emerald-500/10 border border-slate-800 hover:border-emerald-500/40 text-left flex items-center gap-2.5 transition-all cursor-pointer group"
-                    >
-                      <div className="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-400 font-bold flex items-center justify-center text-xs shrink-0 group-hover:scale-105 transition-transform">
-                        {u.name.charAt(0).toUpperCase()}
-                      </div>
-                      <div className="min-w-0">
-                        <span className="text-xs font-bold text-white block truncate">{u.name}</span>
-                        <span className="text-[10px] text-slate-400 block truncate font-mono">@{u.username}</span>
-                      </div>
-                    </button>
-                  ))}
+                  {authStorage.getUsers().filter((u) => !u.isVisitor).map((u) => {
+                    const hasPassword = authStorage.userHasPassword(u.id);
+                    const hasBioLock = isBiometricAppLockEnabled(u.id);
+                    const isGoogleProfile = isGoogleLinkedProfile(u);
+                    const isProtected = hasPassword || hasBioLock;
+                    return (
+                      <button
+                        key={u.id}
+                        type="button"
+                        onClick={() => {
+                          setError(null);
+                          if (hasPassword) {
+                            setLoginUsername(u.username);
+                            setLoginPassword('');
+                            setError(`O perfil @${u.username} é protegido. Digite sua senha ou use a biometria para entrar.`);
+                            return;
+                          }
+                          if (isGoogleProfile && auth.currentUser?.uid !== u.id) {
+                            handleGoogleSignIn();
+                            return;
+                          }
+                          if (hasBioLock) {
+                            handleBiometricQuickLogin(u.id);
+                            return;
+                          }
+                          authStorage.setActiveUserId(u.id);
+                          onSuccess(u);
+                        }}
+                        className="p-2.5 rounded-xl bg-[#0b1220] hover:bg-emerald-500/10 border border-slate-800 hover:border-emerald-500/40 text-left flex items-center gap-2.5 transition-all cursor-pointer group"
+                      >
+                        <div className="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-400 font-bold flex items-center justify-center text-xs shrink-0 group-hover:scale-105 transition-transform">
+                          {u.name.charAt(0).toUpperCase()}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <span className="text-xs font-bold text-white block truncate">{u.name}</span>
+                          <span className="text-[10px] text-slate-400 block truncate font-mono">
+                            @{u.username}{isGoogleProfile ? ' · Google' : ''}
+                          </span>
+                        </div>
+                        {isGoogleProfile && (
+                          <Cloud className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-label="Conta Google" />
+                        )}
+                        {isProtected && (
+                          <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-label="Perfil protegido" />
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -880,9 +1010,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
                 <input
                   type="number"
                   step="0.5"
+                  min={20}
+                  max={300}
                   required
                   value={regWeight}
-                  onChange={(e) => setRegWeight(parseFloat(e.target.value) || 0)}
+                  onChange={(e) => setRegWeight(e.target.value)}
                   className="w-full bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-center text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>
@@ -890,14 +1022,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
               <div>
                 <label className="text-[11px] font-semibold text-slate-300 block mb-1 flex items-center gap-1.5">
                   <Ruler className="w-3.5 h-3.5 text-sky-400" />
-                  <span>Altura (m)</span>
+                  <span>Altura (cm)</span>
                 </label>
                 <input
                   type="number"
-                  step="0.01"
+                  step="1"
+                  min={100}
+                  max={250}
                   required
                   value={regHeight}
-                  onChange={(e) => setRegHeight(parseFloat(e.target.value) || 0)}
+                  onChange={(e) => setRegHeight(e.target.value)}
                   className="w-full bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-center text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>

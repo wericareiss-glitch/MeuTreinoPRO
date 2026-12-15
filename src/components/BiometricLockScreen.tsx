@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Fingerprint,
   ScanFace,
@@ -38,11 +38,20 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
   const [password, setPassword] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const biometricLabel = getDeviceBiometricLabel();
+  const isMountedRef = useRef(true);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   const handleBiometricUnlock = useCallback(async () => {
     setIsScanning(true);
     setErrorMsg(null);
     const res = await authenticateWithBiometrics({ userId: user.id });
+    if (!isMountedRef.current) return;
     setIsScanning(false);
 
     if (res.success) {
@@ -56,24 +65,23 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
     }
   }, [user.id, onUnlocked]);
 
-  // Dispara automaticamente o prompt biométrico ao abrir a tela de bloqueio
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      handleBiometricUnlock();
-    }, 180);
-    return () => clearTimeout(timer);
-  }, [handleBiometricUnlock]);
+  const hasPassword = !user.isVisitor && authStorage.userHasPassword(user.id);
 
   const handlePasswordUnlock = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    if (!user.password) {
-      markBiometricSessionUnlocked(user.id, true);
-      onUnlocked();
+    if (!hasPassword) {
+      setErrorMsg('Este perfil não possui senha cadastrada. Use sua biometria ou troque de conta.');
       return;
     }
-    const valid = authStorage.verifyUserPassword(user.id, password);
-    if (!valid) {
+    const status = authStorage.verifyUserPasswordWithStatus(user.id, password);
+    if (status.blocked) {
+      setErrorMsg(
+        `Muitas tentativas incorretas. Aguarde ${status.remainingSec}s antes de tentar novamente ou use sua biometria.`
+      );
+      return;
+    }
+    if (!status.valid) {
       setErrorMsg('Senha incorreta. Tente novamente ou use sua biometria.');
       return;
     }
@@ -177,7 +185,7 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
 
         {/* Footer Actions: Toggle Password Fallback or Switch Profile */}
         <div className="pt-3 border-t border-slate-800/90 flex items-center justify-between gap-2 text-xs relative z-10">
-          {!user.isVisitor && Boolean(user.password) && (
+          {hasPassword && (
             <button
               type="button"
               onClick={() => {

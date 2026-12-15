@@ -72,26 +72,29 @@ export const WeeklyVolumeCard: React.FC<WeeklyVolumeCardProps> = ({
       {/* 11 Muscle groups distribution breakdown */}
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
         {ALL_MUSCLE_GROUPS.map((m) => {
-          const targetSets = user.muscleBudgets?.[m] || 8;
+          const targetSets = user.muscleBudgets?.[m] ?? 8;
+          const isExcluded = targetSets === 0;
           const pct = user.weeklyBudget > 0 ? Math.round((targetSets / user.weeklyBudget) * 100) : 0;
           const muscleName = t.muscles[m] || MUSCLE_NAMES[m];
 
           return (
             <div
               key={m}
-              className="bg-[#0a101d] p-3 rounded-xl border border-slate-800/80 flex flex-col justify-between"
+              className={`bg-[#0a101d] p-3 rounded-xl border flex flex-col justify-between ${
+                isExcluded ? 'border-slate-800/50 opacity-60' : 'border-slate-800/80'
+              }`}
             >
               <div className="flex items-center justify-between mb-1.5">
-                <span className="text-xs font-semibold text-slate-200 truncate">
+                <span className={`text-xs font-semibold truncate ${isExcluded ? 'text-slate-500 line-through' : 'text-slate-200'}`}>
                   {muscleName}
                 </span>
-                <span className="font-mono text-xs font-bold text-emerald-400">
-                  {targetSets}s
+                <span className={`font-mono text-xs font-bold ${isExcluded ? 'text-slate-500' : 'text-emerald-400'}`}>
+                  {isExcluded ? '0s' : `${targetSets}s`}
                 </span>
               </div>
               <div className="w-full bg-slate-800 h-1.5 rounded-full overflow-hidden">
                 <div
-                  className="bg-emerald-500 h-full rounded-full"
+                  className={`h-full rounded-full ${isExcluded ? 'bg-slate-600' : 'bg-emerald-500'}`}
                   style={{ width: `${Math.min(100, pct * 4)}%` }}
                 />
               </div>

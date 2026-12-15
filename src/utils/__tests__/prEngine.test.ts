@@ -20,16 +20,16 @@ describe('prEngine', () => {
       expect(estimate1RM(82.5, 1)).toBe(82.5);
     });
 
-    it('calculates 1RM using Brzycki formula for multiple reps', () => {
-      // 100kg x 10 reps -> 100 * (36 / (37 - 10)) = 100 * 36 / 27 = 133.3
+    it('calculates 1RM using unified Epley formula for multiple reps', () => {
+      // 100kg x 10 reps -> 100 * (1 + 10/30) = 133.3
       const oneRM = estimate1RM(100, 10);
       expect(oneRM).toBe(133.3);
     });
 
-    it('caps safe reps at 30 to prevent division by zero or negative values', () => {
+    it('caps safe reps at 30 to avoid inflated 1RM on ultra-high reps', () => {
       const oneRM = estimate1RM(50, 35);
-      // caps at 30: 50 * (36 / 7) = 257.1
-      expect(oneRM).toBe(257.1);
+      // caps at 30: 50 * (1 + 30/30) = 100
+      expect(oneRM).toBe(100);
     });
   });
 
@@ -76,8 +76,8 @@ describe('prEngine', () => {
       const pr = getExerciseHistoricalPR('Supino Reto', mockSessions);
       expect(pr.maxWeight).toBe(100);
       expect(pr.maxWeightReps).toBe(6);
-      // 90 * (36 / 29) = 111.7; 100 * (36 / 31) = 116.1 -> best1RM = 116.1
-      expect(pr.best1RM).toBe(116.1);
+      // 90 * (1 + 8/30) = 114; 100 * (1 + 6/30) = 120 -> best1RM = 120
+      expect(pr.best1RM).toBe(120);
       expect(pr.lastDate).toBe('2026-03-08T10:00:00Z');
     });
 
@@ -91,13 +91,27 @@ describe('prEngine', () => {
       expect(pr.maxWeight).toBe(0);
       expect(pr.best1RM).toBe(0);
     });
+
+    it('does not leak PRs from unrelated exercises in historyLogs fallback', () => {
+      const historyLogs = {
+        leg_press_45_1: { weight: '300', reps: '10', done: true },
+        biceps_curl_1: { weight: '20', reps: '12', done: true },
+      };
+      const prBiceps = getExerciseHistoricalPR('Rosca Direta', [], historyLogs, 'biceps_curl');
+      expect(prBiceps.maxWeight).toBe(20);
+      expect(prBiceps.maxWeightReps).toBe(12);
+
+      const prUnlogged = getExerciseHistoricalPR('Elevação Lateral', [], historyLogs, 'lateral_raise');
+      expect(prUnlogged.maxWeight).toBe(0);
+      expect(prUnlogged.best1RM).toBe(0);
+    });
   });
 
   describe('checkSetPR', () => {
     const historicalPR = {
       maxWeight: 100,
       maxWeightReps: 6,
-      best1RM: 116.1,
+      best1RM: 120,
     };
 
     it('returns null if weight or reps are zero or negative', () => {
@@ -113,7 +127,7 @@ describe('prEngine', () => {
     });
 
     it('detects a 1RM PR even with same or lower weight if reps produce higher 1RM', () => {
-      // 95kg x 10 reps -> 95 * (36 / 27) = 126.7 (exceeds historical 116.1)
+      // 95kg x 10 reps -> 95 * (1 + 10/30) = 126.7 (exceeds historical 120)
       const check = checkSetPR('Supino Reto', 95, 10, historicalPR);
       expect(check).not.toBeNull();
       expect(check?.isWeightPR).toBe(false);

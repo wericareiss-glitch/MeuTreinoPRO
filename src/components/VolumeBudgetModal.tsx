@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   X, 
   Sliders, 
@@ -38,10 +38,35 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
   userFocus = 'balanced',
 }) => {
   const [targetBudget, setTargetBudget] = useState(initialBudget || 88);
+  const [budgetInput, setBudgetInput] = useState(String(initialBudget || 88));
   const [budgets, setBudgets] = useState<Record<MuscleGroup, number>>(() => ({
     ...initialMuscles,
   }));
   const [redistributeNotice, setRedistributeNotice] = useState<string | null>(null);
+  const [lastEditedTarget, setLastEditedTarget] = useState<'budget' | 'muscles'>('budget');
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const syncedBudget = Math.min(300, Math.max(30, initialBudget || 88));
+    setTargetBudget(syncedBudget);
+    setBudgetInput(String(syncedBudget));
+    setBudgets({ ...initialMuscles });
+    setLastEditedTarget('budget');
+    setRedistributeNotice(null);
+  }, [isOpen, initialBudget, initialMuscles]);
+
+  useEffect(() => {
+    return () => {
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    };
+  }, []);
+
+  const showNotice = (msg: string) => {
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    setRedistributeNotice(msg);
+    noticeTimerRef.current = setTimeout(() => setRedistributeNotice(null), 3500);
+  };
 
   if (!isOpen) return null;
 
@@ -67,6 +92,7 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
   }
 
   const handleAdjustMuscle = (m: MuscleGroup, delta: number) => {
+    setLastEditedTarget('muscles');
     setBudgets((prev) => ({
       ...prev,
       [m]: Math.max(0, (prev[m] || 0) + delta),
@@ -74,42 +100,95 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
   };
 
   const handleToggleExcludeMuscle = (m: MuscleGroup) => {
-    setBudgets((prev) => {
-      const current = prev[m] || 0;
-      if (current > 0) {
-        // Exclui o músculo (0 séries) e redistribui automaticamente as séries sobrando baseado no foco
-        const updated = distributeLeftoverSetsByFocus(prev, targetBudget, userFocus, m);
-        const focusName = BUDGET_PRESETS[userFocus]?.name || userFocus;
-        setRedistributeNotice(`Séries de ${MUSCLE_NAMES[m]} (${current}s) redistribuídas nos músculos ativos com foco em "${focusName}"!`);
-        setTimeout(() => setRedistributeNotice(null), 3500);
-        return updated;
+    const current = budgets[m] || 0;
+    if (current > 0) {
+      if (activeMusclesCount <= 1) {
+        showNotice('Mantenha pelo menos 1 grupo muscular ativo na rotina.');
+        return;
       }
-      // Restaura para o valor proporcional ao foco
-      const activeCount = ALL_MUSCLE_GROUPS.filter((group) => (prev[group] || 0) > 0).length + 1;
-      const restoredVal = Math.max(4, Math.round(targetBudget / (activeCount || 1)));
-      return { ...prev, [m]: restoredVal };
-    });
+      const updated = distributeLeftoverSetsByFocus(budgets, targetBudget, userFocus, m);
+      const focusName = BUDGET_PRESETS[userFocus]?.name || userFocus;
+      setLastEditedTarget('budget');
+      setBudgets(updated);
+      showNotice(`Séries de ${MUSCLE_NAMES[m]} (${current}s) redistribuídas nos músculos ativos com foco em "${focusName}"!`);
+      return;
+    }
+    const activeCount = ALL_MUSCLE_GROUPS.filter((group) => (budgets[group] || 0) > 0).length + 1;
+    const restoredVal = Math.max(4, Math.round(targetBudget / (activeCount || 1)));
+    const nextDraft = { ...budgets, [m]: restoredVal };
+    const rebalanced = scaleWeightsToBudget(nextDraft, targetBudget);
+    setLastEditedTarget('budget');
+    setBudgets(rebalanced);
+    showNotice(`${MUSCLE_NAMES[m]} reativado e volume reequilibrado para ${targetBudget} séries.`);
   };
 
   const handleRedistributeLeftover = () => {
-    setBudgets((prev) => {
-      const updated = distributeLeftoverSetsByFocus(prev, targetBudget, userFocus);
-      const focusName = BUDGET_PRESETS[userFocus]?.name || userFocus;
-      setRedistributeNotice(`${diff} séries sobrando distribuídas automaticamente com foco em "${focusName}"!`);
-      setTimeout(() => setRedistributeNotice(null), 3500);
-      return updated;
-    });
+    if (activeMusclesCount === 0) {
+      showNotice('Inclua ao menos 1 grupo muscular antes de distribuir séries.');
+      return;
+    }
+    const updated = distributeLeftoverSetsByFocus(budgets, targetBudget, userFocus);
+    const focusName = BUDGET_PRESETS[userFocus]?.name || userFocus;
+    setLastEditedTarget('budget');
+    setBudgets(updated);
+    showNotice(`${Math.abs(diff)} séries ajustadas automaticamente com foco em "${focusName}"!`);
   };
 
   const handleApplyPreset = (presetKey: string) => {
     const preset = BUDGET_PRESETS[presetKey];
     if (!preset) return;
     const scaled = scaleWeightsToBudget(preset.weights, targetBudget);
+    setLastEditedTarget('budget');
     setBudgets(scaled);
   };
 
+  const commitBudgetInput = (raw: string): number => {
+    const parsed = parseInt(raw, 10);
+    const clamped = Number.isFinite(parsed) ? Math.min(300, Math.max(30, parsed)) : targetBudget;
+    setTargetBudget(clamped);
+    setBudgetInput(String(clamped));
+    return clamped;
+  };
+
+  const handleFitToBudgetCap = () => {
+    if (activeMusclesCount === 0) {
+      showNotice('Inclua ao menos 1 grupo muscular antes de ajustar séries.');
+      return;
+    }
+    const scaled = scaleWeightsToBudget(budgets, targetBudget);
+    setLastEditedTarget('budget');
+    setBudgets(scaled);
+    showNotice(`Séries reajustadas proporcionalmente para respeitar o teto de ${targetBudget} séries!`);
+  };
+
+  const handleRaiseCapToAllocated = () => {
+    const clamped = Math.min(300, Math.max(30, totalAllocated));
+    setTargetBudget(clamped);
+    setBudgetInput(String(clamped));
+    if (clamped !== totalAllocated) {
+      setBudgets((prev) => scaleWeightsToBudget(prev, clamped));
+    }
+    setLastEditedTarget('budget');
+    showNotice(`Teto semanal atualizado para ${clamped} séries.`);
+  };
+
   const handleSave = () => {
-    onSaveBudgets(targetBudget, budgets);
+    if (totalAllocated <= 0 || activeMusclesCount === 0) {
+      showNotice('Distribua séries em pelo menos 1 grupo muscular antes de salvar.');
+      return;
+    }
+    const finalBudget = commitBudgetInput(budgetInput);
+    if (totalAllocated > finalBudget) {
+      showNotice(
+        `Excesso de ${totalAllocated - finalBudget} séries acima do teto (${finalBudget}s). Ajuste ao teto ou eleve o teto antes de salvar.`
+      );
+      return;
+    }
+    const finalBudgets =
+      lastEditedTarget === 'budget' && totalAllocated !== finalBudget
+        ? scaleWeightsToBudget(budgets, finalBudget)
+        : budgets;
+    onSaveBudgets(finalBudget, finalBudgets);
     onClose();
   };
 
@@ -161,7 +240,9 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
                   key={presetVal}
                   type="button"
                   onClick={() => {
+                    setLastEditedTarget('budget');
                     setTargetBudget(presetVal);
+                    setBudgetInput(String(presetVal));
                     // auto rescale current proportions
                     setBudgets((prev) => scaleWeightsToBudget(prev, presetVal));
                   }}
@@ -178,9 +259,18 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
                 type="number"
                 step="2"
                 min="30"
-                max="180"
-                value={targetBudget}
-                onChange={(e) => setTargetBudget(parseInt(e.target.value, 10) || 70)}
+                max="300"
+                value={budgetInput}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setLastEditedTarget('budget');
+                  setBudgetInput(val);
+                  const parsed = parseInt(val, 10);
+                  if (Number.isFinite(parsed) && parsed >= 30 && parsed <= 300) {
+                    setTargetBudget(parsed);
+                  }
+                }}
+                onBlur={() => commitBudgetInput(budgetInput)}
                 className="w-16 bg-[#131d31] border border-slate-700 rounded-xl px-2 py-1 text-center font-mono font-black text-amber-400 text-sm focus:outline-none focus:border-amber-400"
               />
             </div>
@@ -222,6 +312,30 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
                   <Sparkles className="w-3.5 h-3.5 text-sky-300" />
                   <span>Distribuir Sobras por Foco</span>
                 </button>
+              </div>
+            )}
+
+            {diff < 0 && (
+              <div className="mt-2.5 pt-2 border-t border-rose-500/25 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] text-rose-200">
+                  Você excedeu o teto em <strong>{Math.abs(diff)} séries</strong>. Escolha como ajustar:
+                </span>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleFitToBudgetCap}
+                    className="px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-500/40 text-xs font-bold transition-all cursor-pointer active:scale-95"
+                  >
+                    Ajustar ao Teto ({targetBudget}s)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRaiseCapToAllocated}
+                    className="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 text-xs font-bold transition-all cursor-pointer active:scale-95"
+                  >
+                    Elevar Teto para {Math.min(300, totalAllocated)}s
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -376,7 +490,8 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
           <button
             type="button"
             onClick={handleSave}
-            className="px-6 py-2.5 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/20 transition-all flex items-center gap-1.5"
+            disabled={totalAllocated <= 0 || activeMusclesCount === 0}
+            className="px-6 py-2.5 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 shadow-lg shadow-emerald-500/20 transition-all flex items-center gap-1.5 cursor-pointer"
           >
             <CheckCircle2 className="w-4 h-4" />
             <span>Salvar Séries</span>

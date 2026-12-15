@@ -113,8 +113,10 @@ export interface GeneratedWorkoutRoutine {
   estimatedMinutes: number;
   isCustom?: boolean;
   periodizationStrategy?: PeriodizationStrategy;
+  order?: number;
   version?: number;
   createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface SetData {
@@ -134,6 +136,7 @@ export interface WorkoutSessionSummary {
   totalVolumeLoadKg: number;
   notes?: string;
   completedExercises: {
+    exerciseId?: string;
     name: string;
     muscleKey?: MuscleGroup;
     muscleGroup: string;
@@ -214,6 +217,7 @@ export interface BodyMeasurement {
   photoBack?: string;  // base64
   photoSide?: string;  // base64
   notes?: string;
+  updatedAt?: string;
 }
 
 export interface ProgressionSuggestion {

@@ -11,6 +11,7 @@ export interface ProfileViewProps {
   sessions: WorkoutSessionSummary[];
   onUpdateUser: (updated: UserProfile) => void;
   onLogout: () => void;
+  onLockAppNow?: () => void;
   onOpenVolumeBudget?: () => void;
   onExportBackup?: () => void;
   onImportBackup?: (e: React.ChangeEvent<HTMLInputElement>) => void;

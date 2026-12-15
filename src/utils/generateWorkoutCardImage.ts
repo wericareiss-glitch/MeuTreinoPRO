@@ -32,6 +32,37 @@ function drawRoundedRect(
   }
 }
 
+const FONT_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+
+function fitCanvasText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  const ellipsis = '...';
+  let trimmed = text;
+  while (trimmed.length > 1 && ctx.measureText(`${trimmed}${ellipsis}`).width > maxWidth) {
+    trimmed = trimmed.slice(0, -1);
+  }
+  return `${trimmed.trimEnd()}${ellipsis}`;
+}
+
+function drawFittedCanvasText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  maxWidth: number,
+  weight: string,
+  initialSizePx: number,
+  minSizePx: number
+) {
+  let size = initialSizePx;
+  ctx.font = `${weight} ${size}px ${FONT_STACK}`;
+  while (size > minSizePx && ctx.measureText(text).width > maxWidth) {
+    size -= 1;
+    ctx.font = `${weight} ${size}px ${FONT_STACK}`;
+  }
+  ctx.fillText(fitCanvasText(ctx, text, maxWidth), x, y);
+}
+
 export interface WorkoutCardOptions {
   format?: 'story' | 'post';
   prsCount?: number;
@@ -139,18 +170,32 @@ export async function generateWorkoutCardImage(
   // 3. Trophy & Athlete Headline
   const heroY = 150;
 
-  // Split badge pill
+  // Split badge pill (dinamicamente ajustado ao texto para evitar overflow)
+  ctx.font = '700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  const maxSplitPillWidth = width - 128;
+  const maxSplitTextWidth = maxSplitPillWidth - 36;
+  let splitBadgeText = `DIVISÃO: ${session.splitName || 'Treino'}`;
+  if (ctx.measureText(splitBadgeText).width > maxSplitTextWidth) {
+    while (splitBadgeText.length > 10 && ctx.measureText(`${splitBadgeText}...`).width > maxSplitTextWidth) {
+      splitBadgeText = splitBadgeText.slice(0, -1);
+    }
+    splitBadgeText = `${splitBadgeText}...`;
+  }
+  const splitPillWidth = Math.max(
+    210,
+    Math.min(maxSplitPillWidth, Math.ceil(ctx.measureText(splitBadgeText).width) + 36)
+  );
+
   ctx.fillStyle = 'rgba(56, 189, 248, 0.12)';
-  drawRoundedRect(ctx, 64, heroY, 210, 36, 18);
+  drawRoundedRect(ctx, 64, heroY, splitPillWidth, 36, 18);
   ctx.fill();
   ctx.strokeStyle = 'rgba(56, 189, 248, 0.3)';
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  ctx.font = '700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.fillStyle = '#38bdf8';
   ctx.textAlign = 'center';
-  ctx.fillText(`DIVISÃO: ${session.splitName}`, 64 + 105, heroY + 23);
+  ctx.fillText(splitBadgeText, 64 + splitPillWidth / 2, heroY + 23);
 
   // Celebration Title
   ctx.textAlign = 'left';
@@ -163,10 +208,9 @@ export async function generateWorkoutCardImage(
   ctx.fillStyle = goldGrad;
   ctx.fillText('🏆 TREINO CONCLUÍDO!', 64, heroY + 80);
 
-  // Athlete name
-  ctx.font = '700 24px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  // Athlete name (auto-fit width)
   ctx.fillStyle = '#e2e8f0';
-  ctx.fillText(`Atleta: ${athleteName}`, 64, heroY + 118);
+  drawFittedCanvasText(ctx, `Atleta: ${athleteName}`, 64, heroY + 118, width - 128, '700', 24, 17);
 
   // 4. Four Big KPI Blocks (Volume Movido, PRs Batidos, Duração do Treino, Séries/Carga)
   const kpiY = heroY + 150;
@@ -232,15 +276,14 @@ export async function generateWorkoutCardImage(
     ctx.textAlign = 'left';
     ctx.fillText(kpi.label, kX + 18, kpiY + 30);
 
-    // Value
-    ctx.font = '900 25px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    // Value (shrinks font cleanly for large tonnage values like 125.450 kg)
     ctx.fillStyle = kpi.accent;
-    ctx.fillText(kpi.value, kX + 18, kpiY + 68);
+    drawFittedCanvasText(ctx, kpi.value, kX + 18, kpiY + 68, kpiWidth - 32, '900', 25, 16);
 
     // Sub
-    ctx.font = '600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.font = `600 12px ${FONT_STACK}`;
     ctx.fillStyle = '#cbd5e1';
-    ctx.fillText(kpi.sub, kX + 18, kpiY + 94);
+    ctx.fillText(fitCanvasText(ctx, kpi.sub, kpiWidth - 32), kX + 18, kpiY + 94);
   });
 
   // 5. Session Notes (if present)
@@ -258,10 +301,9 @@ export async function generateWorkoutCardImage(
     ctx.textAlign = 'left';
     ctx.fillText('📝 NOTAS DA SESSÃO:', 88, currentY + 28);
 
-    ctx.font = 'italic 500 15px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.font = `italic 500 15px ${FONT_STACK}`;
     ctx.fillStyle = '#e2e8f0';
-    const noteText = session.notes.length > 95 ? session.notes.slice(0, 92) + '...' : session.notes;
-    ctx.fillText(`"${noteText}"`, 88, currentY + 50);
+    ctx.fillText(fitCanvasText(ctx, `"${session.notes.trim()}"`, width - 176), 88, currentY + 50);
 
     currentY += 88;
   }
@@ -288,21 +330,27 @@ export async function generateWorkoutCardImage(
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // Exercise Name & Muscle Group
+    // Exercise Name & Muscle Group (clamped strictly left of the Top Set pill)
+    const maxExTextWidth = width - 128 - 270;
     ctx.textAlign = 'left';
-    ctx.font = '700 18px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.font = `700 18px ${FONT_STACK}`;
     ctx.fillStyle = '#ffffff';
-    const truncatedName = ex.name.length > 32 ? ex.name.slice(0, 30) + '...' : ex.name;
-    ctx.fillText(`${i + 1}. ${truncatedName}`, 86, rowY + 33);
+    ctx.fillText(fitCanvasText(ctx, `${i + 1}. ${ex.name}`, maxExTextWidth), 86, rowY + 33);
 
-    ctx.font = '500 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+    ctx.font = `500 13px ${FONT_STACK}`;
     ctx.fillStyle = '#94a3b8';
-    ctx.fillText(`${ex.muscleGroup} • ${ex.sets.length} séries`, 86, rowY + 57);
+    ctx.fillText(fitCanvasText(ctx, `${ex.muscleGroup} • ${ex.sets.length} séries`, maxExTextWidth), 86, rowY + 57);
 
-    // Find top set
+    // Find top set (highest weight, tie-breaking by highest reps)
     let topSet = ex.sets[0];
     ex.sets.forEach((s) => {
-      if (s.weight > (topSet?.weight || 0)) topSet = s;
+      if (
+        !topSet ||
+        s.weight > topSet.weight ||
+        (s.weight === topSet.weight && s.reps > topSet.reps)
+      ) {
+        topSet = s;
+      }
     });
 
     // Top Set Pill on the right
@@ -319,9 +367,17 @@ export async function generateWorkoutCardImage(
       ctx.stroke();
 
       ctx.textAlign = 'center';
-      ctx.font = '700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
       ctx.fillStyle = '#fbbf24';
-      ctx.fillText(`⭐ TOP: ${topSet.weight}kg × ${topSet.reps}`, pillX + pillWidth / 2, pillY + 25);
+      drawFittedCanvasText(
+        ctx,
+        `⭐ TOP: ${topSet.weight}kg × ${topSet.reps}`,
+        pillX + pillWidth / 2,
+        pillY + 25,
+        pillWidth - 20,
+        '700',
+        14,
+        11
+      );
     }
   }
 

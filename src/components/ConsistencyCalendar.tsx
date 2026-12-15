@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Calendar, Flame, Dumbbell, Activity } from 'lucide-react';
 import { WorkoutSessionSummary, CardioSession } from '../types/workout';
 import { useI18n } from '../utils/i18n';
@@ -25,96 +25,150 @@ interface DayData {
   cardios: CardioSession[];
 }
 
+function toLocalDateKey(date: Date): string {
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
 export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
   sessions = [],
   cardioSessions = [],
   weeklyFrequencyGoal = 4,
 }) => {
   const { t, dateLocale } = useI18n();
-  const [selectedDay, setSelectedDay] = useState<DayData | null>(null);
+  const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
+  const [todayKey, setTodayKey] = useState<string>(() => toLocalDateKey(new Date()));
 
-  // Mapeia os últimos 35 dias (5 semanas completas)
+  // Atualiza automaticamente a data atual ao virar meia-noite ou retornar ao app (Bug #30)
+  useEffect(() => {
+    const syncToday = () => {
+      const next = toLocalDateKey(new Date());
+      setTodayKey((curr) => (curr === next ? curr : next));
+    };
+    const interval = setInterval(syncToday, 60_000);
+    document.addEventListener('visibilitychange', syncToday);
+    window.addEventListener('focus', syncToday);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', syncToday);
+      window.removeEventListener('focus', syncToday);
+    };
+  }, []);
+
+  // Mapeia 5 semanas completas (Domingo a Sábado) terminando na semana atual
   const days = useMemo(() => {
     const list: DayData[] = [];
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    // Começa 34 dias atrás até hoje
-    for (let i = 34; i >= 0; i--) {
-      const d = new Date(today);
-      d.setDate(today.getDate() - i);
+    const currentWeekSunday = new Date(today);
+    currentWeekSunday.setDate(today.getDate() - today.getDay());
+    currentWeekSunday.setHours(0, 0, 0, 0);
+
+    const startDate = new Date(currentWeekSunday);
+    startDate.setDate(currentWeekSunday.getDate() - 28);
+    startDate.setHours(0, 0, 0, 0);
+
+    for (let i = 0; i < 35; i++) {
+      const d = new Date(startDate);
+      d.setDate(startDate.getDate() + i);
       d.setHours(0, 0, 0, 0);
 
       const yyyy = d.getFullYear();
       const mm = String(d.getMonth() + 1).padStart(2, '0');
       const dd = String(d.getDate()).padStart(2, '0');
       const dateStr = `${yyyy}-${mm}-${dd}`;
+      const isToday = d.getTime() === today.getTime();
+      const isFuture = d.getTime() > today.getTime();
 
       // Encontra treinos nessa data
-      const matchedWorkouts = sessions.filter((s) => {
-        try {
-          const sDate = new Date(s.date);
-          const sy = sDate.getFullYear();
-          const sm = String(sDate.getMonth() + 1).padStart(2, '0');
-          const sd = String(sDate.getDate()).padStart(2, '0');
-          return `${sy}-${sm}-${sd}` === dateStr;
-        } catch {
-          return false;
-        }
-      });
+      const matchedWorkouts = isFuture
+        ? []
+        : sessions.filter((s) => {
+            try {
+              const sDate = new Date(s.date);
+              if (isNaN(sDate.getTime())) return false;
+              const sy = sDate.getFullYear();
+              const sm = String(sDate.getMonth() + 1).padStart(2, '0');
+              const sd = String(sDate.getDate()).padStart(2, '0');
+              return `${sy}-${sm}-${sd}` === dateStr;
+            } catch {
+              return false;
+            }
+          });
 
       // Encontra cardios nessa data
-      const matchedCardios = cardioSessions.filter((c) => {
-        try {
-          const cDate = new Date(c.date);
-          const cy = cDate.getFullYear();
-          const cm = String(cDate.getMonth() + 1).padStart(2, '0');
-          const cd = String(cDate.getDate()).padStart(2, '0');
-          return `${cy}-${cm}-${cd}` === dateStr;
-        } catch {
-          return false;
-        }
-      });
+      const matchedCardios = isFuture
+        ? []
+        : cardioSessions.filter((c) => {
+            try {
+              const cDate = new Date(c.date);
+              if (isNaN(cDate.getTime())) return false;
+              const cy = cDate.getFullYear();
+              const cm = String(cDate.getMonth() + 1).padStart(2, '0');
+              const cd = String(cDate.getDate()).padStart(2, '0');
+              return `${cy}-${cm}-${cd}` === dateStr;
+            } catch {
+              return false;
+            }
+          });
 
       list.push({
         dateStr,
         dateObj: d,
         dayOfMonth: d.getDate(),
         dayOfWeek: d.getDay(),
-        isToday: i === 0,
-        isFuture: false,
+        isToday,
+        isFuture,
         workouts: matchedWorkouts,
         cardios: matchedCardios,
       });
     }
 
     return list;
-  }, [sessions, cardioSessions]);
+  }, [sessions, cardioSessions, todayKey]);
 
-  // Estatísticas de consistência
+  const selectedDay = useMemo(
+    () => (selectedDayKey ? days.find((d) => d.dateStr === selectedDayKey) || null : null),
+    [days, selectedDayKey]
+  );
+
+  // Estatísticas de consistência (streak real ilimitado usando TODAS as sessões, não limitado aos 35 dias do grid)
   const stats = useMemo(() => {
     let daysWithWorkout = 0;
     let daysWithCardio = 0;
     let totalTonnageKg = 0;
-    let currentStreak = 0;
 
-    // Calcula streak
+    const activeDateSet = new Set<string>();
+    sessions.forEach((s) => {
+      const d = new Date(s.date);
+      if (!isNaN(d.getTime())) activeDateSet.add(toLocalDateKey(d));
+    });
+    cardioSessions.forEach((c) => {
+      const d = new Date(c.date);
+      if (!isNaN(d.getTime())) activeDateSet.add(toLocalDateKey(d));
+    });
+
+    const cursor = new Date();
+    cursor.setHours(0, 0, 0, 0);
     let streakCount = 0;
-    for (let i = days.length - 1; i >= 0; i--) {
-      const day = days[i];
-      const hasActivity = day.workouts.length > 0 || day.cardios.length > 0;
-      if (hasActivity) {
-        streakCount++;
-      } else if (day.isToday) {
-        // Se hoje ainda não treinou, não quebra streak de ontem
-        continue;
-      } else {
-        break;
-      }
+    const todayStr = toLocalDateKey(cursor);
+    if (!activeDateSet.has(todayStr)) {
+      // Se hoje ainda não treinou, não quebra a sequência vinda de ontem
+      cursor.setDate(cursor.getDate() - 1);
     }
-    currentStreak = streakCount;
+    while (activeDateSet.has(toLocalDateKey(cursor))) {
+      streakCount++;
+      cursor.setDate(cursor.getDate() - 1);
+      if (streakCount > 3650) break;
+    }
+    const currentStreak = streakCount;
 
-    days.forEach((d) => {
+    const elapsedDays = days.filter((d) => !d.isFuture);
+
+    elapsedDays.forEach((d) => {
       if (d.workouts.length > 0) {
         daysWithWorkout++;
         d.workouts.forEach((w) => {
@@ -126,8 +180,9 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
       }
     });
 
-    const totalActiveDays = days.filter((d) => d.workouts.length > 0 || d.cardios.length > 0).length;
-    const consistencyRate = Math.min(100, Math.round((totalActiveDays / (35 * (weeklyFrequencyGoal / 7))) * 100));
+    const totalActiveDays = elapsedDays.filter((d) => d.workouts.length > 0 || d.cardios.length > 0).length;
+    const expectedDays = Math.max(1, elapsedDays.length * (weeklyFrequencyGoal / 7));
+    const consistencyRate = Math.min(100, Math.round((totalActiveDays / expectedDays) * 100));
 
     return {
       daysWithWorkout,
@@ -137,7 +192,7 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
       currentStreak,
       consistencyRate,
     };
-  }, [days, weeklyFrequencyGoal]);
+  }, [days, sessions, cardioSessions, weeklyFrequencyGoal, todayKey]);
 
   const weekDayLabels = t.calendar.weekdaysShort;
 
@@ -152,7 +207,7 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
           <div>
             <h3 className="text-xs sm:text-sm font-black text-white flex items-center gap-1.5">
               <span>{t.calendar.title}</span>
-              <span className="text-[10px] font-bold text-slate-400 font-mono">(35 {t.calendar.daysLabel})</span>
+              <span className="text-[10px] font-bold text-slate-400 font-mono">(5 sem.)</span>
             </h3>
             <span className="text-[11px] text-slate-400">
               {t.calendar.subtitle}
@@ -182,7 +237,9 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
             const isSelected = selectedDay?.dateStr === day.dateStr;
 
             let bgClass = 'bg-slate-900/60 border-slate-800/80 text-slate-500 hover:border-slate-700';
-            if (hasWorkout && hasCardio) {
+            if (day.isFuture) {
+              bgClass = 'bg-slate-950/30 border-slate-800/40 text-slate-700 opacity-45 cursor-default';
+            } else if (hasWorkout && hasCardio) {
               bgClass = 'bg-gradient-to-br from-emerald-600 to-sky-600 border-emerald-400 text-white font-black shadow-sm shadow-emerald-500/30 ring-1 ring-sky-400/40';
             } else if (hasWorkout) {
               bgClass = 'bg-emerald-600/90 hover:bg-emerald-500 border-emerald-400/80 text-white font-black shadow-sm shadow-emerald-500/20';
@@ -196,8 +253,11 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
               <button
                 key={day.dateStr}
                 type="button"
-                onClick={() => setSelectedDay((curr) => (curr?.dateStr === day.dateStr ? null : day))}
-                className={`h-9 sm:h-10 rounded-xl flex flex-col items-center justify-center relative border transition-all cursor-pointer active:scale-95 ${bgClass} ${
+                disabled={day.isFuture}
+                onClick={() => !day.isFuture && setSelectedDayKey((curr) => (curr === day.dateStr ? null : day.dateStr))}
+                className={`h-9 sm:h-10 rounded-xl flex flex-col items-center justify-center relative border transition-all ${
+                  day.isFuture ? '' : 'cursor-pointer active:scale-95'
+                } ${bgClass} ${
                   isSelected ? 'ring-2 ring-white scale-105 z-10' : ''
                 }`}
                 title={`${day.dateStr}${hasWorkout ? ` · ${t.calendar.legendStrength}` : ''}${hasCardio ? ` · ${t.calendar.legendCardio}` : ''}`}
@@ -244,7 +304,7 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
             </span>
             <button
               type="button"
-              onClick={() => setSelectedDay(null)}
+              onClick={() => setSelectedDayKey(null)}
               className="text-[10px] text-slate-400 hover:text-white cursor-pointer"
             >
               {t.common.close} ✕

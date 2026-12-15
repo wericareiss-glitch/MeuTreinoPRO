@@ -3,12 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Virtuoso } from 'react-virtuoso';
 import { X, Calendar, Dumbbell, Trash2, Award, FileText, Share2, FileDown, Search, Pencil } from 'lucide-react';
 import { WorkoutSessionSummary } from '../types/workout';
 import { exportCompletedSessionToPDF } from '../utils/pdfExport';
 import { authStorage } from '../utils/auth';
+import { useI18n } from '../utils/i18n';
 
 interface HistoryModalProps {
   isOpen: boolean;
@@ -27,17 +28,29 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
   onViewSummary,
   onEditSession,
 }) => {
+  const { t, dateLocale } = useI18n();
   const [confirmClear, setConfirmClear] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [pdfError, setPdfError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setConfirmClear(false);
+      setSearchQuery('');
+      setPdfError(null);
+    }
+  }, [isOpen]);
 
   const filteredSessions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return sessions;
     return sessions.filter((sess) => {
-      if (sess.splitName.toLowerCase().includes(q)) return true;
+      if ((sess.splitName || '').toLowerCase().includes(q)) return true;
       if (sess.notes && sess.notes.toLowerCase().includes(q)) return true;
-      return sess.completedExercises.some(
-        (ex) => ex.name.toLowerCase().includes(q) || ex.muscleGroup.toLowerCase().includes(q)
+      return (sess.completedExercises || []).some(
+        (ex) =>
+          (ex.name || '').toLowerCase().includes(q) ||
+          (ex.muscleGroup || '').toLowerCase().includes(q)
       );
     });
   }, [sessions, searchQuery]);
@@ -56,11 +69,11 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
               </div>
               <div>
                 <h3 className="text-base font-bold text-white tracking-tight">
-                  Histórico de Sessões Concluídas
+                  {t.modals.historyModalTitle}
                 </h3>
                 <p className="text-xs text-slate-400">
-                  {filteredSessions.length} de {sessions.length}{' '}
-                  {sessions.length === 1 ? 'treino registrado' : 'treinos registrados'}
+                  {filteredSessions.length} / {sessions.length}{' '}
+                  {sessions.length === 1 ? t.home.workoutSingular : t.home.workoutPlural}
                 </p>
               </div>
             </div>
@@ -80,7 +93,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filtrar por treino, exercício, grupo muscular ou nota..."
+                placeholder={t.common.search}
                 className="w-full bg-[#0a101d] border border-slate-800 rounded-xl pl-9 pr-8 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500"
               />
               {searchQuery && (
@@ -94,6 +107,19 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
               )}
             </div>
           )}
+          {pdfError && (
+            <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-300 text-xs font-semibold flex items-center justify-between gap-2">
+              <span>{pdfError}</span>
+              <button
+                type="button"
+                onClick={() => setPdfError(null)}
+                className="text-rose-300 hover:text-white cursor-pointer"
+                aria-label="Fechar aviso"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Virtualized Scrollable Content via react-virtuoso */}
@@ -101,9 +127,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
           {filteredSessions.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center py-12 text-center text-slate-500 text-xs">
               <Dumbbell className="w-8 h-8 mx-auto mb-2 opacity-40 text-slate-400" />
-              {sessions.length === 0
-                ? 'Nenhum treino concluído ainda. Ao terminar o seu treino, clique em “Concluir Sessão” para registrar sua evolução de carga e volume!'
-                : 'Nenhuma sessão encontrada para o filtro pesquisado.'}
+              {sessions.length === 0 ? t.modals.historyEmpty : t.common.clearFilters}
             </div>
           ) : (
             <Virtuoso
@@ -120,7 +144,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                           {sess.splitName}
                         </span>
                         <span className="text-xs text-slate-400 font-mono">
-                          {new Date(sess.date).toLocaleDateString('pt-BR', {
+                          {new Date(sess.date).toLocaleDateString(dateLocale, {
                             day: '2-digit',
                             month: 'short',
                             year: 'numeric',
@@ -136,13 +160,19 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                         </span>
                         <span className="text-emerald-400 font-bold font-mono bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 flex items-center gap-1">
                           <Award className="w-3 h-3" />
-                          {sess.totalVolumeLoadKg.toLocaleString()} kg tonelagem
+                          {(sess.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} kg tonelagem
                         </span>
                         <button
                           type="button"
-                          onClick={() => {
-                            const user = authStorage.getActiveUser();
-                            exportCompletedSessionToPDF(sess, user?.name || 'Atleta');
+                          onClick={async () => {
+                            setPdfError(null);
+                            try {
+                              const user = authStorage.getActiveUser();
+                              await Promise.resolve(exportCompletedSessionToPDF(sess, user?.name || 'Atleta'));
+                            } catch (err) {
+                              console.error('Erro ao exportar PDF no histórico:', err);
+                              setPdfError('Não foi possível gerar o PDF agora. Tente novamente.');
+                            }
                           }}
                           className="px-2 py-0.5 rounded bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
                           title="Baixar relatório desta sessão em PDF A4"
@@ -190,7 +220,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
 
                     {/* Exercises list */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-300">
-                      {sess.completedExercises.map((ex, idx) => (
+                      {(sess.completedExercises || []).map((ex, idx) => (
                         <div
                           key={idx}
                           className="bg-[#101828] p-2.5 rounded-xl border border-slate-800 flex flex-col justify-between gap-1.5"
@@ -205,13 +235,13 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                               </span>
                             </div>
                             <span className="font-mono text-slate-400 text-[11px] shrink-0 font-bold">
-                              {ex.sets.length} {ex.sets.length === 1 ? 'série' : 'séries'}
+                              {(ex.sets || []).length} {(ex.sets || []).length === 1 ? 'série' : 'séries'}
                             </span>
                           </div>
 
                           {/* Sets breakdown */}
                           <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-800/60 font-mono text-[10px]">
-                            {ex.sets.map((s, sI) => (
+                            {(ex.sets || []).map((s, sI) => (
                               <span
                                 key={sI}
                                 className="bg-[#0b1220] px-1.5 py-0.5 rounded text-slate-300 border border-slate-800"
@@ -235,7 +265,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
           <div className="p-4 border-t border-slate-800 flex items-center justify-between gap-2 shrink-0">
             {confirmClear ? (
               <div className="flex items-center gap-2">
-                <span className="text-xs font-bold text-rose-400">Apagar histórico?</span>
+                <span className="text-xs font-bold text-rose-400">{t.modals.historyDeleteConfirm}</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -244,14 +274,14 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                   }}
                   className="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-rose-500 hover:bg-rose-400 text-slate-950 transition-colors cursor-pointer"
                 >
-                  Sim, apagar
+                  {t.common.confirm}
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmClear(false)}
                   className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer"
                 >
-                  Cancelar
+                  {t.common.cancel}
                 </button>
               </div>
             ) : (
@@ -261,7 +291,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                 className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-rose-400 hover:text-rose-300 bg-rose-950/20 border border-rose-900/40 hover:bg-rose-950/40 transition-colors cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>Limpar Histórico</span>
+                <span>{t.clearHistoryBtn}</span>
               </button>
             )}
 
@@ -270,7 +300,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
               onClick={onClose}
               className="px-5 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer"
             >
-              Fechar
+              {t.common.close}
             </button>
           </div>
         )}

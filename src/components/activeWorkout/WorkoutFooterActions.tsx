@@ -5,6 +5,7 @@
 
 import React, { useState } from 'react';
 import { CheckCircle2, RotateCcw } from 'lucide-react';
+import { soundManager } from '../../utils/audio';
 
 export interface WorkoutFooterActionsProps {
   onFinishSession: () => void;
@@ -18,12 +19,7 @@ export const WorkoutFooterActions: React.FC<WorkoutFooterActionsProps> = ({
   const [isConfirmingCancel, setIsConfirmingCancel] = useState(false);
 
   const handleFinishSession = () => {
-    // Feedback tátil comemorativo discreto para confirmação de salvamento de treino
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      try {
-        navigator.vibrate([60, 40, 120]);
-      } catch {}
-    }
+    soundManager.vibrate([60, 40, 120]);
     onFinishSession();
   };
 

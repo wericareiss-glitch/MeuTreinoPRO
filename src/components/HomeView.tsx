@@ -77,7 +77,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onOpenAnalytics,
   onOpenMeasurements,
 }) => {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
 
   const microcycle = useMemo(
     () => getWeeklyMicrocycleStatus(sessions, user?.frequency || 4),
@@ -111,8 +111,17 @@ export const HomeView: React.FC<HomeViewProps> = ({
   });
 
   useEffect(() => {
+    setShowReminderSettings(false);
     if (user) {
       setReminderConfig(getReminderConfig(user.id));
+    } else {
+      setReminderConfig({
+        enabled: false,
+        time: '18:00',
+        times: ['18:00'],
+        days: [1, 2, 3, 4, 5],
+        customMessage: '',
+      });
     }
     const handleSync = (e: Event) => {
       const customEvent = e as CustomEvent<{ userId: string; config: DailyReminderConfig }>;
@@ -122,21 +131,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
     };
     window.addEventListener('meutreino:reminder-updated', handleSync);
     return () => window.removeEventListener('meutreino:reminder-updated', handleSync);
-  }, [user]);
+  }, [user?.id]);
 
   useEffect(() => {
     setPermStatus(getNotificationPermissionStatus());
-
-    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-      const handleSwMessage = (event: MessageEvent) => {
-        if (event.data && event.data.type === 'NOTIFICATION_CLICK_ACTION') {
-          onGoToWorkout();
-        }
-      };
-      navigator.serviceWorker.addEventListener('message', handleSwMessage);
-      return () => navigator.serviceWorker.removeEventListener('message', handleSwMessage);
-    }
-  }, [onGoToWorkout]);
+  }, []);
 
   const configuredTimes = useMemo(() => normalizeReminderTimes(reminderConfig), [reminderConfig]);
   const nextReminderInfo = useMemo(() => getNextScheduledReminderInfo(reminderConfig), [reminderConfig]);
@@ -261,7 +260,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
       reminderConfig.customMessage && reminderConfig.customMessage.trim().length > 0
         ? reminderConfig.customMessage.trim()
         : `Hora do treino! Seus horários definidos (${configuredTimes.join(', ')}) estão ativos`;
-    const sent = sendAppNotification('MeuTreino Pro • Aviso de Teste', msg);
+    const sent = await sendAppNotification('MeuTreino Pro • Aviso de Teste', msg);
     if (sent) {
       setTestNotifSuccess(true);
       setTimeout(() => setTestNotifSuccess(false), 3000);
@@ -274,8 +273,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
     sessions.forEach((s) => {
       totalTonnage += s.totalVolumeLoadKg || 0;
-      s.completedExercises.forEach((ex) => {
-        ex.sets.forEach((set) => {
+      (s.completedExercises || []).forEach((ex) => {
+        (ex.sets || []).forEach((set) => {
           if (set.weight > highestWeight) highestWeight = set.weight;
         });
       });
@@ -314,18 +313,22 @@ export const HomeView: React.FC<HomeViewProps> = ({
     return `${levelLabel} · ${focusLabel} · ${user.frequency || 4}x/${t.nav.perWeek}`;
   }, [user, t]);
 
-  return (
-    <div className="space-y-3.5 animate-fadeIn pb-[max(6.5rem,calc(5rem+env(safe-area-inset-bottom)))] sm:pb-16 w-full max-w-full min-w-0 touch-pan-y">
-      {/* 1. Card Compacto "Treino de Hoje" + Ações Rápidas */}
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#121c32] via-[#0e1628] to-[#0a101f] border border-[#213252] p-3.5 sm:p-4 shadow-xl space-y-3">
-        <div className="absolute top-0 right-0 -mt-10 -mr-10 w-52 h-52 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
+  const ringRadius = 15;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset = ringCircumference * (1 - stats.weeklyPercent / 100);
 
-        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+  return (
+    <div className="space-y-4 sm:space-y-5 animate-fadeIn pb-[max(6.5rem,calc(5rem+env(safe-area-inset-bottom)))] sm:pb-16 w-full max-w-full min-w-0 touch-pan-y">
+      {/* 1. Card Principal "Treino de Hoje" + Ações Rápidas */}
+      <section className="relative overflow-hidden rounded-3xl bg-[#0e1628] border border-slate-800/80 p-5 sm:p-6 shadow-xl space-y-4">
+        <div className="absolute -top-16 -right-16 w-64 h-64 bg-emerald-500/[0.08] rounded-full blur-3xl pointer-events-none" />
+
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="min-w-0">
-            <h1 className="text-base sm:text-xl font-black text-white tracking-tight truncate">
+            <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight truncate">
               {t.homeGreeting}, {user?.name || 'Atleta'}
             </h1>
-            <p className="text-xs text-slate-400 mt-0.5 truncate">
+            <p className="text-xs sm:text-sm text-slate-400 mt-1 truncate">
               {profileSummaryLine}
             </p>
           </div>
@@ -333,9 +336,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <button
             type="button"
             onClick={onGoToWorkout}
-            className="min-h-[44px] w-full sm:w-auto px-4 py-2.5 rounded-xl font-extrabold text-xs sm:text-sm bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 active:scale-[0.98] transition-all cursor-pointer shrink-0 whitespace-nowrap"
+            className="min-h-[46px] w-full sm:w-auto px-5 py-2.5 rounded-xl font-bold text-sm bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 active:scale-[0.98] transition-all cursor-pointer shrink-0 whitespace-nowrap"
           >
-            <Dumbbell className="w-4 h-4 stroke-[2.5] shrink-0" />
+            <Dumbbell className="w-4 h-4 stroke-[2.4] shrink-0" />
             <span>
               {totalSetsInWorkout > 0
                 ? activeRoutineName
@@ -347,14 +350,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </button>
         </div>
 
-        {/* Barra de Atalhos Compactos (1 linha sem rolagem) */}
-        <div className="relative z-10 grid grid-cols-3 gap-2 pt-2 border-t border-slate-800/80">
+        {/* Barra de Atalhos Rápidos */}
+        <div className="relative z-10 grid grid-cols-3 gap-2.5 pt-3.5 border-t border-slate-800/75">
           <button
             type="button"
             onClick={() => (onOpenAnalytics ? onOpenAnalytics() : handleChangeSubTab('analytics'))}
-            className="min-h-[42px] px-2.5 rounded-xl bg-[#090f1d] hover:bg-[#111c33] border border-slate-800 hover:border-emerald-500/40 flex items-center justify-center gap-1.5 text-xs font-bold text-slate-200 transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap"
+            className="min-h-[44px] px-3 rounded-xl bg-[#090f1d]/90 hover:bg-[#131f37] border border-slate-800/80 hover:border-slate-700 flex items-center justify-center gap-2 text-xs font-semibold text-slate-200 transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap"
           >
-            <TrendingUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <TrendingUp className="w-4 h-4 text-emerald-400 shrink-0" />
             <span className="truncate">{t.home.exerciseAnalyticsBtn}</span>
           </button>
 
@@ -362,34 +365,34 @@ export const HomeView: React.FC<HomeViewProps> = ({
             type="button"
             onClick={() => onOpenMeasurements?.()}
             disabled={!onOpenMeasurements}
-            className="min-h-[42px] px-2.5 rounded-xl bg-[#090f1d] hover:bg-[#111c33] border border-slate-800 hover:border-teal-500/40 flex items-center justify-center gap-1.5 text-xs font-bold text-slate-200 transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap disabled:opacity-50"
+            className="min-h-[44px] px-3 rounded-xl bg-[#090f1d]/90 hover:bg-[#131f37] border border-slate-800/80 hover:border-slate-700 flex items-center justify-center gap-2 text-xs font-semibold text-slate-200 transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap disabled:opacity-50"
           >
-            <Camera className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+            <Camera className="w-4 h-4 text-teal-400 shrink-0" />
             <span className="truncate">{t.home.bodyMeasurementsBtn}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setShowReminderSettings((prev) => !prev)}
-            className={`min-h-[42px] px-2.5 rounded-xl border flex items-center justify-center gap-1.5 text-xs font-bold transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap ${
+            className={`min-h-[44px] px-3 rounded-xl border flex items-center justify-center gap-2 text-xs font-semibold transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap ${
               reminderConfig.enabled
-                ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
-                : 'bg-[#090f1d] hover:bg-[#111c33] border-slate-800 text-slate-200'
+                ? 'bg-amber-500/12 border-amber-500/35 text-amber-300'
+                : 'bg-[#090f1d]/90 hover:bg-[#131f37] border-slate-800/80 hover:border-slate-700 text-slate-200'
             }`}
           >
-            <Bell className={`w-3.5 h-3.5 shrink-0 ${reminderConfig.enabled ? 'text-amber-400' : 'text-slate-400'}`} />
-            <span className="truncate font-mono">
+            <Bell className={`w-4 h-4 shrink-0 ${reminderConfig.enabled ? 'text-amber-400' : 'text-slate-400'}`} />
+            <span className="truncate font-mono tabular-nums">
               {reminderConfig.enabled ? configuredTimes[0] : t.notifications.title}
             </span>
           </button>
         </div>
 
         {notifStatus === 'blocked' && (
-          <p className="text-[11px] text-rose-400 font-medium">
+          <p className="text-xs text-rose-400 font-medium">
             {t.notifications.blockedNotice}
           </p>
         )}
-      </div>
+      </section>
 
       {/* Painel Expansível de Lembretes (sob demanda) */}
       {showReminderSettings && (
@@ -410,115 +413,141 @@ export const HomeView: React.FC<HomeViewProps> = ({
         />
       )}
 
-      {/* 2. Grade 2x2 de Métricas da Semana */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
-        <div className="bg-[#0f172a]/90 border border-slate-800 rounded-2xl p-3 flex flex-col justify-between shadow-md">
-          <div className="flex items-center justify-between text-slate-400 mb-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider truncate">
+      {/* 2. Grade de Métricas Principais */}
+      <section className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl p-4 flex flex-col justify-between gap-2 shadow-sm">
+          <div className="flex items-center justify-between gap-2 text-slate-400">
+            <span className="text-xs font-medium truncate">
               {t.kpiCompletedWorkouts}
             </span>
-            <Calendar className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+            <Calendar className="w-4 h-4 text-sky-400 shrink-0" />
           </div>
           <div className="flex items-baseline gap-1.5">
-            <span className="text-xl sm:text-2xl font-black font-mono text-white tabular-nums">
+            <span className="text-2xl sm:text-[26px] font-extrabold font-mono text-white tabular-nums tracking-tight">
               {sessions.length}
             </span>
-            <span className="text-[11px] text-slate-400 truncate">
+            <span className="text-xs text-slate-400 truncate">
               {sessions.length === 1 ? t.home.workoutSingular : t.home.workoutPlural}
             </span>
           </div>
         </div>
 
-        <div className="bg-[#0f172a]/90 border border-slate-800 rounded-2xl p-3 flex flex-col justify-between shadow-md">
-          <div className="flex items-center justify-between text-slate-400 mb-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider truncate">
+        <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl p-4 flex flex-col justify-between gap-2 shadow-sm">
+          <div className="flex items-center justify-between gap-2 text-slate-400">
+            <span className="text-xs font-medium truncate">
               {t.kpiTotalTonnage}
             </span>
-            <Award className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <Award className="w-4 h-4 text-emerald-400 shrink-0" />
           </div>
-          <div className="flex items-baseline gap-1">
-            <span className="text-xl sm:text-2xl font-black font-mono text-emerald-400 tabular-nums truncate">
+          <div className="flex items-baseline gap-1.5 min-w-0">
+            <span className="text-2xl sm:text-[26px] font-extrabold font-mono text-emerald-400 tabular-nums tracking-tight truncate">
               {stats.totalTonnage.toLocaleString()}
             </span>
-            <span className="text-[11px] font-mono text-slate-400 shrink-0">kg</span>
+            <span className="text-xs font-mono text-slate-400 shrink-0">kg</span>
           </div>
         </div>
 
-        <div className="bg-[#0f172a]/90 border border-slate-800 rounded-2xl p-3 flex flex-col justify-between shadow-md">
-          <div className="flex items-center justify-between text-slate-400 mb-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider truncate">
+        <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl p-4 flex items-center justify-between gap-3 shadow-sm">
+          <div className="min-w-0 flex flex-col justify-between gap-2">
+            <span className="text-xs font-medium text-slate-400 truncate">
               {t.kpiWeeklyTarget}
             </span>
-            <Target className="w-3.5 h-3.5 text-teal-400 shrink-0" />
-          </div>
-          <div>
             <div className="flex items-baseline gap-1">
-              <span className="text-xl sm:text-2xl font-black font-mono text-teal-300 tabular-nums">
+              <span className="text-2xl sm:text-[26px] font-extrabold font-mono text-teal-300 tabular-nums tracking-tight">
                 {stats.weeklyCompleted}
               </span>
-              <span className="text-[11px] font-mono text-slate-400">
-                / {stats.totalWeeklyTarget} s
+              <span className="text-xs font-mono text-slate-400 tabular-nums">
+                / {stats.totalWeeklyTarget}s
               </span>
             </div>
-            <div className="w-full bg-slate-800 h-1 rounded-full overflow-hidden mt-1.5">
-              <div
-                className="bg-gradient-to-r from-emerald-500 to-teal-400 h-full rounded-full transition-all duration-500"
-                style={{ width: `${stats.weeklyPercent}%` }}
+          </div>
+          <div className="relative w-11 h-11 shrink-0 flex items-center justify-center" aria-hidden="true">
+            <svg className="w-11 h-11 -rotate-90" viewBox="0 0 38 38">
+              <circle
+                cx="19"
+                cy="19"
+                r={ringRadius}
+                fill="none"
+                strokeWidth="3.5"
+                className="stroke-slate-800"
               />
-            </div>
+              <circle
+                cx="19"
+                cy="19"
+                r={ringRadius}
+                fill="none"
+                strokeWidth="3.5"
+                strokeLinecap="round"
+                strokeDasharray={ringCircumference}
+                strokeDashoffset={ringOffset}
+                className="stroke-emerald-400 transition-all duration-500"
+              />
+            </svg>
+            <span className="absolute text-[10px] font-mono font-bold text-slate-200 tabular-nums">
+              {stats.weeklyPercent}%
+            </span>
           </div>
         </div>
 
-        <div className="bg-[#0f172a]/90 border border-slate-800 rounded-2xl p-3 flex flex-col justify-between shadow-md">
-          <div className="flex items-center justify-between text-slate-400 mb-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider truncate">
+        <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl p-4 flex flex-col justify-between gap-2 shadow-sm">
+          <div className="flex items-center justify-between gap-2 text-slate-400">
+            <span className="text-xs font-medium truncate">
               {t.kpiMaxLoadPR}
             </span>
-            <Trophy className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
           </div>
-          <div className="flex items-baseline gap-1">
-            <span className="text-xl sm:text-2xl font-black font-mono text-amber-300 tabular-nums">
+          <div className="flex items-baseline gap-1.5">
+            <span className="text-2xl sm:text-[26px] font-extrabold font-mono text-amber-300 tabular-nums tracking-tight">
               {stats.highestWeight}
             </span>
-            <span className="text-[11px] font-mono text-slate-400">kg</span>
+            <span className="text-xs font-mono text-slate-400">kg</span>
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* 3. Barra Compacta de Microciclo Semanal */}
-      <div className="bg-gradient-to-r from-[#10192e] to-[#0c1322] border border-sky-500/25 rounded-2xl p-3 sm:p-3.5 shadow-md">
-        <div className="flex items-center justify-between gap-2 mb-1.5">
+      {/* 3. Barra de Microciclo Semanal */}
+      <section className="bg-[#0e1628] border border-slate-800/80 rounded-2xl p-4 shadow-sm">
+        <div className="flex items-center justify-between gap-3 mb-2">
           <div className="flex items-center gap-2 min-w-0">
-            <Calendar className="w-4 h-4 text-sky-400 shrink-0" />
-            <span className="text-xs sm:text-sm font-extrabold text-white truncate">
-              {t.home.microcycleTitle}: {microcycle.completedThisWeek}/{microcycle.targetFrequency} {t.home.microcycleWorkouts} ({microcycle.percentage}%)
+            <Target className="w-4 h-4 text-sky-400 shrink-0" />
+            <span className="text-xs sm:text-sm font-bold text-white truncate">
+              {t.home.microcycleTitle}
+            </span>
+            <span aria-hidden="true" className="text-slate-600 hidden xs:inline">·</span>
+            <span className="text-xs font-mono font-semibold text-slate-300 tabular-nums whitespace-nowrap">
+              {microcycle.completedThisWeek}/{microcycle.targetFrequency} {t.home.microcycleWorkouts} ({microcycle.percentage}%)
             </span>
           </div>
 
           {microcycle.consecutiveWeeksStreak > 0 && (
-            <span className="text-[11px] font-mono font-bold text-amber-300 inline-flex items-center gap-1 shrink-0 whitespace-nowrap">
+            <span className="text-xs font-mono font-bold text-amber-300 inline-flex items-center gap-1 shrink-0 whitespace-nowrap tabular-nums">
               <Flame className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
-              {microcycle.consecutiveWeeksStreak} {t.nav.perWeek.slice(0, 3)}.
+              {microcycle.consecutiveWeeksStreak}{' '}
+              {language === 'en'
+                ? microcycle.consecutiveWeeksStreak === 1
+                  ? 'wk'
+                  : 'wks'
+                : 'sem.'}
             </span>
           )}
         </div>
 
-        <div className="w-full bg-[#080d19] h-1.5 rounded-full overflow-hidden border border-slate-800">
+        <div className="w-full bg-[#080d19] h-2 rounded-full overflow-hidden">
           <div
             className="bg-gradient-to-r from-sky-500 via-teal-400 to-emerald-400 h-full rounded-full transition-all duration-500"
             style={{ width: `${microcycle.percentage}%` }}
           />
         </div>
-        <p className="text-[11px] text-slate-400 mt-1.5 truncate">
+        <p className="text-xs text-slate-400 mt-2 truncate">
           {microcycle.statusMessage}
         </p>
-      </div>
+      </section>
 
-      {/* 4. Abas Internas Horizontais para Evitar Empilhamento Longo */}
+      {/* 4. Navegação Segmentada dos Módulos da Home */}
       <div
         role="tablist"
         aria-label={t.home.tabOverview}
-        className="flex items-center gap-1.5 overflow-x-auto theme-scrollbar pb-0.5"
+        className="flex items-center gap-1 p-1 rounded-2xl bg-[#0c1322] border border-slate-800/80 overflow-x-auto no-scrollbar"
       >
         {(
           [
@@ -537,10 +566,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
               role="tab"
               aria-selected={isActive}
               onClick={() => handleChangeSubTab(tab.id)}
-              className={`min-h-[42px] px-3.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 active:scale-[0.98] ${
+              className={`min-h-[40px] flex-1 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 active:scale-[0.98] ${
                 isActive
-                  ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-md shadow-emerald-500/15 font-black'
-                  : 'bg-[#0f172a] text-slate-300 border-slate-800 hover:border-slate-700 hover:text-white'
+                  ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm'
+                  : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
               }`}
             >
               <Icon className="w-3.5 h-3.5 shrink-0" />
@@ -567,6 +596,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             activeWorkoutMuscles={activeWorkoutMuscles}
             muscleBudgets={user?.muscleBudgets}
             totalWeeklyBudget={user?.weeklyBudget}
+            userLevel={user?.level}
             onOpenVolumeBudget={onOpenVolumeBudget}
           />
         )}

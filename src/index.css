@@ -1,6 +1,11 @@
 @import "tailwindcss";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, [data-theme="oled"], [data-theme="oled"] *));
 
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
 /* ==========================================================================
    Global CSS Variable System (High-Contrast Dark vs Readable Light Mode)
    MeuTreino Pro Core Branding Preserved
@@ -10,14 +15,14 @@
   /* Default: High-Contrast Dark Mode (Calibrado para descanso visual e antirreflexo) */
   color-scheme: dark;
   --color-scheme: dark;
-  --bg-app: #0a0f1d;
+  --bg-app: #090e1a;
   --bg-surface: #0f172a;
-  --bg-surface-secondary: #121c32;
-  --bg-card: #0c1424;
+  --bg-surface-secondary: #131e36;
+  --bg-card: #0e1628;
   --bg-card-subtle: #141f36;
   --bg-input: #080d19;
-  --border-subtle: #1e293b;
-  --border-strong: #334155;
+  --border-subtle: rgba(148, 163, 184, 0.14);
+  --border-strong: rgba(148, 163, 184, 0.26);
   --text-heading: #f8fafc;
   --text-body: #cbd5e1;
   --text-muted: #94a3b8;
@@ -109,27 +114,29 @@
   --scrollbar-thumb-active: var(--accent-primary);
 }
 
-/* Global Box Sizing, Anti-Selection & Touch Panning Optimization */
+/* Global Box Sizing, Ergonomic Selection & Touch Panning Optimization */
 *, *::before, *::after {
   box-sizing: border-box;
-  user-select: none !important;
-  -webkit-user-select: none !important;
-  -webkit-touch-callout: none !important;
 }
 
-/* Allow text selection ONLY in interactive input elements */
-input,
-textarea,
-[contenteditable="true"] {
-  user-select: text !important;
-  -webkit-user-select: text !important;
-  -webkit-touch-callout: default !important;
+/* Keep UI controls non-selectable for crisp gym taps, while allowing users to copy notes & cues */
+button,
+nav,
+[role="tab"],
+[role="button"] {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 img,
 a,
 button {
   -webkit-user-drag: none;
+}
+
+h1, h2, h3 {
+  text-wrap: balance;
 }
 
 html {
@@ -139,19 +146,19 @@ html {
   padding: 0;
   touch-action: pan-y;
   -webkit-text-size-adjust: 100%;
-  /* Medidas calibradas nativamente para conforto visual e ergonomia no mobile e notebook */
-  font-size: 13.5px;
+  font-family: var(--font-sans);
+  font-size: 14px;
 }
 
 @media (min-width: 640px) {
   html {
-    font-size: 14px;
+    font-size: 14.5px;
   }
 }
 
 @media (min-width: 1024px) {
   html {
-    font-size: 14px;
+    font-size: 15px;
   }
 }
 
@@ -161,10 +168,23 @@ body {
   min-height: 100vh;
   margin: 0;
   padding: 0;
+  font-family: var(--font-sans);
   background-color: var(--bg-app);
+  background-image: radial-gradient(ellipse 80% 45% at 50% -10%, rgba(var(--accent-rgb), 0.08), transparent 70%);
+  background-attachment: fixed;
   color: var(--text-body);
   transition: background-color 0.25s ease, color 0.25s ease;
   touch-action: pan-y;
+}
+
+[data-theme="oled"] body,
+body[data-theme="oled"] {
+  background-image: none;
+}
+
+[data-theme="light"] body,
+body[data-theme="light"] {
+  background-image: radial-gradient(ellipse 80% 40% at 50% -10%, rgba(var(--accent-rgb), 0.06), transparent 65%);
 }
 
 #root {
@@ -173,6 +193,15 @@ body {
   min-height: 100vh;
   position: relative;
   touch-action: pan-y;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 img, svg, canvas, video, iframe {
@@ -859,44 +888,51 @@ input[type="number"] {
 }
 
 /* ==========================================================================
-   Visually Hidden Vertical Scrollbar
-   Keeps native smooth scrolling (touch, mouse wheel, trackpad, keys) fully operational
-   while visually hiding the scrollbar track, thumb, rail, and buttons across all browsers.
+   Subtle Accent-Adaptive Scrollbars (Visible on Desktop, Discreet on Touch)
    ========================================================================== */
-*,
-*::before,
-*::after,
 html,
 body,
-#root,
 .theme-scrollbar {
-  scrollbar-width: none !important;
-  -ms-overflow-style: none !important;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(var(--accent-rgb), 0.35) transparent;
 }
 
-::-webkit-scrollbar,
-html::-webkit-scrollbar,
-body::-webkit-scrollbar,
-#root::-webkit-scrollbar,
-*::-webkit-scrollbar,
-.theme-scrollbar::-webkit-scrollbar {
-  display: none !important;
-  width: 0 !important;
-  height: 0 !important;
-  background: transparent !important;
-  opacity: 0 !important;
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+  background: transparent;
 }
 
-::-webkit-scrollbar-thumb,
-::-webkit-scrollbar-track,
-::-webkit-scrollbar-track-piece,
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(var(--accent-rgb), 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(var(--accent-hover-rgb), 0.65);
+}
+
 ::-webkit-scrollbar-button,
 ::-webkit-scrollbar-corner {
-  display: none !important;
-  width: 0 !important;
-  height: 0 !important;
-  background: transparent !important;
-  opacity: 0 !important;
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+@media (pointer: coarse) {
+  .theme-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .theme-scrollbar::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
 }
 
 /* Safe area bottom padding for notched mobile devices */
@@ -937,6 +973,7 @@ body::-webkit-scrollbar,
 
 [data-theme="oled"] [class*="bg-[#0c"],
 [data-theme="oled"] [class*="bg-[#0d"],
+[data-theme="oled"] [class*="bg-[#0e"],
 [data-theme="oled"] [class*="bg-[#0f"],
 [data-theme="oled"] [class*="bg-[#10"]:not([class*="bg-[#10b981]"]),
 [data-theme="oled"] .bg-slate-900,
@@ -996,16 +1033,20 @@ body::-webkit-scrollbar,
   --accent-hover: #fb7185;
 }
 [data-accent="crimson"] .bg-emerald-500,
-[data-accent="crimson"] .bg-emerald-500.text-slate-950,
-[data-accent="crimson"] [class*="from-emerald-500"].text-slate-950 {
+[data-accent="crimson"] .bg-emerald-500.text-slate-950 {
   background-color: #e11d48 !important;
+  color: #ffffff !important;
+}
+[data-accent="crimson"] [class*="from-emerald-500"] {
+  background-image: linear-gradient(to right, #e11d48, #f43f5e) !important;
   color: #ffffff !important;
 }
 [data-accent="crimson"] .bg-emerald-500 .text-slate-950,
 [data-accent="crimson"] [class*="from-emerald-500"] .text-slate-950 {
   color: #ffffff !important;
 }
-[data-accent="crimson"] .bg-emerald-500 .fill-slate-950 {
+[data-accent="crimson"] .bg-emerald-500 .fill-slate-950,
+[data-accent="crimson"] [class*="from-emerald-500"] .fill-slate-950 {
   fill: #ffffff !important;
 }
 [data-accent="crimson"] .hover\:bg-emerald-400:hover { background-color: #fb7185 !important; }
@@ -1098,4 +1139,56 @@ body::-webkit-scrollbar,
   transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.2s ease, border-color 0.2s ease !important;
 }
 
-
+@media print {
+  @page {
+    margin: 10mm;
+  }
+  html,
+  body,
+  #root {
+    background: #ffffff !important;
+    background-image: none !important;
+    color: #0f172a !important;
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+  body * {
+    visibility: hidden;
+  }
+  .print-modal-backdrop,
+  .print-modal-container,
+  .print-modal-scroll {
+    position: static !important;
+    inset: auto !important;
+    max-height: none !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+  }
+  .print-sheet-target,
+  .print-sheet-target * {
+    visibility: visible;
+  }
+  .print-sheet-target {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  .print-hidden {
+    display: none !important;
+  }
+}

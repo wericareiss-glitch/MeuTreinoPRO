@@ -103,6 +103,7 @@ const VirtualizedExerciseHistoryRow = React.memo(
 );
 
 interface EditableExerciseDraft {
+  exerciseId?: string;
   name: string;
   muscleKey?: MuscleGroup;
   muscleGroup: string;
@@ -154,6 +155,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
     setDraftNotes(target.notes || '');
     setDraftExercises(
       (target.completedExercises || []).map((ex) => ({
+        exerciseId: ex.exerciseId,
         name: ex.name,
         muscleKey: ex.muscleKey,
         muscleGroup: ex.muscleGroup,
@@ -170,22 +172,26 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
     if (!isOpen || !session) {
       setIsEditing(false);
       setEditError(null);
+      setShareFeedback(null);
+      setCopied(false);
+      setCopiedImage(false);
+      setActiveTab('details');
       return;
     }
     hydrateEditDraft(session);
     const shouldEdit = Boolean(initialEditMode && onUpdateSession);
     setIsEditing(shouldEdit);
-    if (shouldEdit) {
-      setActiveTab('details');
-    }
+    setActiveTab('details');
+    setShareFeedback(null);
   }, [isOpen, session, initialEditMode, onUpdateSession, hydrateEditDraft]);
 
   // Seleciona automaticamente o primeiro exercício da sessão ao abrir o modal
   useEffect(() => {
-    if (session && session.completedExercises.length > 0) {
+    const completed = session?.completedExercises || [];
+    if (session && completed.length > 0) {
       setSelectedExerciseName((prev) => {
-        const exists = session.completedExercises.some((e) => e.name === prev);
-        return exists ? prev : session.completedExercises[0].name;
+        const exists = completed.some((e) => e.name === prev);
+        return exists ? prev : completed[0].name;
       });
     } else {
       setSelectedExerciseName('');
@@ -194,7 +200,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
 
   // Ajusta dinamicamente a largura do FixedSizeList (react-window) ao tamanho do modal
   useEffect(() => {
-    if (!isOpen || activeTab !== 'details') return;
+    if (!isOpen || isEditing || activeTab !== 'details') return;
     const el = historyContainerRef.current;
     if (!el) return;
 
@@ -213,7 +219,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
       window.addEventListener('resize', updateWidth);
       return () => window.removeEventListener('resize', updateWidth);
     }
-  }, [isOpen, activeTab, selectedExerciseName]);
+  }, [isOpen, isEditing, activeTab, selectedExerciseName]);
 
   // Histórico completo de performance do exercício selecionado (suporta centenas de registros sem travar)
   const selectedExerciseHistory = useMemo<ExercisePerformanceHistoryEntry[]>(() => {
@@ -234,17 +240,18 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
 
     const entries: ExercisePerformanceHistoryEntry[] = [];
     for (const sess of sortedSessions) {
-      const matchedEx = sess.completedExercises?.find(
-        (ex) => ex.name.trim().toLowerCase() === targetKey
+      const matchedExercises = (sess.completedExercises || []).filter(
+        (ex) => ex.name.trim().toLowerCase() === targetKey && ex.sets && ex.sets.length > 0
       );
-      if (!matchedEx || !matchedEx.sets || matchedEx.sets.length === 0) continue;
+      if (matchedExercises.length === 0) continue;
 
+      const allSets = matchedExercises.flatMap((ex) => ex.sets);
       let topWeight = 0;
       let topReps = 0;
       let best1RM = 0;
       let volumeLoadKg = 0;
 
-      for (const st of matchedEx.sets) {
+      for (const st of allSets) {
         const w = Number(st.weight) || 0;
         const r = Number(st.reps) || 0;
         volumeLoadKg += w * r;
@@ -265,7 +272,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
         year: '2-digit',
       });
 
-      const setsDetail = matchedEx.sets
+      const setsDetail = allSets
         .map((st) => `${st.weight || 0}kg×${st.reps || 0}`)
         .join(' · ');
 
@@ -275,7 +282,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
         formattedDate,
         splitName: sess.splitName,
         isCurrentSession: sess.id === session.id,
-        setsCount: matchedEx.sets.length,
+        setsCount: allSets.length,
         topWeight,
         topReps,
         estimated1RM: best1RM,
@@ -297,12 +304,13 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
       ...session,
       notes: draftNotes,
       completedExercises: draftExercises.map((ex) => ({
+        exerciseId: ex.exerciseId,
         name: ex.name,
         muscleKey: ex.muscleKey,
         muscleGroup: ex.muscleGroup,
         sets: ex.sets.map((st) => ({
-          weight: parseFloat(st.weight.replace(',', '.')) || 0,
-          reps: parseInt(st.reps, 10) || 0,
+          weight: Math.max(0, parseFloat(st.weight.replace(',', '.')) || 0),
+          reps: Math.max(0, parseInt(st.reps, 10) || 0),
         })),
       })),
     });
@@ -356,22 +364,21 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
   }, []);
 
   const handleRemoveDraftSet = useCallback((exIdx: number, setIdx: number) => {
-    setDraftExercises((prev) => {
-      const currentTotal = prev.reduce((sum, ex) => sum + ex.sets.length, 0);
-      if (currentTotal <= 1) {
-        setEditError('A sessão precisa manter pelo menos 1 série registrada.');
-        return prev;
-      }
-      setEditError(null);
-      return prev.map((ex, eI) => {
+    if (totalDraftSets <= 1) {
+      setEditError('A sessão precisa manter pelo menos 1 série registrada.');
+      return;
+    }
+    setEditError(null);
+    setDraftExercises((prev) =>
+      prev.map((ex, eI) => {
         if (eI !== exIdx) return ex;
         return {
           ...ex,
           sets: ex.sets.filter((_, sI) => sI !== setIdx),
         };
-      });
-    });
-  }, []);
+      })
+    );
+  }, [totalDraftSets]);
 
   const handleSaveEditedSession = useCallback(() => {
     if (!onUpdateSession || !liveDraftSummary) return;
@@ -437,10 +444,12 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
     minute: '2-digit',
   });
 
+  const safeCompletedExercises = session.completedExercises || [];
+
   // Calculate max load across all sets
   let maxLift = 0;
-  session.completedExercises.forEach((ex) => {
-    ex.sets.forEach((s) => {
+  safeCompletedExercises.forEach((ex) => {
+    (ex.sets || []).forEach((s) => {
       if (s.weight > maxLift) maxLift = s.weight;
     });
   });
@@ -453,8 +462,8 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
       `👤 Atleta: *${athleteName}*`,
       `📅 ${sessionDate}`,
       `💪 Divisão: *${session.splitName}*`,
-      `🏋️‍♂️ Tonelagem Total: *${session.totalVolumeLoadKg.toLocaleString('pt-BR')} kg*`,
-      `🔥 Séries Efetivas Concluídas: *${session.totalSets}*`,
+      `🏋️‍♂️ Tonelagem Total: *${(session.totalVolumeLoadKg || 0).toLocaleString('pt-BR')} kg*`,
+      `🔥 Séries Efetivas Concluídas: *${session.totalSets || 0}*`,
     ];
 
     if (maxLift > 0) {
@@ -475,13 +484,20 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
 
     lines.push('');
     lines.push('📋 *Destaques dos Exercícios:*');
-    session.completedExercises.forEach((ex, idx) => {
-      let maxSet = ex.sets[0];
-      ex.sets.forEach((s) => {
-        if (s.weight > (maxSet?.weight || 0)) maxSet = s;
+    safeCompletedExercises.forEach((ex, idx) => {
+      const sets = ex.sets || [];
+      let maxSet = sets[0];
+      sets.forEach((s) => {
+        if (
+          !maxSet ||
+          s.weight > maxSet.weight ||
+          (s.weight === maxSet.weight && s.reps > maxSet.reps)
+        ) {
+          maxSet = s;
+        }
       });
 
-      lines.push(`${idx + 1}. *${ex.name}* (${ex.sets.length} séries) · Top: *${maxSet?.weight || 0}kg x ${maxSet?.reps || 0}*`);
+      lines.push(`${idx + 1}. *${ex.name}* (${sets.length} séries) · Top: *${maxSet?.weight || 0}kg x ${maxSet?.reps || 0}*`);
     });
 
     lines.push('');
@@ -502,27 +518,40 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
 
   const handleExportSessionCSV = () => {
     if (!session) return;
+    const escapeCsvCell = (raw: unknown): string => {
+      let str = String(raw ?? '').replace(/\r?\n/g, ' ');
+      if (/^[=+\-@\t\r]/.test(str)) {
+        str = `'${str}`;
+      }
+      return `"${str.replace(/"/g, '""')}"`;
+    };
+
+    const parsedDate = new Date(session.date);
+    const validDate = isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
+    const localDateKey = `${validDate.getFullYear()}-${String(validDate.getMonth() + 1).padStart(2, '0')}-${String(validDate.getDate()).padStart(2, '0')}`;
+    const dStr = validDate.toLocaleDateString('pt-BR');
+
     const headers = ['Data', 'Divisao', 'Exercicio', 'Serie', 'Carga (kg)', 'Reps'];
     const rows: string[][] = [];
-    const dStr = new Date(session.date).toLocaleDateString('pt-BR');
-    session.completedExercises.forEach((ex) => {
-      ex.sets.forEach((s, sIdx) => {
+    safeCompletedExercises.forEach((ex) => {
+      (ex.sets || []).forEach((s, sIdx) => {
         rows.push([
-          `"${dStr}"`,
-          `"${session.splitName}"`,
-          `"${ex.name}"`,
-          `"${sIdx + 1}"`,
-          `"${s.weight}"`,
-          `"${s.reps}"`
+          escapeCsvCell(dStr),
+          escapeCsvCell(session.splitName),
+          escapeCsvCell(ex.name),
+          escapeCsvCell(sIdx + 1),
+          escapeCsvCell(s.weight),
+          escapeCsvCell(s.reps),
         ]);
       });
     });
-    const csvContent = '\uFEFF' + [headers.join(';'), ...rows.map((r) => r.join(';'))].join('\n');
+    const csvContent = '\uFEFF' + [headers.map(escapeCsvCell).join(';'), ...rows.map((r) => r.join(';'))].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `treino_${session.splitName.toLowerCase().replace(/\s+/g, '_')}_${new Date(session.date).toISOString().slice(0, 10)}.csv`;
+    const safeSlug = session.splitName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'sessao';
+    a.download = `treino_${safeSlug}_${localDateKey}.csv`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -546,7 +575,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
     setTimeout(() => setShareFeedback(null), 3000);
   };
 
-  // Copy image to clipboard (if supported)
+  // Copy image to clipboard (if supported), with explicit fallback download + toast
   const handleCopyImage = async () => {
     if (!cardImage) return;
     try {
@@ -557,9 +586,14 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
         setTimeout(() => setCopiedImage(false), 2500);
         return;
       }
-    } catch {
-      // Fallback: download if copy direct image is restricted
+      // Browser doesn't support ClipboardItem: download automatically and inform user
       handleDownloadImage();
+      setShareFeedback('Cópia direta indisponível neste navegador — imagem baixada!');
+      setTimeout(() => setShareFeedback(null), 3500);
+    } catch {
+      handleDownloadImage();
+      setShareFeedback('Cópia bloqueada pelo navegador — imagem baixada automaticamente!');
+      setTimeout(() => setShareFeedback(null), 3500);
     }
   };
 
@@ -610,10 +644,19 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
   const handleCopy = () => {
     const text = buildShareText();
     if (navigator.clipboard) {
-      navigator.clipboard.writeText(text).then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 2500);
-      });
+      navigator.clipboard
+        .writeText(text)
+        .then(() => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2500);
+        })
+        .catch(() => {
+          setShareFeedback('Não foi possível copiar automaticamente. Tente compartilhar pelo WhatsApp.');
+          setTimeout(() => setShareFeedback(null), 3500);
+        });
+    } else {
+      setShareFeedback('Área de transferência indisponível neste navegador.');
+      setTimeout(() => setShareFeedback(null), 3500);
     }
   };
 
@@ -869,7 +912,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                   <span>Tonelagem Total</span>
                 </div>
                 <div className="text-lg sm:text-xl font-black font-mono text-white">
-                  {session.totalVolumeLoadKg.toLocaleString('pt-BR')}{' '}
+                  {(session.totalVolumeLoadKg || 0).toLocaleString('pt-BR')}{' '}
                   <span className="text-[10px] font-normal text-slate-400">kg</span>
                 </div>
                 <span className="text-[9px] text-slate-400">volume de carga pura</span>
@@ -882,7 +925,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                   <span>Séries Válidas</span>
                 </div>
                 <div className="text-lg sm:text-xl font-black font-mono text-sky-400">
-                  {session.totalSets}
+                  {session.totalSets || 0}
                 </div>
                 <span className="text-[9px] text-slate-400">estímulos efetivos</span>
               </div>
@@ -894,7 +937,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                   <span>Carga Máxima</span>
                 </div>
                 <div className="text-lg sm:text-xl font-black font-mono text-amber-300">
-                  {maxLift > 0 ? `${maxLift} kg` : `${session.completedExercises.length} exerc.`}
+                  {maxLift > 0 ? `${maxLift} kg` : `${safeCompletedExercises.length} exerc.`}
                 </div>
                 <span className="text-[9px] text-slate-400">pico de sobrecarga</span>
               </div>
@@ -976,10 +1019,17 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
               </div>
 
               <div className="space-y-2">
-                {session.completedExercises.map((ex, idx) => {
-                  let topSet = ex.sets[0];
-                  ex.sets.forEach((s) => {
-                    if (s.weight > (topSet?.weight || 0)) topSet = s;
+                {safeCompletedExercises.map((ex, idx) => {
+                  const sets = ex.sets || [];
+                  let topSet = sets[0];
+                  sets.forEach((s) => {
+                    if (
+                      !topSet ||
+                      s.weight > topSet.weight ||
+                      (s.weight === topSet.weight && s.reps > topSet.reps)
+                    ) {
+                      topSet = s;
+                    }
                   });
                   const isSelected = selectedExerciseName === ex.name;
 
@@ -1004,7 +1054,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                           </span>
                         </div>
                         <span className="text-[11px] text-slate-400">
-                          {ex.sets.length} {ex.sets.length === 1 ? 'série completada' : 'séries completadas'}
+                          {sets.length} {sets.length === 1 ? 'série completada' : 'séries completadas'}
                         </span>
                       </div>
 
@@ -1045,9 +1095,9 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                   </div>
 
                   {/* Seletor rápido de exercício caso haja mais de 1 exercício na sessão */}
-                  {session.completedExercises.length > 1 && (
+                  {safeCompletedExercises.length > 1 && (
                     <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5">
-                      {session.completedExercises.map((ex, i) => {
+                      {safeCompletedExercises.map((ex, i) => {
                         const active = ex.name === selectedExerciseName;
                         return (
                           <button
@@ -1257,9 +1307,14 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
 
               <button
                 type="button"
-                onClick={() => {
-                  exportCompletedSessionToPDF(session, athleteName);
-                  setShareFeedback('Relatório em PDF baixado com sucesso!');
+                onClick={async () => {
+                  try {
+                    await Promise.resolve(exportCompletedSessionToPDF(session, athleteName));
+                    setShareFeedback('Relatório em PDF baixado com sucesso!');
+                  } catch (err) {
+                    console.error('Erro ao exportar PDF da sessão:', err);
+                    setShareFeedback('Não foi possível gerar o PDF agora.');
+                  }
                   setTimeout(() => setShareFeedback(null), 3000);
                 }}
                 className="py-3 px-3 rounded-xl font-bold text-xs bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer shadow-sm"

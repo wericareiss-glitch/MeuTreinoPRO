@@ -12,6 +12,8 @@ import {
   TrendingUp,
   Trash2,
   Dumbbell,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react';
 import { Exercise } from '../../types/workout';
 import { MUSCLE_NAMES } from '../../data/exerciseDatabase';
@@ -28,6 +30,10 @@ interface ExerciseCardMenuProps {
   onRemoveSet: (index: number) => void;
   onOpenSwap: (index: number) => void;
   onOpenWarmup: (name: string, targetWeight: string) => void;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
+  onMoveUp?: (index: number) => void;
+  onMoveDown?: (index: number) => void;
   onDeleteExercise?: (index: number) => void;
   onOpenAnalytics?: (exerciseName: string) => void;
 }
@@ -42,6 +48,10 @@ export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
   onRemoveSet,
   onOpenSwap,
   onOpenWarmup,
+  canMoveUp = false,
+  canMoveDown = false,
+  onMoveUp,
+  onMoveDown,
   onDeleteExercise,
   onOpenAnalytics,
 }) => {
@@ -114,6 +124,31 @@ export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
           icon={<TrendingUp className="w-5 h-5 text-sky-400" />}
           title="Gráficos & Histórico de Cargas"
           description="Evolução de peso e estimativa de 1RM neste exercício"
+        />
+      )}
+
+      {/* 5.5 Reordenar Exercício (essencial no Modo Foco) */}
+      {canMoveUp && onMoveUp && (
+        <ActionSheetItem
+          onClick={() => {
+            onCloseMenu();
+            onMoveUp(index);
+          }}
+          icon={<ArrowUp className="w-5 h-5 text-slate-300" />}
+          title="Mover para Cima"
+          description={`Trocar com o exercício #${index}`}
+        />
+      )}
+
+      {canMoveDown && onMoveDown && (
+        <ActionSheetItem
+          onClick={() => {
+            onCloseMenu();
+            onMoveDown(index);
+          }}
+          icon={<ArrowDown className="w-5 h-5 text-slate-300" />}
+          title="Mover para Baixo"
+          description={`Trocar com o exercício #${index + 2}`}
         />
       )}
 

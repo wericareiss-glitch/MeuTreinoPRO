@@ -20,6 +20,12 @@
     <meta property="og:description" content="Plataforma avançada de periodização para hipertrofia individualizada com cálculo de volume MEV/MAV/MRV, biomecânica e sobrecarga progressiva preditiva." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
     <script>
       (function() {
         // Captura o evento beforeinstallprompt imediatamente antes mesmo do React montar (crucial no Android Chrome)
@@ -39,7 +45,7 @@
         if ('caches' in window) {
           caches.keys().then(function(names) {
             names.forEach(function(name) {
-              if (isDevEnv || name.indexOf('meutreino-sw-v6.0') === -1) {
+              if (isDevEnv || name.indexOf('meutreino-sw-v6.1') === -1) {
                 caches.delete(name);
               }
             });

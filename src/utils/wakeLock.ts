@@ -8,8 +8,11 @@
 
 class ScreenWakeLockManager {
   private sentinel: any = null;
-  private isRequested = false;
+  private activeTokens: Set<string> = new Set();
   private listeners: Set<(active: boolean) => void> = new Set();
+  private retryCount = 0;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private static readonly MAX_AUTO_RETRIES = 2;
 
   public isSupported(): boolean {
     return typeof window !== 'undefined' && 'wakeLock' in navigator;
@@ -17,6 +20,10 @@ class ScreenWakeLockManager {
 
   public isActive(): boolean {
     return !!this.sentinel;
+  }
+
+  public hasActiveRequests(): boolean {
+    return this.activeTokens.size > 0;
   }
 
   public subscribe(cb: (active: boolean) => void): () => void {
@@ -30,29 +37,68 @@ class ScreenWakeLockManager {
     this.listeners.forEach((cb) => {
       try {
         cb(active);
-      } catch {}
+      } catch {
+        // Ignore subscriber error
+      }
     });
   }
 
-  async request(): Promise<boolean> {
-    if (!this.isSupported()) {
+  private clearRetryTimer() {
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+  }
+
+  private async acquireSentinel(): Promise<boolean> {
+    if (!this.isSupported() || this.activeTokens.size === 0) {
       return false;
+    }
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') {
+      return false;
+    }
+    if (this.sentinel) {
+      return true;
     }
 
     try {
-      this.isRequested = true;
-      if (this.sentinel) {
-        return true;
+      const sentinel = await (navigator as any).wakeLock.request('screen');
+      // Caso todos os tokens tenham sido liberados enquanto a Promise resolvia
+      if (this.activeTokens.size === 0) {
+        try {
+          await sentinel.release();
+        } catch {
+          // Ignore
+        }
+        return false;
       }
-      this.sentinel = await (navigator as any).wakeLock.request('screen');
+
+      this.sentinel = sentinel;
+      this.retryCount = 0;
+      this.clearRetryTimer();
       this.notify();
 
-      this.sentinel.addEventListener('release', () => {
-        this.sentinel = null;
-        this.notify();
-        // Se foi liberado pelo sistema (ex: tela bloqueada ou troca de app), readquire automaticamente ao voltar
-        if (this.isRequested && document.visibilityState === 'visible') {
-          this.request().catch(() => {});
+      sentinel.addEventListener('release', () => {
+        if (this.sentinel === sentinel) {
+          this.sentinel = null;
+          this.notify();
+        }
+        // Só tenta readquirir com backoff limitado se ainda houver tokens ativos e a aba estiver visível
+        if (
+          this.activeTokens.size > 0 &&
+          typeof document !== 'undefined' &&
+          document.visibilityState === 'visible' &&
+          this.retryCount < ScreenWakeLockManager.MAX_AUTO_RETRIES
+        ) {
+          this.retryCount += 1;
+          const delayMs = this.retryCount * 1500;
+          this.clearRetryTimer();
+          this.retryTimer = setTimeout(() => {
+            this.retryTimer = null;
+            if (this.activeTokens.size > 0 && document.visibilityState === 'visible' && !this.sentinel) {
+              this.acquireSentinel().catch(() => {});
+            }
+          }, delayMs);
         }
       });
 
@@ -62,39 +108,62 @@ class ScreenWakeLockManager {
     }
   }
 
-  async release(): Promise<void> {
-    this.isRequested = false;
+  async request(token: string = 'default'): Promise<boolean> {
+    this.activeTokens.add(token);
+    if (!this.isSupported()) {
+      return false;
+    }
     if (this.sentinel) {
-      try {
-        await this.sentinel.release();
-      } catch {}
+      return true;
+    }
+    this.retryCount = 0;
+    return this.acquireSentinel();
+  }
+
+  async release(token?: string): Promise<void> {
+    if (token) {
+      this.activeTokens.delete(token);
+    } else {
+      this.activeTokens.clear();
+    }
+
+    // Mantém o Wake Lock ativo se outro recurso (ex: treino ativo) ainda estiver solicitando
+    if (this.activeTokens.size > 0) {
+      return;
+    }
+
+    this.clearRetryTimer();
+    this.retryCount = 0;
+
+    if (this.sentinel) {
+      const currentSentinel = this.sentinel;
       this.sentinel = null;
+      try {
+        await currentSentinel.release();
+      } catch {
+        // Ignore release errors
+      }
       this.notify();
     }
   }
 
-  // Readquire automaticamente quando o atleta volta ao navegador
+  // Readquire automaticamente quando o atleta volta ao navegador (com retry resetado)
   bindVisibilityListener(): () => void {
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible' && this.isRequested && !this.sentinel) {
-        this.request().catch(() => {});
+    const handleResume = () => {
+      if (document.visibilityState === 'visible' && this.activeTokens.size > 0 && !this.sentinel) {
+        this.retryCount = 0;
+        this.acquireSentinel().catch(() => {});
       }
     };
 
-    const handleFocus = () => {
-      if (document.visibilityState === 'visible' && this.isRequested && !this.sentinel) {
-        this.request().catch(() => {});
-      }
-    };
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('focus', handleFocus);
-    window.addEventListener('pageshow', handleFocus);
+    document.addEventListener('visibilitychange', handleResume);
+    window.addEventListener('focus', handleResume);
+    window.addEventListener('pageshow', handleResume);
 
     return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('focus', handleFocus);
-      window.removeEventListener('pageshow', handleFocus);
+      document.removeEventListener('visibilitychange', handleResume);
+      window.removeEventListener('focus', handleResume);
+      window.removeEventListener('pageshow', handleResume);
     };
   }
 }

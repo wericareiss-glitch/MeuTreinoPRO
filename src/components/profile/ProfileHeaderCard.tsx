@@ -3,17 +3,16 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useRef, useState } from 'react';
-import { 
-  LogOut, 
-  MoreVertical, 
-  Sparkles, 
-  Lock, 
-  Cloud,
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  LogOut,
+  MoreVertical,
+  Sparkles,
   User,
-  Heart
+  Heart,
 } from 'lucide-react';
 import { UserProfile } from '../../types/workout';
+import { auth } from '../../services/firebase';
 import { soundManager } from '../../utils/audio';
 import { ThemeToggle } from '../ThemeToggle';
 import { ActionSheet, ActionSheetItem } from '../common/ActionSheet';
@@ -37,13 +36,12 @@ export const ProfileHeaderCard: React.FC<ProfileHeaderCardProps> = ({
 }) => {
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const longPressTimerRef = useRef<NodeJS.Timeout | null>(null);
-
-  const startLongPress = () => {
-    longPressTimerRef.current = setTimeout(() => {
-      soundManager.vibrate([40, 30, 40]);
-      setShowProfileMenu(true);
-    }, 600);
-  };
+  const isGoogleLinked = Boolean(
+    !user.isVisitor &&
+      !user.id.startsWith('user_') &&
+      !user.id.startsWith('alex_') &&
+      (user.email || auth.currentUser?.uid === user.id)
+  );
 
   const cancelLongPress = () => {
     if (longPressTimerRef.current) {
@@ -52,20 +50,39 @@ export const ProfileHeaderCard: React.FC<ProfileHeaderCardProps> = ({
     }
   };
 
+  useEffect(() => {
+    return () => {
+      cancelLongPress();
+    };
+  }, []);
+
+  const startLongPress = (e: React.PointerEvent<HTMLDivElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select, textarea, [role="button"]')) {
+      return;
+    }
+    cancelLongPress();
+    longPressTimerRef.current = setTimeout(() => {
+      longPressTimerRef.current = null;
+      soundManager.vibrate([40, 30, 40]);
+      setShowProfileMenu(true);
+    }, 600);
+  };
+
   return (
     <div
       onPointerDown={startLongPress}
       onPointerUp={cancelLongPress}
       onPointerLeave={cancelLongPress}
       onPointerCancel={cancelLongPress}
-      className="relative pb-6 border-b border-theme-subtle select-none touch-manipulation"
+      className="relative pb-5 border-b border-slate-800/75 touch-manipulation"
     >
-      {/* Botão de 3 Pontos com Fundo Transparente no Topo à Direita */}
+      {/* Botão de 3 Pontos no Topo à Direita */}
       <div className="absolute top-0 right-0 z-30">
         <button
           type="button"
           onClick={() => setShowProfileMenu(true)}
-          className="w-9 h-9 rounded-xl bg-transparent hover:bg-black/5 dark:hover:bg-white/10 text-theme-muted hover:text-theme-heading flex items-center justify-center transition-colors cursor-pointer active:scale-95"
+          className="w-9 h-9 rounded-xl bg-transparent hover:bg-slate-800/60 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer active:scale-95"
           title="Opções do perfil"
           aria-label="Opções do perfil"
         >
@@ -92,8 +109,6 @@ export const ProfileHeaderCard: React.FC<ProfileHeaderCardProps> = ({
             />
           )}
 
-
-
           <ActionSheetItem
             onClick={() => {
               setShowProfileMenu(false);
@@ -103,20 +118,19 @@ export const ProfileHeaderCard: React.FC<ProfileHeaderCardProps> = ({
             title="Desconectar"
             description="Sair da sessão deste dispositivo com segurança"
           />
-
         </ActionSheet>
       </div>
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pr-11">
-        <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-400 text-slate-950 font-black text-2xl flex items-center justify-center shadow-lg shadow-emerald-500/20">
+        <div className="flex items-center gap-3.5">
+          <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-400 text-slate-950 font-black text-xl sm:text-2xl flex items-center justify-center shadow-md shadow-emerald-500/20 shrink-0">
             {user.name.charAt(0).toUpperCase()}
           </div>
-          <div>
-            <h1 className="text-xl sm:text-2xl font-black text-theme-heading tracking-tight">
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight truncate">
               {user.name}
             </h1>
-            <p className="text-xs text-theme-muted font-mono mt-0.5">
+            <p className="text-xs text-slate-400 font-mono mt-0.5 truncate">
               @{user.username}
             </p>
           </div>
@@ -128,20 +142,24 @@ export const ProfileHeaderCard: React.FC<ProfileHeaderCardProps> = ({
         </div>
       </div>
 
-      {/* Visitor Warning & Promotion Banner */}
-      {user.isVisitor && (
-        <div className="mt-5 p-4 rounded-2xl bg-gradient-to-r from-amber-950/40 via-[#101b31] to-sky-950/40 border border-amber-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* Local / Visitor Cloud Promotion Banner */}
+      {!isGoogleLinked && (
+        <div className="mt-5 p-4 rounded-2xl bg-[#0c1322] border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
           <div className="flex items-start gap-3">
-            <div className="p-2 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/40 shrink-0">
-              <Sparkles className="w-4 h-4 text-amber-400" />
+            <div className="w-9 h-9 rounded-xl bg-amber-500/12 text-amber-400 border border-amber-500/25 flex items-center justify-center shrink-0">
+              <Sparkles className="w-4 h-4" />
             </div>
-            <div>
-              <h3 className="text-xs sm:text-sm font-black text-white">Você está como Visitante (Sessão Offline)</h3>
-              <p className="text-[11px] text-slate-300 mt-0.5 leading-relaxed">
-                Conecte sua Conta Google para salvar seus treinos e metas na nuvem com autenticação segura de plataforma.
+            <div className="min-w-0">
+              <h3 className="text-xs sm:text-sm font-bold text-white">
+                {user.isVisitor
+                  ? 'Você está como Visitante (Sessão Offline)'
+                  : 'Conta Local (Sem Backup na Nuvem)'}
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
+                Conecte sua Conta Google para salvar seus treinos e metas na nuvem com segurança.
               </p>
               {linkGoogleError && (
-                <div className="mt-2 p-2.5 rounded-xl bg-rose-950/60 border border-rose-800/60 text-[11px] text-rose-300">
+                <div className="mt-2 p-2.5 rounded-xl bg-rose-950/60 border border-rose-800/60 text-xs text-rose-300">
                   <p className="font-semibold text-rose-200">{linkGoogleError}</p>
                 </div>
               )}
@@ -151,7 +169,7 @@ export const ProfileHeaderCard: React.FC<ProfileHeaderCardProps> = ({
             type="button"
             disabled={isLinkingGoogle}
             onClick={onConnectGoogle}
-            className="px-4 py-2.5 rounded-xl font-bold text-xs bg-white hover:bg-slate-100 text-slate-900 transition-all shadow-md active:scale-95 cursor-pointer shrink-0 flex items-center justify-center gap-2 disabled:opacity-60"
+            className="min-h-[40px] px-4 py-2 rounded-xl font-bold text-xs bg-white hover:bg-slate-100 text-slate-900 transition-colors shadow-sm active:scale-95 cursor-pointer shrink-0 flex items-center justify-center gap-2 disabled:opacity-60"
           >
             <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
               <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
@@ -159,7 +177,7 @@ export const ProfileHeaderCard: React.FC<ProfileHeaderCardProps> = ({
               <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
               <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
             </svg>
-            <span>{isLinkingGoogle ? 'Conectando...' : 'Salvar na Nuvem com Google'}</span>
+            <span>{isLinkingGoogle ? 'Conectando...' : 'Salvar na Nuvem'}</span>
           </button>
         </div>
       )}

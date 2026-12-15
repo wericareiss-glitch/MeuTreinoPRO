@@ -24,6 +24,8 @@ import {
 } from 'lucide-react';
 import { getProtectedCreatorKey, getMaskedCreatorKey, getMaskedCreatorName } from '../utils/privacy';
 import { generatePixPayload } from '../utils/pixPayload';
+import { useI18n } from '../utils/i18n';
+import { soundManager } from '../utils/audio';
 
 export interface DonationModalProps {
   isOpen: boolean;
@@ -82,6 +84,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
   onClose,
   onShowToast 
 }) => {
+  const { t } = useI18n();
   const [selectedPreset, setSelectedPreset] = useState<number | null>(20);
   const [customValue, setCustomValue] = useState<string>('20,00');
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>('');
@@ -93,20 +96,33 @@ export const DonationModal: React.FC<DonationModalProps> = ({
   const rawKey = getProtectedCreatorKey();
   const maskedKey = getMaskedCreatorKey();
 
-  // Calcular valor numérico atual
+  const MAX_BACEN_PIX_AMOUNT = 9999999999.99;
+
+  // Reset sensitive reveal state and transient badges whenever modal closes
+  useEffect(() => {
+    if (!isOpen) {
+      setIsKeyRevealed(false);
+      setCopiedPayload(false);
+      setCopiedKey(false);
+    }
+  }, [isOpen]);
+
+  // Calcular valor numérico atual respeitando limite BACEN (campo 54 max 13 chars: 9999999999.99)
   const numericAmount = (() => {
     const parsed = parseFloat(customValue.replace(',', '.'));
-    return isNaN(parsed) || parsed <= 0 ? 0 : parsed;
+    if (!Number.isFinite(parsed) || parsed < 0.01) return 0;
+    return Math.min(MAX_BACEN_PIX_AMOUNT, Math.round(parsed * 100) / 100);
   })();
 
   // Gerar novo payload PIX e novo QR Code automaticamente sempre que o valor mudar
   useEffect(() => {
     if (!isOpen) return;
+    let active = true;
 
     try {
       const payload = generatePixPayload({
         pixKey: rawKey,
-        amount: numericAmount > 0 ? numericAmount : undefined,
+        amount: numericAmount >= 0.01 ? numericAmount : undefined,
         merchantName: 'MEUTREINO PRO',
         merchantCity: 'SAO PAULO',
       });
@@ -120,14 +136,20 @@ export const DonationModal: React.FC<DonationModalProps> = ({
           light: '#ffffff',
         },
         errorCorrectionLevel: 'M',
-      }).then((url) => {
-        setQrCodeDataUrl(url);
-      }).catch(() => {
-        setQrCodeDataUrl('');
-      });
+      })
+        .then((url) => {
+          if (active) setQrCodeDataUrl(url);
+        })
+        .catch(() => {
+          if (active) setQrCodeDataUrl('');
+        });
     } catch {
-      // Ignora falhas de parsing
+      if (active) setQrCodeDataUrl('');
     }
+
+    return () => {
+      active = false;
+    };
   }, [isOpen, numericAmount, rawKey]);
 
   if (!isOpen) return null;
@@ -138,42 +160,66 @@ export const DonationModal: React.FC<DonationModalProps> = ({
   };
 
   const handleCustomChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const raw = e.target.value.replace(/[^0-9,]/g, '');
-    setCustomValue(raw);
+    const cleaned = e.target.value.replace(/\./g, ',').replace(/[^0-9,]/g, '');
+    const parts = cleaned.split(',');
+    const intPart = (parts[0] || '').slice(0, 10);
+    const normalized =
+      parts.length > 1 ? `${intPart},${parts.slice(1).join('').slice(0, 2)}` : intPart;
+    setCustomValue(normalized);
     setSelectedPreset(null);
   };
 
   const triggerVibrate = () => {
-    if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-      try {
-        navigator.vibrate([40, 30, 60]);
-      } catch {}
+    soundManager.vibrate([40, 30, 60]);
+  };
+
+  const copyTextSafely = async (text: string): Promise<boolean> => {
+    if (!text) return false;
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // Fallback below
+    }
+    try {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(textarea);
+      return ok;
+    } catch {
+      return false;
     }
   };
 
-  const handleCopyPayload = () => {
-    if (typeof navigator !== 'undefined' && navigator.clipboard && pixPayload) {
-      navigator.clipboard.writeText(pixPayload).then(() => {
-        setCopiedPayload(true);
-        triggerVibrate();
-        if (onShowToast) {
-          onShowToast('Código PIX Copia e Cola copiado com sucesso!');
-        }
-        setTimeout(() => setCopiedPayload(false), 2800);
-      });
+  const handleCopyPayload = async () => {
+    if (!pixPayload) return;
+    const ok = await copyTextSafely(pixPayload);
+    if (ok) {
+      setCopiedPayload(true);
+      triggerVibrate();
+      onShowToast?.('Código PIX Copia e Cola copiado com sucesso!');
+      setTimeout(() => setCopiedPayload(false), 2800);
+    } else {
+      onShowToast?.('Não foi possível copiar automaticamente. Tente novamente.');
     }
   };
 
-  const handleCopyKey = () => {
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(rawKey).then(() => {
-        setCopiedKey(true);
-        triggerVibrate();
-        if (onShowToast) {
-          onShowToast('Chave PIX copiada com sucesso!');
-        }
-        setTimeout(() => setCopiedKey(false), 2800);
-      });
+  const handleCopyKey = async () => {
+    const ok = await copyTextSafely(rawKey);
+    if (ok) {
+      setCopiedKey(true);
+      triggerVibrate();
+      onShowToast?.('Chave PIX copiada com sucesso!');
+      setTimeout(() => setCopiedKey(false), 2800);
+    } else {
+      onShowToast?.('Não foi possível copiar automaticamente. Revele e copie a chave.');
     }
   };
 
@@ -196,14 +242,14 @@ export const DonationModal: React.FC<DonationModalProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-base sm:text-lg font-black text-theme-heading">
-                  Apoie o MeuTreino Pro 💖
+                  {t.modals.donationTitle}
                 </h3>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-pink-500/20 text-pink-300 border border-pink-500/30">
                   PIX
                 </span>
               </div>
               <p className="text-xs text-theme-muted">
-                Contribuição voluntária para manutenção do app
+                {t.modals.donationSubtitle}
               </p>
             </div>
           </div>
@@ -283,7 +329,10 @@ export const DonationModal: React.FC<DonationModalProps> = ({
                     type="button"
                     onClick={() => {
                       const cur = parseFloat(customValue.replace(',', '.') || '0');
-                      const next = (isNaN(cur) ? 0 : cur) + add;
+                      const next = Math.min(
+                        MAX_BACEN_PIX_AMOUNT,
+                        (Number.isFinite(cur) && cur > 0 ? cur : 0) + add
+                      );
                       setCustomValue(next.toFixed(2).replace('.', ','));
                       setSelectedPreset(null);
                     }}
@@ -340,12 +389,12 @@ export const DonationModal: React.FC<DonationModalProps> = ({
               {copiedPayload ? (
                 <>
                   <Check className="w-4 h-4 stroke-[3]" />
-                  <span>Código Copia e Cola Copiado!</span>
+                  <span>{t.modals.donationPixCopied}</span>
                 </>
               ) : (
                 <>
                   <Copy className="w-4 h-4" />
-                  <span>Copiar Código PIX (Copia e Cola)</span>
+                  <span>{t.modals.donationCopyPixBtn}</span>
                 </>
               )}
             </button>
@@ -412,7 +461,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
         {/* Footer */}
         <div className="p-4 border-t border-theme-menu-subtle flex items-center justify-between gap-3">
           <span className="text-xs text-theme-muted font-medium">
-            Muito obrigado pelo seu apoio! 🙏
+            {t.modals.donationThankYou}
           </span>
 
           <button
@@ -420,7 +469,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
             onClick={onClose}
             className="px-5 py-2.5 rounded-xl font-bold text-xs bg-theme-surface-secondary hover:bg-white/5 text-theme-heading transition-colors cursor-pointer border border-theme-subtle"
           >
-            Fechar
+            {t.common.close}
           </button>
         </div>
       </div>

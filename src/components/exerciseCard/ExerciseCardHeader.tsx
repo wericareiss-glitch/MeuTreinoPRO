@@ -31,6 +31,7 @@ interface ExerciseCardHeaderProps {
   autoSaveStatus: 'idle' | 'saving' | 'saved';
   isDragging?: boolean;
   isHoldingDrag?: boolean;
+  hideDragHandle?: boolean;
   onPointerDownDragHandle?: (index: number, e: React.PointerEvent<HTMLButtonElement>) => void;
   firstSetWeight: string;
   progression: ProgressionSuggestion | null;
@@ -61,6 +62,7 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
   autoSaveStatus,
   isDragging = false,
   isHoldingDrag = false,
+  hideDragHandle = false,
   onPointerDownDragHandle,
   firstSetWeight,
   progression,
@@ -83,25 +85,31 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
       <div className="flex items-center justify-between gap-2 flex-wrap">
         {/* Lado Esquerdo do Cabeçalho */}
         <div className="flex items-center gap-2 min-w-0 flex-1 flex-wrap">
-          {/* Alça de Segurar e Arrastar (Pointer Long Press Reorder) */}
-          <button
-            type="button"
-            onPointerDown={(e) => onPointerDownDragHandle?.(index, e)}
-            className={`drag-handle-touch touch-none select-none p-1.5 -ml-1 rounded-xl border cursor-grab active:cursor-grabbing shrink-0 flex items-center gap-1 transition-all ${
-              isDragging
-                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400 ring-2 ring-emerald-500/30 scale-105'
-                : isHoldingDrag
-                ? 'bg-amber-500/20 text-amber-300 border-amber-400/70 ring-2 ring-amber-400/30 animate-pulse'
-                : 'bg-slate-800/90 hover:bg-slate-700 text-slate-400 hover:text-emerald-400 border-slate-700/80 shadow-xs'
-            }`}
-            title="Segure e arraste para trocar a ordem deste exercício"
-            aria-label={`Segure e arraste para trocar a ordem de ${exercise.name}`}
-          >
-            <GripVertical className="w-4 h-4" />
-            <span className="text-[10px] font-mono font-black text-slate-300 pr-0.5">
+          {/* Alça de Segurar e Arrastar (Modo Lista) ou Badge de Posição (Modo Foco) */}
+          {hideDragHandle ? (
+            <span className="px-2 py-1 rounded-xl bg-slate-800/90 border border-slate-700/80 text-[10px] font-mono font-black text-slate-300 shrink-0 select-none">
               #{index + 1}
             </span>
-          </button>
+          ) : (
+            <button
+              type="button"
+              onPointerDown={(e) => onPointerDownDragHandle?.(index, e)}
+              className={`drag-handle-touch touch-none select-none p-1.5 -ml-1 rounded-xl border cursor-grab active:cursor-grabbing shrink-0 flex items-center gap-1 transition-all ${
+                isDragging
+                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400 ring-2 ring-emerald-500/30 scale-105'
+                  : isHoldingDrag
+                  ? 'bg-amber-500/20 text-amber-300 border-amber-400/70 ring-2 ring-amber-400/30 animate-pulse'
+                  : 'bg-slate-800/90 hover:bg-slate-700 text-slate-400 hover:text-emerald-400 border-slate-700/80 shadow-xs'
+              }`}
+              title="Segure e arraste para trocar a ordem deste exercício"
+              aria-label={`Segure e arraste para trocar a ordem de ${exercise.name}`}
+            >
+              <GripVertical className="w-4 h-4" />
+              <span className="text-[10px] font-mono font-black text-slate-300 pr-0.5">
+                #{index + 1}
+              </span>
+            </button>
+          )}
 
           <span className="text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-sky-400 bg-sky-500/10 px-2 py-0.5 rounded-md border border-sky-500/20 shrink-0">
             {muscleName}
@@ -163,6 +171,10 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
                 onRemoveSet={onRemoveSet}
                 onOpenSwap={onOpenSwap}
                 onOpenWarmup={onOpenWarmup}
+                canMoveUp={canMoveUp}
+                canMoveDown={canMoveDown}
+                onMoveUp={onMoveUp}
+                onMoveDown={onMoveDown}
                 onDeleteExercise={onDeleteExercise}
                 onOpenAnalytics={onOpenAnalytics}
               />
@@ -216,7 +228,7 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
                   ⚡ Sobrecarga Preditiva: <strong className="text-emerald-400 font-mono">{progression.suggestedWeight}kg</strong>
                 </span>
                 <span className="text-[10px] bg-emerald-500/15 text-emerald-300 font-bold px-1.5 py-0.2 rounded border border-emerald-500/30">
-                  +{progression.suggestedWeight - (progression.currentWeight || 0)}kg
+                  +{Math.round((progression.suggestedWeight - (progression.currentWeight || 0)) * 10) / 10}kg
                 </span>
               </div>
               <span className="text-[10.5px] text-slate-300 leading-snug break-words block mt-0.5">

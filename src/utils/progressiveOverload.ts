@@ -4,6 +4,7 @@
  */
 
 import { Exercise, WorkoutLogs, WorkoutSessionSummary, ProgressionSuggestion } from '../types/workout';
+import { parseDecimalNumber } from './storage';
 
 /**
  * Retorna o descanso biomecânico ideal baseado na exigência sistêmica e articular do exercício.
@@ -78,17 +79,29 @@ export function getOptimalProgressionSuggestion(
   const isLowerBody = ['quadriceps', 'hamstrings', 'glutes'].includes(exercise.muscleKey);
   const isCompound = getSmartExerciseRest(exercise).isCompound;
 
-  // Parse rep ceiling from target range (ex: "8 a 10" -> 10, "10 a 12" -> 12)
-  const repCeiling = parseInt(targetRepsRange.split('a')[1] || targetRepsRange || '10', 10);
-  const repFloor = parseInt(targetRepsRange.split('a')[0] || targetRepsRange || '8', 10);
+  // Parse rep floor & ceiling from any format ("8 a 10", "8-10", "8–10", "15+", "12")
+  const rawRange = (targetRepsRange || '').trim();
+  const isOpenPlusRange = /\+\s*$/.test(rawRange);
+  const matchedReps = rawRange.match(/\d+/g)?.map((n) => parseInt(n, 10)).filter((n) => !isNaN(n) && n > 0) || [];
+  const repFloor = matchedReps.length >= 1 ? matchedReps[0] : 8;
+  const repCeiling = matchedReps.length >= 2
+    ? Math.max(matchedReps[0], matchedReps[matchedReps.length - 1])
+    : isOpenPlusRange
+    ? repFloor + 5
+    : (matchedReps[0] || 10);
 
   // 1. Verificar registros em sessões anteriores
   const prevSets: { weight: number; reps: number }[] = [];
+  const targetNameLower = exercise.name.trim().toLowerCase();
 
   // Buscar primeiro na última sessão concluída que teve este exercício
   for (const session of sessions) {
-    const foundEx = session.completedExercises.find((e) => e.name === exercise.name);
-    if (foundEx && foundEx.sets.length > 0) {
+    const foundEx = (session.completedExercises || []).find(
+      (e) =>
+        (e.exerciseId && e.exerciseId === exercise.id) ||
+        (e.name || '').trim().toLowerCase() === targetNameLower
+    );
+    if (foundEx && Array.isArray(foundEx.sets) && foundEx.sets.length > 0) {
       prevSets.push(...foundEx.sets);
       break;
     }
@@ -98,9 +111,9 @@ export function getOptimalProgressionSuggestion(
   if (prevSets.length === 0) {
     for (let s = 1; s <= 6; s++) {
       const hist = historyLogs[`${exercise.id}_${s}`];
-      if (hist && hist.weight) {
+      if (hist && (hist.weight || hist.reps)) {
         prevSets.push({
-          weight: parseFloat(hist.weight) || 0,
+          weight: parseDecimalNumber(hist.weight),
           reps: parseInt(hist.reps, 10) || 0,
         });
       }
@@ -122,18 +135,37 @@ export function getOptimalProgressionSuggestion(
     };
   }
 
-  // Analisar os pesos e repetições da sessão anterior
-  const maxWeight = Math.max(...prevSets.map((s) => s.weight));
-  const avgReps = prevSets.reduce((acc, s) => acc + s.reps, 0) / prevSets.length;
-  const maxReps = Math.max(...prevSets.map((s) => s.reps));
+  // Analisar os pesos e repetições pareados corretamente na carga de topo (evita misturar peso da série 1 com reps da série 4)
+  const maxWeight = Math.max(...prevSets.map((s) => Math.max(0, Number(s.weight) || 0)));
+  const topWeightSets = prevSets.filter((s) => (Math.max(0, Number(s.weight) || 0)) === maxWeight);
+  const topWeightBestReps = Math.max(...topWeightSets.map((s) => Math.max(0, Number(s.reps) || 0)));
+  const topWeightAvgReps =
+    topWeightSets.reduce((acc, s) => acc + Math.max(0, Number(s.reps) || 0), 0) /
+    Math.max(1, topWeightSets.length);
+
+  // Exercício com peso corporal (0 kg): sugerir progressão por repetições em vez de "+1kg"
+  if (maxWeight <= 0) {
+    const nextReps = Math.max(repFloor, topWeightBestReps + 1);
+    return {
+      exerciseId: exercise.id,
+      exerciseName: exercise.name,
+      currentWeight: 0,
+      suggestedWeight: 0,
+      suggestedReps: `${nextReps} reps`,
+      suggestedRestSeconds: smartRest,
+      status: 'maintain',
+      reason: `Exercício com peso corporal (${topWeightBestReps} reps na sessão anterior). Busque completar ${nextReps} reps mantendo o controle técnico.`,
+      actionText: `Buscar ${nextReps} reps (+1 rep)`,
+    };
+  }
 
   // Incremento recomendado de carga baseado em grupamento e tipo de exercício
   const loadIncrement = isLowerBody && isCompound ? 5 : isCompound ? 2.5 : 1;
 
-  // REGRA 1: Séries atingiram o teto de repetições
+  // REGRA 1: Séries na carga de topo atingiram o teto de repetições
   // SOBRECARGA PROGRESSIVA CONFIRMADA!
-  if (avgReps >= repCeiling || maxReps >= repCeiling) {
-    const newWeight = maxWeight + loadIncrement;
+  if (topWeightAvgReps >= repCeiling || topWeightBestReps >= repCeiling) {
+    const newWeight = Math.round((maxWeight + loadIncrement) * 10) / 10;
     return {
       exerciseId: exercise.id,
       exerciseName: exercise.name,
@@ -142,28 +174,29 @@ export function getOptimalProgressionSuggestion(
       suggestedReps: `${repFloor} a ${repFloor + 2}`,
       suggestedRestSeconds: smartRest,
       status: 'progress',
-      reason: `Meta batida com folga! Na sessão anterior você completou ${maxReps} reps com ${maxWeight}kg. Sua força aumentou!`,
+      reason: `Meta batida com folga! Na sessão anterior você completou ${topWeightBestReps} reps com ${maxWeight}kg. Sua força aumentou!`,
       actionText: `Subir para ${newWeight}kg (+${loadIncrement}kg)`,
     };
   }
 
-  // REGRA 2: Repetições abaixo do teto, mas dentro da faixa útil
-  if (avgReps >= repFloor) {
+  // REGRA 2: Repetições na carga de topo abaixo do teto, mas dentro da faixa útil
+  if (topWeightAvgReps >= repFloor) {
+    const targetNextReps = Math.min(repCeiling, Math.round(topWeightAvgReps + 1));
     return {
       exerciseId: exercise.id,
       exerciseName: exercise.name,
       currentWeight: maxWeight,
       suggestedWeight: maxWeight,
-      suggestedReps: `${Math.min(repCeiling, Math.round(avgReps + 1))} reps`,
+      suggestedReps: `${targetNextReps} reps`,
       suggestedRestSeconds: smartRest,
       status: 'maintain',
-      reason: `Na sessão anterior você fez ${avgReps.toFixed(0)} reps com ${maxWeight}kg. Hoje busque ${Math.min(repCeiling, Math.round(avgReps + 1))} reps com a mesma carga antes de subir peso.`,
+      reason: `Na sessão anterior você fez ${topWeightAvgReps.toFixed(0)} reps com ${maxWeight}kg. Hoje busque ${targetNextReps} reps com a mesma carga antes de subir peso.`,
       actionText: `Manter ${maxWeight}kg (Buscar +1 rep)`,
     };
   }
 
-  // REGRA 3: Não atingiu o piso de repetições
-  const adjustedWeight = Math.max(1, maxWeight - (isCompound ? 2.5 : 1));
+  // REGRA 3: Não atingiu o piso de repetições na carga de topo
+  const adjustedWeight = Math.max(1, Math.round((maxWeight - (isCompound ? 2.5 : 1)) * 10) / 10);
   return {
     exerciseId: exercise.id,
     exerciseName: exercise.name,
@@ -172,7 +205,7 @@ export function getOptimalProgressionSuggestion(
     suggestedReps: targetRepsRange,
     suggestedRestSeconds: smartRest + 30,
     status: 'maintain',
-    reason: `Repetições ficaram em ${avgReps.toFixed(0)} (abaixo da meta). Descanse bem entre séries (${smartRest + 30}s) e mantenha a execução limpa. Se necessário reduza para ${adjustedWeight}kg.`,
+    reason: `Repetições ficaram em ${topWeightAvgReps.toFixed(0)} (abaixo da meta). Descanse bem entre séries (${smartRest + 30}s) e mantenha a execução limpa. Se necessário reduza para ${adjustedWeight}kg.`,
     actionText: `Manter ${maxWeight}kg com foco na forma`,
   };
 }

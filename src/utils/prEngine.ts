@@ -4,6 +4,8 @@
  */
 
 import { WorkoutSessionSummary, WorkoutLogs } from '../types/workout';
+import { EXERCISE_DATABASE } from '../data/exerciseDatabase';
+import { parseDecimalNumber } from './storage';
 
 export interface ExercisePRData {
   maxWeight: number;
@@ -25,14 +27,13 @@ export interface PRCheckResult {
 }
 
 /**
- * Fórmula de Brzycki para estimativa de 1RM
+ * Fórmula de Epley unificada para estimativa de 1RM (consistente com storage.ts / Analytics / PDF)
  */
 export function estimate1RM(weight: number, reps: number): number {
   if (weight <= 0 || reps <= 0) return 0;
-  if (reps === 1) return weight;
-  // Brzycki: weight * (36 / (37 - reps))
+  if (reps === 1) return Math.round(weight * 10) / 10;
   const safeReps = Math.min(reps, 30);
-  return Math.round(weight * (36 / (37 - safeReps)) * 10) / 10;
+  return Math.round(weight * (1 + safeReps / 30) * 10) / 10;
 }
 
 /**
@@ -41,7 +42,8 @@ export function estimate1RM(weight: number, reps: number): number {
 export function getExerciseHistoricalPR(
   exerciseName: string,
   sessions: WorkoutSessionSummary[] = [],
-  historyLogs: WorkoutLogs = {}
+  historyLogs: WorkoutLogs = {},
+  exerciseId?: string
 ): ExercisePRData {
   let maxWeight = 0;
   let maxWeightReps = 0;
@@ -55,10 +57,13 @@ export function getExerciseHistoricalPR(
     if (!session.completedExercises) continue;
 
     for (const ex of session.completedExercises) {
-      if (ex.name.trim().toLowerCase() === targetName && ex.sets) {
+      const idMatches = Boolean(exerciseId && ex.exerciseId && ex.exerciseId === exerciseId);
+      const nameMatches = ex.name.trim().toLowerCase() === targetName;
+
+      if ((idMatches || nameMatches) && ex.sets) {
         for (const s of ex.sets) {
-          const w = typeof s.weight === 'number' ? s.weight : parseFloat(s.weight as any) || 0;
-          const r = typeof s.reps === 'number' ? s.reps : parseInt(s.reps as any, 10) || 0;
+          const w = typeof s.weight === 'number' ? s.weight : parseDecimalNumber(s.weight);
+          const r = typeof s.reps === 'number' ? s.reps : parseInt(String(s.reps ?? ''), 10) || 0;
 
           if (w > 0 && r > 0) {
             const current1RM = estimate1RM(w, r);
@@ -78,12 +83,34 @@ export function getExerciseHistoricalPR(
     }
   }
 
-  // 2. Vasculha histórico legado (caso existam chaves no historyLogs)
+  // 2. Vasculha histórico legado isolando estritamente chaves deste exercício
   if (maxWeight === 0 && historyLogs) {
+    const allowedIds = new Set<string>();
+    if (exerciseId) {
+      allowedIds.add(exerciseId);
+    }
+    for (const muscleExercises of Object.values(EXERCISE_DATABASE)) {
+      for (const dbEx of muscleExercises) {
+        if (dbEx.name.trim().toLowerCase() === targetName) {
+          allowedIds.add(dbEx.id);
+        }
+      }
+    }
+
     Object.keys(historyLogs).forEach((k) => {
+      const lastUnderscore = k.lastIndexOf('_');
+      if (lastUnderscore <= 0) return;
+
+      const keyExercisePrefix = k.slice(0, lastUnderscore);
+      const matchesExercise =
+        allowedIds.has(keyExercisePrefix) ||
+        keyExercisePrefix.trim().toLowerCase() === targetName;
+
+      if (!matchesExercise) return;
+
       const entry = historyLogs[k];
       if (entry && entry.weight && entry.reps) {
-        const w = parseFloat(entry.weight) || 0;
+        const w = parseDecimalNumber(entry.weight);
         const r = parseInt(entry.reps, 10) || 0;
         if (w > 0 && r > 0) {
           const current1RM = estimate1RM(w, r);
@@ -165,28 +192,41 @@ export function extractSessionPRs(
   if (!session.completedExercises) return prs;
 
   for (const ex of session.completedExercises) {
-    const historicalPR = getExerciseHistoricalPR(ex.name, previousSessions);
-    let bestSetResult: PRCheckResult | null = null;
+    const historicalPR = getExerciseHistoricalPR(ex.name, previousSessions, {}, ex.exerciseId);
+    let bestWeightResult: PRCheckResult | null = null;
+    let best1RMResult: PRCheckResult | null = null;
 
-    for (const s of ex.sets) {
-      const w = typeof s.weight === 'number' ? s.weight : parseFloat(s.weight as any) || 0;
-      const r = typeof s.reps === 'number' ? s.reps : parseInt(s.reps as any, 10) || 0;
+    for (const s of ex.sets || []) {
+      const w = typeof s.weight === 'number' ? s.weight : parseDecimalNumber(s.weight);
+      const r = typeof s.reps === 'number' ? s.reps : parseInt(String(s.reps ?? ''), 10) || 0;
 
       const check = checkSetPR(ex.name, w, r, historicalPR);
-      if (check && (!bestSetResult || check.diffWeight > bestSetResult.diffWeight || check.diff1RM > bestSetResult.diff1RM)) {
-        bestSetResult = check;
+      if (!check) continue;
+
+      if (
+        check.isWeightPR &&
+        (!bestWeightResult ||
+          check.diffWeight > bestWeightResult.diffWeight ||
+          (check.diffWeight === bestWeightResult.diffWeight && check.currentReps > bestWeightResult.currentReps))
+      ) {
+        bestWeightResult = check;
+      }
+
+      if (check.is1RMPR && (!best1RMResult || check.diff1RM > best1RMResult.diff1RM)) {
+        best1RMResult = check;
       }
     }
 
-    if (bestSetResult) {
+    const primaryResult = bestWeightResult || best1RMResult;
+    if (primaryResult) {
       prs.push({
         exerciseName: ex.name,
-        weight: bestSetResult.currentWeight,
-        reps: bestSetResult.currentReps,
-        isWeightPR: bestSetResult.isWeightPR,
-        is1RMPR: bestSetResult.is1RMPR,
-        diffWeight: bestSetResult.diffWeight,
-        diff1RM: bestSetResult.diff1RM,
+        weight: primaryResult.currentWeight,
+        reps: primaryResult.currentReps,
+        isWeightPR: Boolean(bestWeightResult),
+        is1RMPR: Boolean(best1RMResult),
+        diffWeight: bestWeightResult ? bestWeightResult.diffWeight : primaryResult.diffWeight,
+        diff1RM: best1RMResult ? best1RMResult.diff1RM : primaryResult.diff1RM,
       });
     }
   }

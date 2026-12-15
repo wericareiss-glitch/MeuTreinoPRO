@@ -10,8 +10,14 @@ import {
 } from '../types/workout';
 import { wakeLockManager } from '../utils/wakeLock';
 import { generateJointWarmupRoutine } from '../utils/jointMobilityEngine';
-import { safeStorage } from '../utils/storage';
+import { safeStorage, parseDecimalNumber } from '../utils/storage';
+import { authStorage } from '../utils/auth';
 import { soundManager } from '../utils/audio';
+import {
+  getWorkoutSetLog,
+  getLegacySetLogKey,
+  findWorkoutItemIndexByLogKey,
+} from '../utils/workoutLogKeys';
 import { 
   ActiveWorkoutViewProps,
   MemoizedWorkoutItemRow,
@@ -51,6 +57,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   onOpenSwap,
   onAddSet,
   onRemoveSet,
+  onDeleteSet,
   onOpenAnalytics,
   onFinishSession,
   onDiscardSession,
@@ -106,13 +113,25 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     latestOnMoveDownRef.current = onMoveDown;
   }, [onMoveDown]);
 
+  const activeDragCleanupRef = useRef<(() => void) | null>(null);
+
   useEffect(() => {
     return () => {
       if (autoAdvanceTimerRef.current) {
         clearTimeout(autoAdvanceTimerRef.current);
       }
+      if (activeDragCleanupRef.current) {
+        activeDragCleanupRef.current();
+        activeDragCleanupRef.current = null;
+      }
     };
   }, []);
+
+  // Reseta o índice em foco ao trocar para uma rotina diferente (Bug #20)
+  useEffect(() => {
+    setFocusedExerciseIdx(findFirstIncompleteExerciseIndex(latestItemsRef.current, latestLogsRef.current));
+    prevItemsLengthRef.current = latestItemsRef.current.length;
+  }, [routine.id]);
 
   useEffect(() => {
     const prevLen = prevItemsLengthRef.current;
@@ -178,17 +197,19 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     (logKey: string, restSec: number) => {
       const currentLogs = latestLogsRef.current;
       const items = latestItemsRef.current;
-      const wasDone = Boolean(currentLogs[logKey]?.done);
+      const itemIdx = findWorkoutItemIndexByLogKey(items, logKey);
+      const lastUnderscore = logKey.lastIndexOf('_');
+      const setNum = lastUnderscore > 0 ? parseInt(logKey.slice(lastUnderscore + 1), 10) : NaN;
+      const wasDone =
+        itemIdx >= 0 && Number.isFinite(setNum)
+          ? Boolean(getWorkoutSetLog(currentLogs, items[itemIdx], setNum)?.done)
+          : Boolean(currentLogs[logKey]?.done);
 
       latestOnToggleSetRef.current(logKey, restSec);
 
       if (wasDone) return;
 
-      // Verifica se o exercício correspondente acabou de ser 100% concluído
-      const sepIdx = logKey.lastIndexOf('_');
-      if (sepIdx <= 0) return;
-      const exId = logKey.slice(0, sepIdx);
-      const itemIdx = items.findIndex((it) => it.exercise.id === exId);
+      // Verifica se o exercício correspondente acabou de ser 100% concluído (suporta exercícios duplicados)
       if (itemIdx < 0) return;
 
       const targetItem = items[itemIdx];
@@ -199,7 +220,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       };
 
       for (let s = 1; s <= targetItem.sets; s++) {
-        if (simulatedLogs[`${targetItem.exercise.id}_${s}`]?.done) {
+        if (getWorkoutSetLog(simulatedLogs, targetItem, s)?.done) {
           doneAfterToggle++;
         }
       }
@@ -304,7 +325,16 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
         window.removeEventListener('pointermove', handlePointerMove);
         window.removeEventListener('pointerup', handlePointerUp);
         window.removeEventListener('pointercancel', handlePointerUp);
+        if (activeDragCleanupRef.current === cleanupListeners) {
+          activeDragCleanupRef.current = null;
+        }
       };
+
+      // Limpa eventual listener anterior antes de registrar novo gesto
+      if (activeDragCleanupRef.current) {
+        activeDragCleanupRef.current();
+      }
+      activeDragCleanupRef.current = cleanupListeners;
 
       const handlePointerMove = (moveEvt: PointerEvent) => {
         if (!dragUnlocked) {
@@ -367,10 +397,13 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     if (periodizationStrategy) return periodizationStrategy;
     if (routine.periodizationStrategy) return routine.periodizationStrategy;
 
-    const storedPhase = safeStorage.get<PeriodizationStrategy | null>(
-      `meutreino_periodization_${routine.id}`,
-      null
-    );
+    const activeUid = authStorage.getActiveUserId();
+    const scopedKey = activeUid
+      ? `meutreino_periodization_${activeUid}_${routine.id}`
+      : `meutreino_periodization_${routine.id}`;
+    const storedPhase =
+      safeStorage.get<PeriodizationStrategy | null>(scopedKey, null) ??
+      safeStorage.get<PeriodizationStrategy | null>(`meutreino_periodization_${routine.id}`, null);
     if (storedPhase && PERIODIZATION_PHASES[storedPhase]) {
       return storedPhase;
     }
@@ -402,12 +435,34 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   }, [periodizationStrategy, routine.id, routine.periodizationStrategy, workoutItems, userFocus]);
 
   const [activePhase, setActivePhase] = useState<PeriodizationStrategy>(() => inferPhaseFromWorkout());
+  const prevRoutineIdRef = useRef<string>(routine.id);
+  const prevPeriodizationPropRef = useRef<PeriodizationStrategy | undefined>(periodizationStrategy);
 
   useEffect(() => {
-    if (periodizationStrategy && periodizationStrategy !== activePhase) {
+    if (prevRoutineIdRef.current !== routine.id) {
+      prevRoutineIdRef.current = routine.id;
+      prevPeriodizationPropRef.current = periodizationStrategy;
+      setActivePhase(inferPhaseFromWorkout());
+      return;
+    }
+    if (periodizationStrategy && periodizationStrategy !== prevPeriodizationPropRef.current) {
+      prevPeriodizationPropRef.current = periodizationStrategy;
       setActivePhase(periodizationStrategy);
     }
-  }, [periodizationStrategy, activePhase]);
+  }, [routine.id, periodizationStrategy, inferPhaseFromWorkout]);
+
+  const handleSelectPhase = useCallback(
+    (phase: PeriodizationStrategy) => {
+      setActivePhase(phase);
+      const activeUid = authStorage.getActiveUserId();
+      const scopedKey = activeUid
+        ? `meutreino_periodization_${activeUid}_${routine.id}`
+        : `meutreino_periodization_${routine.id}`;
+      safeStorage.set(scopedKey, phase);
+      onSelectPeriodizationStrategy?.(phase);
+    },
+    [routine.id, onSelectPeriodizationStrategy]
+  );
 
   // Rotina de aquecimento articular dinâmica
   const mobilityRoutine = useMemo(() => {
@@ -419,6 +474,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   const [notesSaveStatus, setNotesSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
   const notesDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestNotesRef = useRef(workoutNotes);
+  const skipUnmountNotesFlushRef = useRef(false);
 
   useEffect(() => {
     latestNotesRef.current = localNotes;
@@ -435,12 +491,35 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     return () => {
       if (notesDebounceTimerRef.current) {
         clearTimeout(notesDebounceTimerRef.current);
-        onUpdateWorkoutNotes(latestNotesRef.current);
+        notesDebounceTimerRef.current = null;
+        if (!skipUnmountNotesFlushRef.current) {
+          onUpdateWorkoutNotes(latestNotesRef.current);
+        }
       }
     };
   }, [onUpdateWorkoutNotes]);
 
+  const handleFinishSessionSafely = useCallback(() => {
+    if (notesDebounceTimerRef.current) {
+      clearTimeout(notesDebounceTimerRef.current);
+      notesDebounceTimerRef.current = null;
+      onUpdateWorkoutNotes(latestNotesRef.current);
+    }
+    skipUnmountNotesFlushRef.current = true;
+    onFinishSession();
+  }, [onFinishSession, onUpdateWorkoutNotes]);
+
+  const handleDiscardSessionSafely = useCallback(() => {
+    if (notesDebounceTimerRef.current) {
+      clearTimeout(notesDebounceTimerRef.current);
+      notesDebounceTimerRef.current = null;
+    }
+    skipUnmountNotesFlushRef.current = true;
+    onDiscardSession();
+  }, [onDiscardSession]);
+
   const handleNotesChange = (val: string) => {
+    skipUnmountNotesFlushRef.current = false;
     setLocalNotes(val);
     latestNotesRef.current = val;
     setNotesSaveStatus('saving');
@@ -471,16 +550,17 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     }
   };
 
-  // Cronômetro do treino ativo
+  // Cronômetro do treino ativo (nunca negativo mesmo com clock skew, e atualiza imediatamente ao trocar rotina)
   const [elapsedSecs, setElapsedSecs] = useState<number>(() => {
-    return Math.floor((Date.now() - (startedAt || Date.now())) / 1000);
+    return Math.max(0, Math.floor((Date.now() - (startedAt || Date.now())) / 1000));
   });
 
   useEffect(() => {
     const updateElapsed = () => {
-      setElapsedSecs(Math.floor((Date.now() - (startedAt || Date.now())) / 1000));
+      setElapsedSecs(Math.max(0, Math.floor((Date.now() - (startedAt || Date.now())) / 1000)));
     };
 
+    updateElapsed();
     const interval = setInterval(updateElapsed, 1000);
     document.addEventListener('visibilitychange', updateElapsed);
     window.addEventListener('focus', updateElapsed);
@@ -492,22 +572,23 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       window.removeEventListener('focus', updateElapsed);
       window.removeEventListener('pageshow', updateElapsed);
     };
-  }, [startedAt]);
+  }, [startedAt, routine.id]);
 
-  // Screen Wake Lock API & Keep-Alive
+  // Screen Wake Lock API & Keep-Alive (usando token dedicado para não conflitar com RestTimerDock)
   useEffect(() => {
-    wakeLockManager.request().catch(() => {});
+    wakeLockManager.request('active_workout').catch(() => {});
     const unbind = wakeLockManager.bindVisibilityListener();
     return () => {
       unbind();
-      wakeLockManager.release().catch(() => {});
+      wakeLockManager.release('active_workout').catch(() => {});
     };
   }, []);
 
   const formatElapsed = useCallback((totalSecs: number) => {
-    const hrs = Math.floor(totalSecs / 3600);
-    const mins = Math.floor((totalSecs % 3600) / 60);
-    const secs = totalSecs % 60;
+    const safeSecs = Math.max(0, totalSecs);
+    const hrs = Math.floor(safeSecs / 3600);
+    const mins = Math.floor((safeSecs % 3600) / 60);
+    const secs = safeSecs % 60;
     if (hrs > 0) {
       return `${hrs.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
     }
@@ -521,8 +602,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   workoutItems.forEach((item) => {
     totalSets += item.sets;
     for (let s = 1; s <= item.sets; s++) {
-      const logKey = `${item.exercise.id}_${s}`;
-      if (logs[logKey]?.done) {
+      if (getWorkoutSetLog(logs, item, s)?.done) {
         completedSets++;
       }
     }
@@ -534,21 +614,22 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     workoutItems.forEach((item) => {
       let prevEx: { sets: { weight: number; reps: number }[] } | undefined;
       for (const sess of sessions) {
-        const found = sess.completedExercises.find(
-          (ce) => ce.name.toLowerCase() === item.exercise.name.toLowerCase()
+        const found = (sess.completedExercises || []).find(
+          (ce) =>
+            (ce.exerciseId && ce.exerciseId === item.exercise.id) ||
+            (ce.name || '').toLowerCase() === item.exercise.name.toLowerCase()
         );
-        if (found && found.sets.length > 0) {
+        if (found && Array.isArray(found.sets) && found.sets.length > 0) {
           prevEx = found;
           break;
         }
       }
 
       for (let s = 1; s <= item.sets; s++) {
-        const key = `${item.exercise.id}_${s}`;
-        const log = logs[key];
-        const hist = history[key];
+        const log = getWorkoutSetLog(logs, item, s);
+        const hist = history[getLegacySetLogKey(item.exercise.id, s)];
 
-        const currW = parseFloat(log?.weight || '0') || 0;
+        const currW = parseDecimalNumber(log?.weight);
         const currR = parseInt(log?.reps || '0', 10) || 0;
         const currVol = currW * currR;
 
@@ -558,7 +639,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
           histW = prevEx.sets[s - 1].weight || 0;
           histR = prevEx.sets[s - 1].reps || 0;
         } else if (hist) {
-          histW = parseFloat(hist.weight || '0') || 0;
+          histW = parseDecimalNumber(hist.weight);
           histR = parseInt(hist.reps || '0', 10) || 0;
         }
         const histVol = histW * histR;
@@ -594,12 +675,14 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
         onOpenMobility={() => setIsMobilityOpen(true)}
         mobilityTotalExercises={mobilityRoutine.totalExercises}
         mobilityTotalMinutes={mobilityRoutine.totalDurationMinutes}
-        onFinishSession={onFinishSession}
+        onFinishSession={handleFinishSessionSafely}
       />
 
       {/* 2. Barra de Ações Rápidas */}
       <WorkoutToolbar
         workoutItemsCount={workoutItems.length}
+        activePhase={activePhase}
+        onSelectPeriodizationStrategy={onSelectPeriodizationStrategy ? handleSelectPhase : undefined}
         onOpenMobility={() => setIsMobilityOpen(true)}
         onOpenAddExercise={onOpenAddExercise}
       />
@@ -636,6 +719,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
               dragOffsetY={draggingIdx === safeIdx ? dragOffsetY : 0}
               isHoldingDrag={holdingIdx === safeIdx}
               isDropTarget={dropTargetIdx === safeIdx && draggingIdx !== safeIdx}
+              hideDragHandle={true}
               onMoveUp={handleMoveUpWithFocus}
               onMoveDown={handleMoveDownWithFocus}
               onDeleteExercise={onDeleteExercise}
@@ -646,6 +730,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
               onOpenSwap={onOpenSwap}
               onAddSet={onAddSet}
               onRemoveSet={onRemoveSet}
+              onDeleteSet={onDeleteSet}
               onOpenAnalytics={onOpenAnalytics}
               onDragStartCard={handleDragStartCard}
               onDragOverCard={handleDragOverCard}
@@ -687,6 +772,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
               onOpenSwap={onOpenSwap}
               onAddSet={onAddSet}
               onRemoveSet={onRemoveSet}
+              onDeleteSet={onDeleteSet}
               onOpenAnalytics={onOpenAnalytics}
               onDragStartCard={handleDragStartCard}
               onDragOverCard={handleDragOverCard}
@@ -700,8 +786,8 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
 
       {/* 4. Ações Finais: Concluir / Descartar */}
       <WorkoutFooterActions
-        onFinishSession={onFinishSession}
-        onDiscardSession={onDiscardSession}
+        onFinishSession={handleFinishSessionSafely}
+        onDiscardSession={handleDiscardSessionSafely}
       />
 
       {/* 5. Modal de Aquecimento Articular Guiado (Lazy Loaded) */}

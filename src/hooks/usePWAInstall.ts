@@ -83,14 +83,18 @@ export function usePWAInstall() {
       const { outcome } = await activePrompt.userChoice;
       if (outcome === 'accepted') {
         setIsInstalled(true);
-        window.__deferredPWAInstallPrompt = null;
-        setDeferredPrompt(null);
         return true;
       }
+      return false;
     } catch {
       return false;
+    } finally {
+      // Eventos beforeinstallprompt só podem ser invocados uma única vez (aceito ou dispensado)
+      if (typeof window !== 'undefined') {
+        window.__deferredPWAInstallPrompt = null;
+      }
+      setDeferredPrompt(null);
     }
-    return false;
   };
 
   return {

@@ -25,6 +25,7 @@ export interface WorkoutItemRowProps {
   dragOffsetY?: number;
   isHoldingDrag: boolean;
   isDropTarget: boolean;
+  hideDragHandle?: boolean;
   onMoveUp: (index: number) => void;
   onMoveDown: (index: number) => void;
   onDeleteExercise: (index: number) => void;
@@ -35,6 +36,7 @@ export interface WorkoutItemRowProps {
   onOpenSwap: (index: number) => void;
   onAddSet: (index: number) => void;
   onRemoveSet: (index: number) => void;
+  onDeleteSet?: (itemIndex: number, setNum: number) => void;
   onOpenAnalytics?: (exerciseName: string) => void;
   onDragStartCard: (index: number, e: React.DragEvent<HTMLDivElement>) => void;
   onDragOverCard: (index: number, e: React.DragEvent<HTMLDivElement>) => void;
@@ -51,6 +53,7 @@ export function areWorkoutItemRowEqual(prev: WorkoutItemRowProps, next: WorkoutI
     prev.dragOffsetY !== next.dragOffsetY ||
     prev.isHoldingDrag !== next.isHoldingDrag ||
     prev.isDropTarget !== next.isDropTarget ||
+    prev.hideDragHandle !== next.hideDragHandle ||
     prev.sessions !== next.sessions
   ) {
     return false;
@@ -71,7 +74,7 @@ export function areWorkoutItemRowEqual(prev: WorkoutItemRowProps, next: WorkoutI
   }
 
   const exId = next.item.exercise.id;
-  if (!areExerciseLogsEqualForCard(exId, next.item.sets, prev.logs, next.logs)) {
+  if (!areExerciseLogsEqualForCard(exId, next.item.sets, prev.logs, next.logs, next.item.id)) {
     return false;
   }
   if (!areExerciseLogsEqualForCard(exId, next.item.sets, prev.history, next.history)) {
@@ -106,6 +109,7 @@ export interface ActiveWorkoutViewProps {
   onOpenSwap: (index: number) => void;
   onAddSet: (index: number) => void;
   onRemoveSet: (index: number) => void;
+  onDeleteSet?: (itemIndex: number, setNum: number) => void;
   onOpenAnalytics?: (exerciseName: string) => void;
 
   onFinishSession: () => void;

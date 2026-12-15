@@ -3,11 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Plus, Search, Dumbbell, Sparkles } from 'lucide-react';
-import { Exercise, MuscleGroup, WorkoutItem } from '../types/workout';
+import { EquipmentRequirement, Exercise, MuscleGroup, WorkoutItem } from '../types/workout';
 import { EXERCISE_DATABASE, MUSCLE_NAMES } from '../data/exerciseDatabase';
 import { ALL_MUSCLE_GROUPS } from '../utils/auth';
+import { getStoredCustomExercises, saveCustomExercise } from '../utils/exerciseFilters';
 
 interface AddExerciseModalProps {
   isOpen: boolean;
@@ -27,27 +28,49 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
   // Custom exercise form
   const [customName, setCustomName] = useState('');
   const [customMuscle, setCustomMuscle] = useState<MuscleGroup>('chest');
-  const [customCategory, setCustomCategory] = useState('Halter/Livre');
-  const [customSets, setCustomSets] = useState(3);
+  const [customCategory, setCustomCategory] = useState('Halter');
+  const [customSets, setCustomSets] = useState('3');
   const [customReps, setCustomReps] = useState('8 a 10');
-  const [customRest, setCustomRest] = useState(90);
+  const [customRest, setCustomRest] = useState('90');
+
+  useEffect(() => {
+    if (isOpen) {
+      setSelectedMuscle('all');
+      setSearchQuery('');
+      setIsCustomMode(false);
+      setCustomName('');
+      setCustomMuscle('chest');
+      setCustomCategory('Halter');
+      setCustomSets('3');
+      setCustomReps('8 a 10');
+      setCustomRest('90');
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
-  // Flatten all exercises from the database
+  // Flatten and deduplicate all exercises from custom storage + built-in database
+  const seenIds = new Set<string>();
   const allExercises: Exercise[] = [];
+  const pushUnique = (ex: Exercise) => {
+    if (!ex?.id || seenIds.has(ex.id)) return;
+    seenIds.add(ex.id);
+    allExercises.push(ex);
+  };
+  getStoredCustomExercises().forEach(pushUnique);
   ALL_MUSCLE_GROUPS.forEach((m) => {
-    const list = EXERCISE_DATABASE[m] || [];
-    allExercises.push(...list);
+    (EXERCISE_DATABASE[m] || []).forEach(pushUnique);
   });
 
+  const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredExercises = allExercises.filter((ex) => {
     const matchesMuscle = selectedMuscle === 'all' || ex.muscleKey === selectedMuscle;
+    const muscleLabel = (MUSCLE_NAMES[ex.muscleKey] || ex.muscleKey || '').toLowerCase();
     const matchesSearch =
-      searchQuery === '' ||
-      ex.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      ex.target.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      MUSCLE_NAMES[ex.muscleKey].toLowerCase().includes(searchQuery.toLowerCase());
+      normalizedQuery === '' ||
+      (ex.name || '').toLowerCase().includes(normalizedQuery) ||
+      (ex.target || '').toLowerCase().includes(normalizedQuery) ||
+      muscleLabel.includes(normalizedQuery);
     return matchesMuscle && matchesSearch;
   });
 
@@ -69,26 +92,39 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
     e.preventDefault();
     if (!customName.trim()) return;
 
+    const equipList: EquipmentRequirement[] =
+      customCategory === 'Máquina'
+        ? ['full_gym']
+        : customCategory === 'Cabo' || customCategory === 'Barra'
+        ? ['full_gym', 'cables_free']
+        : ['full_gym', 'cables_free', 'dumbbells_only'];
+
     const customEx: Exercise = {
       id: `custom_${Date.now()}`,
       name: customName.trim(),
       category: customCategory,
       muscleKey: customMuscle,
-      equip: ['full_gym', 'cables_free', 'dumbbells_only'],
+      equip: equipList,
       profile: 'Personalizado',
       stability: 'Alta',
       target: MUSCLE_NAMES[customMuscle],
       bio: 'Exercício personalizado adicionado pelo atleta.',
       cue: 'Mantenha a postura controlada e respeite a cadência de 3 segundos na fase excêntrica.',
     };
+    saveCustomExercise(customEx);
+
+    const parsedSets = parseInt(customSets, 10);
+    const parsedRest = parseInt(customRest, 10);
+    const safeSets = Number.isFinite(parsedSets) ? Math.min(20, Math.max(1, parsedSets)) : 3;
+    const safeRest = Number.isFinite(parsedRest) ? Math.min(600, Math.max(10, parsedRest)) : 90;
 
     const newItem: WorkoutItem = {
       id: `${customMuscle}_${customEx.id}_${Date.now()}`,
       muscleKey: customMuscle,
       exercise: customEx,
-      sets: customSets,
-      reps: customReps,
-      rest: customRest,
+      sets: safeSets,
+      reps: customReps.trim() || '8 a 10',
+      rest: safeRest,
       tagRole: 'Atleta Custom',
     };
 
@@ -286,9 +322,13 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
                 <input
                   type="number"
                   min="1"
-                  max="8"
+                  max="20"
                   value={customSets}
-                  onChange={(e) => setCustomSets(parseInt(e.target.value, 10) || 3)}
+                  onChange={(e) => setCustomSets(e.target.value)}
+                  onBlur={() => {
+                    const parsed = parseInt(customSets, 10);
+                    setCustomSets(String(Number.isFinite(parsed) ? Math.min(20, Math.max(1, parsed)) : 3));
+                  }}
                   className="w-full bg-[#0b1220] border border-slate-700/80 rounded-xl px-2 py-1.5 text-center text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>
@@ -312,9 +352,15 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
                 </label>
                 <input
                   type="number"
+                  min="10"
+                  max="600"
                   step="15"
                   value={customRest}
-                  onChange={(e) => setCustomRest(parseInt(e.target.value, 10) || 90)}
+                  onChange={(e) => setCustomRest(e.target.value)}
+                  onBlur={() => {
+                    const parsed = parseInt(customRest, 10);
+                    setCustomRest(String(Number.isFinite(parsed) ? Math.min(600, Math.max(10, parsed)) : 90));
+                  }}
                   className="w-full bg-[#0b1220] border border-slate-700/80 rounded-xl px-2 py-1.5 text-center text-xs font-mono text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>

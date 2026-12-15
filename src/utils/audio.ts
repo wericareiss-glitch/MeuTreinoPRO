@@ -31,6 +31,50 @@ class SoundManager {
     return this.isMuted;
   }
 
+  private silentAudioUrl: string | null = null;
+
+  /**
+   * Gera um WAV PCM 16-bit mono de 0,5s preenchido exclusivamente com zeros (silêncio digital puro).
+   * Evita cliques/estalos de DC offset produzidos por buffers de 1 amostra não-zero em loop.
+   */
+  private getSilentWavUrl(): string | null {
+    if (this.silentAudioUrl) return this.silentAudioUrl;
+    if (typeof Blob === 'undefined' || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
+      return null;
+    }
+
+    const sampleRate = 8000;
+    const numSamples = 4000; // 0.5 segundo
+    const dataSize = numSamples * 2; // 16-bit mono
+    const buffer = new ArrayBuffer(44 + dataSize);
+    const view = new DataView(buffer);
+
+    const writeStr = (offset: number, str: string) => {
+      for (let i = 0; i < str.length; i++) {
+        view.setUint8(offset + i, str.charCodeAt(i));
+      }
+    };
+
+    writeStr(0, 'RIFF');
+    view.setUint32(4, 36 + dataSize, true);
+    writeStr(8, 'WAVE');
+    writeStr(12, 'fmt ');
+    view.setUint32(16, 16, true); // PCM chunk size
+    view.setUint16(20, 1, true); // PCM format
+    view.setUint16(22, 1, true); // Mono
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true); // ByteRate
+    view.setUint16(32, 2, true); // BlockAlign
+    view.setUint16(34, 16, true); // BitsPerSample
+    writeStr(36, 'data');
+    view.setUint32(40, dataSize, true);
+    // Os 8000 bytes restantes já são inicializados com 0x00 (silêncio absoluto)
+
+    const blob = new Blob([buffer], { type: 'audio/wav' });
+    this.silentAudioUrl = URL.createObjectURL(blob);
+    return this.silentAudioUrl;
+  }
+
   /**
    * Ativa reprodução de áudio silencioso em loop contínuo.
    * No iOS Safari e Android Chrome, uma tag <audio loop> ativa impede que o sistema operacional
@@ -42,14 +86,14 @@ class SoundManager {
 
     try {
       if (!this.silentAudioEl) {
-        // WAV silencioso de 1 segundo em base64
-        const silentWavBase64 = 'data:audio/wav;base64,UklGRigAAABXQVZFRm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
-        const audio = new Audio(silentWavBase64);
+        const silentUrl = this.getSilentWavUrl();
+        if (!silentUrl) return;
+        const audio = new Audio(silentUrl);
         audio.loop = true;
-        audio.volume = 0.01; // Quase inaudível, mas ativo para o SO
+        audio.volume = 0.01; // Silêncio digital puro, mas ativo para o SO
         this.silentAudioEl = audio;
       }
-      
+
       const playPromise = this.silentAudioEl.play();
       if (playPromise !== undefined) {
         playPromise

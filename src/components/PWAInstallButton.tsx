@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Download, Smartphone, X, Check, Share2, ExternalLink } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useI18n } from '../utils/i18n';
@@ -68,7 +69,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       )}
 
       {/* iOS Safari Guided Installation Modal */}
-      {showIOSGuide && (
+      {showIOSGuide && typeof document !== 'undefined' && createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
           <div className="bg-[#0f172a] border border-slate-700 rounded-3xl w-full max-w-sm p-5 shadow-2xl relative">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
@@ -118,11 +119,12 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               {t.common.understood}
             </button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Android / Browser / Desktop Guided Installation Modal */}
-      {showBrowserGuide && (
+      {showBrowserGuide && typeof document !== 'undefined' && createPortal(
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
           <div className="bg-[#0f172a] border border-slate-700 rounded-3xl w-full max-w-sm p-5 shadow-2xl relative">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
@@ -182,7 +184,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               {t.common.understood}
             </button>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

@@ -33,6 +33,8 @@ import {
   EQUIPMENT_FILTERS,
   EquipmentFilterOption,
   filterExercisesCatalog,
+  getStoredCustomExercises,
+  saveCustomExercise,
 } from '../utils/exerciseFilters';
 
 interface ManualWorkoutModalProps {
@@ -41,6 +43,7 @@ interface ManualWorkoutModalProps {
   onSaveRoutine: (routine: GeneratedWorkoutRoutine) => void;
   editingRoutine?: GeneratedWorkoutRoutine | null;
   existingRoutinesCount?: number;
+  existingLetters?: string[];
 }
 
 const ALL_MUSCLES: MuscleGroup[] = [
@@ -63,9 +66,17 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
   onSaveRoutine,
   editingRoutine = null,
   existingRoutinesCount = 0,
+  existingLetters = [],
 }) => {
-  const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
-  const nextLetter = letters[existingRoutinesCount % letters.length] || 'A';
+  const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
+  const usedLetters = new Set(existingLetters.map((l) => l.trim().toUpperCase()));
+  const nextLetter =
+    letters.find((l) => !usedLetters.has(l)) ||
+    (() => {
+      let n = Math.max(letters.length + 1, existingRoutinesCount + 1);
+      while (usedLetters.has(`T${n}`)) n++;
+      return `T${n}`;
+    })();
 
   const [name, setName] = useState(() => editingRoutine?.name || `Treino ${nextLetter}`);
   const letter = editingRoutine?.letter || nextLetter;
@@ -77,27 +88,48 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
   const [dragOffsetY, setDragOffsetY] = useState<number>(0);
   const [dropTargetIdx, setDropTargetIdx] = useState<number | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [numericDrafts, setNumericDrafts] = useState<Record<string, { sets?: string; rest?: string }>>({});
+  const activeDragCleanupRef = React.useRef<(() => void) | null>(null);
+  const nextLetterRef = React.useRef(nextLetter);
+  nextLetterRef.current = nextLetter;
+  const editingRoutineRef = React.useRef(editingRoutine);
+  editingRoutineRef.current = editingRoutine;
 
-  // Sync state whenever modal opens or editingRoutine changes
   React.useEffect(() => {
-    if (isOpen) {
-      setSwappingIdx(null);
-      setValidationError(null);
-      setSelectedMuscle('all');
-      setSelectedEquipment('all');
-      setSearchQuery('');
-      setCustomMuscle('chest');
-      if (editingRoutine) {
-        setName(editingRoutine.name);
-        setSubtitle(editingRoutine.subtitle);
-        setItems(editingRoutine.items || []);
-      } else {
-        setName(`Treino ${nextLetter}`);
-        setSubtitle('Treino Personalizado');
-        setItems([]);
-      }
+    return () => {
+      activeDragCleanupRef.current?.();
+      activeDragCleanupRef.current = null;
+    };
+  }, []);
+
+  // Sync state whenever modal opens or target routine id changes (evita apagar rascunho durante edição)
+  React.useEffect(() => {
+    if (!isOpen) {
+      activeDragCleanupRef.current?.();
+      activeDragCleanupRef.current = null;
+      return;
     }
-  }, [editingRoutine, nextLetter, isOpen]);
+    const targetRoutine = editingRoutineRef.current;
+    setSwappingIdx(null);
+    setValidationError(null);
+    setNumericDrafts({});
+    setActiveTab('catalog');
+    setSelectedMuscle('all');
+    setSelectedEquipment('all');
+    setSearchQuery('');
+    setCustomName('');
+    setCustomMuscle('chest');
+    setCustomEquip('full_gym');
+    if (targetRoutine) {
+      setName(targetRoutine.name);
+      setSubtitle(targetRoutine.subtitle);
+      setItems(targetRoutine.items || []);
+    } else {
+      setName(`Treino ${nextLetterRef.current}`);
+      setSubtitle('Treino Personalizado');
+      setItems([]);
+    }
+  }, [editingRoutine?.id, isOpen]);
 
   // Exercise selection & search state
   const [activeTab, setActiveTab] = useState<'catalog' | 'custom'>('catalog');
@@ -128,9 +160,13 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
       copy.splice(toIdx, 0, moved);
       return copy;
     });
-    if (swappingIdx === fromIdx) {
-      setSwappingIdx(toIdx);
-    }
+    setSwappingIdx((curr) => {
+      if (curr === null) return null;
+      if (curr === fromIdx) return toIdx;
+      if (fromIdx < curr && curr <= toIdx) return curr - 1;
+      if (toIdx <= curr && curr < fromIdx) return curr + 1;
+      return curr;
+    });
     soundManager.vibrate(20);
   };
 
@@ -140,6 +176,9 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
 
   const handlePointerDownItemHandle = (startIdx: number, e: React.PointerEvent<HTMLButtonElement>) => {
     e.stopPropagation();
+    activeDragCleanupRef.current?.();
+    activeDragCleanupRef.current = null;
+
     const startX = e.clientX;
     const startY = e.clientY;
     let dragUnlocked = false;
@@ -161,6 +200,9 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerUp);
+      if (activeDragCleanupRef.current === cleanupListeners) {
+        activeDragCleanupRef.current = null;
+      }
       setDragOffsetY(0);
     };
 
@@ -203,6 +245,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
       setDropTargetIdx(null);
     };
 
+    activeDragCleanupRef.current = cleanupListeners;
     window.addEventListener('pointermove', handlePointerMove, { passive: false });
     window.addEventListener('pointerup', handlePointerUp);
     window.addEventListener('pointercancel', handlePointerUp);
@@ -211,15 +254,30 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
   const handleAddCatalogExercise = (ex: Exercise) => {
     setValidationError(null);
     if (swappingIdx !== null && items[swappingIdx]) {
+      const prevItem = items[swappingIdx];
+      const nextItemId =
+        prevItem.exercise.id !== ex.id
+          ? `manual_${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${ex.id}`
+          : prevItem.id;
       setItems((prev) => {
         const copy = [...prev];
         copy[swappingIdx] = {
           ...copy[swappingIdx],
+          id: nextItemId,
           muscleKey: ex.muscleKey,
           exercise: ex,
         };
         return copy;
       });
+      if (nextItemId !== prevItem.id) {
+        setNumericDrafts((prev) => {
+          if (!(prevItem.id in prev)) return prev;
+          const next = { ...prev };
+          next[nextItemId] = next[prevItem.id];
+          delete next[prevItem.id];
+          return next;
+        });
+      }
       setSwappingIdx(null);
       soundManager.vibrate(25);
       return;
@@ -242,28 +300,46 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
     if (!customName.trim()) return;
     setValidationError(null);
 
+    const equipList: EquipmentRequirement[] =
+      customEquip === 'dumbbells_only'
+        ? ['full_gym', 'cables_free', 'dumbbells_only']
+        : customEquip === 'cables_free'
+        ? ['full_gym', 'cables_free']
+        : ['full_gym'];
+
     const newEx: Exercise = {
       id: `custom_${Date.now()}`,
       name: customName.trim(),
       category: 'Personalizado',
       muscleKey: customMuscle,
-      equip: [customEquip],
+      equip: equipList,
       profile: 'Personalizado',
       stability: 'Média',
       target: MUSCLE_NAMES[customMuscle] || customMuscle,
       bio: 'Exercício personalizado adicionado pelo atleta.',
       cue: 'Execução controlada com foco no grupamento alvo.',
     };
+    saveCustomExercise(newEx);
 
     if (swappingIdx !== null && items[swappingIdx]) {
+      const prevItem = items[swappingIdx];
+      const nextItemId = `manual_${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${newEx.id}`;
       setItems((prev) => {
         const copy = [...prev];
         copy[swappingIdx] = {
           ...copy[swappingIdx],
+          id: nextItemId,
           muscleKey: customMuscle,
           exercise: newEx,
         };
         return copy;
+      });
+      setNumericDrafts((prev) => {
+        if (!(prevItem.id in prev)) return prev;
+        const next = { ...prev };
+        next[nextItemId] = next[prevItem.id];
+        delete next[prevItem.id];
+        return next;
       });
       setSwappingIdx(null);
       setCustomName('');
@@ -304,7 +380,11 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
   };
 
   const handleRemoveItem = (index: number) => {
-    if (swappingIdx === index) setSwappingIdx(null);
+    setSwappingIdx((curr) => {
+      if (curr === null) return null;
+      if (curr === index) return null;
+      return curr > index ? curr - 1 : curr;
+    });
     setItems((prev) => prev.filter((_, i) => i !== index));
   };
 
@@ -314,22 +394,43 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
       return;
     }
 
-    const muscleGroups = Array.from(new Set(items.map((it) => it.muscleKey)));
-    const totalSets = items.reduce((acc, curr) => acc + curr.sets, 0);
-    const avgRest = items.length > 0 ? items.reduce((acc, curr) => acc + curr.rest, 0) / items.length : 60;
+    const sanitizedItems = items.map((it) => {
+      const draft = numericDrafts[it.id];
+      const rawSets = draft?.sets !== undefined ? parseInt(draft.sets, 10) : it.sets;
+      const rawRest = draft?.rest !== undefined ? parseInt(draft.rest, 10) : it.rest;
+      const clampedSets = Number.isFinite(rawSets) ? Math.min(20, Math.max(1, rawSets)) : Math.min(20, Math.max(1, it.sets || 3));
+      const clampedRest = Number.isFinite(rawRest) ? Math.min(600, Math.max(10, rawRest)) : Math.min(600, Math.max(10, it.rest || 60));
+      return {
+        ...it,
+        sets: clampedSets,
+        rest: clampedRest,
+        reps: (it.reps || '').trim() || '8 a 10',
+      };
+    });
+
+    const muscleGroups = Array.from(new Set(sanitizedItems.map((it) => it.muscleKey)));
+    const totalSets = sanitizedItems.reduce((acc, curr) => acc + curr.sets, 0);
+    const avgRest = sanitizedItems.length > 0 ? sanitizedItems.reduce((acc, curr) => acc + curr.rest, 0) / sanitizedItems.length : 60;
     const estimatedMinutes = Math.max(20, Math.round((totalSets * (45 + avgRest)) / 60));
 
+    const nowIso = new Date().toISOString();
     const routine: GeneratedWorkoutRoutine = {
+      ...(editingRoutine || {}),
       id: editingRoutine?.id || `custom_routine_${Date.now()}`,
       letter: letter.trim().toUpperCase() || 'A',
       name: name.trim() || `Treino ${letter}`,
       subtitle: subtitle.trim() || 'Treino Personalizado',
       split: editingRoutine?.split || 'upper_lower',
       muscleGroups,
-      items,
+      items: sanitizedItems,
       totalSets,
       estimatedMinutes,
-      isCustom: true,
+      isCustom: editingRoutine ? (editingRoutine.isCustom ?? true) : true,
+      periodizationStrategy: editingRoutine?.periodizationStrategy,
+      order: editingRoutine?.order,
+      version: editingRoutine ? (editingRoutine.version || 1) + 1 : 1,
+      createdAt: editingRoutine?.createdAt || nowIso,
+      updatedAt: nowIso,
     };
 
     onSaveRoutine(routine);
@@ -551,9 +652,35 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                             <input
                               type="number"
                               min={1}
-                              max={15}
-                              value={item.sets}
-                              onChange={(e) => handleUpdateItem(idx, 'sets', Math.max(1, parseInt(e.target.value, 10) || 1))}
+                              max={20}
+                              value={numericDrafts[item.id]?.sets ?? String(item.sets)}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                setNumericDrafts((prev) => ({
+                                  ...prev,
+                                  [item.id]: { ...prev[item.id], sets: raw },
+                                }));
+                                const parsed = parseInt(raw, 10);
+                                if (Number.isFinite(parsed) && parsed >= 1) {
+                                  handleUpdateItem(idx, 'sets', Math.min(20, Math.max(1, parsed)));
+                                }
+                              }}
+                              onBlur={() => {
+                                const raw = numericDrafts[item.id]?.sets;
+                                const parsed = raw !== undefined ? parseInt(raw, 10) : item.sets;
+                                const clamped = Number.isFinite(parsed)
+                                  ? Math.min(20, Math.max(1, parsed))
+                                  : Math.min(20, Math.max(1, item.sets || 3));
+                                handleUpdateItem(idx, 'sets', clamped);
+                                setNumericDrafts((prev) => {
+                                  const next = { ...prev };
+                                  if (next[item.id]) {
+                                    const { sets: _s, ...restDraft } = next[item.id];
+                                    next[item.id] = restDraft;
+                                  }
+                                  return next;
+                                });
+                              }}
                               className="w-10 bg-[#070b14] border border-slate-700 rounded py-0.5 text-center font-bold text-emerald-400 text-xs"
                             />
                           </div>
@@ -573,10 +700,36 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                             <input
                               type="number"
                               step={15}
-                              min={15}
-                              max={300}
-                              value={item.rest}
-                              onChange={(e) => handleUpdateItem(idx, 'rest', parseInt(e.target.value, 10) || 60)}
+                              min={10}
+                              max={600}
+                              value={numericDrafts[item.id]?.rest ?? String(item.rest)}
+                              onChange={(e) => {
+                                const raw = e.target.value;
+                                setNumericDrafts((prev) => ({
+                                  ...prev,
+                                  [item.id]: { ...prev[item.id], rest: raw },
+                                }));
+                                const parsed = parseInt(raw, 10);
+                                if (Number.isFinite(parsed) && parsed >= 10) {
+                                  handleUpdateItem(idx, 'rest', Math.min(600, Math.max(10, parsed)));
+                                }
+                              }}
+                              onBlur={() => {
+                                const raw = numericDrafts[item.id]?.rest;
+                                const parsed = raw !== undefined ? parseInt(raw, 10) : item.rest;
+                                const clamped = Number.isFinite(parsed)
+                                  ? Math.min(600, Math.max(10, parsed))
+                                  : Math.min(600, Math.max(10, item.rest || 60));
+                                handleUpdateItem(idx, 'rest', clamped);
+                                setNumericDrafts((prev) => {
+                                  const next = { ...prev };
+                                  if (next[item.id]) {
+                                    const { rest: _r, ...restDraft } = next[item.id];
+                                    next[item.id] = restDraft;
+                                  }
+                                  return next;
+                                });
+                              }}
                               className="w-12 bg-[#070b14] border border-slate-700 rounded py-0.5 text-center text-slate-200 text-xs"
                             />
                             <span className="text-slate-500">s</span>
@@ -631,24 +784,37 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                             </button>
                           </div>
                           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
-                            {(EXERCISE_DATABASE[item.muscleKey] || []).map((candidate) => {
-                              const isCurrent = candidate.id === item.exercise.id;
-                              return (
-                                <button
-                                  key={candidate.id}
-                                  type="button"
-                                  disabled={isCurrent}
-                                  onClick={() => handleAddCatalogExercise(candidate)}
-                                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border shrink-0 transition-all cursor-pointer ${
-                                    isCurrent
-                                      ? 'bg-slate-800/60 text-slate-500 border-slate-700 cursor-not-allowed'
-                                      : 'bg-[#070b14] hover:bg-sky-500/20 text-white hover:text-sky-200 border-sky-500/40 active:scale-95'
-                                  }`}
-                                >
-                                  {isCurrent ? `✓ ${candidate.name}` : `➔ ${candidate.name}`}
-                                </button>
+                            {(() => {
+                              const seen = new Set<string>();
+                              const combined: Exercise[] = [];
+                              const customSameMuscle = getStoredCustomExercises().filter(
+                                (ex) => ex.muscleKey === item.muscleKey
                               );
-                            })}
+                              for (const c of [...customSameMuscle, ...(EXERCISE_DATABASE[item.muscleKey] || [])]) {
+                                if (!seen.has(c.id)) {
+                                  seen.add(c.id);
+                                  combined.push(c);
+                                }
+                              }
+                              return combined.map((candidate) => {
+                                const isCurrent = candidate.id === item.exercise.id;
+                                return (
+                                  <button
+                                    key={candidate.id}
+                                    type="button"
+                                    disabled={isCurrent}
+                                    onClick={() => handleAddCatalogExercise(candidate)}
+                                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border shrink-0 transition-all cursor-pointer ${
+                                      isCurrent
+                                        ? 'bg-slate-800/60 text-slate-500 border-slate-700 cursor-not-allowed'
+                                        : 'bg-[#070b14] hover:bg-sky-500/20 text-white hover:text-sky-200 border-sky-500/40 active:scale-95'
+                                    }`}
+                                  >
+                                    {isCurrent ? `✓ ${candidate.name}` : `➔ ${candidate.name}`}
+                                  </button>
+                                );
+                              });
+                            })()}
                           </div>
                         </div>
                       )}
@@ -834,7 +1000,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
             {/* TAB 2: CRIAR EXERCÍCIO PERSONALIZADO */}
             {activeTab === 'custom' && (
               <form onSubmit={handleAddCustomExercise} className="space-y-3">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                   <div className="sm:col-span-2">
                     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
                       Nome do Exercício
@@ -863,6 +1029,21 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                           {MUSCLE_NAMES[m] || m}
                         </option>
                       ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+                      Equipamento
+                    </label>
+                    <select
+                      value={customEquip}
+                      onChange={(e) => setCustomEquip(e.target.value as EquipmentRequirement)}
+                      className="w-full bg-[#070b14] border border-slate-700 rounded-xl px-2 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    >
+                      <option value="full_gym">Academia Completa</option>
+                      <option value="cables_free">Cabos &amp; Livres</option>
+                      <option value="dumbbells_only">Halteres / Corporal</option>
                     </select>
                   </div>
                 </div>

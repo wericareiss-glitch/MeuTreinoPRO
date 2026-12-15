@@ -118,10 +118,28 @@ function isHeavyStorageKey(key: string): boolean {
 
 const memoryCache = new Map<string, unknown>();
 const pendingDiskWrites = new Map<string, unknown>();
+const keysFromLocalStorage = new Set<string>();
+const removedKeysDuringHydration = new Set<string>();
+const writtenKeysDuringHydration = new Set<string>();
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 let idbPromise: Promise<IDBDatabase | null> | null = null;
+let idbHydrationPromise: Promise<void> | null = null;
 let idbReady = false;
+let idbHydrated = false;
 let idbKeysCount = 0;
+
+function cloneSafe<T>(value: T): T {
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+  try {
+    return typeof structuredClone === 'function'
+      ? structuredClone(value)
+      : (JSON.parse(JSON.stringify(value)) as T);
+  } catch {
+    return value;
+  }
+}
 
 function openVaultDB(): Promise<IDBDatabase | null> {
   if (typeof window === 'undefined' || typeof indexedDB === 'undefined') {
@@ -153,23 +171,33 @@ function openVaultDB(): Promise<IDBDatabase | null> {
 async function idbSet(key: string, encryptedPayload: string): Promise<void> {
   const db = await openVaultDB();
   if (!db) return;
-  try {
-    const tx = db.transaction(IDB_STORE, 'readwrite');
-    tx.objectStore(IDB_STORE).put(encryptedPayload, key);
-  } catch {
-    // Ignore IDB transient write errors
-  }
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(encryptedPayload, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
 }
 
 async function idbRemove(key: string): Promise<void> {
   const db = await openVaultDB();
   if (!db) return;
-  try {
-    const tx = db.transaction(IDB_STORE, 'readwrite');
-    tx.objectStore(IDB_STORE).delete(key);
-  } catch {
-    // Ignore IDB delete errors
-  }
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).delete(key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
 }
 
 /**
@@ -200,7 +228,7 @@ function freeLocalStorageQuotaForKey(targetKey: string, encodedPayload: string):
   }
 }
 
-function flushPendingWrites(): void {
+function flushPendingWritesToLocalStorageSync(): void {
   if (flushTimer) {
     clearTimeout(flushTimer);
     flushTimer = null;
@@ -213,10 +241,45 @@ function flushPendingWrites(): void {
   for (const [key, value] of entries) {
     try {
       const json = JSON.stringify(value);
-      // Armazenamento primário no IndexedDB (capacidade ilimitada offline)
+      // Dispara persistência assíncrona no IDB em melhor esforço
       idbSet(key, json).catch(() => {});
+      if (typeof localStorage !== 'undefined') {
+        try {
+          localStorage.setItem(key, json);
+          keysFromLocalStorage.add(key);
+        } catch {
+          freeLocalStorageQuotaForKey(key, json);
+        }
+      }
+    } catch (e) {
+      console.warn(`Failed to sync-save storage key "${key}":`, e);
+    }
+  }
+}
+
+async function flushPendingWrites(): Promise<void> {
+  if (flushTimer) {
+    clearTimeout(flushTimer);
+    flushTimer = null;
+  }
+  if (idbHydrationPromise && !idbHydrated) {
+    await idbHydrationPromise;
+  }
+  if (pendingDiskWrites.size === 0) return;
+
+  const entries = Array.from(pendingDiskWrites.entries());
+  pendingDiskWrites.clear();
+
+  const idbPromises: Promise<void>[] = [];
+
+  for (const [key, value] of entries) {
+    try {
+      const json = JSON.stringify(value);
+      // Armazenamento primário no IndexedDB (capacidade ilimitada offline)
+      idbPromises.push(idbSet(key, json).catch(() => {}));
       try {
         localStorage.setItem(key, json);
+        keysFromLocalStorage.add(key);
       } catch {
         // QuotaExceededError no localStorage: migra chaves pesadas para o IndexedDB
         freeLocalStorageQuotaForKey(key, json);
@@ -225,6 +288,8 @@ function flushPendingWrites(): void {
       console.warn(`Failed to save storage key "${key}":`, e);
     }
   }
+
+  await Promise.all(idbPromises);
 }
 
 /**
@@ -232,109 +297,182 @@ function flushPendingWrites(): void {
  */
 async function migrateAndHydrateIndexedDB(): Promise<void> {
   const db = await openVaultDB();
-  if (!db) return;
+  if (!db) {
+    idbHydrated = true;
+    return;
+  }
 
   try {
-    // 1. Limpa salt legado do storage se ainda existir
-    try {
-      localStorage.removeItem(LEGACY_SALT_KEY);
-    } catch {}
-
-    // 2. Migra chaves existentes do localStorage para o IndexedDB
+    // 1. Migra chaves existentes do localStorage para o IndexedDB e aguarda txWrite.oncomplete antes de marcar flag
     const alreadyMigrated = localStorage.getItem(IDB_MIGRATION_FLAG);
     if (!alreadyMigrated) {
-      const txWrite = db.transaction(IDB_STORE, 'readwrite');
-      const storeWrite = txWrite.objectStore(IDB_STORE);
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (!k || k === IDB_MIGRATION_FLAG || k === LEGACY_SALT_KEY) continue;
-        const raw = localStorage.getItem(k);
-        if (raw) {
-          const cleanJson = isLegacyEncrypted(raw) ? decodeLegacyIfEncrypted(raw) : raw;
-          storeWrite.put(cleanJson, k);
-          if (cleanJson !== raw) {
-            try {
-              localStorage.setItem(k, cleanJson);
-            } catch {}
-          }
-        }
-      }
-      try {
-        localStorage.setItem(IDB_MIGRATION_FLAG, new Date().toISOString());
-      } catch {
-        // Ignore if quota full
-      }
-    }
-
-    // 3. Hidrata memoryCache a partir do IndexedDB
-    const txRead = db.transaction(IDB_STORE, 'readonly');
-    const storeRead = txRead.objectStore(IDB_STORE);
-    const getAllKeysReq = storeRead.getAllKeys();
-
-    getAllKeysReq.onsuccess = () => {
-      const keys = getAllKeysReq.result || [];
-      idbKeysCount = keys.length;
-      let hydratedNewData = false;
-      let pendingCount = keys.length;
-
-      if (pendingCount === 0) return;
-
-      keys.forEach((k) => {
-        const keyStr = String(k);
-        const getReq = storeRead.get(k);
-        getReq.onsuccess = () => {
-          const rawVal = getReq.result;
-          if (typeof rawVal === 'string') {
-            try {
-              const decoded = isLegacyEncrypted(rawVal) ? decodeLegacyIfEncrypted(rawVal) : rawVal;
-              const parsed = safeJsonParse<any>(decoded);
-              if (!memoryCache.has(keyStr)) {
-                memoryCache.set(keyStr, parsed);
-                hydratedNewData = true;
-              } else if (isHeavyStorageKey(keyStr)) {
-                const currentMem = memoryCache.get(keyStr);
-                if (Array.isArray(parsed) && Array.isArray(currentMem) && parsed.length > currentMem.length) {
-                  memoryCache.set(keyStr, parsed);
-                  hydratedNewData = true;
-                } else if (
-                  parsed &&
-                  typeof parsed === 'object' &&
-                  !Array.isArray(parsed) &&
-                  currentMem &&
-                  typeof currentMem === 'object' &&
-                  Object.keys(parsed).length > Object.keys(currentMem as object).length
-                ) {
-                  memoryCache.set(keyStr, parsed);
-                  hydratedNewData = true;
-                }
+      await new Promise<void>((resolve) => {
+        try {
+          const txWrite = db.transaction(IDB_STORE, 'readwrite');
+          const storeWrite = txWrite.objectStore(IDB_STORE);
+          for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (!k || k === IDB_MIGRATION_FLAG || k === LEGACY_SALT_KEY) continue;
+            const raw = localStorage.getItem(k);
+            if (raw) {
+              const cleanJson = isLegacyEncrypted(raw) ? decodeLegacyIfEncrypted(raw) : raw;
+              storeWrite.put(cleanJson, k);
+              if (cleanJson !== raw) {
+                try {
+                  localStorage.setItem(k, cleanJson);
+                } catch {}
               }
-            } catch {
-              // Ignore malformed entry
             }
           }
-          pendingCount--;
-          if (pendingCount <= 0 && hydratedNewData && typeof window !== 'undefined') {
-            window.dispatchEvent(new CustomEvent('meutreino:idb-hydrated'));
-          }
-        };
-        getReq.onerror = () => {
-          pendingCount--;
-        };
+          txWrite.oncomplete = () => {
+            try {
+              localStorage.setItem(IDB_MIGRATION_FLAG, new Date().toISOString());
+            } catch {
+              // Ignore if quota full
+            }
+            resolve();
+          };
+          txWrite.onerror = () => resolve();
+          txWrite.onabort = () => resolve();
+        } catch {
+          resolve();
+        }
       });
-    };
+    }
+
+    // 2. Hidrata memoryCache a partir do IndexedDB e decodifica eventuais entradas legadas
+    await new Promise<void>((resolve) => {
+      try {
+        const txRead = db.transaction(IDB_STORE, 'readonly');
+        const storeRead = txRead.objectStore(IDB_STORE);
+        const getAllKeysReq = storeRead.getAllKeys();
+
+        getAllKeysReq.onsuccess = () => {
+          const keys = getAllKeysReq.result || [];
+          idbKeysCount = keys.length;
+          let hydratedNewData = false;
+          let pendingCount = keys.length;
+
+          const finishHydration = () => {
+            idbHydrated = true;
+            removedKeysDuringHydration.clear();
+            writtenKeysDuringHydration.clear();
+            // Só remove o salt legado depois de concluir a migração e decodificação de todas as chaves
+            try {
+              localStorage.removeItem(LEGACY_SALT_KEY);
+            } catch {}
+            if (hydratedNewData && typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('meutreino:idb-hydrated'));
+            }
+            resolve();
+          };
+
+          if (pendingCount === 0) {
+            finishHydration();
+            return;
+          }
+
+          const markDone = () => {
+            pendingCount--;
+            if (pendingCount <= 0) {
+              finishHydration();
+            }
+          };
+
+          keys.forEach((k) => {
+            const keyStr = String(k);
+            const getReq = storeRead.get(k);
+            getReq.onsuccess = () => {
+              const rawVal = getReq.result;
+              if (removedKeysDuringHydration.has(keyStr)) {
+                // Usuário removeu esta chave durante a hidratação — não ressuscitar do IDB
+                idbRemove(keyStr).catch(() => {});
+                markDone();
+                return;
+              }
+              if (writtenKeysDuringHydration.has(keyStr)) {
+                // Usuário já gravou dados mais recentes nesta sessão — não sobrescrever com IDB antigo
+                markDone();
+                return;
+              }
+              if (typeof rawVal === 'string') {
+                try {
+                  const wasEncrypted = isLegacyEncrypted(rawVal);
+                  const decoded = wasEncrypted ? decodeLegacyIfEncrypted(rawVal) : rawVal;
+                  if (wasEncrypted && decoded !== rawVal) {
+                    idbSet(keyStr, decoded).catch(() => {});
+                  }
+                  const parsed = safeJsonParse<any>(decoded);
+                  const hadLocalStorageCopy = keysFromLocalStorage.has(keyStr);
+                  if (!memoryCache.has(keyStr)) {
+                    memoryCache.set(keyStr, parsed);
+                    hydratedNewData = true;
+                  } else if (isHeavyStorageKey(keyStr) && !hadLocalStorageCopy) {
+                    // Se o localStorage não tinha essa chave pesada (foi expulsa por cota) e o app criou um default antes do IDB terminar,
+                    // preserva os dados reais do IndexedDB e cancela a escrita pendente do default!
+                    const isParsedNonEmpty =
+                      (Array.isArray(parsed) && parsed.length > 0) ||
+                      (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.keys(parsed).length > 0);
+                    if (isParsedNonEmpty) {
+                      memoryCache.set(keyStr, parsed);
+                      pendingDiskWrites.delete(keyStr);
+                      hydratedNewData = true;
+                    }
+                  }
+                } catch {
+                  // Ignore malformed entry
+                }
+              }
+              markDone();
+            };
+            getReq.onerror = () => {
+              markDone();
+            };
+          });
+        };
+        getAllKeysReq.onerror = () => {
+          idbHydrated = true;
+          resolve();
+        };
+      } catch {
+        idbHydrated = true;
+        resolve();
+      }
+    });
   } catch {
-    // Ignore hydration errors
+    idbHydrated = true;
   }
 }
 
 if (typeof window !== 'undefined') {
   window.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
-      flushPendingWrites();
+      // flushPendingWritesToLocalStorageSync persiste sincronamente no localStorage e dispara idbSet para cada chave pendente
+      flushPendingWritesToLocalStorageSync();
     }
   });
-  window.addEventListener('beforeunload', flushPendingWrites);
-  migrateAndHydrateIndexedDB().catch(() => {});
+  window.addEventListener('pagehide', () => {
+    flushPendingWritesToLocalStorageSync();
+  });
+  window.addEventListener('beforeunload', () => {
+    flushPendingWritesToLocalStorageSync();
+  });
+  idbHydrationPromise = migrateAndHydrateIndexedDB().catch(() => {
+    idbHydrated = true;
+    removedKeysDuringHydration.clear();
+    writtenKeysDuringHydration.clear();
+  });
+}
+
+export function isIdbHydrated(): boolean {
+  return idbHydrated;
+}
+
+export function waitForIdbHydration(): Promise<void> {
+  if (idbHydrated || !idbHydrationPromise) {
+    return Promise.resolve();
+  }
+  return idbHydrationPromise;
 }
 
 export function getIndexedDBStatus(): {
@@ -356,7 +494,7 @@ export function getIndexedDBStatus(): {
 export const safeStorage = {
   get<T>(key: string, defaultValue: T): T {
     if (memoryCache.has(key)) {
-      return memoryCache.get(key) as T;
+      return cloneSafe(memoryCache.get(key) as T);
     }
     if (typeof localStorage === 'undefined') {
       return defaultValue;
@@ -367,6 +505,7 @@ export const safeStorage = {
       const isEncrypted = isLegacyEncrypted(raw);
       const decoded = isEncrypted ? decodeLegacyIfEncrypted(raw) : raw;
       const parsed = safeJsonParse<T>(decoded);
+      keysFromLocalStorage.add(key);
       memoryCache.set(key, parsed);
 
       // Se estava no formato legado com ofuscação, converte imediatamente para JSON limpo
@@ -378,7 +517,7 @@ export const safeStorage = {
         }
       }
       idbSet(key, decoded).catch(() => {});
-      return parsed;
+      return cloneSafe(parsed);
     } catch (e) {
       console.warn(`Failed to read storage key "${key}":`, e);
       return defaultValue;
@@ -386,14 +525,11 @@ export const safeStorage = {
   },
 
   set<T>(key: string, value: T): void {
-    let clonedValue = value;
-    if (value !== null && typeof value === 'object') {
-      try {
-        clonedValue = typeof structuredClone === 'function' ? structuredClone(value) : JSON.parse(JSON.stringify(value));
-      } catch {
-        clonedValue = value;
-      }
+    const clonedValue = cloneSafe(value);
+    if (!idbHydrated) {
+      writtenKeysDuringHydration.add(key);
     }
+    removedKeysDuringHydration.delete(key);
     memoryCache.set(key, clonedValue);
     pendingDiskWrites.set(key, clonedValue);
 
@@ -403,6 +539,11 @@ export const safeStorage = {
   },
 
   remove(key: string): void {
+    if (!idbHydrated) {
+      removedKeysDuringHydration.add(key);
+      writtenKeysDuringHydration.delete(key);
+    }
+    keysFromLocalStorage.delete(key);
     memoryCache.delete(key);
     pendingDiskWrites.delete(key);
     idbRemove(key).catch(() => {});
@@ -414,7 +555,22 @@ export const safeStorage = {
       console.warn(`Failed to remove storage key "${key}":`, e);
     }
   },
+
+  flush(): Promise<void> {
+    return flushPendingWrites();
+  },
 };
+
+/**
+ * Parses numeric strings supporting both dot (22.5) and Brazilian comma (22,5) decimal separators.
+ */
+export function parseDecimalNumber(val: string | number | undefined | null): number {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : NaN;
+  if (typeof val !== 'string') return NaN;
+  const normalized = val.trim().replace(',', '.');
+  if (!normalized) return NaN;
+  return parseFloat(normalized);
+}
 
 /**
  * Calculates total Volume Load (Sets * Reps * Weight in kg) for completed sets
@@ -423,7 +579,7 @@ export function calculateVolumeLoad(logs: WorkoutLogs): number {
   let totalVolume = 0;
   Object.values(logs).forEach((entry) => {
     if (entry.done) {
-      const w = parseFloat(entry.weight) || 0;
+      const w = parseDecimalNumber(entry.weight) || 0;
       const r = parseInt(entry.reps, 10) || 0;
       if (w > 0 && r > 0) {
         totalVolume += w * r;
@@ -440,7 +596,7 @@ export function calculate1RM(
   weight: string | number,
   reps: string | number
 ): number | null {
-  const w = typeof weight === 'number' ? weight : parseFloat(weight);
+  const w = parseDecimalNumber(weight);
   const r = typeof reps === 'number' ? reps : parseInt(reps, 10);
   if (isNaN(w) || isNaN(r) || w <= 0 || r <= 0) return null;
 
@@ -474,4 +630,17 @@ export function estimateNextSetWeight(
   if (!oneRm || oneRm <= 0) return null;
   const nextWeight = oneRm / (1 + Math.max(1, targetReps) / 30);
   return Math.round(nextWeight * 2) / 2;
+}
+
+/**
+ * Returns the Unix timestamp (ms) for Monday 00:00:00.000 of the current calendar week (local time).
+ * Used uniformly across WorkoutContext, cloud sync, and notifications so weekly volume always matches.
+ */
+export function getStartOfCurrentWeekMs(referenceDate: Date = new Date()): number {
+  const start = new Date(referenceDate);
+  const day = start.getDay();
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  start.setDate(start.getDate() + diffToMonday);
+  start.setHours(0, 0, 0, 0);
+  return start.getTime();
 }

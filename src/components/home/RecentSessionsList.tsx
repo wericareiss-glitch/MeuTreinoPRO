@@ -40,51 +40,50 @@ export const RecentSessionsList: React.FC<RecentSessionsListProps> = ({
   const visibleSessions = showAllSessions ? sessions : sessions.slice(0, 5);
 
   return (
-    <div className="bg-[#0f172a]/95 border border-[#1f2b42] rounded-2xl p-4 sm:p-5 shadow-xl">
-      <div className="flex items-center justify-between pb-3 border-b border-slate-800/80 mb-3.5 gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <div className="p-1.5 rounded-xl bg-sky-500/10 text-sky-400 border border-sky-500/20 shrink-0">
-            <Calendar className="w-4 h-4" />
-          </div>
+    <div className="bg-[#0e1628] border border-slate-800/80 rounded-3xl p-4 sm:p-6 shadow-sm">
+      <div className="flex items-center justify-between pb-3.5 border-b border-slate-800/80 mb-1 gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Calendar className="w-4 h-4 text-sky-400 shrink-0" />
           <div className="min-w-0">
-            <h2 className="text-sm sm:text-base font-extrabold text-white tracking-tight truncate">
+            <h2 className="text-sm sm:text-base font-bold text-white tracking-tight truncate">
               {t.historySectionTitle}
             </h2>
-            <p className="text-[11px] text-slate-400 truncate">
+            <p className="text-xs text-slate-400 truncate">
               {t.home.tapSessionHint}
             </p>
           </div>
         </div>
 
-        <span className="text-xs font-mono font-bold text-slate-300 tabular-nums shrink-0">
+        <span className="text-xs font-mono font-semibold text-slate-400 tabular-nums shrink-0">
           {sessions.length} {sessions.length === 1 ? t.home.workoutSingular : t.home.workoutPlural}
         </span>
       </div>
 
       {sessions.length === 0 ? (
-        <div className="py-10 text-center px-4">
-          <div className="w-12 h-12 rounded-2xl bg-slate-800/60 border border-slate-700 flex items-center justify-center mx-auto mb-3 text-slate-400">
-            <Dumbbell className="w-6 h-6 opacity-70" />
+        <div className="py-12 text-center px-4">
+          <div className="w-12 h-12 rounded-2xl bg-slate-800/60 border border-slate-700/80 flex items-center justify-center mx-auto mb-3 text-slate-400">
+            <Dumbbell className="w-5 h-5 opacity-80" />
           </div>
           <h3 className="text-sm font-bold text-white mb-1">{t.historyEmptyTitle}</h3>
-          <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed mb-4">
+          <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed mb-5">
             {t.historyEmptyDesc}
           </p>
           <button
             type="button"
             onClick={onGoToWorkout}
-            className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 shadow-lg shadow-emerald-500/20 active:scale-95 transition-all cursor-pointer"
+            className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-md shadow-emerald-500/20 active:scale-[0.98] transition-all cursor-pointer"
           >
             <Zap className="w-4 h-4 fill-slate-950" />
             <span>{t.historyEmptyCta}</span>
           </button>
         </div>
       ) : (
-        <div className="space-y-2.5">
+        <div className="divide-y divide-slate-800/70">
           {visibleSessions.map((sess) => {
+            const exercises = sess.completedExercises || [];
             let sessionMax = 0;
-            sess.completedExercises.forEach((ex) => {
-              ex.sets.forEach((st) => {
+            exercises.forEach((ex) => {
+              (ex.sets || []).forEach((st) => {
                 if (st.weight > sessionMax) sessionMax = st.weight;
               });
             });
@@ -103,42 +102,47 @@ export const RecentSessionsList: React.FC<RecentSessionsListProps> = ({
             return (
               <div
                 key={sess.id}
-                className="bg-[#0b1220] border border-slate-800/90 hover:border-slate-700 rounded-2xl p-3 sm:p-3.5 transition-all shadow-sm"
+                className="py-3.5 first:pt-3 last:pb-1 transition-colors"
               >
                 {/* Linha compacta da sessão */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <button
                     type="button"
                     onClick={() => setExpandedSessionId(isExpanded ? null : sess.id)}
                     className="flex-1 min-w-0 text-left cursor-pointer group"
                   >
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs font-extrabold text-sky-400">
+                      <span className="text-sm font-bold text-white group-hover:text-emerald-300 transition-colors">
                         {sess.splitName}
                       </span>
-                      <span className="text-slate-600">·</span>
-                      <span className="text-[11px] text-slate-400 font-mono inline-flex items-center gap-1">
+                      <span aria-hidden="true" className="text-slate-600">·</span>
+                      <span className="text-xs text-slate-400 font-mono tabular-nums inline-flex items-center gap-1">
                         <Clock className="w-3 h-3 text-slate-500" />
                         {formattedDate}
                       </span>
                     </div>
 
-                    <div className="flex items-center flex-wrap gap-x-3 gap-y-1 mt-1 text-[11px] font-mono tabular-nums text-slate-300">
+                    <div className="flex items-center flex-wrap gap-x-2.5 gap-y-1 mt-1.5 text-xs font-mono tabular-nums text-slate-300">
                       <span>{sess.totalSets} {t.seriesLabel}</span>
-                      <span className="text-emerald-400 font-bold inline-flex items-center gap-1">
-                        <Award className="w-3 h-3" />
-                        {sess.totalVolumeLoadKg.toLocaleString()} kg
+                      <span aria-hidden="true" className="text-slate-700">·</span>
+                      <span className="text-emerald-400 font-semibold inline-flex items-center gap-1">
+                        <Award className="w-3.5 h-3.5" />
+                        {(sess.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} kg
                       </span>
                       {sessionMax > 0 && (
-                        <span className="text-amber-400 font-bold inline-flex items-center gap-1">
-                          <Trophy className="w-3 h-3" />
-                          {t.home.maxAbbr} {sessionMax}kg
-                        </span>
+                        <>
+                          <span aria-hidden="true" className="text-slate-700">·</span>
+                          <span className="text-amber-400 font-semibold inline-flex items-center gap-1">
+                            <Trophy className="w-3.5 h-3.5" />
+                            {t.home.maxAbbr} {sessionMax}kg
+                          </span>
+                        </>
                       )}
-                      <span className="text-slate-400 inline-flex items-center gap-0.5 font-sans">
-                        <span>{sess.completedExercises.length} {t.home.exAbbr}</span>
+                      <span aria-hidden="true" className="text-slate-700">·</span>
+                      <span className="text-slate-400 inline-flex items-center gap-1 font-sans">
+                        <span>{exercises.length} {t.home.exAbbr}</span>
                         {isExpanded ? (
-                          <ChevronUp className="w-3.5 h-3.5 text-sky-400" />
+                          <ChevronUp className="w-3.5 h-3.5 text-emerald-400" />
                         ) : (
                           <ChevronDown className="w-3.5 h-3.5 text-slate-500 group-hover:text-slate-300" />
                         )}
@@ -146,12 +150,12 @@ export const RecentSessionsList: React.FC<RecentSessionsListProps> = ({
                     </div>
                   </button>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0">
                     {onEditSession && (
                       <button
                         type="button"
                         onClick={() => onEditSession(sess)}
-                        className="min-h-[38px] px-2.5 py-1.5 rounded-xl font-bold text-xs bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/35 flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer shrink-0 whitespace-nowrap"
+                        className="min-h-[38px] px-3 py-1.5 rounded-xl font-semibold text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 flex items-center justify-center gap-1.5 active:scale-[0.98] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                         title={t.common.edit}
                       >
                         <Pencil className="w-3.5 h-3.5 text-amber-400" />
@@ -162,7 +166,7 @@ export const RecentSessionsList: React.FC<RecentSessionsListProps> = ({
                     <button
                       type="button"
                       onClick={() => onViewSummary(sess)}
-                      className="min-h-[38px] px-3 py-1.5 rounded-xl font-bold text-xs bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 flex items-center justify-center gap-1.5 active:scale-95 transition-all cursor-pointer shrink-0 whitespace-nowrap"
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl font-semibold text-xs bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center justify-center gap-1.5 active:scale-[0.98] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                       title={t.viewSummaryAndShare}
                     >
                       <Share2 className="w-3.5 h-3.5 text-emerald-400" />
@@ -173,37 +177,37 @@ export const RecentSessionsList: React.FC<RecentSessionsListProps> = ({
 
                 {/* Detalhes expandidos sob demanda */}
                 {isExpanded && (
-                  <div className="mt-3 pt-3 border-t border-slate-800/80 space-y-2.5 animate-fadeIn">
+                  <div className="mt-3 pt-3 border-t border-slate-800/60 space-y-2.5 animate-fadeIn">
                     {sess.notes && (
-                      <div className="p-2.5 rounded-xl bg-[#070b14] border border-purple-500/20 text-xs text-slate-300 flex items-start gap-2">
+                      <div className="px-3 py-2 rounded-xl bg-[#090f1d] border border-slate-800/80 text-xs text-slate-300 flex items-start gap-2">
                         <FileText className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
-                        <p className="text-slate-300 italic">{sess.notes}</p>
+                        <p className="text-slate-300 italic leading-relaxed">{sess.notes}</p>
                       </div>
                     )}
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 text-xs">
-                      {sess.completedExercises.map((ex, exIdx) => (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
+                      {exercises.map((ex, exIdx) => (
                         <div
                           key={exIdx}
-                          className="bg-[#101828] p-2.5 rounded-xl border border-slate-800/80 flex flex-col justify-between gap-1.5"
+                          className="bg-[#090f1d]/90 px-3 py-2.5 rounded-xl border border-slate-800/70 flex flex-col justify-between gap-1.5"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span className="font-semibold text-white truncate" title={ex.name}>
                               {ex.name}
                             </span>
-                            <span className="font-mono text-[10px] text-slate-400 font-bold shrink-0">
-                              {ex.sets.length}s
+                            <span className="font-mono text-[11px] text-slate-400 font-semibold shrink-0 tabular-nums">
+                              {(ex.sets || []).length}s
                             </span>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-1 font-mono text-[10px]">
-                            {ex.sets.map((s, sIdx) => (
-                              <span
-                                key={sIdx}
-                                className="bg-[#070b14] px-1.5 py-0.5 rounded text-slate-300 border border-slate-800"
-                              >
-                                {s.weight}kg &times; {s.reps}
-                              </span>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-slate-400 tabular-nums">
+                            {(ex.sets || []).map((s, sIdx) => (
+                              <React.Fragment key={sIdx}>
+                                {sIdx > 0 && <span aria-hidden="true" className="text-slate-700">·</span>}
+                                <span className="text-slate-300">
+                                  {s.weight}kg × {s.reps}
+                                </span>
+                              </React.Fragment>
                             ))}
                           </div>
                         </div>
@@ -216,11 +220,11 @@ export const RecentSessionsList: React.FC<RecentSessionsListProps> = ({
           })}
 
           {sessions.length > 5 && (
-            <div className="pt-1 text-center">
+            <div className="pt-4 text-center">
               <button
                 type="button"
                 onClick={() => setShowAllSessions((prev) => !prev)}
-                className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold transition-all cursor-pointer active:scale-95"
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs font-semibold transition-colors cursor-pointer active:scale-[0.98]"
               >
                 {showAllSessions
                   ? t.home.showOnlyRecent5

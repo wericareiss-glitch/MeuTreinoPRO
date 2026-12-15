@@ -135,7 +135,32 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
 
   const containerRef = useRef<HTMLSpanElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
+  const closeTimeoutRef = useRef<number | null>(null);
   const meta = TECHNICAL_TERMS_DICTIONARY[term];
+
+  const cancelScheduledClose = useCallback(() => {
+    if (closeTimeoutRef.current !== null) {
+      window.clearTimeout(closeTimeoutRef.current);
+      closeTimeoutRef.current = null;
+    }
+  }, []);
+
+  const scheduleDesktopClose = useCallback(() => {
+    if (typeof window === 'undefined' || window.innerWidth < 640) return;
+    cancelScheduledClose();
+    closeTimeoutRef.current = window.setTimeout(() => {
+      closeTimeoutRef.current = null;
+      setIsOpen(false);
+    }, 150);
+  }, [cancelScheduledClose]);
+
+  useEffect(() => {
+    return () => {
+      if (closeTimeoutRef.current !== null) {
+        window.clearTimeout(closeTimeoutRef.current);
+      }
+    };
+  }, []);
 
   const updatePosition = useCallback(() => {
     if (!containerRef.current || typeof window === 'undefined') return;
@@ -213,19 +238,17 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
       className={`relative inline-flex items-center group/smartterm ${className}`}
       onMouseEnter={() => {
         if (typeof window !== 'undefined' && window.innerWidth >= 640) {
+          cancelScheduledClose();
           setIsOpen(true);
         }
       }}
-      onMouseLeave={() => {
-        if (typeof window !== 'undefined' && window.innerWidth >= 640) {
-          setIsOpen(false);
-        }
-      }}
+      onMouseLeave={scheduleDesktopClose}
     >
       <button
         type="button"
         onClick={(e) => {
           e.stopPropagation();
+          cancelScheduledClose();
           setIsOpen((prev) => !prev);
         }}
         className="inline-flex items-center justify-between gap-1 w-full cursor-pointer focus:outline-none decoration-dotted underline-offset-2 hover:underline text-left"
@@ -244,6 +267,8 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
           <div
             ref={popoverRef}
             onClick={(e) => e.stopPropagation()}
+            onMouseEnter={cancelScheduledClose}
+            onMouseLeave={scheduleDesktopClose}
             style={{
               position: 'fixed',
               left: coords.isMobile ? '12px' : `${coords.left}px`,

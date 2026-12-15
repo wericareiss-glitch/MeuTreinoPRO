@@ -99,9 +99,16 @@ export const I18nProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     const handleLanguageChange = () => {
       setSystemLanguage(detectSystemLanguage());
     };
+    const handleHydrated = () => {
+      setLanguagePreferenceState(getStoredLanguagePreference());
+    };
     if (typeof window !== 'undefined') {
       window.addEventListener('languagechange', handleLanguageChange);
-      return () => window.removeEventListener('languagechange', handleLanguageChange);
+      window.addEventListener('meutreino:idb-hydrated', handleHydrated);
+      return () => {
+        window.removeEventListener('languagechange', handleLanguageChange);
+        window.removeEventListener('meutreino:idb-hydrated', handleHydrated);
+      };
     }
   }, []);
 

@@ -50,13 +50,27 @@ import {
 } from 'recharts';
 import { WorkoutSessionSummary, Exercise } from '../types/workout';
 import { EXERCISE_DATABASE, MUSCLE_NAMES } from '../data/exerciseDatabase';
-import { calculate1RM, safeStorage } from '../utils/storage';
+import { calculate1RM, safeStorage, parseDecimalNumber } from '../utils/storage';
+import { useI18n } from '../utils/i18n';
 
 interface ExerciseAnalyticsModalProps {
   isOpen: boolean;
   onClose: () => void;
   sessions: WorkoutSessionSummary[];
   initialExerciseName?: string;
+  userId?: string;
+}
+
+function computeFormula1RM(weight: number, reps: number, formula: 'epley' | 'brzycki'): number {
+  if (weight <= 0 || reps <= 0) return 0;
+  if (reps === 1) return Math.round(weight * 10) / 10;
+  if (formula === 'brzycki') {
+    const denom = 1.0278 - 0.0278 * Math.min(29, reps);
+    if (denom <= 0) return Math.round(weight * 10) / 10;
+    return Math.round((weight / denom) * 10) / 10;
+  }
+  const epley = calculate1RM(weight.toString(), reps.toString());
+  return epley ?? Math.round(weight * (1 + reps / 30) * 10) / 10;
 }
 
 interface ProgressionPoint {
@@ -65,6 +79,8 @@ interface ProgressionPoint {
   sessionIndex: number;
   maxWeight: number;
   avgWeight: number;
+  bestSetWeight: number;
+  bestSetReps: number;
   estimated1RM: number;
   avgReps: number;
   totalVolume: number;
@@ -137,7 +153,9 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
   onClose,
   sessions,
   initialExerciseName,
+  userId,
 }) => {
+  const { t } = useI18n();
   // Collect all available exercises from database
   const allExercises = useMemo(() => {
     const list: Exercise[] = [];
@@ -151,14 +169,25 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
     return list;
   }, []);
 
-  // Exercises that have at least one logged session
+  // Exercises that have at least one logged session (case-insensitive deduplication)
   const exercisesWithData = useMemo(() => {
-    const names = new Set<string>();
+    const map = new Map<string, string>();
     sessions.forEach((s) => {
-      s.completedExercises.forEach((e) => names.add(e.name));
+      (s.completedExercises || []).forEach((e) => {
+        const trimmed = (e.name || '').trim();
+        const key = trimmed.toLowerCase();
+        if (key && !map.has(key)) {
+          map.set(key, trimmed);
+        }
+      });
     });
-    return Array.from(names);
+    return Array.from(map.values());
   }, [sessions]);
+
+  const exercisesWithDataKeys = useMemo(
+    () => new Set(exercisesWithData.map((n) => n.trim().toLowerCase())),
+    [exercisesWithData]
+  );
 
   // Selected exercise state
   const [selectedExerciseName, setSelectedExerciseName] = useState<string>(() => {
@@ -167,42 +196,85 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
     return allExercises[0]?.name || 'Agachamento Hack Guiado';
   });
 
-  // Sync initialExerciseName when prop changes
+  // Sync selectedExerciseName when prop, userId, sessions, or modal open state changes
   useEffect(() => {
     if (initialExerciseName) {
       setSelectedExerciseName(initialExerciseName);
+      return;
     }
-  }, [initialExerciseName]);
+    if (!isOpen) return;
+    setSelectedExerciseName((prev) => {
+      const prevKey = prev.trim().toLowerCase();
+      if (exercisesWithData.length > 0) {
+        const matched = exercisesWithData.find((n) => n.trim().toLowerCase() === prevKey);
+        return matched || exercisesWithData[0];
+      }
+      const inCatalog = allExercises.some((ex) => ex.name.trim().toLowerCase() === prevKey);
+      return inCatalog ? prev : allExercises[0]?.name || 'Agachamento Hack Guiado';
+    });
+  }, [initialExerciseName, isOpen, userId, exercisesWithData, allExercises]);
 
   // Active chart view tab: 'load_rpe' | 'estimated_1rm' | 'volume'
   const [chartView, setChartView] = useState<'load_rpe' | 'estimated_1rm' | 'volume'>('load_rpe');
   const [formula1RM, setFormula1RM] = useState<'epley' | 'brzycki'>('epley');
 
+  const goalKey = useMemo(
+    () => `meutreino_1rm_goal_${userId || 'default'}_${selectedExerciseName.toLowerCase().trim()}`,
+    [userId, selectedExerciseName]
+  );
+  const [savedGoal, setSavedGoal] = useState<string>(() => safeStorage.get<string>(goalKey, ''));
+
+  useEffect(() => {
+    setSavedGoal(safeStorage.get<string>(goalKey, ''));
+  }, [goalKey]);
+
   // Demo / Simulation mode toggle for previewing overload curves
   const [isDemoMode, setIsDemoMode] = useState<boolean>(false);
 
+  // Reseta aba e modo simulação ao reabrir o modal (Bug #39)
+  useEffect(() => {
+    if (isOpen) {
+      setChartView('load_rpe');
+      setIsDemoMode(false);
+    }
+  }, [isOpen]);
+
   // Extract real historical trend data for the selected exercise across all sessions chronologically (oldest to newest)
   const realChartData = useMemo(() => {
-    const chronological = [...sessions].reverse();
+    const chronological = [...sessions].sort((a, b) => {
+      const ta = new Date(a.date).getTime();
+      const tb = new Date(b.date).getTime();
+      return (isNaN(ta) ? 0 : ta) - (isNaN(tb) ? 0 : tb);
+    });
     const dataPoints: ProgressionPoint[] = [];
 
+    const targetKey = selectedExerciseName.trim().toLowerCase();
     chronological.forEach((session) => {
-      const match = session.completedExercises.find((e) => e.name === selectedExerciseName);
-      if (match && match.sets.length > 0) {
+      const matchedExercises = (session.completedExercises || []).filter(
+        (e) => (e.name || '').trim().toLowerCase() === targetKey && Array.isArray(e.sets) && e.sets.length > 0
+      );
+      if (matchedExercises.length > 0) {
+        const allSets = matchedExercises.flatMap((m) => m.sets);
         let maxWeight = 0;
         let sumWeight = 0;
         let max1RM = 0;
+        let bestSetWeight = 0;
+        let bestSetReps = 0;
         let totalReps = 0;
         let totalVol = 0;
 
-        match.sets.forEach((set) => {
+        allSets.forEach((set) => {
           const w = Number(set.weight) || 0;
           const r = Number(set.reps) || 0;
           if (w > maxWeight) maxWeight = w;
           sumWeight += w;
 
-          const e1rm = calculate1RM(w.toString(), r.toString());
-          if (e1rm && e1rm > max1RM) max1RM = e1rm;
+          const e1rm = computeFormula1RM(w, r, formula1RM);
+          if (e1rm > max1RM || (e1rm === max1RM && (w > bestSetWeight || (w === bestSetWeight && r > bestSetReps)))) {
+            max1RM = e1rm;
+            bestSetWeight = w;
+            bestSetReps = r;
+          }
           totalReps += r;
           totalVol += w * r;
         });
@@ -212,7 +284,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
           ? `${d.getDate().toString().padStart(2, '0')}/${(d.getMonth() + 1).toString().padStart(2, '0')}`
           : `Sessão ${dataPoints.length + 1}`;
 
-        const avgWeight = match.sets.length > 0 ? Math.round((sumWeight / match.sets.length) * 10) / 10 : maxWeight;
+        const avgWeight = allSets.length > 0 ? Math.round((sumWeight / allSets.length) * 10) / 10 : maxWeight;
 
         dataPoints.push({
           sessionDate: session.date,
@@ -220,17 +292,19 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
           sessionIndex: dataPoints.length + 1,
           maxWeight,
           avgWeight,
+          bestSetWeight: bestSetWeight || maxWeight,
+          bestSetReps: bestSetReps || Math.round(totalReps / allSets.length),
           estimated1RM: max1RM > 0 ? max1RM : maxWeight,
-          avgReps: Math.round(totalReps / match.sets.length),
+          avgReps: Math.round(totalReps / allSets.length),
           totalVolume: Math.round(totalVol),
-          setsCount: match.sets.length,
+          setsCount: allSets.length,
           isSimulated: false,
         });
       }
     });
 
     return dataPoints;
-  }, [sessions, selectedExerciseName]);
+  }, [sessions, selectedExerciseName, formula1RM]);
 
   // Realistic progressive overload demo data (6 sessions progression)
   const simulatedData = useMemo((): ProgressionPoint[] => {
@@ -249,7 +323,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
       const avgWeight = maxWeight - 2.5;
       const totalReps = step.reps * 3;
       const totalVol = Math.round(maxWeight * totalReps);
-      const e1rm = Math.round(maxWeight * (1 + step.reps / 30));
+      const e1rm = computeFormula1RM(maxWeight, step.reps, formula1RM);
 
       return {
         sessionDate: `2026-${idx + 10}-01`,
@@ -257,6 +331,8 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
         sessionIndex: idx + 1,
         maxWeight,
         avgWeight,
+        bestSetWeight: maxWeight,
+        bestSetReps: step.reps,
         estimated1RM: e1rm,
         avgReps: step.reps,
         totalVolume: totalVol,
@@ -264,7 +340,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
         isSimulated: true,
       };
     });
-  }, []);
+  }, [formula1RM]);
 
   // Use real data unless demo mode is activated or real data is empty and demo is active
   const chartData = useMemo(() => {
@@ -308,18 +384,23 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
 
     const firstPoint = chartData[0];
     const lastPoint = chartData[chartData.length - 1];
-    const weightDelta = lastPoint.maxWeight - firstPoint.maxWeight;
+    const weightDelta = Math.round((lastPoint.maxWeight - firstPoint.maxWeight) * 10) / 10;
     const growthPercent = firstPoint.maxWeight > 0 
       ? Math.round((weightDelta / firstPoint.maxWeight) * 100) 
       : 0;
 
     const recent1RM = lastPoint.estimated1RM || pr1RM;
 
-    // Detect plateau: last 3 sessions have identical or decreasing weight
+    // Detect plateau: skip bodyweight (0kg) and check weight + 1RM/reps progression across last 3 sessions
     let isPlateaued = false;
-    if (chartData.length >= 3) {
+    if (chartData.length >= 3 && lastPoint.maxWeight > 0) {
       const last3 = chartData.slice(-3);
-      if (last3[2].maxWeight <= last3[1].maxWeight && last3[1].maxWeight <= last3[0].maxWeight) {
+      if (
+        last3[2].maxWeight <= last3[1].maxWeight &&
+        last3[1].maxWeight <= last3[0].maxWeight &&
+        last3[2].estimated1RM <= last3[0].estimated1RM &&
+        last3[2].avgReps <= last3[0].avgReps
+      ) {
         isPlateaued = true;
       }
     }
@@ -331,7 +412,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
     if (chartData.length >= 2) {
       if (isPlateaued) {
         diagnosticType = 'plateau';
-        diagnosticMessage = 'Carga estável nas últimas 3 sessões. Considere deload, variação de cadência ou aumento sutil de repetições.';
+        diagnosticMessage = 'Carga estável nas últimas 3 sessões sem ganho de repetições. Considere deload, variação de cadência ou aumento sutil de repetições.';
       } else if (weightDelta > 0) {
         diagnosticType = 'effective';
         diagnosticMessage = `Sobrecarga Progressiva Efetiva: Ganho de +${weightDelta}kg em relação à primeira sessão. Excelente ganho de força e adaptação muscular!`;
@@ -344,14 +425,17 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
       }
     }
 
-    // Predictive recommendation for next workout
+    // Predictive recommendation for next workout (arredondado para passo de 0.5 kg, ou reps para peso corporal)
     let nextSessionSuggestion: string | null = null;
     if (lastPoint) {
       const curW = lastPoint.maxWeight;
-      if (isPlateaued) {
+      if (curW <= 0) {
+        nextSessionSuggestion = `Peso corporal: buscar +1 a 2 repetições com técnica controlada`;
+      } else if (isPlateaued) {
         nextSessionSuggestion = `Manter ${curW}kg e buscar +1 repetição com técnica estrita antes de elevar a carga`;
       } else {
-        nextSessionSuggestion = `Carga sugerida: ~${Math.round(curW * 1.025)}kg (+2.5%) mantendo repetições completas`;
+        const nextW = Math.max(curW + 0.5, Math.round(curW * 1.025 * 2) / 2);
+        nextSessionSuggestion = `Carga sugerida: ~${nextW}kg (+${Math.round((nextW - curW) * 10) / 10}kg) mantendo repetições completas`;
       }
     }
 
@@ -390,16 +474,16 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base sm:text-lg font-black text-white">
-                  Análise de Sobrecarga Progressiva
+                  {t.modals.exerciseAnalyticsTitle}
                 </h2>
                 {isDemoMode && (
                   <span className="text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded-full font-bold">
-                    Modo Simulação
+                    Demo
                   </span>
                 )}
               </div>
               <p className="text-xs text-slate-400">
-                Visualização de progressão de carga (kg), repetições e volume ao longo das sessões
+                {t.nav.evolutionChartsDesc}
               </p>
             </div>
           </div>
@@ -407,6 +491,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
           <button
             type="button"
             onClick={onClose}
+            aria-label={t.common.close}
             className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -420,7 +505,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
             <div className="flex items-center gap-2 flex-1">
               <label className="text-xs font-bold text-slate-300 flex items-center gap-2 shrink-0">
                 <Dumbbell className="w-4 h-4 text-sky-400" />
-                <span>Exercício:</span>
+                <span>{t.modals.exerciseAnalyticsSelect}:</span>
               </label>
 
               <select
@@ -443,10 +528,10 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                 )}
                 <optgroup label="Todos os Exercícios do Banco">
                   {allExercises
-                    .filter((ex) => !exercisesWithData.includes(ex.name))
+                    .filter((ex) => !exercisesWithDataKeys.has(ex.name.trim().toLowerCase()))
                     .map((ex) => (
                       <option key={ex.id} value={ex.name}>
-                        {ex.name} ({MUSCLE_NAMES[ex.muscleKey]})
+                        {ex.name} ({t.muscles[ex.muscleKey] || MUSCLE_NAMES[ex.muscleKey]})
                       </option>
                     ))}
                 </optgroup>
@@ -491,32 +576,32 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
           {/* KPI Stat Cards (Carga, 1RM, Evolução e Volume) */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <div className="bg-[#0b1322] border border-slate-800 rounded-2xl p-3">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Recorde (PR Carga)</span>
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">{t.modals.exerciseAnalyticsPR}</span>
               <span className="text-lg font-black font-mono text-sky-400 block mt-0.5">
                 {kpis.prWeight > 0 ? `${kpis.prWeight} kg` : '—'}
               </span>
-              <span className="text-[10px] text-slate-500">1RM Estimado: ~{kpis.pr1RM || 0}kg</span>
+              <span className="text-[10px] text-slate-500">{t.modals.exerciseAnalyticsEst1RM}: ~{kpis.pr1RM || 0}kg</span>
             </div>
 
             <div className="bg-[#0b1322] border border-slate-800 rounded-2xl p-3">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">1RM Recente</span>
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">{t.modals.exerciseAnalyticsEst1RM}</span>
               <div className="flex items-center gap-1.5 mt-0.5">
                 <span className="text-lg font-black font-mono text-amber-400">
                   {kpis.recent1RM > 0 ? `~${kpis.recent1RM} kg` : '—'}
                 </span>
                 {kpis.recent1RM > 0 && (
                   <span className="text-[9px] px-1.5 py-0.5 rounded font-bold bg-amber-500/20 text-amber-300">
-                    Preditivo
+                    {formula1RM === 'epley' ? 'Epley' : 'Brzycki'}
                   </span>
                 )}
               </div>
               <span className="text-[10px] text-slate-500">
-                força máxima estimada
+                1RM
               </span>
             </div>
 
             <div className="bg-[#0b1322] border border-slate-800 rounded-2xl p-3">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Progressão Total</span>
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Delta</span>
               <div className="flex items-center gap-1 mt-0.5">
                 <span className={`text-lg font-black font-mono ${
                   kpis.weightDelta > 0 ? 'text-emerald-400' : kpis.weightDelta < 0 ? 'text-rose-400' : 'text-slate-300'
@@ -532,15 +617,15 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                   </span>
                 )}
               </div>
-              <span className="text-[10px] text-slate-500">desde 1ª sessão</span>
+              <span className="text-[10px] text-slate-500">{kpis.totalSessionsCount} {t.modals.exerciseAnalyticsSessions}</span>
             </div>
 
             <div className="bg-[#0b1322] border border-slate-800 rounded-2xl p-3">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Volume Total Acumulado</span>
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">{t.modals.exerciseAnalyticsTotalVol}</span>
               <span className="text-lg font-black font-mono text-purple-400 block mt-0.5">
                 {kpis.totalVolumeAccumulated > 0 ? `${kpis.totalVolumeAccumulated.toLocaleString('pt-BR')} kg` : '—'}
               </span>
-              <span className="text-[10px] text-slate-500">em {kpis.totalSessionsCount} sessões</span>
+              <span className="text-[10px] text-slate-500">{kpis.totalSessionsCount} {t.modals.exerciseAnalyticsSessions}</span>
             </div>
           </div>
 
@@ -658,7 +743,10 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                           fontSize={11} 
                           unit="kg"
                           tickLine={false}
-                          domain={['dataMin - 5', 'dataMax + 5']}
+                          domain={[
+                            (dataMin: number) => Math.max(0, Math.floor(dataMin - 5)),
+                            (dataMax: number) => Math.ceil(dataMax + 5),
+                          ]}
                         />
 
                         {/* Tooltip com formatação detalhada */}
@@ -682,6 +770,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                           dataKey="maxWeight"
                           fill="url(#loadAreaGradient)"
                           stroke="transparent"
+                          legendType="none"
                         />
                         <Line 
                           yAxisId="weight"
@@ -781,14 +870,12 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
           {/* 2. VISUALIZAÇÃO: 1RM ESTIMADO + CALCULADORA E META MENSAL      */}
           {/* ============================================================== */}
           {chartView === 'estimated_1rm' && (() => {
-            const goalKey = `meutreino_1rm_goal_${selectedExerciseName.toLowerCase().trim()}`;
-            const savedGoal = safeStorage.get<string>(goalKey, '');
-            const savedGoalNum = parseFloat(savedGoal) || 0;
+            const savedGoalNum = parseDecimalNumber(savedGoal);
             const latestPt = chartData[chartData.length - 1];
-            const baseW = latestPt?.maxWeight || kpis.prWeight || 60;
-            const baseR = latestPt?.avgReps || 8;
-            const epley1RM = baseR === 1 ? baseW : Math.round(baseW * (1 + baseR / 30) * 10) / 10;
-            const brzycki1RM = baseR === 1 ? baseW : Math.round((baseW / (1.0278 - 0.0278 * Math.min(29, baseR))) * 10) / 10;
+            const baseW = latestPt?.bestSetWeight || latestPt?.maxWeight || kpis.prWeight || 0;
+            const baseR = latestPt?.bestSetReps || latestPt?.avgReps || 0;
+            const epley1RM = computeFormula1RM(baseW, baseR, 'epley');
+            const brzycki1RM = computeFormula1RM(baseW, baseR, 'brzycki');
             const activePred1RM = formula1RM === 'epley' ? epley1RM : brzycki1RM;
 
             return (
@@ -843,7 +930,10 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                             fontSize={11} 
                             unit="kg"
                             tickLine={false}
-                            domain={['dataMin - 5', 'dataMax + 12']}
+                            domain={[
+                              (dataMin: number) => Math.max(0, Math.floor(dataMin - 5)),
+                              (dataMax: number) => Math.ceil(Math.max(dataMax, savedGoalNum, kpis.pr1RM) + 12),
+                            ]}
                           />
                           <Tooltip content={<CustomLoadRpeTooltip />} />
                           <Legend 
@@ -924,7 +1014,11 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                             Meta de 1RM (Próximo Mês)
                           </span>
                           <span className="font-mono font-black text-sm text-emerald-400">
-                            {savedGoalNum > 0 ? `${savedGoalNum} kg` : `Sugerida: ${Math.round(activePred1RM * 1.05 * 2) / 2} kg (+5%)`}
+                            {savedGoalNum > 0
+                              ? `${savedGoalNum} kg`
+                              : activePred1RM > 0
+                              ? `Sugerida: ${Math.round(activePred1RM * 1.05 * 2) / 2} kg (+5%)`
+                              : '—'}
                           </span>
                         </div>
                       </div>
@@ -932,14 +1026,18 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                       <div className="flex items-center justify-end gap-1.5">
                         <button
                           type="button"
+                          disabled={activePred1RM <= 0}
                           onClick={() => {
+                            if (activePred1RM <= 0) return;
                             const nextTarget = (Math.round(activePred1RM * 1.05 * 2) / 2).toString();
                             safeStorage.set(goalKey, nextTarget);
-                            setFormula1RM((prev) => prev);
+                            setSavedGoal(nextTarget);
                           }}
-                          className="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 font-bold text-xs cursor-pointer transition-colors"
+                          className="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 disabled:cursor-not-allowed text-emerald-300 border border-emerald-500/30 font-bold text-xs cursor-pointer transition-colors"
                         >
-                          Definir Meta +5% ({Math.round(activePred1RM * 1.05 * 2) / 2}kg)
+                          {activePred1RM > 0
+                            ? `Definir Meta +5% (${Math.round(activePred1RM * 1.05 * 2) / 2}kg)`
+                            : 'Registre carga para meta'}
                         </button>
                       </div>
                     </div>

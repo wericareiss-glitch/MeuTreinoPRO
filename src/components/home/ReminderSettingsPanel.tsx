@@ -39,8 +39,21 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
   onSendTestNotification,
   onClose,
 }) => {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const [newTimeInput, setNewTimeInput] = useState('07:00');
+  const addTimeLabel = language === 'en' ? 'Add' : language === 'es' ? 'Añadir' : 'Adicionar';
+  const customMessageLabel =
+    language === 'en'
+      ? 'Reminder message'
+      : language === 'es'
+      ? 'Mensaje del recordatorio'
+      : 'Mensagem do lembrete';
+  const customMessagePlaceholder =
+    language === 'en'
+      ? 'E.g.: Workout time! Grab your bottle and headphones.'
+      : language === 'es'
+      ? 'Ej.: ¡Hora de entrenar! Prepara tu botella y auriculares.'
+      : 'Ex.: Hora do treino! Separe sua garrafa e fones.';
 
   return (
     <div className="bg-[#0b1220] border border-amber-500/30 rounded-2xl p-4 sm:p-5 shadow-2xl animate-fadeIn space-y-4">
@@ -91,7 +104,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             {configuredTimes.map((slot, idx) => (
               <div
-                key={`${slot}-${idx}`}
+                key={idx}
                 className="flex items-center gap-1.5 bg-slate-900 border border-slate-700 rounded-xl px-2.5 py-1.5"
               >
                 <input
@@ -127,7 +140,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
               className="min-h-[38px] px-3 rounded-xl text-xs font-bold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 flex items-center gap-1 transition-colors cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>{t.workout.setsUnit ? t.common.save : '+'}</span>
+              <span>{addTimeLabel}</span>
             </button>
           </div>
 
@@ -183,13 +196,13 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
           <div>
             <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5 mb-1.5">
               <MessageSquare className="w-3.5 h-3.5 text-sky-400" />
-              <span>{t.sessionNotesLabel}:</span>
+              <span>{customMessageLabel}:</span>
             </label>
             <input
               type="text"
               value={reminderConfig.customMessage || ''}
               onChange={(e) => onUpdateCustomMessage(e.target.value)}
-              placeholder={t.workoutNotesPlaceholder}
+              placeholder={customMessagePlaceholder}
               className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
             />
           </div>

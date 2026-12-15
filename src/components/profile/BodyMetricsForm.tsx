@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   Scale, 
   Ruler, 
@@ -54,6 +54,22 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
 }) => {
   const { t } = useI18n();
 
+  const [weightDraft, setWeightDraft] = useState(() => String(weightKg));
+  const [heightDraft, setHeightDraft] = useState(() => String(heightCm));
+  const [ageDraft, setAgeDraft] = useState(() => String(age));
+
+  useEffect(() => {
+    setWeightDraft((prev) => (parseFloat(prev) === weightKg ? prev : String(weightKg)));
+  }, [weightKg]);
+
+  useEffect(() => {
+    setHeightDraft((prev) => (parseInt(prev, 10) === heightCm ? prev : String(heightCm)));
+  }, [heightCm]);
+
+  useEffect(() => {
+    setAgeDraft((prev) => (parseInt(prev, 10) === age ? prev : String(age)));
+  }, [age]);
+
   return (
     <form onSubmit={onSave} className="mt-6 space-y-4">
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
@@ -82,9 +98,27 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
               type="number"
               inputMode="decimal"
               step="0.5"
-              value={weightKg}
+              min="20"
+              max="300"
+              required
+              value={weightDraft}
               onFocus={(e) => e.target.select()}
-              onChange={(e) => setWeightKg(parseFloat(e.target.value) || 0)}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setWeightDraft(raw);
+                const parsed = parseFloat(raw);
+                if (Number.isFinite(parsed) && parsed >= 20 && parsed <= 300) {
+                  setWeightKg(parsed);
+                }
+              }}
+              onBlur={() => {
+                const parsed = parseFloat(weightDraft);
+                const clamped = Number.isFinite(parsed)
+                  ? Math.min(300, Math.max(20, Math.round(parsed * 10) / 10))
+                  : weightKg || 70;
+                setWeightKg(clamped);
+                setWeightDraft(String(clamped));
+              }}
               className="w-full bg-[#0a101d] border border-slate-700/80 rounded-xl pl-3 pr-8 py-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
             />
             <span className="absolute right-2.5 text-xs text-slate-500 font-mono">kg</span>
@@ -104,10 +138,26 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
               step="1"
               min="100"
               max="250"
+              required
               placeholder="Ex: 175"
-              value={heightCm}
+              value={heightDraft}
               onFocus={(e) => e.target.select()}
-              onChange={(e) => setHeightCm(parseInt(e.target.value, 10) || 0)}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setHeightDraft(raw);
+                const parsed = parseInt(raw, 10);
+                if (Number.isFinite(parsed) && parsed >= 100 && parsed <= 250) {
+                  setHeightCm(parsed);
+                }
+              }}
+              onBlur={() => {
+                const parsed = parseInt(heightDraft, 10);
+                const clamped = Number.isFinite(parsed)
+                  ? Math.min(250, Math.max(100, parsed))
+                  : heightCm || 175;
+                setHeightCm(clamped);
+                setHeightDraft(String(clamped));
+              }}
               className="w-full bg-[#0a101d] border border-slate-700/80 rounded-xl pl-3 pr-9 py-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
             />
             <span className="absolute right-2.5 text-xs text-slate-500 font-mono">cm</span>
@@ -127,9 +177,25 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
               step="1"
               min="12"
               max="100"
-              value={age}
+              required
+              value={ageDraft}
               onFocus={(e) => e.target.select()}
-              onChange={(e) => setAge(parseInt(e.target.value, 10) || 25)}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setAgeDraft(raw);
+                const parsed = parseInt(raw, 10);
+                if (Number.isFinite(parsed) && parsed >= 12 && parsed <= 100) {
+                  setAge(parsed);
+                }
+              }}
+              onBlur={() => {
+                const parsed = parseInt(ageDraft, 10);
+                const clamped = Number.isFinite(parsed)
+                  ? Math.min(100, Math.max(12, parsed))
+                  : age || 25;
+                setAge(clamped);
+                setAgeDraft(String(clamped));
+              }}
               className="w-full bg-[#0a101d] border border-slate-700/80 rounded-xl pl-3 pr-10 py-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
             />
             <span className="absolute right-2.5 text-xs text-slate-500 font-mono">anos</span>

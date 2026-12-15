@@ -24,10 +24,18 @@ import {
   User
 } from 'lucide-react';
 import { UserProfile } from '../types/workout';
+import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { auth, syncAllToFirebase, fetchUserDataFromFirebase } from '../services/firebase';
-import { verifyAndMergeDatabase, IntegrityReport } from '../services/dataIntegritySync';
+import {
+  verifyAndMergeDatabase,
+  IntegrityReport,
+  rebuildHistoryLogsFromSessions,
+  recalculateWeeklyVolumeFromSessions,
+} from '../services/dataIntegritySync';
 import { safeStorage } from '../utils/storage';
+import { authStorage } from '../utils/auth';
 import { soundManager } from '../utils/audio';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 
 interface FirebaseSyncCardProps {
   user: UserProfile;
@@ -48,12 +56,45 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
     return safeStorage.get<IntegrityReport | null>(`firebase_last_integrity_report_${user.id}`, null);
   });
 
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error' | 'info' | 'loading'; message: string } | null>(null);
+  const [firebaseAuthUser, setFirebaseAuthUser] = useState<FirebaseUser | null>(() => auth.currentUser);
 
-  const isCloudConnected = Boolean(auth.currentUser && !user.isVisitor && !user.id.startsWith('user_guest_'));
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
+      setFirebaseAuthUser(fbUser);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  const isCloudConnected = Boolean(
+    firebaseAuthUser &&
+      firebaseAuthUser.uid === user.id &&
+      !user.isVisitor &&
+      !user.id.startsWith('user_guest_')
+  );
   // Email ou ID da conta autenticada
-  const activeEmail = auth.currentUser?.email || (user.isVisitor ? 'Atleta Visitante (Local)' : user.email || user.name);
-  const isOnline = navigator.onLine;
+  const activeEmail =
+    (isCloudConnected ? firebaseAuthUser?.email : null) ||
+    (user.isVisitor ? 'Atleta Visitante (Local)' : user.email || user.name);
+  const isOnline = useOnlineStatus();
+
+  useEffect(() => {
+    setLastSyncTime(safeStorage.get<string | null>(`firebase_last_sync_${user.id}`, null));
+    setIntegrityReport(safeStorage.get<IntegrityReport | null>(`firebase_last_integrity_report_${user.id}`, null));
+    setFeedback(null);
+
+    const handleSyncApplied = (ev: Event) => {
+      const detail = (ev as CustomEvent)?.detail;
+      if (detail?.userId === user.id) {
+        setLastSyncTime(safeStorage.get<string | null>(`firebase_last_sync_${user.id}`, null));
+        if (detail.report) {
+          setIntegrityReport(detail.report);
+        }
+      }
+    };
+    window.addEventListener('meutreino:remote-sync-applied', handleSyncApplied);
+    return () => window.removeEventListener('meutreino:remote-sync-applied', handleSyncApplied);
+  }, [user.id]);
 
   const formatLastSync = (isoString: string | null) => {
     if (!isoString) return 'Ainda não sincronizado';
@@ -68,37 +109,40 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
   // 1. Verificação de integridade e merge automático com Firestore
   const handleVerifyAndMerge = async () => {
     if (isVerifyingIntegrity || !isOnline) return;
-    if (!auth.currentUser || user.isVisitor || user.id.startsWith('user_guest_')) {
+    if (!auth.currentUser || auth.currentUser.uid !== user.id || user.isVisitor || user.id.startsWith('user_guest_')) {
       setFeedback({
         type: 'info',
         message: 'Modo visitante / local ativo. Seus dados estão salvos com segurança no aparelho. Conecte sua conta Google para sincronizar com a nuvem.'
       });
+      setTimeout(() => setFeedback((prev) => (prev?.type === 'info' ? null : prev)), 5000);
       return;
     }
     setIsVerifyingIntegrity(true);
-    setFeedback({ type: 'info', message: 'Comparando seus dados locais com a nuvem...' });
+    setFeedback({ type: 'loading', message: 'Comparando seus dados locais com a nuvem...' });
     soundManager.vibrate(20);
 
     try {
       const report = await verifyAndMergeDatabase(user.id, { force: true });
       setIntegrityReport(report);
-      setLastSyncTime(report.timestamp);
 
       if (report.status === 'error') {
         setFeedback({ type: 'error', message: 'Não foi possível completar a verificação. Verifique sua conexão.' });
-      } else if (report.discrepanciesResolved > 0) {
-        setFeedback({ 
-          type: 'success', 
-          message: `Integridade restaurada! ${report.discrepanciesResolved} item(ns) foram mesclados automaticamente entre seus dispositivos.` 
-        });
-        soundManager.vibrate([40, 60, 40]);
-        setShowDetails(true);
       } else {
-        setFeedback({ 
-          type: 'success', 
-          message: 'Tudo sincronizado! Todos os seus treinos, rotinas e medidas estão salvos na nuvem.' 
-        });
-        soundManager.vibrate(30);
+        setLastSyncTime(report.timestamp);
+        if (report.discrepanciesResolved > 0) {
+          setFeedback({
+            type: 'success',
+            message: `Integridade restaurada! ${report.discrepanciesResolved} item(ns) foram mesclados automaticamente entre seus dispositivos.`,
+          });
+          soundManager.vibrate([40, 60, 40]);
+          setShowDetails(true);
+        } else {
+          setFeedback({
+            type: 'success',
+            message: 'Tudo sincronizado! Todos os seus treinos, rotinas e medidas estão salvos na nuvem.',
+          });
+          soundManager.vibrate(30);
+        }
       }
 
       if (onRefreshData) {
@@ -117,11 +161,12 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
   // 2. Envio manual direto de todos os dados locais
   const handleSyncNow = async () => {
     if (isSyncing || !isOnline) return;
-    if (!auth.currentUser || user.isVisitor || user.id.startsWith('user_guest_')) {
+    if (!auth.currentUser || auth.currentUser.uid !== user.id || user.isVisitor || user.id.startsWith('user_guest_')) {
       setFeedback({
         type: 'info',
         message: 'Conecte sua conta Google no perfil ou na tela de login para salvar seus dados na nuvem.'
       });
+      setTimeout(() => setFeedback((prev) => (prev?.type === 'info' ? null : prev)), 5000);
       return;
     }
     setIsSyncing(true);
@@ -148,11 +193,12 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
   // 3. Download completo da nuvem
   const handleRestoreFromCloud = async () => {
     if (isRestoring || !isOnline) return;
-    if (!auth.currentUser || user.isVisitor || user.id.startsWith('user_guest_')) {
+    if (!auth.currentUser || auth.currentUser.uid !== user.id || user.isVisitor || user.id.startsWith('user_guest_')) {
       setFeedback({
         type: 'info',
         message: 'Conecte sua conta Google para restaurar seus treinos salvos na nuvem.'
       });
+      setTimeout(() => setFeedback((prev) => (prev?.type === 'info' ? null : prev)), 5000);
       return;
     }
     setIsRestoring(true);
@@ -160,14 +206,62 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
     try {
       const remoteData = await fetchUserDataFromFirebase(user.id);
       if (remoteData) {
-        if (remoteData.routines && remoteData.routines.length > 0) {
-          safeStorage.set(`alex_u_${user.id}_routines`, remoteData.routines);
+        const hasProfile = Boolean(remoteData.profile);
+        const restoredRoutines = remoteData.routines || [];
+        const restoredSessions = remoteData.sessions || [];
+        const restoredMeasurements = remoteData.measurements || [];
+
+        if (!hasProfile && restoredRoutines.length === 0 && restoredSessions.length === 0 && restoredMeasurements.length === 0) {
+          setFeedback({ type: 'info', message: 'Nenhum dado salvo foi encontrado na nuvem para esta conta. Seus dados locais foram preservados.' });
+          return;
         }
-        if (remoteData.sessions && remoteData.sessions.length > 0) {
-          safeStorage.set(`alex_u_${user.id}_sessions`, remoteData.sessions);
+
+        // Limpa tombstones locais para que dados restaurados da nuvem não sejam excluídos no próximo sync
+        safeStorage.remove(`alex_u_${user.id}_deleted_tombstones`);
+
+        if (remoteData.profile) {
+          authStorage.updateUserPreservingPassword({
+            ...user,
+            ...remoteData.profile,
+            id: user.id,
+            password: '',
+          });
         }
-        if (remoteData.measurements && remoteData.measurements.length > 0) {
-          safeStorage.set(`alex_u_${user.id}_measurements`, remoteData.measurements);
+        if (restoredRoutines.length > 0) {
+          safeStorage.set(`alex_u_${user.id}_routines`, restoredRoutines);
+          safeStorage.set(`alex_u_${user.id}_has_init_routines`, true);
+        }
+        if (restoredSessions.length > 0) {
+          safeStorage.set(`alex_u_${user.id}_sessions`, restoredSessions);
+          safeStorage.set(
+            `alex_u_${user.id}_history_logs`,
+            rebuildHistoryLogsFromSessions(restoredSessions, restoredRoutines)
+          );
+          safeStorage.set(
+            `alex_u_${user.id}_weekly_volume`,
+            recalculateWeeklyVolumeFromSessions(restoredSessions)
+          );
+        }
+        if (restoredMeasurements.length > 0) {
+          safeStorage.set(`alex_u_${user.id}_measurements`, restoredMeasurements);
+        }
+        const nowIso = new Date().toISOString();
+        safeStorage.set(`firebase_last_sync_${user.id}`, nowIso);
+        setLastSyncTime(nowIso);
+
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(
+            new CustomEvent('meutreino:remote-sync-applied', {
+              detail: {
+                userId: user.id,
+                hasLocalUpdates: true,
+                profileUpdated: hasProfile,
+                ...(restoredRoutines.length > 0 ? { routines: restoredRoutines } : {}),
+                ...(restoredSessions.length > 0 ? { sessions: restoredSessions } : {}),
+                ...(restoredMeasurements.length > 0 ? { measurements: restoredMeasurements } : {}),
+              },
+            })
+          );
         }
         setFeedback({ type: 'success', message: 'Dados restaurados da nuvem para este aparelho com sucesso!' });
         soundManager.vibrate([40, 60, 40]);
@@ -265,15 +359,17 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
           className={`mb-4 p-3 rounded-2xl border text-xs flex items-center gap-2.5 transition-all animate-fadeIn ${
             feedback.type === 'success'
               ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
-              : feedback.type === 'info'
+              : feedback.type === 'info' || feedback.type === 'loading'
               ? 'bg-sky-950/40 border-sky-500/40 text-sky-300'
               : 'bg-rose-950/40 border-rose-500/40 text-rose-300'
           }`}
         >
           {feedback.type === 'success' ? (
             <Check className="w-4 h-4 shrink-0 text-emerald-400" />
-          ) : feedback.type === 'info' ? (
+          ) : feedback.type === 'loading' ? (
             <RefreshCw className="w-4 h-4 shrink-0 text-sky-400 animate-spin" />
+          ) : feedback.type === 'info' ? (
+            <Cloud className="w-4 h-4 shrink-0 text-sky-400" />
           ) : (
             <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
           )}
@@ -394,9 +490,11 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
                 <span className="font-semibold text-[11px]">Perfil</span>
               </div>
               <div className="text-emerald-400 font-medium text-[11px]">
-                {integrityReport?.details.profile.status === 'in_sync'
+                {!integrityReport
+                  ? '—'
+                  : integrityReport.details.profile.status === 'in_sync'
                   ? 'Sincronizado'
-                  : integrityReport?.details.profile.status === 'merged_to_local'
+                  : integrityReport.details.profile.status === 'merged_to_local'
                   ? 'Atualizado'
                   : 'Alinhado'}
               </div>
@@ -407,16 +505,22 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
             <Smartphone className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
             <div>
               <span className="text-slate-200 font-semibold block mb-0.5">
-                Sincronização Multi-Dispositivo Ativa
+                {isCloudConnected
+                  ? 'Sincronização Multi-Dispositivo Ativa'
+                  : 'Armazenamento Local Ativo'}
               </span>
-              O aplicativo sincroniza automaticamente seus treinos ao reconectar à internet, permitindo usar o celular na academia e o computador em casa sem perder nenhuma série.
+              {isCloudConnected
+                ? 'O aplicativo sincroniza automaticamente seus treinos ao reconectar à internet, permitindo usar o celular na academia e o computador em casa sem perder nenhuma série.'
+                : 'Seus treinos estão salvos com segurança neste aparelho. Conecte uma conta Google para ativar a sincronização automática na nuvem.'}
             </div>
           </div>
         </div>
       )}
 
       <p className="text-[11px] text-slate-500 text-center mt-3">
-        ✓ Sincronização automática entre este aparelho e a nuvem ativada
+        {isCloudConnected
+          ? '✓ Sincronização automática entre este aparelho e a nuvem ativada'
+          : 'Modo local ativo · Conecte sua conta Google para backup automático na nuvem'}
       </p>
     </div>
   );
