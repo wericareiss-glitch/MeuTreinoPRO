@@ -72,12 +72,13 @@ export function getOptimalProgressionSuggestion(
   exercise: Exercise,
   targetRepsRange: string,
   historyLogs: WorkoutLogs,
-  currentLogs: WorkoutLogs,
+  _currentLogs: WorkoutLogs,
   sessions: WorkoutSessionSummary[]
 ): ProgressionSuggestion {
-  const smartRest = getSmartExerciseRest(exercise).restSeconds;
+  const smartMeta = getSmartExerciseRest(exercise);
+  const smartRest = smartMeta.restSeconds;
   const isLowerBody = ['quadriceps', 'hamstrings', 'glutes'].includes(exercise.muscleKey);
-  const isCompound = getSmartExerciseRest(exercise).isCompound;
+  const isCompound = smartMeta.isCompound;
 
   // Parse rep floor & ceiling from any format ("8 a 10", "8-10", "8–10", "15+", "12")
   const rawRange = (targetRepsRange || '').trim();

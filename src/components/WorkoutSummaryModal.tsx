@@ -32,6 +32,7 @@ import { extractSessionPRs, estimate1RM } from '../utils/prEngine';
 import { exportCompletedSessionToPDF } from '../utils/pdfExport';
 import { recalculateSessionSummary } from '../utils/sessionEditor';
 import { WorkoutPdfExportModal } from './WorkoutPdfExportModal';
+import { useI18n } from '../utils/i18n';
 
 interface ExercisePerformanceHistoryEntry {
   sessionId: string;
@@ -45,6 +46,10 @@ interface ExercisePerformanceHistoryEntry {
   estimated1RM: number;
   volumeLoadKg: number;
   setsDetail: string;
+  dateLocale: string;
+  currentSessionLabel: string;
+  setSingularLabel: string;
+  setPluralLabel: string;
 }
 
 const HISTORY_ROW_HEIGHT = 76;
@@ -71,7 +76,7 @@ const VirtualizedExerciseHistoryRow = React.memo(
               </span>
               {entry.isCurrentSession && (
                 <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                  Sessão Atual
+                  {entry.currentSessionLabel}
                 </span>
               )}
               <span className="text-[10px] text-slate-400 truncate max-w-[140px]">
@@ -80,7 +85,7 @@ const VirtualizedExerciseHistoryRow = React.memo(
             </div>
 
             <div className="text-[10px] text-slate-400 font-mono truncate mt-0.5">
-              {entry.setsCount} {entry.setsCount === 1 ? 'série' : 'séries'}: {entry.setsDetail}
+              {entry.setsCount} {entry.setsCount === 1 ? entry.setSingularLabel : entry.setPluralLabel}: {entry.setsDetail}
             </div>
           </div>
 
@@ -92,7 +97,7 @@ const VirtualizedExerciseHistoryRow = React.memo(
               <span>1RM ~{entry.estimated1RM}kg</span>
               <span>·</span>
               <span className="text-sky-400 font-bold">
-                {entry.volumeLoadKg.toLocaleString('pt-BR')}kg
+                {entry.volumeLoadKg.toLocaleString(entry.dateLocale)}kg
               </span>
             </div>
           </div>
@@ -129,6 +134,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
   onUpdateSession,
   initialEditMode = false,
 }) => {
+  const { t, tr, dateLocale } = useI18n();
   const [copied, setCopied] = useState(false);
   const [copiedImage, setCopiedImage] = useState(false);
   const [activeTab, setActiveTab] = useState<'details' | 'image_card'>('details');
@@ -144,6 +150,70 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
   const [editError, setEditError] = useState<string | null>(null);
   const historyContainerRef = useRef<HTMLDivElement | null>(null);
   const [historyListWidth, setHistoryListWidth] = useState<number>(460);
+  const shareFeedbackTimerRef = useRef<number | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
+  const copiedImageTimerRef = useRef<number | null>(null);
+
+  const clearFeedbackTimers = useCallback(() => {
+    if (shareFeedbackTimerRef.current !== null) {
+      window.clearTimeout(shareFeedbackTimerRef.current);
+      shareFeedbackTimerRef.current = null;
+    }
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = null;
+    }
+    if (copiedImageTimerRef.current !== null) {
+      window.clearTimeout(copiedImageTimerRef.current);
+      copiedImageTimerRef.current = null;
+    }
+  }, []);
+
+  const showShareFeedback = useCallback((message: string, durationMs = 3000) => {
+    setShareFeedback(message);
+    if (shareFeedbackTimerRef.current !== null) {
+      window.clearTimeout(shareFeedbackTimerRef.current);
+    }
+    shareFeedbackTimerRef.current = window.setTimeout(() => {
+      shareFeedbackTimerRef.current = null;
+      setShareFeedback(null);
+    }, durationMs);
+  }, []);
+
+  const triggerCopied = useCallback(() => {
+    setCopied(true);
+    if (copiedTimerRef.current !== null) {
+      window.clearTimeout(copiedTimerRef.current);
+    }
+    copiedTimerRef.current = window.setTimeout(() => {
+      copiedTimerRef.current = null;
+      setCopied(false);
+    }, 2500);
+  }, []);
+
+  const triggerCopiedImage = useCallback(() => {
+    setCopiedImage(true);
+    if (copiedImageTimerRef.current !== null) {
+      window.clearTimeout(copiedImageTimerRef.current);
+    }
+    copiedImageTimerRef.current = window.setTimeout(() => {
+      copiedImageTimerRef.current = null;
+      setCopiedImage(false);
+    }, 2500);
+  }, []);
+
+  useEffect(() => clearFeedbackTimers, [clearFeedbackTimers]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isPdfPreviewOpen) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, isPdfPreviewOpen, onClose]);
 
   const hydrateEditDraft = useCallback((target: WorkoutSessionSummary | null) => {
     if (!target) {
@@ -170,11 +240,13 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
 
   useEffect(() => {
     if (!isOpen || !session) {
+      clearFeedbackTimers();
       setIsEditing(false);
       setEditError(null);
       setShareFeedback(null);
       setCopied(false);
       setCopiedImage(false);
+      setIsPdfPreviewOpen(false);
       setActiveTab('details');
       return;
     }
@@ -183,7 +255,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
     setIsEditing(shouldEdit);
     setActiveTab('details');
     setShareFeedback(null);
-  }, [isOpen, session, initialEditMode, onUpdateSession, hydrateEditDraft]);
+  }, [isOpen, session, initialEditMode, onUpdateSession, hydrateEditDraft, clearFeedbackTimers]);
 
   // Seleciona automaticamente o primeiro exercício da sessão ao abrir o modal
   useEffect(() => {
@@ -234,8 +306,13 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
       }
     }
 
+    const safeTime = (iso?: string) => {
+      const t = new Date(iso || 0).getTime();
+      return Number.isNaN(t) ? 0 : t;
+    };
+
     const sortedSessions = Array.from(sessionMap.values()).sort(
-      (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()
+      (a, b) => safeTime(b.date) - safeTime(a.date)
     );
 
     const entries: ExercisePerformanceHistoryEntry[] = [];
@@ -266,11 +343,13 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
       }
 
       const d = new Date(sess.date);
-      const formattedDate = d.toLocaleDateString('pt-BR', {
-        day: '2-digit',
-        month: 'short',
-        year: '2-digit',
-      });
+      const formattedDate = Number.isNaN(d.getTime())
+        ? '—'
+        : d.toLocaleDateString(dateLocale, {
+            day: '2-digit',
+            month: 'short',
+            year: '2-digit',
+          });
 
       const setsDetail = allSets
         .map((st) => `${st.weight || 0}kg×${st.reps || 0}`)
@@ -288,11 +367,15 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
         estimated1RM: best1RM,
         volumeLoadKg: Math.round(volumeLoadKg),
         setsDetail,
+        dateLocale,
+        currentSessionLabel: tr('Sessão Atual', 'Current Session', 'Sesión Actual'),
+        setSingularLabel: tr('série', 'set', 'serie'),
+        setPluralLabel: tr('séries', 'sets', 'series'),
       });
     }
 
     return entries;
-  }, [session, previousSessions, selectedExerciseName]);
+  }, [session, previousSessions, selectedExerciseName, dateLocale, tr]);
 
   const handleSelectExercise = useCallback((name: string) => {
     setSelectedExerciseName(name);
@@ -365,7 +448,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
 
   const handleRemoveDraftSet = useCallback((exIdx: number, setIdx: number) => {
     if (totalDraftSets <= 1) {
-      setEditError('A sessão precisa manter pelo menos 1 série registrada.');
+      setEditError(tr('A sessão precisa manter pelo menos 1 série registrada.', 'The session must keep at least 1 logged set.', 'La sesión debe mantener al menos 1 serie registrada.'));
       return;
     }
     setEditError(null);
@@ -378,26 +461,29 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
         };
       })
     );
-  }, [totalDraftSets]);
+  }, [totalDraftSets, tr]);
 
   const handleSaveEditedSession = useCallback(() => {
     if (!onUpdateSession || !liveDraftSummary) return;
     if (liveDraftSummary.totalSets <= 0) {
-      setEditError('Adicione pelo menos 1 série antes de salvar.');
+      setEditError(tr('Adicione pelo menos 1 série antes de salvar.', 'Add at least 1 set before saving.', 'Agrega al menos 1 serie antes de guardar.'));
       return;
     }
     onUpdateSession(liveDraftSummary);
     setIsEditing(false);
-    setShareFeedback('Alterações salvas com sucesso!');
-    setTimeout(() => setShareFeedback(null), 3000);
-  }, [onUpdateSession, liveDraftSummary]);
+    showShareFeedback(tr('Alterações salvas com sucesso!', 'Changes saved successfully!', '¡Cambios guardados con éxito!'));
+  }, [onUpdateSession, liveDraftSummary, showShareFeedback, tr]);
 
   // Extrai recordes pessoais batidos nesta sessão
   const sessionPRs = useMemo(() => {
     if (!session) return [];
-    const olderSessions = previousSessions.filter(
-      (s) => s.id !== session.id && new Date(s.date).getTime() < new Date(session.date).getTime()
-    );
+    const currentTs = new Date(session.date).getTime();
+    if (Number.isNaN(currentTs)) return [];
+    const olderSessions = previousSessions.filter((s) => {
+      if (s.id === session.id) return false;
+      const ts = new Date(s.date).getTime();
+      return !Number.isNaN(ts) && ts < currentTs;
+    });
     return extractSessionPRs(session, olderSessions);
   }, [session, previousSessions]);
 
@@ -436,7 +522,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
   if (!isOpen || !session) return null;
 
   // Format date
-  const sessionDate = new Date(session.date).toLocaleDateString('pt-BR', {
+  const sessionDate = new Date(session.date).toLocaleDateString(dateLocale, {
     weekday: 'long',
     day: '2-digit',
     month: 'long',
@@ -457,33 +543,33 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
   // Build clean text summary
   const buildShareText = () => {
     const lines = [
-      `🏆 *TREINO CONCLUÍDO COM SUCESSO!*`,
-      `⚡ *MeuTreino Pro — Hipertrofia Individualizada*`,
-      `👤 Atleta: *${athleteName}*`,
+      `🏆 *${tr('TREINO CONCLUÍDO COM SUCESSO!', 'WORKOUT COMPLETED!', '¡ENTRENO COMPLETADO!')}*`,
+      `⚡ *${tr('MeuTreino Pro — Hipertrofia Individualizada', 'MeuTreino Pro — Individualized Hypertrophy', 'MeuTreino Pro — Hipertrofia Individualizada')}*`,
+      `👤 ${tr('Atleta', 'Athlete', 'Atleta')}: *${athleteName}*`,
       `📅 ${sessionDate}`,
-      `💪 Divisão: *${session.splitName}*`,
-      `🏋️‍♂️ Tonelagem Total: *${(session.totalVolumeLoadKg || 0).toLocaleString('pt-BR')} kg*`,
-      `🔥 Séries Efetivas Concluídas: *${session.totalSets || 0}*`,
+      `💪 ${tr('Divisão', 'Split', 'División')}: *${session.splitName}*`,
+      `🏋️‍♂️ ${tr('Tonelagem Total', 'Total Tonnage', 'Tonelaje Total')}: *${(session.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} kg*`,
+      `🔥 ${tr('Séries Efetivas Concluídas', 'Completed Working Sets', 'Series Efectivas Completadas')}: *${session.totalSets || 0}*`,
     ];
 
     if (maxLift > 0) {
-      lines.push(`⚡ Carga Máxima da Sessão: *${maxLift} kg*`);
+      lines.push(`⚡ ${tr('Carga Máxima da Sessão', 'Session Max Load', 'Carga Máxima de la Sesión')}: *${maxLift} kg*`);
     }
 
     if (sessionPRs.length > 0) {
       lines.push('');
-      lines.push('🔥 *NOVOS RECORDES PESSOAIS (PRs):*');
+      lines.push(`🔥 *${tr('NOVOS RECORDES PESSOAIS (PRs):', 'NEW PERSONAL RECORDS (PRs):', 'NUEVOS RÉCORDS PERSONALES (PRs):')}*`);
       sessionPRs.forEach((pr) => {
-        lines.push(`• *${pr.exerciseName}*: ${pr.weight}kg × ${pr.reps} reps (+${pr.isWeightPR ? `${pr.diffWeight}kg na carga` : `${pr.diff1RM}kg no 1RM`})`);
+        lines.push(`• *${pr.exerciseName}*: ${pr.weight}kg × ${pr.reps} reps (+${pr.isWeightPR ? `${pr.diffWeight}kg ${tr('na carga', 'load', 'en carga')}` : `${pr.diff1RM}kg ${tr('no 1RM', 'est. 1RM', 'en 1RM')}`})`);
       });
     }
 
     if (session.notes) {
-      lines.push(`📝 Observações: _"${session.notes}"_`);
+      lines.push(`📝 ${tr('Observações', 'Notes', 'Notas')}: _"${session.notes}"_`);
     }
 
     lines.push('');
-    lines.push('📋 *Destaques dos Exercícios:*');
+    lines.push(`📋 *${tr('Destaques dos Exercícios:', 'Exercise Highlights:', 'Destacados de los Ejercicios:')}*`);
     safeCompletedExercises.forEach((ex, idx) => {
       const sets = ex.sets || [];
       let maxSet = sets[0];
@@ -497,11 +583,11 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
         }
       });
 
-      lines.push(`${idx + 1}. *${ex.name}* (${sets.length} séries) · Top: *${maxSet?.weight || 0}kg x ${maxSet?.reps || 0}*`);
+      lines.push(`${idx + 1}. *${ex.name}* (${sets.length} ${tr('séries', 'sets', 'series')}) · Top: *${maxSet?.weight || 0}kg x ${maxSet?.reps || 0}*`);
     });
 
     lines.push('');
-    lines.push('⚡ _Hipertrofia individualizada e periodização com MeuTreino Pro._');
+    lines.push(`⚡ _${tr('Hipertrofia individualizada e periodização com MeuTreino Pro.', 'Individualized hypertrophy & periodization with MeuTreino Pro.', 'Hipertrofia individualizada y periodización con MeuTreino Pro.')}_`);
     return lines.join('\n');
   };
 
@@ -529,9 +615,9 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
     const parsedDate = new Date(session.date);
     const validDate = isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
     const localDateKey = `${validDate.getFullYear()}-${String(validDate.getMonth() + 1).padStart(2, '0')}-${String(validDate.getDate()).padStart(2, '0')}`;
-    const dStr = validDate.toLocaleDateString('pt-BR');
+    const dStr = validDate.toLocaleDateString(dateLocale);
 
-    const headers = ['Data', 'Divisao', 'Exercicio', 'Serie', 'Carga (kg)', 'Reps'];
+    const headers = [tr('Data', 'Date', 'Fecha'), tr('Divisao', 'Split', 'Division'), tr('Exercicio', 'Exercise', 'Ejercicio'), tr('Serie', 'Set', 'Serie'), tr('Carga (kg)', 'Load (kg)', 'Carga (kg)'), 'Reps'];
     const rows: string[][] = [];
     safeCompletedExercises.forEach((ex) => {
       (ex.sets || []).forEach((s, sIdx) => {
@@ -557,8 +643,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
 
-    setShareFeedback('CSV exportado com sucesso!');
-    setTimeout(() => setShareFeedback(null), 3000);
+    showShareFeedback(tr('CSV exportado com sucesso!', 'CSV exported successfully!', '¡CSV exportado con éxito!'));
   };
 
   // Direct download of the generated PNG card
@@ -571,8 +656,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
     a.click();
     document.body.removeChild(a);
 
-    setShareFeedback('Imagem baixada com sucesso!');
-    setTimeout(() => setShareFeedback(null), 3000);
+    showShareFeedback(tr('Imagem baixada com sucesso!', 'Image downloaded successfully!', '¡Imagen descargada con éxito!'));
   };
 
   // Copy image to clipboard (if supported), with explicit fallback download + toast
@@ -582,18 +666,15 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
       if (typeof navigator !== 'undefined' && navigator.clipboard && typeof ClipboardItem !== 'undefined') {
         const item = new ClipboardItem({ 'image/png': cardImage.blob });
         await navigator.clipboard.write([item]);
-        setCopiedImage(true);
-        setTimeout(() => setCopiedImage(false), 2500);
+        triggerCopiedImage();
         return;
       }
       // Browser doesn't support ClipboardItem: download automatically and inform user
       handleDownloadImage();
-      setShareFeedback('Cópia direta indisponível neste navegador — imagem baixada!');
-      setTimeout(() => setShareFeedback(null), 3500);
+      showShareFeedback(tr('Cópia direta indisponível neste navegador — imagem baixada!', 'Direct copy unavailable in this browser — image downloaded!', 'Copia directa no disponible — ¡imagen descargada!'), 3500);
     } catch {
       handleDownloadImage();
-      setShareFeedback('Cópia bloqueada pelo navegador — imagem baixada automaticamente!');
-      setTimeout(() => setShareFeedback(null), 3500);
+      showShareFeedback(tr('Cópia bloqueada pelo navegador — imagem baixada automaticamente!', 'Copy blocked by browser — image downloaded automatically!', 'Copia bloqueada por el navegador — ¡imagen descargada automáticamente!'), 3500);
     }
   };
 
@@ -607,18 +688,17 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
         // Try sharing WITH image file first
         if (cardImage?.file && navigator.canShare && navigator.canShare({ files: [cardImage.file] })) {
           await navigator.share({
-            title: `Treino Concluído - ${athleteName}`,
+            title: `${tr('Treino Concluído', 'Workout Completed', 'Entreno Completado')} - ${athleteName}`,
             text: text,
             files: [cardImage.file],
           });
-          setShareFeedback('Treino e imagem compartilhados com sucesso!');
-          setTimeout(() => setShareFeedback(null), 3500);
+          showShareFeedback(tr('Treino e imagem compartilhados com sucesso!', 'Workout and image shared successfully!', '¡Entreno e imagen compartidos con éxito!'), 3500);
           return;
         }
 
         // If file sharing is not supported by the environment, share text and trigger image download
         await navigator.share({
-          title: `Treino Concluído - ${athleteName}`,
+          title: `${tr('Treino Concluído', 'Workout Completed', 'Entreno Completado')} - ${athleteName}`,
           text: text,
         });
 
@@ -647,22 +727,27 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
       navigator.clipboard
         .writeText(text)
         .then(() => {
-          setCopied(true);
-          setTimeout(() => setCopied(false), 2500);
+          triggerCopied();
         })
         .catch(() => {
-          setShareFeedback('Não foi possível copiar automaticamente. Tente compartilhar pelo WhatsApp.');
-          setTimeout(() => setShareFeedback(null), 3500);
+          showShareFeedback(tr('Não foi possível copiar automaticamente. Tente compartilhar pelo WhatsApp.', 'Could not copy automatically. Try sharing via WhatsApp.', 'No se pudo copiar automáticamente. Intenta compartir por WhatsApp.'), 3500);
         });
     } else {
-      setShareFeedback('Área de transferência indisponível neste navegador.');
-      setTimeout(() => setShareFeedback(null), 3500);
+      showShareFeedback(tr('Área de transferência indisponível neste navegador.', 'Clipboard unavailable in this browser.', 'Portapapeles no disponible en este navegador.'), 3500);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
-      <div className="bg-[#101828] border border-emerald-500/30 rounded-3xl w-full max-w-xl max-h-[94vh] flex flex-col shadow-2xl shadow-emerald-500/10 relative overflow-hidden ring-1 ring-emerald-500/20">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isPdfPreviewOpen) onClose();
+      }}
+    >
+      <div
+        className="bg-[#101828] border border-emerald-500/30 rounded-3xl w-full max-w-xl max-h-[94vh] flex flex-col shadow-2xl shadow-emerald-500/10 relative overflow-hidden ring-1 ring-emerald-500/20"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Glow effect */}
         <div className="absolute top-0 left-1/2 -translate-x-1/2 w-80 h-80 bg-gradient-to-b from-emerald-500/20 via-teal-500/10 to-transparent rounded-full blur-3xl pointer-events-none" />
 
@@ -687,10 +772,10 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
           </div>
 
           <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
-            Parabéns, {athleteName}! 🏆
+            {tr('Parabéns', 'Congrats', '¡Felicidades')}, {athleteName}! 🏆
           </h2>
           <p className="text-xs sm:text-sm text-emerald-400 font-bold mt-1 flex items-center justify-center gap-1.5">
-            <span>Sessão Concluída com Sucesso</span>
+            <span>{tr('Sessão Concluída com Sucesso', 'Workout Completed Successfully', 'Sesión Completada con Éxito')}</span>
             <span className="text-slate-400 font-normal">·</span>
             <span className="text-slate-300 uppercase tracking-wider text-[11px] font-extrabold bg-slate-800 px-2 py-0.5 rounded">
               {session.splitName}
@@ -712,7 +797,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
               }`}
             >
               <Eye className="w-3.5 h-3.5" />
-              <span>Resumo & Métricas</span>
+              <span>{tr('Resumo & Métricas', 'Summary & Metrics', 'Resumen y Métricas')}</span>
             </button>
 
             <button
@@ -728,7 +813,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
               }`}
             >
               <ImageIcon className="w-3.5 h-3.5" />
-              <span>Cartão de Imagem (PNG)</span>
+              <span>{tr('Cartão de Imagem (PNG)', 'Image Card (PNG)', 'Tarjeta de Imagen (PNG)')}</span>
               {isGenerating ? (
                 <Loader2 className="w-3 h-3 animate-spin text-sky-400" />
               ) : (
@@ -747,7 +832,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                 }`}
               >
                 <Pencil className="w-3.5 h-3.5" />
-                <span>{isEditing ? 'Editando Registro' : 'Editar Sessão'}</span>
+                <span>{isEditing ? tr('Editando Registro', 'Editing Record', 'Editando Registro') : tr('Editar Sessão', 'Edit Session', 'Editar Sesión')}</span>
               </button>
             )}
           </div>
@@ -760,16 +845,16 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
             <div className="grid grid-cols-2 gap-2.5">
               <div className="bg-[#0b1220] p-3 rounded-2xl border border-emerald-500/30 text-center">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 block">
-                  Tonelagem Recalculada
+                  {tr('Tonelagem Recalculada', 'Recalculated Tonnage', 'Tonelaje Recalculado')}
                 </span>
                 <div className="text-lg font-black font-mono text-white mt-0.5">
-                  {liveDraftSummary.totalVolumeLoadKg.toLocaleString('pt-BR')}{' '}
+                  {liveDraftSummary.totalVolumeLoadKg.toLocaleString(dateLocale)}{' '}
                   <span className="text-[10px] font-normal text-slate-400">kg</span>
                 </div>
               </div>
               <div className="bg-[#0b1220] p-3 rounded-2xl border border-sky-500/30 text-center">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-sky-400 block">
-                  Séries Válidas
+                  {tr('Séries Válidas', 'Valid Sets', 'Series Válidas')}
                 </span>
                 <div className="text-lg font-black font-mono text-sky-400 mt-0.5">
                   {liveDraftSummary.totalSets}
@@ -790,14 +875,14 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                 className="text-[10px] font-bold uppercase tracking-wider text-purple-400 flex items-center gap-1.5"
               >
                 <FileText className="w-3.5 h-3.5" />
-                <span>Notas da Sessão</span>
+                <span>{tr('Notas da Sessão', 'Session Notes', 'Notas de la Sesión')}</span>
               </label>
               <textarea
                 id="edit-session-notes"
                 value={draftNotes}
                 onChange={(e) => setDraftNotes(e.target.value)}
                 rows={2}
-                placeholder="Ex.: Boa execução, carga controlada, aumentar 2kg na próxima..."
+                placeholder={tr('Ex.: Boa execução, carga controlada, aumentar 2kg na próxima...', 'E.g.: Solid form, controlled load, add 2kg next time...', 'Ej.: Buena técnica, carga controlada, subir 2kg la próxima...')}
                 className="w-full bg-[#070b14] border border-slate-800 focus:border-emerald-500 rounded-xl p-2.5 text-xs text-white placeholder-slate-500 focus:outline-none resize-none"
               />
             </div>
@@ -849,7 +934,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                             <input
                               type="number"
                               inputMode="decimal"
-                              step="0.5"
+                              step="0.1"
                               min="0"
                               value={st.weight}
                               onChange={(e) =>
@@ -909,37 +994,37 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
               <div className="bg-[#0b1220] p-3 rounded-2xl border border-emerald-500/30 text-center">
                 <div className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase tracking-wider text-emerald-400 mb-0.5">
                   <Dumbbell className="w-3.5 h-3.5" />
-                  <span>Tonelagem Total</span>
+                  <span>{tr('Tonelagem Total', 'Total Tonnage', 'Tonelaje Total')}</span>
                 </div>
                 <div className="text-lg sm:text-xl font-black font-mono text-white">
-                  {(session.totalVolumeLoadKg || 0).toLocaleString('pt-BR')}{' '}
+                  {(session.totalVolumeLoadKg || 0).toLocaleString(dateLocale)}{' '}
                   <span className="text-[10px] font-normal text-slate-400">kg</span>
                 </div>
-                <span className="text-[9px] text-slate-400">volume de carga pura</span>
+                <span className="text-[9px] text-slate-400">{tr('volume de carga pura', 'total volume load', 'volumen de carga pura')}</span>
               </div>
 
               {/* Total de Séries */}
               <div className="bg-[#0b1220] p-3 rounded-2xl border border-sky-500/30 text-center">
                 <div className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase tracking-wider text-sky-400 mb-0.5">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Séries Válidas</span>
+                  <span>{tr('Séries Válidas', 'Valid Sets', 'Series Válidas')}</span>
                 </div>
                 <div className="text-lg sm:text-xl font-black font-mono text-sky-400">
                   {session.totalSets || 0}
                 </div>
-                <span className="text-[9px] text-slate-400">estímulos efetivos</span>
+                <span className="text-[9px] text-slate-400">{tr('estímulos efetivos', 'effective sets', 'estímulos efectivos')}</span>
               </div>
 
               {/* Carga Máxima */}
               <div className="bg-[#0b1220] p-3 rounded-2xl border border-amber-500/30 text-center col-span-2 sm:col-span-1">
                 <div className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase tracking-wider text-amber-400 mb-0.5">
                   <Flame className="w-3.5 h-3.5" />
-                  <span>Carga Máxima</span>
+                  <span>{tr('Carga Máxima', 'Max Load', 'Carga Máxima')}</span>
                 </div>
                 <div className="text-lg sm:text-xl font-black font-mono text-amber-300">
-                  {maxLift > 0 ? `${maxLift} kg` : `${safeCompletedExercises.length} exerc.`}
+                  {maxLift > 0 ? `${maxLift} kg` : `${safeCompletedExercises.length} ${tr('exerc.', 'exer.', 'ejerc.')}`}
                 </div>
-                <span className="text-[9px] text-slate-400">pico de sobrecarga</span>
+                <span className="text-[9px] text-slate-400">{tr('pico de sobrecarga', 'peak overload', 'pico de sobrecarga')}</span>
               </div>
             </div>
 
@@ -953,15 +1038,15 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                     </div>
                     <div>
                       <h4 className="text-xs sm:text-sm font-black text-amber-300">
-                        🔥 Novos Recordes Pessoais (PRs) Batidos!
+                        🔥 {tr('Novos Recordes Pessoais (PRs) Batidos!', 'New Personal Records (PRs) Broken!', '¡Nuevos Récords Personales (PRs)!')}
                       </h4>
                       <span className="text-[10px] text-amber-400/80 font-mono">
-                        {sessionPRs.length} superação(ões) histórica(s) nesta sessão
+                        {sessionPRs.length} {tr('superação(ões) histórica(s) nesta sessão', 'all-time PR(s) in this session', 'récord(s) histórico(s) en esta sesión')}
                       </span>
                     </div>
                   </div>
                   <span className="text-[10px] font-black uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded-full">
-                    Novo Pico
+                    {tr('Novo Pico', 'New Peak', 'Nuevo Pico')}
                   </span>
                 </div>
 
@@ -979,10 +1064,10 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                       </div>
                       <div className="text-right shrink-0">
                         <span className="font-mono font-black text-amber-400 block text-xs sm:text-sm">
-                          +{pr.isWeightPR ? `${pr.diffWeight}kg na carga` : `${pr.diff1RM}kg no 1RM`}
+                          +{pr.isWeightPR ? `${pr.diffWeight}kg ${tr('na carga', 'load', 'carga')}` : `${pr.diff1RM}kg ${tr('no 1RM', '1RM', '1RM')}`}
                         </span>
                         <span className="text-[9px] text-amber-300/80 font-bold uppercase">
-                          {pr.isWeightPR ? 'Carga Máxima' : '1RM Estimado'}
+                          {pr.isWeightPR ? tr('Carga Máxima', 'Max Load', 'Carga Máxima') : tr('1RM Estimado', 'Est. 1RM', '1RM Estimado')}
                         </span>
                       </div>
                     </div>
@@ -997,7 +1082,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                 <FileText className="w-4 h-4 text-purple-400 shrink-0 mt-0.5" />
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-wider text-purple-400 block mb-0.5">
-                    Notas Registradas na Sessão:
+                    {tr('Notas Registradas na Sessão:', 'Logged Session Notes:', 'Notas Registradas en la Sesión:')}
                   </span>
                   <p className="text-xs text-slate-200 italic font-medium">
                     &ldquo;{session.notes}&rdquo;
@@ -1011,10 +1096,10 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
               <div className="flex items-center justify-between gap-2 mb-2.5">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-slate-300 uppercase tracking-wider">
                   <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Desempenho dos Exercícios</span>
+                  <span>{tr('Desempenho dos Exercícios', 'Exercise Performance', 'Rendimiento de Ejercicios')}</span>
                 </div>
                 <span className="text-[10px] text-slate-400">
-                  Toque em um exercício para ver seu histórico
+                  {tr('Toque em um exercício para ver seu histórico', 'Tap an exercise to view its history', 'Toca un ejercicio para ver su historial')}
                 </span>
               </div>
 
@@ -1259,7 +1344,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
               onClick={handleCancelEdit}
               className="py-3 px-4 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer"
             >
-              Cancelar
+              {t.common.cancel}
             </button>
 
             <button
@@ -1268,7 +1353,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
               className="flex-1 py-3 px-5 rounded-xl font-black text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/25 transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
             >
               <Save className="w-4 h-4 stroke-[2.5]" />
-              <span>Salvar Alterações da Sessão</span>
+              <span>{tr('Salvar Alterações da Sessão', 'Save Session Changes', 'Guardar Cambios de la Sesión')}</span>
             </button>
           </div>
         ) : (
@@ -1281,7 +1366,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                 className="flex-1 py-3 px-4 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 shadow-lg shadow-emerald-500/25 transition-all flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Share2 className="w-4 h-4 stroke-[2.5]" />
-                <span>Compartilhar Treino + Imagem</span>
+                <span>{tr('Compartilhar Treino + Imagem', 'Share Workout + Image', 'Compartir Entreno + Imagen')}</span>
               </button>
 
               <button
@@ -1289,17 +1374,17 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                 onClick={handleDownloadImage}
                 disabled={!cardImage}
                 className="py-3 px-3 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-sky-400 border border-slate-700 transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
-                title="Baixar Cartão em PNG"
+                title={tr('Baixar Cartão em PNG', 'Download PNG Card', 'Descargar Tarjeta PNG')}
               >
                 <Download className="w-4 h-4" />
-                <span className="hidden xs:inline">Baixar Card</span>
+                <span className="hidden xs:inline">{tr('Baixar Card', 'Download', 'Descargar')}</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleWhatsAppShare}
                 className="py-3 px-3 rounded-xl font-bold text-xs bg-emerald-600/90 hover:bg-emerald-500 text-white border border-emerald-500/40 transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer shadow-sm"
-                title="Compartilhar no WhatsApp com formatação"
+                title={tr('Compartilhar no WhatsApp com formatação', 'Share formatted summary on WhatsApp', 'Compartir en WhatsApp con formato')}
               >
                 <MessageCircle className="w-4 h-4 fill-white text-emerald-600" />
                 <span className="hidden xs:inline">WhatsApp</span>
@@ -1310,15 +1395,14 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                 onClick={async () => {
                   try {
                     await Promise.resolve(exportCompletedSessionToPDF(session, athleteName));
-                    setShareFeedback('Relatório em PDF baixado com sucesso!');
+                    showShareFeedback(tr('Relatório em PDF baixado com sucesso!', 'PDF report downloaded successfully!', '¡Informe PDF descargado con éxito!'));
                   } catch (err) {
                     console.error('Erro ao exportar PDF da sessão:', err);
-                    setShareFeedback('Não foi possível gerar o PDF agora.');
+                    showShareFeedback(tr('Não foi possível gerar o PDF agora.', 'Could not generate PDF right now.', 'No se pudo generar el PDF ahora.'));
                   }
-                  setTimeout(() => setShareFeedback(null), 3000);
                 }}
                 className="py-3 px-3 rounded-xl font-bold text-xs bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer shadow-sm"
-                title="Baixar relatório completo da sessão concluída em PDF A4"
+                title={tr('Baixar relatório completo da sessão concluída em PDF A4', 'Download full A4 PDF report', 'Descargar informe completo en PDF A4')}
               >
                 <FileDown className="w-4 h-4 text-sky-400" />
                 <span>PDF</span>
@@ -1328,17 +1412,17 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                 type="button"
                 onClick={() => setIsPdfPreviewOpen(true)}
                 className="py-3 px-2.5 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors flex items-center justify-center gap-1 shrink-0 cursor-pointer"
-                title="Visualizar e imprimir folha A4"
+                title={tr('Visualizar e imprimir folha A4', 'Preview and print A4 sheet', 'Previsualizar e imprimir hoja A4')}
               >
                 <Eye className="w-4 h-4 text-sky-400" />
-                <span className="hidden md:inline">Ver A4</span>
+                <span className="hidden md:inline">{tr('Ver A4', 'View A4', 'Ver A4')}</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleExportSessionCSV}
                 className="py-3 px-3 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
-                title="Exportar dados desta sessão em CSV"
+                title={tr('Exportar dados desta sessão em CSV', 'Export session data to CSV', 'Exportar datos de esta sesión a CSV')}
               >
                 <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
                 <span className="hidden xs:inline">CSV</span>
@@ -1348,17 +1432,17 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                 type="button"
                 onClick={handleCopy}
                 className="py-3 px-3 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
-                title="Copiar texto para colar"
+                title={tr('Copiar texto para colar', 'Copy text to clipboard', 'Copiar texto al portapapeles')}
               >
                 {copied ? (
                   <>
                     <Check className="w-4 h-4 text-emerald-400" />
-                    <span className="text-emerald-400">Copiado!</span>
+                    <span className="text-emerald-400">{tr('Copiado!', 'Copied!', '¡Copiado!')}</span>
                   </>
                 ) : (
                   <>
                     <Copy className="w-4 h-4" />
-                    <span className="hidden xs:inline">Texto</span>
+                    <span className="hidden xs:inline">{tr('Texto', 'Text', 'Texto')}</span>
                   </>
                 )}
               </button>
@@ -1369,7 +1453,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
               onClick={onClose}
               className="py-3 px-5 rounded-xl font-bold text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer"
             >
-              Fechar
+              {t.common.close}
             </button>
           </div>
         )}

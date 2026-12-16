@@ -98,6 +98,17 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
   // Painel de Geração & Personalização de Treinos
   const [isGeneratorOpen, setIsGeneratorOpen] = useState<boolean>(() => routines.length === 0);
   const [genSuccess, setGenSuccess] = useState(false);
+  const copiedToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const genSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrollToRoutineIndexRef = useRef<(idx: number) => void>(() => {});
+  const filteredEntriesRef = useRef<RoutineVisualEntry[]>([]);
+
+  useEffect(() => {
+    return () => {
+      if (copiedToastTimerRef.current) clearTimeout(copiedToastTimerRef.current);
+      if (genSuccessTimerRef.current) clearTimeout(genSuccessTimerRef.current);
+    };
+  }, []);
 
   // Mede dinamicamente a largura do container do carrossel horizontal (inclusive ao alternar para Carrossel)
   useEffect(() => {
@@ -145,7 +156,11 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
           .writeText(text)
           .then(() => {
             setCopiedToast(true);
-            setTimeout(() => setCopiedToast(false), 2500);
+            if (copiedToastTimerRef.current) clearTimeout(copiedToastTimerRef.current);
+            copiedToastTimerRef.current = setTimeout(() => {
+              copiedToastTimerRef.current = null;
+              setCopiedToast(false);
+            }, 2500);
           })
           .catch(() => {});
       }
@@ -293,6 +308,9 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
     [filteredEntries, itemWidth, containerWidth]
   );
 
+  scrollToRoutineIndexRef.current = scrollToRoutineIndex;
+  filteredEntriesRef.current = filteredEntries;
+
   // Garante índice válido quando filtros reduzem a quantidade de treinos
   useEffect(() => {
     if (filteredEntries.length === 0) {
@@ -344,6 +362,8 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
         frequency,
         level,
         preferredSplit: split,
+        equip,
+        restSeconds,
         weeklyBudget,
         muscleBudgets: nextBudgets,
         periodizationStrategy,
@@ -353,24 +373,32 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
         onUpdateUser(updated);
       }
     }
+    const previousIds = new Set(routines.map((r) => r.id));
     onGenerateRoutines(updatedProfile);
     soundManager.playCelebration();
     soundManager.vibrate([20, 50, 40]);
     setGenSuccess(true);
-    setTimeout(() => {
+    if (genSuccessTimerRef.current) clearTimeout(genSuccessTimerRef.current);
+    genSuccessTimerRef.current = setTimeout(() => {
+      genSuccessTimerRef.current = null;
       setGenSuccess(false);
       setIsGeneratorOpen(false);
-      scrollToRoutineIndex(0);
+      const firstNewIdx = filteredEntriesRef.current.findIndex(
+        (entry) => !previousIds.has(entry.routine.id)
+      );
+      scrollToRoutineIndexRef.current(firstNewIdx >= 0 ? firstNewIdx : 0);
     }, 1800);
   }, [
     user,
+    routines,
     level,
     split,
+    equip,
+    restSeconds,
     weeklyBudget,
     periodizationStrategy,
     onUpdateUser,
     onGenerateRoutines,
-    scrollToRoutineIndex,
   ]);
 
   const handleScrollToActiveRoutine = useCallback(() => {

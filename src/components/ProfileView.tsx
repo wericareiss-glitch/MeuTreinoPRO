@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   Lock,
   Cloud,
@@ -12,7 +12,6 @@ import {
   ChevronUp,
   Target,
   Scale,
-  ShieldCheck,
   Download,
   Upload,
   Trash2,
@@ -34,7 +33,7 @@ import {
   CollapsiblePreferences,
 } from './profile';
 
-type ProfileAccordionSection = 'goals' | 'body' | 'security' | null;
+type ProfileAccordionSection = 'goals' | 'body' | 'backup' | null;
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
   user,
@@ -48,7 +47,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onViewSummary,
   onClearHistory,
 }) => {
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
   const isGoogleLinked = Boolean(
     !user.isVisitor &&
       !user.id.startsWith('user_') &&
@@ -72,6 +71,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [bodyFatPercent, setBodyFatPercent] = useState<number | undefined>(user.bodyFatPercent);
   const [gender, setGender] = useState<GenderOption>(user.gender || 'male');
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const savedSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (savedSuccessTimerRef.current) {
+        clearTimeout(savedSuccessTimerRef.current);
+      }
+    };
+  }, []);
 
   // Sync form values when profile changes externally (e.g. cloud sync or account switch)
   useEffect(() => {
@@ -88,6 +96,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [linkGoogleError, setLinkGoogleError] = useState<string | null>(null);
   const [isDonationOpen, setIsDonationOpen] = useState(false);
   const [confirmClearHistory, setConfirmClearHistory] = useState(false);
+  const [showEncryptedExportForm, setShowEncryptedExportForm] = useState(false);
+  const [backupPassword, setBackupPassword] = useState('');
+  const [backupPasswordError, setBackupPasswordError] = useState<string | null>(null);
 
   // IMC (BMI) calculation — formulário editável
   const heightMeters = heightCm > 0 ? (heightCm > 3 ? heightCm / 100 : heightCm) : 0;
@@ -132,7 +143,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     if (updated) {
       onUpdateUser(updated);
       setSavedSuccess(true);
-      setTimeout(() => setSavedSuccess(false), 2200);
+      if (savedSuccessTimerRef.current) {
+        clearTimeout(savedSuccessTimerRef.current);
+      }
+      savedSuccessTimerRef.current = setTimeout(() => {
+        savedSuccessTimerRef.current = null;
+        setSavedSuccess(false);
+      }, 2200);
     }
   };
 
@@ -142,18 +159,26 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     try {
       const res = await loginWithGoogle();
       if (res.error || !res.user) {
-        setLinkGoogleError(res.error || 'Falha ao autenticar com o Google.');
+        setLinkGoogleError(
+          res.error ||
+            tr(
+              'Falha ao autenticar com o Google.',
+              'Failed to authenticate with Google.',
+              'Error al autenticar con Google.'
+            )
+        );
         return;
       }
 
+      const wasVisitor = Boolean(user.isVisitor);
+      const preLinkLocalTs = extractTimestamp(user);
       const linkedProfile = authStorage.linkGoogleAccount(user.id, res.user);
       markBiometricSessionUnlocked(linkedProfile.id, true);
       try {
         const remoteData = await fetchUserDataFromFirebase(linkedProfile.id);
         if (remoteData?.profile) {
           const remoteTs = extractTimestamp(remoteData.profile);
-          const localTs = extractTimestamp(linkedProfile);
-          if (remoteTs > localTs) {
+          if (wasVisitor || remoteTs >= preLinkLocalTs) {
             const mergedProfile = {
               ...linkedProfile,
               ...remoteData.profile,
@@ -167,16 +192,29 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             return;
           }
         }
-        await syncUserProfileToCloud(linkedProfile);
+        await syncUserProfileToCloud({
+          ...linkedProfile,
+          updatedAt: new Date().toISOString(),
+        });
       } catch (cloudErr) {
         console.warn('Falha ao sincronizar conta vinculada com a nuvem:', cloudErr);
         setLinkGoogleError(
-          'Conta vinculada localmente, mas houve falha na sincronização com a nuvem. Tente sincronizar novamente em instantes.'
+          tr(
+            'Conta vinculada localmente, mas houve falha na sincronização com a nuvem. Tente sincronizar novamente em instantes.',
+            'Account linked locally, but cloud sync failed. Try syncing again shortly.',
+            'Cuenta vinculada localmente, pero falló la sincronización en la nube. Intenta sincronizar de nuevo en unos instantes.'
+          )
         );
       }
       onUpdateUser(linkedProfile);
     } catch {
-      setLinkGoogleError('Não foi possível conectar com o Google agora.');
+      setLinkGoogleError(
+        tr(
+          'Não foi possível conectar com o Google agora.',
+          'Could not connect with Google right now.',
+          'No se pudo conectar con Google ahora.'
+        )
+      );
     } finally {
       setIsLinkingGoogle(false);
     }
@@ -323,110 +361,106 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           )}
         </div>
 
-        {/* Acordeão 3: Segurança e Preferências */}
-        <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl shadow-sm overflow-hidden transition-colors">
-          <button
-            type="button"
-            aria-expanded={openSection === 'security'}
-            onClick={() => toggleSection('security')}
-            className="w-full min-h-[64px] px-4 sm:px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-slate-800/35 transition-colors cursor-pointer"
-          >
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-sky-500/10 text-sky-400 border border-sky-500/20 flex items-center justify-center shrink-0">
-                <ShieldCheck className="w-4 h-4" />
+        {/* Banner compacto para conectar Google (exibido apenas se ainda for conta local) */}
+        {!isGoogleLinked && (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3.5 rounded-2xl bg-[#0e1628] border border-slate-800/80">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center justify-center shrink-0">
+                <Cloud className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-sm sm:text-base font-bold text-white tracking-tight truncate">
-                  {t.profile.preferencesTitle}
-                </h2>
-                <p className="text-xs text-slate-400 truncate mt-0.5">
-                  {isGoogleLinked
-                    ? t.sync.connectedTitle
-                    : user.isVisitor
-                    ? t.profile.visitorBadge
-                    : 'Conta Local (Sem Nuvem)'}{' '}
-                  · {t.profile.prefThemeTitle}, {t.profile.prefBiometricTitle}, {t.profile.prefCloudTitle}
-                </p>
+                <span className="text-xs sm:text-sm font-bold text-white block truncate">
+                  {tr('Sincronizar na Nuvem', 'Cloud Sync', 'Sincronizar en la Nube')}
+                </span>
+                <span className="text-xs text-slate-400 block mt-0.5 truncate">
+                  {tr(
+                    'Conecte o Google para salvar seus treinos em qualquer aparelho.',
+                    'Connect Google to keep your workouts synced across devices.',
+                    'Conecta Google para guardar tus entrenos en cualquier dispositivo.'
+                  )}
+                </span>
               </div>
             </div>
-            <div className="text-slate-400 shrink-0 p-1">
-              {openSection === 'security' ? (
-                <ChevronUp className="w-4 h-4 text-slate-200" />
-              ) : (
-                <ChevronDown className="w-4 h-4" />
-              )}
-            </div>
-          </button>
+            <button
+              type="button"
+              disabled={isLinkingGoogle}
+              onClick={handleConnectGoogle}
+              className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors self-stretch sm:self-auto shrink-0 whitespace-nowrap"
+            >
+              <Cloud className="w-3.5 h-3.5" />
+              <span>
+                {isLinkingGoogle
+                  ? tr('Conectando...', 'Connecting...', 'Conectando...')
+                  : tr('Conectar Google', 'Connect Google', 'Conectar Google')}
+              </span>
+            </button>
+          </div>
+        )}
 
-          {openSection === 'security' && (
-            <div className="px-4 sm:px-5 pb-5 pt-4 border-t border-slate-800/75 space-y-3.5 animate-fadeIn">
-              {/* Autenticação & Segurança da Conta */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-[#0c1322] border border-slate-800/80">
+        {/* Preferências e Segurança em 1 único nível (acesso em 1 toque) */}
+        <div className="pt-2 space-y-2.5">
+          <h3 className="text-xs font-bold text-slate-400 px-1">
+            {t.profile.preferencesTitle}
+          </h3>
+
+          <CollapsiblePreferences
+            user={user}
+            sessions={sessions}
+            onLockAppNow={onLockAppNow}
+          />
+
+          {/* Backup, Criptografia & Histórico (1 nível) */}
+          {(onExportBackup || onImportBackup || onClearHistory || (onViewSummary && sessions.length > 0)) && (
+            <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl overflow-hidden transition-colors">
+              <button
+                type="button"
+                aria-expanded={openSection === 'backup'}
+                onClick={() => toggleSection('backup')}
+                className="w-full min-h-[56px] p-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/35 transition-colors cursor-pointer"
+              >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center justify-center shrink-0">
-                    <Lock className="w-4 h-4" />
+                  <div className="p-2 rounded-xl bg-sky-500/10 text-sky-400 border border-sky-500/20 shrink-0">
+                    <Database className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <span className="text-xs font-bold text-white block">
-                      Autenticação & Segurança da Conta
-                    </span>
-                    <span className="text-[11px] text-slate-400 block mt-0.5 truncate">
-                      {!isGoogleLinked
-                        ? 'Conta local sem nuvem. Conecte o Google para sincronizar.'
-                        : `Conectado com Google (${user.email || auth.currentUser?.email || 'Conta Segura'}).`}
-                    </span>
+                    <h3 className="text-xs sm:text-sm font-extrabold text-white truncate">
+                      {t.profile.archiveTitle}
+                    </h3>
+                    <p className="text-[11px] text-slate-400 truncate">
+                      {sessions.length} {sessions.length === 1 ? t.home.workoutSingular : t.home.workoutPlural} · JSON / AES-256
+                    </p>
                   </div>
                 </div>
-                {!isGoogleLinked ? (
-                  <button
-                    type="button"
-                    disabled={isLinkingGoogle}
-                    onClick={handleConnectGoogle}
-                    className="min-h-[38px] px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center gap-1.5 cursor-pointer transition-all self-start sm:self-auto shrink-0 shadow-sm"
-                  >
-                    <Cloud className="w-3.5 h-3.5" />
-                    <span>{isLinkingGoogle ? 'Conectando...' : 'Conectar Google'}</span>
-                  </button>
-                ) : (
-                  <span className="text-xs font-semibold text-emerald-400 self-start sm:self-auto shrink-0">
-                    ✓ Conta conectada
-                  </span>
-                )}
-              </div>
+                <div className="p-1.5 rounded-lg bg-slate-800 text-slate-300 shrink-0">
+                  {openSection === 'backup' ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                </div>
+              </button>
 
-              <CollapsiblePreferences
-                user={user}
-                sessions={sessions}
-                onLockAppNow={onLockAppNow}
-              />
-
-              {/* Dados Locais, Backup JSON e Histórico */}
-              {(onExportBackup || onImportBackup || onClearHistory || (onViewSummary && sessions.length > 0)) && (
-                <div className="p-3.5 rounded-2xl bg-[#0c1322] border border-slate-800/80 space-y-3">
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-xl bg-sky-500/10 text-sky-400 border border-sky-500/20 flex items-center justify-center shrink-0">
-                      <Database className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <span className="text-xs font-bold text-white block">
-                        {t.profile.archiveTitle}
-                      </span>
-                      <span className="text-[11px] text-slate-400 block truncate">
-                        {sessions.length} {sessions.length === 1 ? t.home.workoutSingular : t.home.workoutPlural}
-                      </span>
-                    </div>
-                  </div>
-
+              {openSection === 'backup' && (
+                <div className="px-3.5 pb-4 pt-3 border-t border-slate-800/75 space-y-3 animate-fadeIn">
                   <div className="flex flex-wrap items-center gap-2">
                     {onExportBackup && (
-                      <button
-                        type="button"
-                        onClick={onExportBackup}
-                        className="min-h-[38px] px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-slate-200 border border-slate-700/70 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
-                      >
-                        <Download className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>{t.profile.archiveExportBtn}</span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onExportBackup()}
+                          className="min-h-[38px] px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-slate-200 border border-slate-700/70 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <Download className="w-3.5 h-3.5 text-emerald-400" />
+                          <span>{t.profile.archiveExportBtn}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowEncryptedExportForm((prev) => !prev);
+                            setBackupPasswordError(null);
+                          }}
+                          className="min-h-[38px] px-3 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>{tr('Exportar com Senha', 'Encrypted Export', 'Exportar con Contraseña')}</span>
+                        </button>
+                      </>
                     )}
 
                     {onImportBackup && (
@@ -464,6 +498,68 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       </button>
                     )}
                   </div>
+
+                  {onExportBackup && showEncryptedExportForm && (
+                    <form
+                      onSubmit={async (e) => {
+                        e.preventDefault();
+                        if (backupPassword.trim().length < 4) {
+                          setBackupPasswordError(
+                            tr(
+                              'Use uma senha de pelo menos 4 caracteres.',
+                              'Use a passphrase with at least 4 characters.',
+                              'Usa una contraseña de al menos 4 caracteres.'
+                            )
+                          );
+                          return;
+                        }
+                        setBackupPasswordError(null);
+                        await onExportBackup(backupPassword.trim());
+                        setBackupPassword('');
+                        setShowEncryptedExportForm(false);
+                      }}
+                      className="p-3 rounded-xl bg-[#09101d] border border-emerald-500/30 space-y-2"
+                    >
+                      <p className="text-[11px] text-slate-300 leading-relaxed">
+                        {tr(
+                          'Protege seu backup (incluindo fotos e medidas) com criptografia AES-256. Guarde a senha para restaurar depois.',
+                          'Protects your backup (including photos and measurements) with AES-256 encryption. Keep the passphrase safe to restore later.',
+                          'Protege tu respaldo (incluyendo fotos y medidas) con cifrado AES-256. Guarda la contraseña para restaurarlo luego.'
+                        )}
+                      </p>
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                        <input
+                          type="password"
+                          value={backupPassword}
+                          onChange={(e) => setBackupPassword(e.target.value)}
+                          placeholder={tr('Crie uma senha (mín. 4 caracteres)', 'Create passphrase (min 4 chars)', 'Crea una contraseña (mín. 4 caracteres)')}
+                          className="flex-1 bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                        />
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShowEncryptedExportForm(false);
+                              setBackupPassword('');
+                              setBackupPasswordError(null);
+                            }}
+                            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer"
+                          >
+                            {t.common.cancel}
+                          </button>
+                          <button
+                            type="submit"
+                            className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer"
+                          >
+                            {tr('Baixar Protegido', 'Download Encrypted', 'Descargar Protegido')}
+                          </button>
+                        </div>
+                      </div>
+                      {backupPasswordError && (
+                        <p className="text-[11px] text-rose-400 font-semibold">{backupPasswordError}</p>
+                      )}
+                    </form>
+                  )}
 
                   {onClearHistory && confirmClearHistory && (
                     <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">

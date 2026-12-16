@@ -186,9 +186,10 @@ export function generateWeeklyRoutines(params: RoutineGeneratorParams): Generate
   const frequency = user.frequency || 4;
   const focus: FocusOption = user.focus || 'balanced';
   const level = params.level || user.level || 'intermediate';
-  const equip = params.equip || 'full_gym';
+  const equip = params.equip || user.equip || 'full_gym';
   const hasExplicitRest = typeof params.restSeconds === 'number' && params.restSeconds > 0;
-  const restSeconds = hasExplicitRest ? params.restSeconds! : 60;
+  const userDefaultRest = typeof user.restSeconds === 'number' && user.restSeconds > 0 ? user.restSeconds : 60;
+  const restSeconds = hasExplicitRest ? params.restSeconds! : userDefaultRest;
 
   // 1. Determina a divisão muscular solicitada (Split)
   // Padrão biomecânico: 2x ou 4x = Upper/Lower; 3x ou 6x = PPL; 5x = ABCDE (sempre corpo inteiro equilibrado)
@@ -392,14 +393,26 @@ export function generateWeeklyRoutines(params: RoutineGeneratorParams): Generate
       .filter((plan) => plan.muscleGroups.length > 0);
   }
 
-  // Previne falha caso todos os músculos tenham sido excluídos
+  let usedFallbackPlan = false;
+  // Previne falha caso todos os músculos do split tenham sido excluídos (cota = 0)
   if (dayPlans.length === 0) {
-    const fallbackMuscles = FOCUS_PRIORITIES[focus]?.slice(0, 4) || ['chest', 'back', 'quadriceps', 'glutes'];
+    usedFallbackPlan = true;
+    const activeConfigured =
+      hasCustomBudgets && customBudgets
+        ? (Object.keys(customBudgets) as MuscleGroup[]).filter((m) => (customBudgets[m] || 0) > 0)
+        : [];
+    const fallbackMuscles =
+      activeConfigured.length > 0
+        ? activeConfigured.slice(0, 6)
+        : FOCUS_PRIORITIES[focus]?.slice(0, 4) || ['chest', 'back', 'quadriceps', 'glutes'];
     dayPlans = [
       {
         letter: 'A',
         name: 'Treino A',
-        subtitle: 'Corpo Inteiro (Reative músculos nas metas)',
+        subtitle:
+          activeConfigured.length > 0
+            ? 'Treino Adaptado aos Músculos Ativos'
+            : 'Corpo Inteiro (Reative músculos nas metas)',
         split: 'fullbody',
         muscleGroups: fallbackMuscles,
       },
@@ -440,6 +453,15 @@ export function generateWeeklyRoutines(params: RoutineGeneratorParams): Generate
       muscleBudgets[m] = val;
       allocatedTotal += val;
     });
+
+    // Se entrou no fallback e todos os músculos escolhidos ainda estão zerados, garante séries mínimas
+    if ((usedFallbackPlan || allocatedTotal === 0) && sortedMuscles.length > 0 && allocatedTotal === 0) {
+      const perMuscleFallback = Math.max(3, Math.round(Math.min(24, totalWeeklyBudget) / sortedMuscles.length));
+      sortedMuscles.forEach((m) => {
+        muscleBudgets[m] = perMuscleFallback;
+        allocatedTotal += perMuscleFallback;
+      });
+    }
 
     // Verifica se o split atual cobre todos os músculos ativos configurados pelo usuário.
     // Em splits parciais (ex.: apenas Upper, Lower, Push, Pull, Legs), NÃO despeja séries
@@ -805,8 +827,13 @@ export function generateQuickWorkoutRoutine(
   fallbackEquip: EquipmentRequirement = 'full_gym'
 ): GeneratedWorkoutRoutine {
   const user = 'user' in optionsOrUser ? optionsOrUser.user : optionsOrUser;
-  const equip = 'equip' in optionsOrUser && optionsOrUser.equip ? optionsOrUser.equip : fallbackEquip;
-  const restSeconds = 'restSeconds' in optionsOrUser && optionsOrUser.restSeconds ? optionsOrUser.restSeconds : 60;
+  const equip =
+    ('equip' in optionsOrUser && optionsOrUser.equip) ||
+    user.equip ||
+    fallbackEquip;
+  const restSeconds =
+    ('restSeconds' in optionsOrUser && optionsOrUser.restSeconds) ||
+    (typeof user.restSeconds === 'number' && user.restSeconds > 0 ? user.restSeconds : 60);
   const userFocus: FocusOption = user.focus || 'balanced';
   const validPeriodizations: PeriodizationStrategy[] = ['strength', 'hypertrophy', 'metabolic'];
   const requestedPeriod =

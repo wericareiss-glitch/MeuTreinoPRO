@@ -19,7 +19,9 @@ import {
   Check, 
   Image as ImageIcon,
   ArrowRightLeft,
-  Lock
+  Lock,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { BodyMeasurement, UserProfile } from '../types/workout';
 import { useI18n } from '../utils/i18n';
@@ -58,7 +60,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
   onSaveMeasurement,
   onDeleteMeasurement,
 }) => {
-  const { t, dateLocale } = useI18n();
+  const { t, tr, dateLocale } = useI18n();
   const [activeSubTab, setActiveSubTab] = useState<'new' | 'history' | 'compare'>('new');
 
   // New entry form state
@@ -81,7 +83,11 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [comparePhotoAngle, setComparePhotoAngle] = useState<'front' | 'back' | 'side'>('front');
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [privacyMode, setPrivacyMode] = useState(false);
+  const [isBackgroundShieldActive, setIsBackgroundShieldActive] = useState(false);
   const wasOpenRef = React.useRef(false);
+  const isMountedRef = React.useRef(true);
   const saveTimerRef = React.useRef<number | null>(null);
 
   // Comparison selector
@@ -101,6 +107,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
     setPhotoFront(undefined);
     setPhotoBack(undefined);
     setPhotoSide(undefined);
+    setPhotoError(null);
     setSaveSuccess(false);
   }, []);
 
@@ -126,7 +133,33 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
   }, [isOpen, measurements, user?.weightKg, resetFormFields]);
 
   React.useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    const handleVisibilityChange = () => {
+      setIsBackgroundShieldActive(document.visibilityState === 'hidden');
+    };
+    const handleWindowBlur = () => setIsBackgroundShieldActive(true);
+    const handleWindowFocus = () => setIsBackgroundShieldActive(false);
+
+    window.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('blur', handleWindowBlur);
+    window.addEventListener('focus', handleWindowFocus);
     return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('blur', handleWindowBlur);
+      window.removeEventListener('focus', handleWindowFocus);
+      setIsBackgroundShieldActive(false);
+    };
+  }, [isOpen, onClose]);
+
+  React.useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
       if (saveTimerRef.current !== null) {
         window.clearTimeout(saveTimerRef.current);
       }
@@ -139,13 +172,38 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
     const newestId = measurements[0]?.id || '';
     const validA = measurements.some((m) => m.id === compareIdA);
     const validB = measurements.some((m) => m.id === compareIdB);
-    if (!validA) setCompareIdA(oldestId);
-    if (!validB) setCompareIdB(newestId);
-    if (measurements.length >= 2 && compareIdA === compareIdB) {
+    if (!validA && !validB) {
       setCompareIdA(oldestId);
       setCompareIdB(newestId);
+      return;
+    }
+    if (!validA) {
+      const fallbackA = oldestId !== compareIdB ? oldestId : measurements.find((m) => m.id !== compareIdB)?.id || oldestId;
+      setCompareIdA(fallbackA);
+    }
+    if (!validB) {
+      const fallbackB = newestId !== compareIdA ? newestId : measurements.find((m) => m.id !== compareIdA)?.id || newestId;
+      setCompareIdB(fallbackB);
+    }
+    if (measurements.length >= 2 && validA && validB && compareIdA === compareIdB) {
+      const other = measurements.find((m) => m.id !== compareIdA)?.id;
+      if (other) setCompareIdB(other);
     }
   }, [measurements, compareIdA, compareIdB]);
+
+  const handleSelectCompareA = (nextId: string) => {
+    if (nextId === compareIdB && measurements.length >= 2) {
+      setCompareIdB(compareIdA);
+    }
+    setCompareIdA(nextId);
+  };
+
+  const handleSelectCompareB = (nextId: string) => {
+    if (nextId === compareIdA && measurements.length >= 2) {
+      setCompareIdA(compareIdB);
+    }
+    setCompareIdB(nextId);
+  };
 
   const formatDelta = (valB?: number, valA?: number, unit = 'cm') => {
     if (valA === undefined || valB === undefined) return '—';
@@ -160,30 +218,67 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
     const file = inputEl.files?.[0];
     inputEl.value = '';
     if (!file) return;
+    setPhotoError(null);
 
     const reader = new FileReader();
+    reader.onerror = () => {
+      if (!isMountedRef.current) return;
+      setPhotoError(
+        tr(
+          'Não foi possível ler o arquivo de imagem selecionado.',
+          'Could not read the selected image file.',
+          'No se pudo leer el archivo de imagen seleccionado.'
+        )
+      );
+    };
     reader.onload = (event) => {
+      if (!isMountedRef.current) return;
+      const resultUrl = event.target?.result;
+      if (typeof resultUrl !== 'string') return;
       const img = new Image();
+      img.onerror = () => {
+        if (!isMountedRef.current) return;
+        setPhotoError(
+          tr(
+            'Formato de imagem inválido ou corrompido.',
+            'Invalid or corrupted image format.',
+            'Formato de imagen inválido o dañado.'
+          )
+        );
+      };
       img.onload = () => {
-        const canvas = document.createElement('canvas');
-        const MAX_DIM = 320;
-        const largestSide = Math.max(img.width, img.height);
-        const scaleSize = largestSide > MAX_DIM ? MAX_DIM / largestSide : 1;
-        const width = img.width * scaleSize;
-        const height = img.height * scaleSize;
+        if (!isMountedRef.current) return;
+        try {
+          const canvas = document.createElement('canvas');
+          const MAX_DIM = 320;
+          const largestSide = Math.max(img.width, img.height);
+          const scaleSize = largestSide > MAX_DIM ? MAX_DIM / largestSide : 1;
+          const width = img.width * scaleSize;
+          const height = img.height * scaleSize;
 
-        canvas.width = Math.max(1, Math.round(width));
-        canvas.height = Math.max(1, Math.round(height));
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          const compressed = canvas.toDataURL('image/jpeg', 0.55);
-          if (slot === 'front') setPhotoFront(compressed);
-          if (slot === 'back') setPhotoBack(compressed);
-          if (slot === 'side') setPhotoSide(compressed);
+          canvas.width = Math.max(1, Math.round(width));
+          canvas.height = Math.max(1, Math.round(height));
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+            const compressed = canvas.toDataURL('image/jpeg', 0.55);
+            if (slot === 'front') setPhotoFront(compressed);
+            if (slot === 'back') setPhotoBack(compressed);
+            if (slot === 'side') setPhotoSide(compressed);
+          }
+        } catch {
+          if (isMountedRef.current) {
+            setPhotoError(
+              tr(
+                'Não foi possível processar esta foto.',
+                'Could not process this photo.',
+                'No se pudo procesar esta foto.'
+              )
+            );
+          }
         }
       };
-      img.src = event.target?.result as string;
+      img.src = resultUrl;
     };
     reader.readAsDataURL(file);
   };
@@ -236,32 +331,62 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md animate-fadeIn">
-      <div className="bg-[#0f172a] border border-[#223354] rounded-3xl w-full max-w-2xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden relative">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md animate-fadeIn"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="bg-[#0f172a] border border-[#223354] rounded-3xl w-full max-w-2xl max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden relative"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Glow */}
         <div className="absolute top-0 right-0 w-64 h-64 bg-teal-500/10 rounded-full blur-3xl pointer-events-none" />
 
         {/* Modal Header */}
         <div className="p-4 sm:p-5 bg-[#0d1424] border-b border-slate-800 flex items-center justify-between gap-3 relative z-10">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-2xl bg-teal-500/15 text-teal-400 border border-teal-500/30">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2.5 rounded-2xl bg-teal-500/15 text-teal-400 border border-teal-500/30 shrink-0">
               <Camera className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-black text-white">
+            <div className="min-w-0">
+              <h2 className="text-base sm:text-lg font-black text-white truncate">
                 {t.modals.measurementsTitle}
               </h2>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-400 truncate">
                 {t.modals.measurementsSubtitle}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setPrivacyMode((prev) => !prev)}
+              aria-pressed={privacyMode}
+              title={
+                privacyMode
+                  ? tr('Mostrar fotos e medidas', 'Show photos & measurements', 'Mostrar fotos y medidas')
+                  : tr('Ocultar fotos e medidas (Modo Privacidade)', 'Hide photos & measurements (Privacy Mode)', 'Ocultar fotos y medidas (Modo Privacidad)')
+              }
+              className={`min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-colors cursor-pointer ${
+                privacyMode
+                  ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
+                  : 'text-slate-300 border-slate-700/80 hover:bg-slate-800'
+              }`}
+            >
+              {privacyMode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              <span className="hidden sm:inline">
+                {privacyMode
+                  ? tr('Oculto', 'Hidden', 'Oculto')
+                  : tr('Privacidade', 'Privacy', 'Privacidad')}
+              </span>
+            </button>
             <button
               type="button"
               onClick={onClose}
-              className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+              className="min-h-[38px] min-w-[38px] p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer flex items-center justify-center"
             >
               <X className="w-5 h-5" />
             </button>
@@ -306,14 +431,42 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
         </div>
 
         {/* Body Content */}
-        <div className="p-4 sm:p-6 overflow-y-auto space-y-5 relative z-10">
+        <div className="relative flex-1 overflow-y-auto">
+          {(privacyMode || isBackgroundShieldActive) && (
+            <div className="sticky top-0 inset-x-0 z-20 p-3 bg-amber-950/90 border-b border-amber-500/30 flex items-center justify-between gap-3 backdrop-blur-md">
+              <div className="flex items-center gap-2 text-xs text-amber-200 font-semibold">
+                <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>
+                  {tr(
+                    'Modo privacidade ativo: fotos e medidas borradas.',
+                    'Privacy shield active: photos and measurements blurred.',
+                    'Modo privacidad activo: fotos y medidas difuminadas.'
+                  )}
+                </span>
+              </div>
+              {privacyMode && (
+                <button
+                  type="button"
+                  onClick={() => setPrivacyMode(false)}
+                  className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-black cursor-pointer shrink-0"
+                >
+                  {tr('Revelar', 'Reveal', 'Mostrar')}
+                </button>
+              )}
+            </div>
+          )}
+          <div
+            className={`p-4 sm:p-6 space-y-5 relative z-10 transition-all duration-200 ${
+              privacyMode || isBackgroundShieldActive ? 'blur-xl select-none pointer-events-none opacity-60' : ''
+            }`}
+          >
           {/* TAB 1: NEW ENTRY */}
           {activeSubTab === 'new' && (
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="text-xs font-bold text-slate-300 block mb-1">
-                    Data do Registro
+                    {tr('Data do Registro', 'Log Date', 'Fecha del Registro')}
                   </label>
                   <input
                     type="date"
@@ -326,7 +479,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
 
                 <div>
                   <label className="text-xs font-bold text-slate-300 block mb-1">
-                    Peso Corporal (kg)
+                    {tr('Peso Corporal (kg)', 'Body Weight (kg)', 'Peso Corporal (kg)')}
                   </label>
                   <input
                     type="number"
@@ -345,12 +498,12 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
               <div className="bg-[#0b1322] p-4 rounded-2xl border border-slate-800 space-y-3">
                 <span className="text-xs font-black uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
                   <Ruler className="w-3.5 h-3.5 text-teal-400" />
-                  <span>Circunferências Corporais (cm - Opcional)</span>
+                  <span>{tr('Circunferências Corporais (cm - Opcional)', 'Body Measurements (cm - Optional)', 'Circunferencias Corporales (cm - Opcional)')}</span>
                 </span>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                   <div>
-                    <span className="text-[10px] text-slate-400 block mb-1">Braço</span>
+                    <span className="text-[10px] text-slate-400 block mb-1">{tr('Braço', 'Arm', 'Brazo')}</span>
                     <input
                       type="number"
                       step="0.1"
@@ -363,7 +516,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                     />
                   </div>
                   <div>
-                    <span className="text-[10px] text-slate-400 block mb-1">Cintura</span>
+                    <span className="text-[10px] text-slate-400 block mb-1">{tr('Cintura', 'Waist', 'Cintura')}</span>
                     <input
                       type="number"
                       step="0.1"
@@ -376,7 +529,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                     />
                   </div>
                   <div>
-                    <span className="text-[10px] text-slate-400 block mb-1">Tórax</span>
+                    <span className="text-[10px] text-slate-400 block mb-1">{tr('Tórax', 'Chest', 'Pecho')}</span>
                     <input
                       type="number"
                       step="0.1"
@@ -389,7 +542,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                     />
                   </div>
                   <div>
-                    <span className="text-[10px] text-slate-400 block mb-1">Coxa</span>
+                    <span className="text-[10px] text-slate-400 block mb-1">{tr('Coxa', 'Thigh', 'Muslo')}</span>
                     <input
                       type="number"
                       step="0.1"
@@ -402,7 +555,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                     />
                   </div>
                   <div>
-                    <span className="text-[10px] text-slate-400 block mb-1">Quadril</span>
+                    <span className="text-[10px] text-slate-400 block mb-1">{tr('Quadril', 'Hips', 'Cadera')}</span>
                     <input
                       type="number"
                       step="0.1"
@@ -415,7 +568,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                     />
                   </div>
                   <div>
-                    <span className="text-[10px] text-slate-400 block mb-1">Panturrilha</span>
+                    <span className="text-[10px] text-slate-400 block mb-1">{tr('Panturrilha', 'Calf', 'Pantorrilla')}</span>
                     <input
                       type="number"
                       step="0.1"
@@ -434,7 +587,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
               <div className="bg-[#0b1322] p-4 rounded-2xl border border-slate-800 space-y-3">
                 <span className="text-xs font-black uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
                   <Camera className="w-3.5 h-3.5 text-teal-400" />
-                  <span>Fotos de Check-in (Frente, Costas e Perfil)</span>
+                  <span>{tr('Fotos de Check-in (Frente, Costas e Perfil)', 'Check-in Photos (Front, Back & Side)', 'Fotos de Control (Frente, Espalda y Perfil)')}</span>
                 </span>
 
                 <div className="grid grid-cols-3 gap-2.5">
@@ -442,12 +595,12 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                   <div className="relative h-32">
                     <label className="border border-dashed border-slate-700 hover:border-teal-400/60 rounded-2xl p-2.5 text-center flex flex-col items-center justify-center cursor-pointer transition-all bg-[#080d1a] relative overflow-hidden h-full w-full">
                       {photoFront ? (
-                        <img src={photoFront} alt="Frente" className="w-full h-full object-cover rounded-xl" />
+                        <img src={photoFront} alt={tr('Frente', 'Front', 'Frente')} className="w-full h-full object-cover rounded-xl" />
                       ) : (
                         <div className="space-y-1">
                           <ImageIcon className="w-5 h-5 mx-auto text-slate-500" />
-                          <span className="text-[10px] font-bold text-slate-300 block">Frente</span>
-                          <span className="text-[8px] text-slate-500 block">Enviar foto</span>
+                          <span className="text-[10px] font-bold text-slate-300 block">{tr('Frente', 'Front', 'Frente')}</span>
+                          <span className="text-[8px] text-slate-500 block">{tr('Enviar foto', 'Upload photo', 'Subir foto')}</span>
                         </div>
                       )}
                       <input type="file" accept="image/*" onChange={(e) => handlePhotoUpload(e, 'front')} className="hidden" />
@@ -456,8 +609,8 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setPhotoFront(undefined)}
-                        aria-label="Remover foto frontal"
-                        title="Remover foto"
+                        aria-label={tr('Remover foto frontal', 'Remove front photo', 'Eliminar foto frontal')}
+                        title={tr('Remover foto', 'Remove photo', 'Eliminar foto')}
                         className="absolute top-1.5 right-1.5 z-10 p-1 rounded-full bg-slate-950/85 hover:bg-rose-500 text-slate-200 hover:text-white border border-slate-700 transition-colors cursor-pointer shadow-md"
                       >
                         <X className="w-3.5 h-3.5" />
@@ -469,12 +622,12 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                   <div className="relative h-32">
                     <label className="border border-dashed border-slate-700 hover:border-teal-400/60 rounded-2xl p-2.5 text-center flex flex-col items-center justify-center cursor-pointer transition-all bg-[#080d1a] relative overflow-hidden h-full w-full">
                       {photoBack ? (
-                        <img src={photoBack} alt="Costas" className="w-full h-full object-cover rounded-xl" />
+                        <img src={photoBack} alt={tr('Costas', 'Back', 'Espalda')} className="w-full h-full object-cover rounded-xl" />
                       ) : (
                         <div className="space-y-1">
                           <ImageIcon className="w-5 h-5 mx-auto text-slate-500" />
-                          <span className="text-[10px] font-bold text-slate-300 block">Costas</span>
-                          <span className="text-[8px] text-slate-500 block">Enviar foto</span>
+                          <span className="text-[10px] font-bold text-slate-300 block">{tr('Costas', 'Back', 'Espalda')}</span>
+                          <span className="text-[8px] text-slate-500 block">{tr('Enviar foto', 'Upload photo', 'Subir foto')}</span>
                         </div>
                       )}
                       <input type="file" accept="image/*" onChange={(e) => handlePhotoUpload(e, 'back')} className="hidden" />
@@ -483,8 +636,8 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setPhotoBack(undefined)}
-                        aria-label="Remover foto de costas"
-                        title="Remover foto"
+                        aria-label={tr('Remover foto de costas', 'Remove back photo', 'Eliminar foto de espalda')}
+                        title={tr('Remover foto', 'Remove photo', 'Eliminar foto')}
                         className="absolute top-1.5 right-1.5 z-10 p-1 rounded-full bg-slate-950/85 hover:bg-rose-500 text-slate-200 hover:text-white border border-slate-700 transition-colors cursor-pointer shadow-md"
                       >
                         <X className="w-3.5 h-3.5" />
@@ -496,12 +649,12 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                   <div className="relative h-32">
                     <label className="border border-dashed border-slate-700 hover:border-teal-400/60 rounded-2xl p-2.5 text-center flex flex-col items-center justify-center cursor-pointer transition-all bg-[#080d1a] relative overflow-hidden h-full w-full">
                       {photoSide ? (
-                        <img src={photoSide} alt="Perfil" className="w-full h-full object-cover rounded-xl" />
+                        <img src={photoSide} alt={tr('Perfil', 'Side', 'Perfil')} className="w-full h-full object-cover rounded-xl" />
                       ) : (
                         <div className="space-y-1">
                           <ImageIcon className="w-5 h-5 mx-auto text-slate-500" />
-                          <span className="text-[10px] font-bold text-slate-300 block">Perfil</span>
-                          <span className="text-[8px] text-slate-500 block">Enviar foto</span>
+                          <span className="text-[10px] font-bold text-slate-300 block">{tr('Perfil', 'Side', 'Perfil')}</span>
+                          <span className="text-[8px] text-slate-500 block">{tr('Enviar foto', 'Upload photo', 'Subir foto')}</span>
                         </div>
                       )}
                       <input type="file" accept="image/*" onChange={(e) => handlePhotoUpload(e, 'side')} className="hidden" />
@@ -510,8 +663,8 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setPhotoSide(undefined)}
-                        aria-label="Remover foto de perfil"
-                        title="Remover foto"
+                        aria-label={tr('Remover foto de perfil', 'Remove side photo', 'Eliminar foto de perfil')}
+                        title={tr('Remover foto', 'Remove photo', 'Eliminar foto')}
                         className="absolute top-1.5 right-1.5 z-10 p-1 rounded-full bg-slate-950/85 hover:bg-rose-500 text-slate-200 hover:text-white border border-slate-700 transition-colors cursor-pointer shadow-md"
                       >
                         <X className="w-3.5 h-3.5" />
@@ -519,17 +672,20 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                     )}
                   </div>
                 </div>
+                {photoError && (
+                  <p className="text-[11px] text-rose-400 font-semibold">{photoError}</p>
+                )}
               </div>
 
               {/* Notas */}
               <div>
                 <label className="text-xs font-bold text-slate-400 block mb-1">
-                  Notas do Check-in
+                  {tr('Notas do Check-in', 'Check-in Notes', 'Notas del Control')}
                 </label>
                 <textarea
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Ex: Menor retenção, vascularização mais evidente no antebraço e deltóide."
+                  placeholder={tr('Ex: Menor retenção, vascularização mais evidente no antebraço e deltóide.', 'E.g., Less water retention, better shoulder and arm definition.', 'Ej.: Menor retención, mejor definición en hombros y brazos.')}
                   rows={2}
                   className="w-full bg-[#0a101d] border border-slate-700 rounded-xl p-2.5 text-xs text-white resize-none"
                 />
@@ -558,9 +714,9 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
               {measurements.length === 0 ? (
                 <div className="py-12 text-center text-slate-500 text-xs">
                   <Camera className="w-8 h-8 mx-auto mb-2 opacity-30 text-slate-400" />
-                  <p>Nenhum check-in registrado ainda.</p>
+                  <p>{tr('Nenhum check-in registrado ainda.', 'No check-ins logged yet.', 'Aún no hay registros guardados.')}</p>
                   <p className="text-[11px] text-slate-600 mt-0.5">
-                    Faça seu primeiro registro de peso e medidas corporais na aba &quot;Novo Check-in&quot;.
+                    {tr('Faça seu primeiro registro de peso e medidas corporais na aba "Novo Check-in".', 'Add your first weight and body measurements in the "New Check-in" tab.', 'Agrega tu primer registro de peso y medidas en la pestaña "Nuevo Registro".')}
                   </p>
                 </div>
               ) : (
@@ -591,12 +747,12 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
 
                         {/* Badges de medidas */}
                         <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono text-slate-300 pt-1">
-                          {m.waistCm !== undefined && <span>Cintura: <strong className="text-white">{m.waistCm}cm</strong></span>}
-                          {m.armsCm !== undefined && <span>Braço: <strong className="text-white">{m.armsCm}cm</strong></span>}
-                          {m.chestCm !== undefined && <span>Tórax: <strong className="text-white">{m.chestCm}cm</strong></span>}
-                          {m.thighsCm !== undefined && <span>Coxa: <strong className="text-white">{m.thighsCm}cm</strong></span>}
-                          {m.hipsCm !== undefined && <span>Quadril: <strong className="text-white">{m.hipsCm}cm</strong></span>}
-                          {m.calvesCm !== undefined && <span>Panturrilha: <strong className="text-white">{m.calvesCm}cm</strong></span>}
+                          {m.waistCm !== undefined && <span>{tr('Cintura:', 'Waist:', 'Cintura:')} <strong className="text-white">{m.waistCm}cm</strong></span>}
+                          {m.armsCm !== undefined && <span>{tr('Braço:', 'Arm:', 'Brazo:')} <strong className="text-white">{m.armsCm}cm</strong></span>}
+                          {m.chestCm !== undefined && <span>{tr('Tórax:', 'Chest:', 'Pecho:')} <strong className="text-white">{m.chestCm}cm</strong></span>}
+                          {m.thighsCm !== undefined && <span>{tr('Coxa:', 'Thigh:', 'Muslo:')} <strong className="text-white">{m.thighsCm}cm</strong></span>}
+                          {m.hipsCm !== undefined && <span>{tr('Quadril:', 'Hips:', 'Cadera:')} <strong className="text-white">{m.hipsCm}cm</strong></span>}
+                          {m.calvesCm !== undefined && <span>{tr('Panturrilha:', 'Calf:', 'Pantorrilla:')} <strong className="text-white">{m.calvesCm}cm</strong></span>}
                         </div>
 
                         {m.notes && (
@@ -609,13 +765,13 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                       {/* Miniaturas de fotos */}
                       <div className="flex items-center gap-2 shrink-0">
                         {m.photoFront && (
-                          <img src={m.photoFront} alt="Frente" className="w-10 h-12 object-cover rounded-lg border border-slate-700" />
+                          <img src={m.photoFront} alt={tr('Frente', 'Front', 'Frente')} className="w-10 h-12 object-cover rounded-lg border border-slate-700" />
                         )}
                         {m.photoBack && (
-                          <img src={m.photoBack} alt="Costas" className="w-10 h-12 object-cover rounded-lg border border-slate-700" />
+                          <img src={m.photoBack} alt={tr('Costas', 'Back', 'Espalda')} className="w-10 h-12 object-cover rounded-lg border border-slate-700" />
                         )}
                         {m.photoSide && (
-                          <img src={m.photoSide} alt="Perfil" className="w-10 h-12 object-cover rounded-lg border border-slate-700" />
+                          <img src={m.photoSide} alt={tr('Perfil', 'Side', 'Perfil')} className="w-10 h-12 object-cover rounded-lg border border-slate-700" />
                         )}
 
                         {confirmDeleteId === m.id ? (
@@ -628,14 +784,14 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                               }}
                               className="px-2.5 py-1.5 rounded-lg text-[10px] font-black bg-rose-500 hover:bg-rose-400 text-white transition-colors cursor-pointer"
                             >
-                              Confirmar
+                              {t.common.confirm}
                             </button>
                             <button
                               type="button"
                               onClick={() => setConfirmDeleteId(null)}
-                              className="px-2 py-1.5 rounded-lg text-[10px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer"
+                              className="px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer"
                             >
-                              Cancelar
+                              {t.common.cancel}
                             </button>
                           </div>
                         ) : (
@@ -643,7 +799,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                             type="button"
                             onClick={() => setConfirmDeleteId(m.id)}
                             className="p-2 rounded-xl text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                            title="Excluir este check-in"
+                            title={tr('Excluir este check-in', 'Delete this check-in', 'Eliminar este registro')}
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -662,11 +818,11 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#080d19] p-3.5 rounded-2xl border border-slate-800">
                 <div>
                   <label className="text-xs font-bold text-slate-300 block mb-1">
-                    Check-in Anterior (Antes):
+                    {tr('Check-in Anterior (Antes):', 'Previous Check-in (Before):', 'Control Anterior (Antes):')}
                   </label>
                   <select
                     value={compareIdA}
-                    onChange={(e) => setCompareIdA(e.target.value)}
+                    onChange={(e) => handleSelectCompareA(e.target.value)}
                     className="w-full bg-[#0f172a] border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white cursor-pointer"
                   >
                     {measurements.map((m) => (
@@ -679,11 +835,11 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
 
                 <div>
                   <label className="text-xs font-bold text-slate-300 block mb-1">
-                    Check-in Recente (Depois):
+                    {tr('Check-in Recente (Depois):', 'Recent Check-in (After):', 'Control Reciente (Después):')}
                   </label>
                   <select
                     value={compareIdB}
-                    onChange={(e) => setCompareIdB(e.target.value)}
+                    onChange={(e) => handleSelectCompareB(e.target.value)}
                     className="w-full bg-[#0f172a] border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white cursor-pointer"
                   >
                     {measurements.map((m) => (
@@ -700,28 +856,28 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                   {/* Delta de Medidas */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     <div className="bg-[#0b1322] border border-slate-800 rounded-2xl p-3 text-center">
-                      <span className="text-[10px] text-slate-400 uppercase font-bold block">Peso</span>
+                      <span className="text-[10px] text-slate-400 uppercase font-bold block">{tr('Peso', 'Weight', 'Peso')}</span>
                       <strong className={`text-base font-black font-mono block mt-0.5 ${itemB.weightKg <= itemA.weightKg ? 'text-teal-400' : 'text-amber-400'}`}>
                         {formatDelta(itemB.weightKg, itemA.weightKg, 'kg')}
                       </strong>
                     </div>
 
                     <div className="bg-[#0b1322] border border-slate-800 rounded-2xl p-3 text-center">
-                      <span className="text-[10px] text-slate-400 uppercase font-bold block">Cintura</span>
+                      <span className="text-[10px] text-slate-400 uppercase font-bold block">{tr('Cintura', 'Waist', 'Cintura')}</span>
                       <strong className="text-base font-black font-mono text-teal-400 block mt-0.5">
                         {formatDelta(itemB.waistCm, itemA.waistCm, 'cm')}
                       </strong>
                     </div>
 
                     <div className="bg-[#0b1322] border border-slate-800 rounded-2xl p-3 text-center">
-                      <span className="text-[10px] text-slate-400 uppercase font-bold block">Braço</span>
+                      <span className="text-[10px] text-slate-400 uppercase font-bold block">{tr('Braço', 'Arm', 'Brazo')}</span>
                       <strong className="text-base font-black font-mono text-sky-400 block mt-0.5">
                         {formatDelta(itemB.armsCm, itemA.armsCm, 'cm')}
                       </strong>
                     </div>
 
                     <div className="bg-[#0b1322] border border-slate-800 rounded-2xl p-3 text-center">
-                      <span className="text-[10px] text-slate-400 uppercase font-bold block">Coxa</span>
+                      <span className="text-[10px] text-slate-400 uppercase font-bold block">{tr('Coxa', 'Thigh', 'Muslo')}</span>
                       <strong className="text-base font-black font-mono text-emerald-400 block mt-0.5">
                         {formatDelta(itemB.thighsCm, itemA.thighsCm, 'cm')}
                       </strong>
@@ -731,9 +887,9 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                   {/* Seletor de Ângulo das Fotos Comparativas */}
                   <div className="flex items-center justify-center gap-1.5">
                     {([
-                      { id: 'front', label: 'Frente' },
-                      { id: 'back', label: 'Costas' },
-                      { id: 'side', label: 'Perfil' },
+                      { id: 'front', label: tr('Frente', 'Front', 'Frente') },
+                      { id: 'back', label: tr('Costas', 'Back', 'Espalda') },
+                      { id: 'side', label: tr('Perfil', 'Side', 'Perfil') },
                     ] as const).map((angle) => (
                       <button
                         key={angle.id}
@@ -766,10 +922,10 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                         : itemB.photoSide;
                     const angleLabel =
                       comparePhotoAngle === 'front'
-                        ? 'Frente'
+                        ? tr('Frente', 'Front', 'Frente')
                         : comparePhotoAngle === 'back'
-                        ? 'Costas'
-                        : 'Perfil';
+                        ? tr('Costas', 'Back', 'Espalda')
+                        : tr('Perfil', 'Side', 'Perfil');
                     return (
                       <div className="grid grid-cols-2 gap-3">
                         <div className="bg-[#090e1c] border border-slate-800 rounded-2xl p-3 text-center space-y-2 relative overflow-hidden">
@@ -807,11 +963,16 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                 </div>
               ) : (
                 <p className="text-xs text-slate-500 text-center py-6">
-                  São necessários pelo menos 2 registros com medidas para realizar a comparação.
+                  {tr(
+                    'São necessários pelo menos 2 registros com medidas para realizar a comparação.',
+                    'At least 2 measurement check-ins are needed to compare progress.',
+                    'Se necesitan al menos 2 registros con medidas para realizar la comparación.'
+                  )}
                 </p>
               )}
             </div>
           )}
+          </div>
         </div>
       </div>
     </div>

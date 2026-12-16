@@ -10,12 +10,15 @@ const SW_VERSION = 'meutreino-sw-v6.2';
 const ASSETS_CACHE_NAME = `${SW_VERSION}-assets`;
 const APP_SHELL_CACHE_NAME = `${SW_VERSION}-shell`;
 const RUNTIME_CACHE_NAME = `${SW_VERSION}-runtime`;
+// Cache dedicado e não versionado para preservar a agenda de lembretes entre atualizações do SW
+const HABIT_REMINDERS_CACHE_NAME = 'meutreino-habit-reminders';
 
 // Lista de caches autorizados para a versão atual
 const EXPECTED_CACHES = [
   ASSETS_CACHE_NAME,
   APP_SHELL_CACHE_NAME,
   RUNTIME_CACHE_NAME,
+  HABIT_REMINDERS_CACHE_NAME,
 ];
 
 // Limites máximos de itens em cache para economia de armazenamento em dispositivos móveis
@@ -256,15 +259,12 @@ async function handleNavigation(request) {
 // 1. CICLO DE VIDA: INSTALL
 // ============================================================================
 self.addEventListener('install', (event) => {
-  // Se for a primeira instalação (sem versão anterior ativa), ativa imediatamente
-  if (!self.registration || !self.registration.active) {
-    self.skipWaiting();
-  }
+  const isFirstInstall = !self.registration || !self.registration.active;
 
   // Faz o pré-carregamento único de cada asset essencial e replica nos caches sem buscar duas vezes
   event.waitUntil(
-    Promise.all([caches.open(APP_SHELL_CACHE_NAME), caches.open(ASSETS_CACHE_NAME)]).then(
-      ([shellCache, assetsCache]) =>
+    Promise.all([caches.open(APP_SHELL_CACHE_NAME), caches.open(ASSETS_CACHE_NAME)])
+      .then(([shellCache, assetsCache]) =>
         Promise.allSettled(
           PRECACHE_ASSETS.map(async (url) => {
             try {
@@ -281,7 +281,13 @@ self.addEventListener('install', (event) => {
             }
           })
         )
-    )
+      )
+      .then(() => {
+        // Se for a primeira instalação (sem versão anterior ativa), ativa imediatamente após o precache
+        if (isFirstInstall) {
+          return self.skipWaiting();
+        }
+      })
   );
 });
 
@@ -331,7 +337,7 @@ self.addEventListener('fetch', (event) => {
 
   // A. Navegação de Páginas (SPA App Shell)
   if (request.mode === 'navigate' || request.destination === 'document') {
-    event.respondWith(handleNavigation(request, event));
+    event.respondWith(handleNavigation(request));
     return;
   }
 
@@ -375,15 +381,41 @@ self.addEventListener('message', (event) => {
     const schedulePayload = event.data.payload;
     event.waitUntil(
       caches
-        .open(RUNTIME_CACHE_NAME)
-        .then((cache) =>
-          cache.put(
+        .open(HABIT_REMINDERS_CACHE_NAME)
+        .then(async (cache) => {
+          // Mescla notifiedSlots já disparados pelo SW em background para evitar notificações duplicadas
+          let mergedSlots = Array.isArray(schedulePayload.notifiedSlots)
+            ? [...schedulePayload.notifiedSlots]
+            : [];
+          try {
+            const existingRes = await cache.match('/__meutreino_habit_schedule__');
+            if (existingRes) {
+              const existing = await existingRes.json();
+              if (Array.isArray(existing?.notifiedSlots)) {
+                const now = new Date();
+                const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+                  now.getDate()
+                ).padStart(2, '0')}`;
+                mergedSlots = Array.from(
+                  new Set([
+                    ...mergedSlots,
+                    ...existing.notifiedSlots.filter((s) => typeof s === 'string' && s.startsWith(todayStr)),
+                  ])
+                );
+              }
+            }
+          } catch {
+            // Ignora erro de leitura do cache anterior
+          }
+
+          await cache.put(
             new Request('/__meutreino_habit_schedule__'),
-            new Response(JSON.stringify({ ...schedulePayload, syncedAt: Date.now() }), {
-              headers: { 'Content-Type': 'application/json' },
-            })
-          )
-        )
+            new Response(
+              JSON.stringify({ ...schedulePayload, notifiedSlots: mergedSlots, syncedAt: Date.now() }),
+              { headers: { 'Content-Type': 'application/json' } }
+            )
+          );
+        })
         .then(() => {
           if (event.source && typeof event.source.postMessage === 'function') {
             event.source.postMessage({
@@ -455,8 +487,12 @@ self.addEventListener('periodicsync', (event) => {
   event.waitUntil(
     (async () => {
       try {
-        const cache = await caches.open(RUNTIME_CACHE_NAME);
-        const storedRes = await cache.match('/__meutreino_habit_schedule__');
+        const cache = await caches.open(HABIT_REMINDERS_CACHE_NAME);
+        let storedRes = await cache.match('/__meutreino_habit_schedule__');
+        if (!storedRes) {
+          const legacyCache = await caches.open(RUNTIME_CACHE_NAME);
+          storedRes = await legacyCache.match('/__meutreino_habit_schedule__');
+        }
         if (!storedRes) return;
         const schedule = await storedRes.json();
         if (!schedule || !schedule.enabled) return;
@@ -529,6 +565,18 @@ self.addEventListener('periodicsync', (event) => {
               { headers: { 'Content-Type': 'application/json' } }
             )
           );
+          // Informa clientes abertos para evitar re-disparo em primeiro plano
+          const clients = await self.clients.matchAll({
+            type: 'window',
+            includeUncontrolled: true,
+          });
+          for (const client of clients) {
+            client.postMessage({
+              type: 'HABIT_SLOTS_NOTIFIED',
+              todayStr,
+              notifiedSlots,
+            });
+          }
         }
       } catch {
         // Ignora falhas não críticas em background sync

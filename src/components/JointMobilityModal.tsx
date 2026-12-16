@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { JointWarmupRoutine, MobilityExercise } from '../utils/jointMobilityEngine';
 import { soundManager } from '../utils/audio';
+import { useI18n } from '../utils/i18n';
 
 interface JointMobilityModalProps {
   isOpen: boolean;
@@ -37,15 +38,40 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
   routine,
   routineTitle,
 }) => {
+  const { tr } = useI18n();
   const [currentIndex, setCurrentIndex] = useState(0);
   const [secondsRemaining, setSecondsRemaining] = useState<number>(0);
   const [isRunning, setIsRunning] = useState(false);
   const [isCompleted, setIsCompleted] = useState(false);
   const [isMuted, setIsMuted] = useState(() => soundManager.getMuted());
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const targetEndTimestampRef = useRef<number | null>(null);
 
   const routineSignature = `${routine.title}::${routine.exercises.map((ex) => ex.id).join(',')}`;
   const currentExercise: MobilityExercise | undefined = routine.exercises[currentIndex];
+
+  // Mantém o estado de mudo sincronizado com o restante do app
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleMuteChanged = (e: Event) => {
+      const detail = (e as CustomEvent<{ muted?: boolean }>).detail;
+      if (typeof detail?.muted === 'boolean') {
+        setIsMuted(detail.muted);
+      }
+    };
+    window.addEventListener('meutreino:mute-changed', handleMuteChanged);
+    return () => window.removeEventListener('meutreino:mute-changed', handleMuteChanged);
+  }, []);
+
+  // Fecha com tecla Escape
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   // Reseta estado apenas ao abrir o modal ou quando a rotina realmente muda
   useEffect(() => {
@@ -53,12 +79,14 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
       setCurrentIndex(0);
       setIsCompleted(false);
       setIsRunning(false);
+      targetEndTimestampRef.current = null;
       setIsMuted(soundManager.getMuted());
       if (routine.exercises[0]) {
         setSecondsRemaining(routine.exercises[0].durationSeconds);
       }
     } else {
       setIsRunning(false);
+      targetEndTimestampRef.current = null;
       if (timerRef.current) clearInterval(timerRef.current);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -67,25 +95,40 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
   // Atualiza tempo ao avançar/retroceder exercício
   useEffect(() => {
     if (isOpen && currentExercise) {
+      targetEndTimestampRef.current = null;
       setSecondsRemaining(currentExercise.durationSeconds);
       setIsRunning(false);
     }
   }, [currentIndex, isOpen, currentExercise?.id, currentExercise?.durationSeconds]);
 
-  // Contagem regressiva pura (sem side effects dentro do updater)
+  // Contagem regressiva baseada em relógio real (Date.now) para não atrasar em segundo plano / tela bloqueada
   useEffect(() => {
     if (!isRunning || !isOpen) {
       if (timerRef.current) clearInterval(timerRef.current);
+      targetEndTimestampRef.current = null;
       return;
     }
 
-    timerRef.current = setInterval(() => {
-      setSecondsRemaining((prev) => (prev > 0 ? prev - 1 : 0));
-    }, 1000);
+    targetEndTimestampRef.current = Date.now() + secondsRemaining * 1000;
+
+    const tick = () => {
+      if (targetEndTimestampRef.current === null) return;
+      const remainingMs = targetEndTimestampRef.current - Date.now();
+      const nextSec = Math.max(0, Math.ceil(remainingMs / 1000));
+      setSecondsRemaining(nextSec);
+    };
+
+    timerRef.current = setInterval(tick, 250);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isRunning, isOpen]);
 
   // Transição segura quando o cronômetro zera
@@ -148,7 +191,10 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md animate-fadeIn">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md animate-fadeIn"
+      onClick={onClose}
+    >
       <div 
         className="w-full max-w-xl bg-gradient-to-b from-[#0f172a] to-[#0a101f] border border-slate-700/80 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]"
         onClick={(e) => e.stopPropagation()}
@@ -162,14 +208,16 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-sm sm:text-base font-black text-white">
-                  Aquecimento Articular & Mobilidade
+                  {tr('Aquecimento Articular & Mobilidade', 'Joint Warm-up & Mobility', 'Calentamiento Articular y Movilidad')}
                 </h2>
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-mono">
                   {routine.totalDurationMinutes} min
                 </span>
               </div>
               <p className="text-[11px] text-slate-400">
-                {routineTitle ? `Adaptado para ${routineTitle}` : routine.description}
+                {routineTitle
+                  ? tr(`Adaptado para ${routineTitle}`, `Tailored for ${routineTitle}`, `Adaptado para ${routineTitle}`)
+                  : routine.description}
               </p>
             </div>
           </div>
@@ -183,7 +231,7 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
                 soundManager.setMuted(nextMuted);
               }}
               className="p-2 rounded-xl text-slate-400 hover:text-white bg-slate-800/80 border border-slate-700 transition-colors cursor-pointer"
-              title={isMuted ? 'Ativar avisos sonoros' : 'Silenciar'}
+              title={isMuted ? tr('Ativar avisos sonoros', 'Enable sound cues', 'Activar avisos sonoros') : tr('Silenciar', 'Mute', 'Silenciar')}
             >
               {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4 text-emerald-400" />}
             </button>
@@ -192,7 +240,7 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
               type="button"
               onClick={onClose}
               className="p-2 rounded-xl text-slate-400 hover:text-white bg-slate-800/80 border border-slate-700 transition-colors cursor-pointer"
-              title="Fechar"
+              title={tr('Fechar', 'Close', 'Cerrar')}
             >
               <X className="w-4 h-4" />
             </button>
@@ -216,16 +264,22 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
               </div>
 
               <div>
-                <h3 className="text-lg font-black text-white">Articulações 100% Lubrificadas!</h3>
+                <h3 className="text-lg font-black text-white">
+                  {tr('Articulações 100% Lubrificadas!', 'Joints 100% Warmed Up!', '¡Articulaciones 100% Lubricadas!')}
+                </h3>
                 <p className="text-xs text-slate-300 max-w-md mx-auto mt-1 leading-relaxed">
-                  Líquido sinovial aquecido, manguito e estabilizadores ativados. Suas cápsulas articulares estão protegidas contra atrito e prontas para carga pesada.
+                  {tr(
+                    'Líquido sinovial aquecido, manguito e estabilizadores ativados. Suas cápsulas articulares estão protegidas contra atrito e prontas para carga pesada.',
+                    'Synovial fluid warmed, rotator cuff and stabilizers activated. Your joints are protected and ready for heavy loads.',
+                    'Líquido sinovial calentado, manguito y estabilizadores activados. Tus articulaciones están protegidas y listas para carga pesada.'
+                  )}
                 </p>
               </div>
 
               <div className="p-3.5 rounded-2xl bg-[#080d1a] border border-slate-800 max-w-sm mx-auto text-left space-y-1.5 text-xs">
                 <div className="flex items-center gap-2 text-emerald-400 font-bold">
                   <ShieldCheck className="w-4 h-4" />
-                  <span>Articulações preparadas:</span>
+                  <span>{tr('Articulações preparadas:', 'Prepared joints:', 'Articulaciones preparadas:')}</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {routine.primaryJoints.map((j) => (
@@ -242,7 +296,7 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
                   onClick={onClose}
                   className="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 text-slate-950 font-black text-sm shadow-xl shadow-emerald-500/25 hover:from-emerald-400 hover:to-teal-300 transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-2 mx-auto"
                 >
-                  <span>Iniciar Séries de Força</span>
+                  <span>{tr('Iniciar Séries de Força', 'Start Working Sets', 'Iniciar Series de Fuerza')}</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
               </div>
@@ -253,7 +307,11 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
               <div className="bg-[#0b1220] p-4 rounded-2xl border border-slate-800 space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-mono font-bold text-emerald-400 uppercase tracking-wider">
-                    Exercício {currentIndex + 1} de {routine.exercises.length}
+                    {tr(
+                      `Exercício ${currentIndex + 1} de ${routine.exercises.length}`,
+                      `Exercise ${currentIndex + 1} of ${routine.exercises.length}`,
+                      `Ejercicio ${currentIndex + 1} de ${routine.exercises.length}`
+                    )}
                   </span>
                   <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30">
                     {currentExercise.targetJoint}
@@ -265,7 +323,7 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
                 </h3>
 
                 <div className="text-xs font-semibold text-amber-300 bg-amber-500/10 px-2.5 py-1 rounded-xl border border-amber-500/20 inline-block">
-                  🎯 Meta: {currentExercise.repsOrTimeText}
+                  🎯 {tr('Meta:', 'Target:', 'Meta:')} {currentExercise.repsOrTimeText}
                 </div>
               </div>
 
@@ -277,7 +335,7 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
                     {String(secondsRemaining % 60).padStart(2, '0')}
                   </span>
                   <span className="text-[10px] text-slate-400 font-bold uppercase tracking-widest mt-1">
-                    {isRunning ? 'Em Execução' : 'Pausado'}
+                    {isRunning ? tr('Em Execução', 'Running', 'En Ejecución') : tr('Pausado', 'Paused', 'Pausado')}
                   </span>
                 </div>
 
@@ -287,7 +345,7 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
                     type="button"
                     onClick={handleResetCurrent}
                     className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition-colors cursor-pointer"
-                    title="Reiniciar tempo"
+                    title={tr('Reiniciar tempo', 'Reset timer', 'Reiniciar tiempo')}
                   >
                     <RotateCcw className="w-4 h-4" />
                   </button>
@@ -304,12 +362,12 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
                     {isRunning ? (
                       <>
                         <Pause className="w-4 h-4" />
-                        <span>Pausar</span>
+                        <span>{tr('Pausar', 'Pause', 'Pausar')}</span>
                       </>
                     ) : (
                       <>
                         <Play className="w-4 h-4 fill-slate-950" />
-                        <span>Iniciar Cronômetro</span>
+                        <span>{tr('Iniciar Cronômetro', 'Start Timer', 'Iniciar Cronómetro')}</span>
                       </>
                     )}
                   </button>
@@ -319,7 +377,7 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
               {/* Instrução Biomecânica / Como Fazer */}
               <div className="p-3.5 rounded-2xl bg-[#0b1220] border border-slate-800 space-y-1.5">
                 <span className="text-[11px] font-bold text-sky-400 uppercase tracking-wider block">
-                  Como Executar com Precisão:
+                  {tr('Como Executar com Precisão:', 'How to Perform Accurately:', 'Cómo Ejecutar con Precisión:')}
                 </span>
                 <p className="text-xs text-slate-300 leading-relaxed font-normal">
                   {currentExercise.cue}
@@ -330,7 +388,7 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
               <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-start gap-2.5">
                 <Sparkles className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
                 <div className="text-[11px] text-emerald-200/90 leading-relaxed">
-                  <strong className="text-emerald-300">Benefício Fisiológico: </strong>
+                  <strong className="text-emerald-300">{tr('Benefício Fisiológico: ', 'Physiological Benefit: ', 'Beneficio Fisiológico: ')}</strong>
                   {currentExercise.benefits}
                 </div>
               </div>
@@ -348,7 +406,7 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
               className="py-2 px-3 rounded-xl text-xs font-bold text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-700 border border-slate-700 disabled:opacity-30 disabled:cursor-not-allowed flex items-center gap-1 transition-colors cursor-pointer"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
-              <span>Anterior</span>
+              <span>{tr('Anterior', 'Previous', 'Anterior')}</span>
             </button>
 
             <div className="flex items-center gap-1.5">
@@ -371,7 +429,7 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
               onClick={handleNext}
               className="py-2 px-3.5 rounded-xl text-xs font-bold bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 flex items-center gap-1 transition-colors cursor-pointer active:scale-95"
             >
-              <span>{currentIndex === routine.exercises.length - 1 ? 'Concluir' : 'Próximo'}</span>
+              <span>{currentIndex === routine.exercises.length - 1 ? tr('Concluir', 'Finish', 'Finalizar') : tr('Próximo', 'Next', 'Siguiente')}</span>
               <ChevronRight className="w-3.5 h-3.5" />
             </button>
           </div>

@@ -58,6 +58,21 @@ export class SectionErrorBoundary extends Component<Props, State> {
     return { hasError: true, error };
   }
 
+  private clearCachesAndReload = () => {
+    if (typeof window === 'undefined') return;
+    if (typeof caches !== 'undefined') {
+      caches
+        .keys()
+        .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+        .catch(() => {})
+        .finally(() => {
+          window.location.reload();
+        });
+      return;
+    }
+    window.location.reload();
+  };
+
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error('Section Error caught by SectionErrorBoundary:', error, errorInfo);
     const msg = error?.message || '';
@@ -69,9 +84,6 @@ export class SectionErrorBoundary extends Component<Props, State> {
         msg.includes('Invalid hook call') ||
         msg.includes('Failed to fetch dynamically imported module'))
     ) {
-      if ('caches' in window) {
-        caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))).catch(() => {});
-      }
       const reloadKey = 'meutreino_section_reload';
       let last = 0;
       try {
@@ -83,7 +95,7 @@ export class SectionErrorBoundary extends Component<Props, State> {
         try {
           sessionStorage.setItem(reloadKey, String(Date.now()));
         } catch {}
-        window.location.reload();
+        this.clearCachesAndReload();
       }
     }
   }
@@ -97,10 +109,7 @@ export class SectionErrorBoundary extends Component<Props, State> {
       msg.includes("reading 'useEffect'") ||
       msg.includes('Invalid hook call')
     ) {
-      if ('caches' in window) {
-        caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))).catch(() => {});
-      }
-      window.location.reload();
+      this.clearCachesAndReload();
       return;
     }
     this.setState({ hasError: false, error: null });

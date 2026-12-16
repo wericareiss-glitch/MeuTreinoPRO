@@ -55,7 +55,7 @@ export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
   onDeleteExercise,
   onOpenAnalytics,
 }) => {
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
   const [isDeleting, setIsDeleting] = useState(false);
 
   return (
@@ -63,7 +63,7 @@ export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
       isOpen={true}
       onClose={onCloseMenu}
       title={exercise.name}
-      subtitle={`${(exercise.muscleKey && MUSCLE_NAMES[exercise.muscleKey]) || exercise.category || 'Exercício'} · ${setsCount} séries configuradas`}
+      subtitle={`${(exercise.muscleKey && MUSCLE_NAMES[exercise.muscleKey]) || exercise.category || tr('Exercício', 'Exercise', 'Ejercicio')} · ${setsCount} ${tr('séries configuradas', 'configured sets', 'series configuradas')}`}
       icon={<Dumbbell className="w-5 h-5 text-emerald-400" />}
     >
       {/* 1. Adicionar Série */}
@@ -73,8 +73,8 @@ export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
           onAddSet(index);
         }}
         icon={<Plus className="w-5 h-5 stroke-[2.5]" />}
-        title="Adicionar Série"
-        description={`Criar nova série de execução (#${setsCount + 1})`}
+        title={tr('Adicionar Série', 'Add Set', 'Añadir Serie')}
+        description={tr(`Criar nova série de execução (#${setsCount + 1})`, `Create new working set (#${setsCount + 1})`, `Crear nueva serie (#${setsCount + 1})`)}
         badge={`+${setsCount + 1}`}
       />
 
@@ -86,8 +86,8 @@ export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
             onRemoveSet(index);
           }}
           icon={<Minus className="w-5 h-5 stroke-[2.5]" />}
-          title="Remover Última Série"
-          description={`Excluir série #${setsCount}`}
+          title={tr('Remover Última Série', 'Remove Last Set', 'Eliminar Última Serie')}
+          description={tr(`Excluir série #${setsCount}`, `Delete set #${setsCount}`, `Eliminar serie #${setsCount}`)}
           badge={`-${setsCount}`}
         />
       )}
@@ -99,8 +99,8 @@ export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
           onOpenSwap(index);
         }}
         icon={<RefreshCw className="w-5 h-5" />}
-        title="Substituir Exercício"
-        description="Trocar por outra variação ou equipamento compatível"
+        title={tr('Substituir Exercício', 'Swap Exercise', 'Sustituir Ejercicio')}
+        description={tr('Trocar por outra variação ou equipamento compatível', 'Switch to another variation or compatible equipment', 'Cambiar por otra variación o equipo compatible')}
       />
 
       {/* 4. Aquecimento Inteligente */}
@@ -110,8 +110,8 @@ export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
           onOpenWarmup(exercise.name, firstSetWeight);
         }}
         icon={<Flame className="w-5 h-5 text-amber-400" />}
-        title="Aquecimento Inteligente"
-        description="Calcular pirâmide e séries preparatórias com base na carga"
+        title={tr('Aquecimento Inteligente', 'Smart Warm-up', 'Calentamiento Inteligente')}
+        description={tr('Calcular pirâmide e séries preparatórias com base na carga', 'Calculate ramp-up warm-up sets based on working load', 'Calcular pirámide y series preparatorias según la carga')}
       />
 
       {/* 5. Gráficos & Histórico */}
@@ -122,8 +122,8 @@ export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
             onOpenAnalytics(exercise.name);
           }}
           icon={<TrendingUp className="w-5 h-5 text-sky-400" />}
-          title="Gráficos & Histórico de Cargas"
-          description="Evolução de peso e estimativa de 1RM neste exercício"
+          title={tr('Gráficos & Histórico de Cargas', 'Charts & Load History', 'Gráficos e Historial de Cargas')}
+          description={tr('Evolução de peso e estimativa de 1RM neste exercício', 'Weight progression and estimated 1RM for this exercise', 'Evolución de peso y 1RM estimado en este ejercicio')}
         />
       )}
 
@@ -135,8 +135,8 @@ export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
             onMoveUp(index);
           }}
           icon={<ArrowUp className="w-5 h-5 text-slate-300" />}
-          title="Mover para Cima"
-          description={`Trocar com o exercício #${index}`}
+          title={tr('Mover para Cima', 'Move Up', 'Mover Arriba')}
+          description={tr(`Trocar com o exercício #${index}`, `Swap with exercise #${index}`, `Intercambiar con el ejercicio #${index}`)}
         />
       )}
 
@@ -147,8 +147,8 @@ export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
             onMoveDown(index);
           }}
           icon={<ArrowDown className="w-5 h-5 text-slate-300" />}
-          title="Mover para Baixo"
-          description={`Trocar com o exercício #${index + 2}`}
+          title={tr('Mover para Baixo', 'Move Down', 'Mover Abajo')}
+          description={tr(`Trocar com o exercício #${index + 2}`, `Swap with exercise #${index + 2}`, `Intercambiar con el ejercicio #${index + 2}`)}
         />
       )}
 
@@ -185,8 +185,8 @@ export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
             <ActionSheetItem
               onClick={() => setIsDeleting(true)}
               icon={<Trash2 className="w-5 h-5" />}
-              title="Remover do Treino"
-              description="Excluir este exercício desta sessão de treino"
+              title={tr('Remover do Treino', 'Remove from Workout', 'Eliminar del Entreno')}
+              description={tr('Excluir este exercício desta sessão de treino', 'Delete this exercise from this workout session', 'Eliminar este ejercicio de esta sesión')}
               variant="danger"
             />
           )}

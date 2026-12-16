@@ -66,6 +66,12 @@ export function getTranslations(lang?: Language): Translations {
   return translations[resolved] || translations.pt;
 }
 
+export function pickLang(lang: Language, pt: string, en: string, es: string): string {
+  if (lang === 'en') return en;
+  if (lang === 'es') return es;
+  return pt;
+}
+
 interface I18nContextType {
   language: Language;
   languagePreference: LanguagePreference;
@@ -75,6 +81,7 @@ interface I18nContextType {
   isAutoDetect: boolean;
   setIsAutoDetect: (auto: boolean) => void;
   t: Translations;
+  tr: (pt: string, en: string, es: string) => string;
 }
 
 const I18nContext = createContext<I18nContextType | null>(null);
@@ -135,6 +142,11 @@ export const I18nProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     [language, setLanguagePreference]
   );
 
+  const tr = useCallback(
+    (pt: string, en: string, es: string) => pickLang(language, pt, en, es),
+    [language]
+  );
+
   return (
     <I18nContext.Provider
       value={{
@@ -146,6 +158,7 @@ export const I18nProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         isAutoDetect,
         setIsAutoDetect,
         t: translations[language] || translations.pt,
+        tr,
       }}
     >
       {children}
@@ -166,6 +179,7 @@ export function useI18n() {
       isAutoDetect: true,
       setIsAutoDetect: () => {},
       t: translations.pt,
+      tr: (pt: string, _en: string, _es: string) => pt,
     };
   }
   return ctx;

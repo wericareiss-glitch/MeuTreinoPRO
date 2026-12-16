@@ -30,7 +30,6 @@ import {
   isValidTimeString,
   getNextScheduledReminderInfo,
   analyzeWorkoutHabits,
-  syncHabitsToServiceWorker,
   getQuickReminderTarget,
   setQuickReminderTarget,
   clearQuickReminderTarget,
@@ -69,7 +68,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
   userName,
   sessions,
 }) => {
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
   const [config, setConfig] = useState<DailyReminderConfig>(() => getReminderConfig(userId));
   const [permStatus, setPermStatus] = useState<NotificationPermission>(() =>
     getNotificationPermissionStatus()
@@ -191,13 +190,57 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
   }, [quickTimerSecondsLeft !== null, userId, showFeedback]);
 
   const configuredTimes = useMemo(() => normalizeReminderTimes(config), [config]);
+  const [draftTimes, setDraftTimes] = useState<string[]>(() => normalizeReminderTimes(config));
+  const textSaveDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingTextSaveRef = useRef<{ userId: string; config: DailyReminderConfig } | null>(null);
+
+  useEffect(() => {
+    setDraftTimes((prev) => {
+      if (prev.length === configuredTimes.length && prev.every((v, i) => v === configuredTimes[i])) {
+        return prev;
+      }
+      return configuredTimes;
+    });
+  }, [configuredTimes]);
+
+  useEffect(() => {
+    return () => {
+      if (textSaveDebounceRef.current) {
+        clearTimeout(textSaveDebounceRef.current);
+        textSaveDebounceRef.current = null;
+      }
+      if (pendingTextSaveRef.current) {
+        saveReminderConfig(pendingTextSaveRef.current.userId, pendingTextSaveRef.current.config);
+        pendingTextSaveRef.current = null;
+      }
+    };
+  }, [userId]);
+
   const nextReminderInfo = useMemo(() => getNextScheduledReminderInfo(config), [config]);
   const habitAnalysis = useMemo(() => analyzeWorkoutHabits(sessions || []), [sessions]);
 
   const updateAndSave = (next: DailyReminderConfig) => {
+    if (textSaveDebounceRef.current) {
+      clearTimeout(textSaveDebounceRef.current);
+      textSaveDebounceRef.current = null;
+    }
+    pendingTextSaveRef.current = null;
     setConfig(next);
     saveReminderConfig(userId, next);
-    syncHabitsToServiceWorker(next);
+  };
+
+  const updateTextFieldDebounced = (patch: Partial<DailyReminderConfig>) => {
+    const next = { ...config, ...patch };
+    setConfig(next);
+    pendingTextSaveRef.current = { userId, config: next };
+    if (textSaveDebounceRef.current) {
+      clearTimeout(textSaveDebounceRef.current);
+    }
+    textSaveDebounceRef.current = setTimeout(() => {
+      textSaveDebounceRef.current = null;
+      pendingTextSaveRef.current = null;
+      saveReminderConfig(userId, next);
+    }, 450);
   };
 
   const handleApplyHabitualSchedule = async () => {
@@ -296,24 +339,45 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
     showFeedback('success', `Horário ${target} adicionado à agenda de lembretes.`);
   };
 
-  const handleUpdateTimeAt = (idx: number, newVal: string) => {
-    if (!newVal || !isValidTimeString(newVal)) return;
-    const copy = [...configuredTimes];
-    copy[idx] = newVal;
-    const nextTimes = Array.from(new Set(copy)).sort();
+  const handleDraftTimeChange = (idx: number, newVal: string) => {
+    setDraftTimes((prev) => {
+      const next = [...prev];
+      next[idx] = newVal;
+      return next;
+    });
+  };
+
+  const handleCommitTimeAt = (idx: number, rawVal?: string) => {
+    const targetVal = (rawVal ?? draftTimes[idx] ?? '').trim();
+    if (!targetVal || !isValidTimeString(targetVal)) {
+      setDraftTimes(configuredTimes);
+      return;
+    }
+    const copy = [...draftTimes];
+    copy[idx] = targetVal;
+    const validTimes = Array.from(new Set(copy.filter((v) => isValidTimeString(v)))).sort();
+    const nextTimes = validTimes.length > 0 ? validTimes : ['18:00'];
+    setDraftTimes(nextTimes);
     updateAndSave({
       ...config,
-      time: nextTimes[0] || '18:00',
+      time: nextTimes[0],
       times: nextTimes,
     });
   };
 
-  const handleRemoveTime = (timeVal: string) => {
-    if (configuredTimes.length <= 1) return;
-    const nextTimes = configuredTimes.filter((t) => t !== timeVal);
+  const handleRemoveTimeAt = (idx: number) => {
+    if (draftTimes.length <= 1) return;
+    const remainingDrafts = draftTimes.filter((_, i) => i !== idx);
+    const validTimes = Array.from(new Set(remainingDrafts.filter((v) => isValidTimeString(v)))).sort();
+    const fallbackTimes =
+      validTimes.length > 0
+        ? validTimes
+        : configuredTimes.filter((_, i) => i !== idx);
+    const nextTimes = fallbackTimes.length > 0 ? fallbackTimes : ['18:00'];
+    setDraftTimes(nextTimes);
     updateAndSave({
       ...config,
-      time: nextTimes[0] || '18:00',
+      time: nextTimes[0],
       times: nextTimes,
     });
   };
@@ -430,7 +494,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
         <div className="bg-[#0a101d] p-4 rounded-2xl border border-slate-800 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Status dos Alertas
+              {tr('Status dos Alertas', 'Alert Status', 'Estado de Alertas')}
             </span>
             <ShieldCheck
               className={`w-4 h-4 ${
@@ -454,17 +518,17 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
               }`}
             >
               {permStatus === 'granted'
-                ? '✓ Autorizado'
+                ? tr('✓ Autorizado', '✓ Allowed', '✓ Autorizado')
                 : permStatus === 'denied'
-                ? '✕ Bloqueado'
-                : '• Aguardando Permissão'}
+                ? tr('✕ Bloqueado', '✕ Blocked', '✕ Bloqueado')
+                : tr('• Aguardando Permissão', '• Awaiting Permission', '• Esperando Permiso')}
             </span>
             <span className="text-[11px] text-slate-400 block mt-0.5">
               {permStatus === 'granted'
-                ? 'Pronto para enviar lembretes no aparelho.'
+                ? tr('Pronto para enviar lembretes no aparelho.', 'Ready to send reminders on this device.', 'Listo para enviar recordatorios en el dispositivo.')
                 : permStatus === 'denied'
-                ? 'Libere as notificações nas configurações do navegador.'
-                : 'Toque abaixo para permitir os lembretes.'}
+                ? tr('Libere as notificações nas configurações do navegador.', 'Enable notifications in your browser settings.', 'Activa las notificaciones en la configuración del navegador.')
+                : tr('Toque abaixo para permitir os lembretes.', 'Tap below to allow reminders.', 'Toca abajo para permitir recordatorios.')}
             </span>
           </div>
 
@@ -474,7 +538,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
               onClick={handleRequestPermission}
               className="mt-1 w-full py-1.5 px-3 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-all cursor-pointer"
             >
-              Permitir Lembretes
+              {tr('Permitir Lembretes', 'Allow Reminders', 'Permitir Recordatorios')}
             </button>
           )}
         </div>
@@ -483,22 +547,30 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
         <div className="bg-[#0a101d] p-4 rounded-2xl border border-slate-800 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Modo de Aviso
+              {tr('Modo de Aviso', 'Alert Mode', 'Modo de Aviso')}
             </span>
             <Sparkles className="w-4 h-4 text-sky-400" />
           </div>
           <div>
             <span className="text-sm font-black text-white block">
               {!supported
-                ? 'Indisponível neste aparelho'
+                ? tr('Indisponível neste aparelho', 'Unavailable on this device', 'No disponible en este dispositivo')
                 : swReady
-                ? 'Alertas Inteligentes Ativos'
-                : 'Alertas Padrão do Aparelho'}
+                ? tr('Alertas Inteligentes Ativos', 'Smart Alerts Active', 'Alertas Inteligentes Activas')
+                : tr('Alertas Padrão do Aparelho', 'Standard Device Alerts', 'Alertas Estándar del Dispositivo')}
             </span>
             <span className="text-[11px] text-slate-400 block mt-0.5">
               {swReady
-                ? 'Dispara automaticamente com o app aberto e via sincronização em segundo plano nos navegadores compatíveis.'
-                : 'Avisos diretos na tela enquanto o navegador estiver aberto.'}
+                ? tr(
+                    'Dispara automaticamente com o app aberto e via sincronização em segundo plano nos navegadores compatíveis.',
+                    'Triggers automatically while the app is open and via background sync on supported browsers.',
+                    'Se dispara automáticamente con la app abierta y por sincronización en segundo plano en navegadores compatibles.'
+                  )
+                : tr(
+                    'Avisos diretos na tela enquanto o navegador estiver aberto.',
+                    'Direct on-screen alerts while the browser is open.',
+                    'Avisos directos en pantalla mientras el navegador esté abierto.'
+                  )}
             </span>
           </div>
         </div>
@@ -507,7 +579,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
         <div className="bg-[#0a101d] p-4 rounded-2xl border border-slate-800 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Próximo Lembrete
+              {tr('Próximo Lembrete', 'Next Reminder', 'Próximo Recordatorio')}
             </span>
             <Clock className="w-4 h-4 text-emerald-400" />
           </div>
@@ -515,19 +587,19 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
             {config.enabled && nextReminderInfo ? (
               <>
                 <span className="text-sm font-black font-mono text-emerald-400 block">
-                  {nextReminderInfo.dayLabel} às {nextReminderInfo.nextTime}
+                  {nextReminderInfo.dayLabel} {tr('às', 'at', 'a las')} {nextReminderInfo.nextTime}
                 </span>
                 <span className="text-[11px] text-slate-400 font-mono block mt-0.5">
-                  Disparo previsto {nextReminderInfo.countdownText}
+                  {tr('Disparo previsto', 'Scheduled', 'Programado')} {nextReminderInfo.countdownText}
                 </span>
               </>
             ) : (
               <>
                 <span className="text-sm font-bold text-slate-400 block">
-                  Agenda Pausada
+                  {tr('Agenda Pausada', 'Schedule Paused', 'Agenda Pausada')}
                 </span>
                 <span className="text-[11px] text-slate-500 block mt-0.5">
-                  Ative a agenda para monitorar os horários definidos.
+                  {tr('Ative a agenda para monitorar os horários definidos.', 'Enable schedule to monitor your set times.', 'Activa la agenda para monitorear los horarios definidos.')}
                 </span>
               </>
             )}
@@ -545,12 +617,16 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
             <div>
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs sm:text-sm font-extrabold text-white">
-                  Detecção de Horários Habituais (Baseada no Histórico)
+                  {tr(
+                    'Detecção de Horários Habituais (Baseada no Histórico)',
+                    'Habitual Schedule Detection (History-Based)',
+                    'Detección de Horarios Habituales (Basada en Historial)'
+                  )}
                 </span>
                 <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/30">
                   {habitAnalysis.hasEnoughData
-                    ? `${habitAnalysis.confidencePercentage}% Confiança`
-                    : 'Aguardando Mais Treinos'}
+                    ? `${habitAnalysis.confidencePercentage}% ${tr('Confiança', 'Confidence', 'Confianza')}`
+                    : tr('Aguardando Mais Treinos', 'Waiting for More Workouts', 'Esperando Más Entrenos')}
                 </span>
               </div>
               <p className="text-[11px] text-slate-300 mt-0.5">
@@ -566,7 +642,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
               className="px-4 py-2 rounded-xl text-xs font-black bg-gradient-to-r from-sky-500 to-emerald-500 hover:from-sky-400 hover:to-emerald-400 text-slate-950 flex items-center justify-center gap-1.5 shadow-md shadow-sky-500/20 cursor-pointer active:scale-95 transition-all shrink-0"
             >
               <Zap className="w-3.5 h-3.5 fill-slate-950" />
-              <span>Sincronizar com Meus Hábitos Reais</span>
+              <span>{tr('Sincronizar com Meus Hábitos Reais', 'Sync With My Real Habits', 'Sincronizar con Mis Hábitos Reales')}</span>
             </button>
           )}
         </div>
@@ -574,15 +650,24 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
         {habitAnalysis.hasEnoughData && (
           <div className="flex items-center gap-3 flex-wrap pt-2 border-t border-sky-500/20 text-xs">
             <span className="text-slate-400">
-              Horário Habitual Detectado: <strong className="text-amber-300 font-mono">{habitAnalysis.primaryTime}</strong>
+              {tr('Horário Habitual Detectado:', 'Detected Usual Time:', 'Horario Habitual Detectado:')}{' '}
+              <strong className="text-amber-300 font-mono">{habitAnalysis.primaryTime}</strong>
             </span>
             <span className="text-slate-600">•</span>
             <span className="text-slate-400">
-              Dias Preferidos: <strong className="text-emerald-300">{habitAnalysis.habitualDays.map(d => ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'][d]).join(', ')}</strong>
+              {tr('Dias Preferidos:', 'Preferred Days:', 'Días Preferidos:')}{' '}
+              <strong className="text-emerald-300">
+                {habitAnalysis.habitualDays
+                  .map((d) => t.notifications.weekdaysShort[d] || ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'][d])
+                  .join(', ')}
+              </strong>
             </span>
             <span className="text-slate-600">•</span>
             <span className="text-slate-400">
-              Amostra: <strong className="text-white">{habitAnalysis.sampleSize} treinos</strong>
+              {tr('Amostra:', 'Sample:', 'Muestra:')}{' '}
+              <strong className="text-white">
+                {habitAnalysis.sampleSize} {tr('treinos', 'workouts', 'entrenos')}
+              </strong>
             </span>
           </div>
         )}
@@ -593,12 +678,12 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <label className="text-xs font-bold text-white flex items-center gap-1.5">
             <MessageSquare className="w-4 h-4 text-amber-400" />
-            <span>Personalizar Conteúdo do Lembrete Push</span>
+            <span>{tr('Personalizar Conteúdo do Lembrete Push', 'Customize Push Reminder Content', 'Personalizar Contenido del Recordatorio')}</span>
           </label>
 
           {/* Modelos rápidos */}
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-[10px] text-slate-500">Modelos:</span>
+            <span className="text-[10px] text-slate-500">{tr('Modelos:', 'Templates:', 'Plantillas:')}</span>
             {PRESET_MESSAGES.map((preset) => (
               <button
                 key={preset.label}
@@ -621,36 +706,54 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div>
             <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-              Título do Alerta (ex: Hora do treino):
+              {tr('Título do Alerta:', 'Alert Title:', 'Título de la Alerta:')}
             </label>
             <input
               type="text"
-              value={config.customTitle ?? 'Hora do treino ⚡'}
+              value={config.customTitle ?? tr('Hora do treino ⚡', 'Workout time ⚡', 'Hora de entrenar ⚡')}
               onChange={(e) =>
-                updateAndSave({
-                  ...config,
+                updateTextFieldDebounced({
                   customTitle: e.target.value,
                 })
               }
-              placeholder="Hora do treino ⚡"
+              onBlur={() => {
+                if (textSaveDebounceRef.current) {
+                  clearTimeout(textSaveDebounceRef.current);
+                  textSaveDebounceRef.current = null;
+                  pendingTextSaveRef.current = null;
+                  saveReminderConfig(userId, config);
+                }
+              }}
+              placeholder={tr('Hora do treino ⚡', 'Workout time ⚡', 'Hora de entrenar ⚡')}
               className="w-full bg-[#0f172a] border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-amber-400"
             />
           </div>
 
           <div className="sm:col-span-2">
             <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-              Mensagem de Motivação / Lembrete:
+              {tr('Mensagem de Motivação / Lembrete:', 'Motivation / Reminder Message:', 'Mensaje de Motivación / Recordatorio:')}
             </label>
             <input
               type="text"
               value={config.customMessage ?? ''}
               onChange={(e) =>
-                updateAndSave({
-                  ...config,
+                updateTextFieldDebounced({
                   customMessage: e.target.value,
                 })
               }
-              placeholder="Ex: Hora do treino! Mantenha sua sobrecarga progressiva em dia 💪"
+              onBlur={() => {
+                if (textSaveDebounceRef.current) {
+                  clearTimeout(textSaveDebounceRef.current);
+                  textSaveDebounceRef.current = null;
+                  pendingTextSaveRef.current = null;
+                  saveReminderConfig(userId, config);
+                }
+              }}
+              placeholder={tr(
+                'Ex: Hora do treino! Mantenha sua sobrecarga progressiva em dia 💪',
+                'E.g. Workout time! Keep your progressive overload on track 💪',
+                'Ej: ¡Hora de entrenar! Mantén tu sobrecarga progresiva al día 💪'
+              )}
               className="w-full bg-[#0f172a] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
             />
           </div>
@@ -663,27 +766,28 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
         <div className="bg-[#0a101d] p-4 rounded-2xl border border-slate-800 space-y-3">
           <label className="text-xs font-bold text-white flex items-center gap-1.5">
             <Clock className="w-4 h-4 text-emerald-400" />
-            <span>{t.notifications.timeLabel} ({configuredTimes.length})</span>
+            <span>{t.notifications.timeLabel} ({draftTimes.length})</span>
           </label>
 
           <div className="flex flex-wrap items-center gap-2">
-            {configuredTimes.map((slot, idx) => (
+            {draftTimes.map((slot, idx) => (
               <div
-                key={`${slot}-${idx}`}
+                key={`slot-idx-${idx}`}
                 className="flex items-center gap-1.5 bg-[#0f172a] border border-slate-700 rounded-xl px-2.5 py-1.5"
               >
                 <input
                   type="time"
                   value={slot}
-                  onChange={(e) => handleUpdateTimeAt(idx, e.target.value)}
+                  onChange={(e) => handleDraftTimeChange(idx, e.target.value)}
+                  onBlur={(e) => handleCommitTimeAt(idx, e.target.value)}
                   className="bg-transparent text-xs font-mono font-bold text-amber-300 focus:outline-none cursor-pointer"
                 />
-                {configuredTimes.length > 1 && (
+                {draftTimes.length > 1 && (
                   <button
                     type="button"
-                    onClick={() => handleRemoveTime(slot)}
+                    onClick={() => handleRemoveTimeAt(idx)}
                     className="p-1 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                    title="Remover horário"
+                    title={tr('Remover horário', 'Remove time', 'Eliminar horario')}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -705,12 +809,12 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
               className="px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 flex items-center gap-1 transition-colors cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>Adicionar Horário</span>
+              <span>{tr('Adicionar Horário', 'Add Time', 'Añadir Horario')}</span>
             </button>
           </div>
 
           <div className="flex items-center gap-1.5 flex-wrap pt-1">
-            <span className="text-[10px] text-slate-500">Atalhos:</span>
+            <span className="text-[10px] text-slate-500">{tr('Atalhos:', 'Shortcuts:', 'Atajos:')}</span>
             {['06:30', '08:00', '12:00', '18:00', '19:30', '21:00'].map((preset) => {
               const active = configuredTimes.includes(preset);
               return (
@@ -829,7 +933,11 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
       {/* Barra Inferior de Teste Imediato */}
       <div className="pt-3 border-t border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <span className="text-xs text-slate-400">
-          Clique ao lado para testar imediatamente sua notificação personalizada no dispositivo.
+          {tr(
+            'Clique ao lado para testar imediatamente sua notificação personalizada no dispositivo.',
+            'Click next to test your custom notification right away on this device.',
+            'Haz clic al lado para probar de inmediato tu notificación personalizada en el dispositivo.'
+          )}
         </span>
 
         <div className="flex items-center gap-2">
@@ -840,7 +948,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
               className="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-1.5 cursor-pointer transition-colors"
             >
               <RefreshCw className="w-3.5 h-3.5" />
-              <span>Verificar Permissão</span>
+              <span>{tr('Verificar Permissão', 'Check Permission', 'Verificar Permiso')}</span>
             </button>
           )}
 

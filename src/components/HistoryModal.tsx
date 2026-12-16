@@ -28,7 +28,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
   onViewSummary,
   onEditSession,
 }) => {
-  const { t, dateLocale } = useI18n();
+  const { t, tr, dateLocale } = useI18n();
   const [confirmClear, setConfirmClear] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [pdfError, setPdfError] = useState<string | null>(null);
@@ -38,8 +38,14 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
       setConfirmClear(false);
       setSearchQuery('');
       setPdfError(null);
+      return;
     }
-  }, [isOpen]);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   const filteredSessions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -58,8 +64,16 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
-      <div className="bg-[#101828] border border-[#1e2c45] rounded-3xl w-full max-w-2xl h-[85vh] flex flex-col shadow-2xl relative">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="bg-[#101828] border border-[#1e2c45] rounded-3xl w-full max-w-2xl h-[85vh] flex flex-col shadow-2xl relative"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <div className="p-5 border-b border-slate-800 flex flex-col gap-3 shrink-0">
           <div className="flex items-center justify-between">
@@ -114,7 +128,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                 type="button"
                 onClick={() => setPdfError(null)}
                 className="text-rose-300 hover:text-white cursor-pointer"
-                aria-label="Fechar aviso"
+                aria-label={tr('Fechar aviso', 'Dismiss notice', 'Cerrar aviso')}
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -156,11 +170,11 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
 
                       <div className="flex items-center gap-2 text-xs flex-wrap">
                         <span className="text-slate-400 font-mono">
-                          {sess.totalSets} séries
+                          {sess.totalSets} {tr('séries', 'sets', 'series')}
                         </span>
                         <span className="text-emerald-400 font-bold font-mono bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 flex items-center gap-1">
                           <Award className="w-3 h-3" />
-                          {(sess.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} kg tonelagem
+                          {(sess.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} kg {tr('tonelagem', 'tonnage', 'tonelaje')}
                         </span>
                         <button
                           type="button"
@@ -168,14 +182,20 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                             setPdfError(null);
                             try {
                               const user = authStorage.getActiveUser();
-                              await Promise.resolve(exportCompletedSessionToPDF(sess, user?.name || 'Atleta'));
+                              await Promise.resolve(exportCompletedSessionToPDF(sess, user?.name || tr('Atleta', 'Athlete', 'Atleta')));
                             } catch (err) {
                               console.error('Erro ao exportar PDF no histórico:', err);
-                              setPdfError('Não foi possível gerar o PDF agora. Tente novamente.');
+                              setPdfError(
+                                tr(
+                                  'Não foi possível gerar o PDF agora. Tente novamente.',
+                                  'Could not generate PDF right now. Please try again.',
+                                  'No se pudo generar el PDF ahora. Inténtalo de nuevo.'
+                                )
+                              );
                             }
                           }}
                           className="px-2 py-0.5 rounded bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
-                          title="Baixar relatório desta sessão em PDF A4"
+                          title={tr('Baixar relatório desta sessão em PDF A4', 'Download this session report as A4 PDF', 'Descargar informe de esta sesión en PDF A4')}
                         >
                           <FileDown className="w-3 h-3 text-emerald-400" />
                           <span>PDF</span>
@@ -185,10 +205,10 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                             type="button"
                             onClick={() => onEditSession(sess)}
                             className="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/35 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
-                            title="Editar cargas, séries ou notas"
+                            title={tr('Editar cargas, séries ou notas', 'Edit loads, sets, or notes', 'Editar cargas, series o notas')}
                           >
                             <Pencil className="w-3 h-3" />
-                            <span className="hidden sm:inline">Editar</span>
+                            <span className="hidden sm:inline">{tr('Editar', 'Edit', 'Editar')}</span>
                           </button>
                         )}
                         {onViewSummary && (
@@ -196,10 +216,10 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                             type="button"
                             onClick={() => onViewSummary(sess)}
                             className="px-2 py-0.5 rounded bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/30 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
-                            title="Ver Resumo e Compartilhar"
+                            title={tr('Ver Resumo e Compartilhar', 'View Summary & Share', 'Ver Resumen y Compartir')}
                           >
                             <Share2 className="w-3 h-3" />
-                            <span className="hidden sm:inline">Resumo</span>
+                            <span className="hidden sm:inline">{tr('Resumo', 'Summary', 'Resumen')}</span>
                           </button>
                         )}
                       </div>
@@ -211,7 +231,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                         <FileText className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
                         <div>
                           <strong className="text-[10px] uppercase font-bold text-purple-400 block tracking-wider mb-0.5">
-                            Notas da Sessão:
+                            {tr('Notas da Sessão:', 'Session Notes:', 'Notas de la Sesión:')}
                           </strong>
                           <p className="text-slate-300 italic">{sess.notes}</p>
                         </div>
@@ -235,7 +255,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                               </span>
                             </div>
                             <span className="font-mono text-slate-400 text-[11px] shrink-0 font-bold">
-                              {(ex.sets || []).length} {(ex.sets || []).length === 1 ? 'série' : 'séries'}
+                              {(ex.sets || []).length} {(ex.sets || []).length === 1 ? tr('série', 'set', 'serie') : tr('séries', 'sets', 'series')}
                             </span>
                           </div>
 

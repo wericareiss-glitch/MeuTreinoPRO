@@ -13,7 +13,7 @@ export interface ProfileViewProps {
   onLogout: () => void;
   onLockAppNow?: () => void;
   onOpenVolumeBudget?: () => void;
-  onExportBackup?: () => void;
+  onExportBackup?: (password?: string) => void | Promise<void>;
   onImportBackup?: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onViewSummary?: (session: WorkoutSessionSummary) => void;
   onClearHistory?: () => void;

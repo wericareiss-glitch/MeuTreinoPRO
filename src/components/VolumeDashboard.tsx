@@ -54,16 +54,6 @@ const SHORT_NAMES: Record<MuscleGroup, string> = {
   abs: 'Core/Abs',
 };
 
-// Periodization classification relative to custom muscle target
-function getPeriodizationStatus(sets: number, target: number) {
-  if (sets === 0) return { label: 'Sem Estímulo', color: 'text-slate-500' };
-  const pct = (sets / target) * 100;
-  if (pct < 50) return { label: 'Acúmulo Inicial', color: 'text-sky-400' };
-  if (pct < 90) return { label: 'Volume Efetivo', color: 'text-emerald-400' };
-  if (pct <= 115) return { label: 'Meta Ótima Atingida', color: 'text-teal-300' };
-  return { label: 'Sobretreino / Limite', color: 'text-amber-400' };
-}
-
 const ALL_MUSCLES = Object.keys(MUSCLE_NAMES) as MuscleGroup[];
 
 export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
@@ -74,7 +64,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
   userLevel = 'intermediate',
   onOpenVolumeBudget,
 }) => {
-  const { t, language } = useI18n();
+  const { t, tr, language } = useI18n();
   const { isLight } = useTheme();
   const [viewMode, setViewMode] = useState<'chart' | 'grid'>('chart');
 
@@ -432,21 +422,25 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                             <span>{data.fullName}</span>
                             {data.isActive && (
                               <span className="text-[10px] text-sky-400 font-semibold bg-sky-500/15 px-1.5 py-0.5 rounded border border-sky-500/30">
-                                Treino de Hoje
+                                {tr('Treino de Hoje', "Today's Workout", 'Entreno de Hoy')}
                               </span>
                             )}
                           </div>
                           <div className="text-slate-300 font-mono text-xs flex items-center justify-between">
-                            <span>Séries Concluídas:</span>
+                            <span>{tr('Séries Concluídas:', 'Completed Sets:', 'Series Completadas:')}</span>
                             <span className="text-base font-extrabold text-white">
                               {sets}{' '}
                               <span className="text-slate-500 text-[11px] font-normal">
-                                {target === 0 ? '· Excluído' : `/ ${target}s meta`}
+                                {target === 0
+                                  ? tr('· Excluído', '· Excluded', '· Excluido')
+                                  : `/ ${target}s ${tr('meta', 'target', 'meta')}`}
                               </span>
                             </span>
                           </div>
                           <div className="flex items-center justify-between text-[11px] font-bold">
-                            <span className="text-slate-400">Zona Fisiológica:</span>
+                            <span className="text-slate-400">
+                              {tr('Zona Fisiológica:', 'Physiological Zone:', 'Zona Fisiológica:')}
+                            </span>
                             <span className={zone.color}>
                               {zone.badge}
                             </span>
@@ -454,15 +448,15 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                           {/* Landmarks MEV - MAV - MRV */}
                           <div className="bg-[#070c17] p-2 rounded-xl border border-slate-800 text-[10px] font-mono grid grid-cols-3 gap-1 text-center">
                             <div>
-                              <span className="text-slate-500 block">MEV Mín.</span>
+                              <span className="text-slate-500 block">{tr('MEV Mín.', 'MEV Min.', 'MEV Mín.')}</span>
                               <strong className="text-sky-300">{landmarks.mev}s</strong>
                             </div>
                             <div>
-                              <span className="text-slate-500 block">MAV Ótimo</span>
+                              <span className="text-slate-500 block">{tr('MAV Ótimo', 'MAV Optimal', 'MAV Óptimo')}</span>
                               <strong className="text-emerald-400">{landmarks.mavMin}-{landmarks.mavMax}s</strong>
                             </div>
                             <div>
-                              <span className="text-slate-500 block">MRV Máx.</span>
+                              <span className="text-slate-500 block">{tr('MRV Máx.', 'MRV Max.', 'MRV Máx.')}</span>
                               <strong className="text-rose-400">{landmarks.mrv}s</strong>
                             </div>
                           </div>
@@ -571,7 +565,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                   {item.isActive && (
                     <span
                       className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0 animate-pulse"
-                      title="No treino de hoje"
+                      title={tr('No treino de hoje', "In today's workout", 'En el entreno de hoy')}
                     />
                   )}
                 </div>

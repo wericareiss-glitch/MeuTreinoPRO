@@ -29,7 +29,7 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
         .keys()
         .then((names) => {
           names.forEach((name) => {
-            if (!name.includes('meutreino-sw-v6.1')) {
+            if (name !== 'meutreino-habit-reminders' && !name.includes('meutreino-sw-v6.2')) {
               caches.delete(name);
             }
           });

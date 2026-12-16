@@ -97,7 +97,7 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
             <input
               type="number"
               inputMode="decimal"
-              step="0.5"
+              step="0.1"
               min="20"
               max="300"
               required
@@ -215,7 +215,7 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
             <input
               type="number"
               inputMode="decimal"
-              step="0.5"
+              step="0.1"
               min="3"
               max="60"
               placeholder="Ex: 14"

@@ -45,24 +45,47 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
   user,
   athleteName: propAthleteName,
 }) => {
-  const { t } = useI18n();
+  const { t, tr, dateLocale } = useI18n();
   const [includeCues, setIncludeCues] = useState(true);
   const [includeBlankBoxes, setIncludeBlankBoxes] = useState(true);
   const [downloadedToast, setDownloadedToast] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const downloadedToastTimerRef = React.useRef<number | null>(null);
 
   React.useEffect(() => {
     if (!isOpen) {
+      if (downloadedToastTimerRef.current !== null) {
+        window.clearTimeout(downloadedToastTimerRef.current);
+        downloadedToastTimerRef.current = null;
+      }
       setDownloadedToast(false);
       setDownloadError(null);
       setIsDownloading(false);
+      return;
     }
-  }, [isOpen]);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
+  React.useEffect(() => {
+    return () => {
+      if (downloadedToastTimerRef.current !== null) {
+        window.clearTimeout(downloadedToastTimerRef.current);
+        downloadedToastTimerRef.current = null;
+      }
+    };
+  }, []);
 
   if (!isOpen || (!routine && !session)) return null;
 
-  const athleteName = propAthleteName || user?.name || 'Atleta';
+  const athleteName = propAthleteName || user?.name || tr('Atleta', 'Athlete', 'Atleta');
 
   const handleDownloadPdf = async () => {
     if (isDownloading) return;
@@ -80,10 +103,22 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
         await exportCompletedSessionToPDF(session, athleteName);
       }
       setDownloadedToast(true);
-      setTimeout(() => setDownloadedToast(false), 3000);
+      if (downloadedToastTimerRef.current !== null) {
+        window.clearTimeout(downloadedToastTimerRef.current);
+      }
+      downloadedToastTimerRef.current = window.setTimeout(() => {
+        downloadedToastTimerRef.current = null;
+        setDownloadedToast(false);
+      }, 3000);
     } catch (err) {
       console.error('Erro ao gerar PDF:', err);
-      setDownloadError('Não foi possível gerar o PDF neste navegador. Tente usar "Imprimir Folha A4".');
+      setDownloadError(
+        tr(
+          'Não foi possível gerar o PDF neste navegador. Tente usar "Imprimir Folha A4".',
+          'Could not generate PDF in this browser. Try using "A4 Print".',
+          'No se pudo generar el PDF en este navegador. Intenta usar "Imprimir A4".'
+        )
+      );
     } finally {
       setIsDownloading(false);
     }
@@ -94,8 +129,16 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
   };
 
   return (
-    <div className="print-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
-      <div className="print-modal-container bg-[#0e1628] border border-slate-700 rounded-3xl w-full max-w-3xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+    <div
+      className="print-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="print-modal-container bg-[#0e1628] border border-slate-700 rounded-3xl w-full max-w-3xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Top Modal Header */}
         <div className="print-hidden p-4 sm:p-5 border-b border-slate-800 flex items-center justify-between gap-3 bg-[#0a101f]">
           <div className="flex items-center gap-3">
@@ -126,7 +169,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
         {routine && (
           <div className="print-hidden px-4 sm:px-5 py-3 bg-slate-900/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
             <span className="font-bold text-slate-300 uppercase tracking-wider text-[11px]">
-              Opções da Ficha A4:
+              {tr('Opções da Ficha A4:', 'A4 Sheet Options:', 'Opciones de la Ficha A4:')}
             </span>
             <div className="flex items-center gap-3 flex-wrap">
               <label className="inline-flex items-center gap-2 cursor-pointer select-none text-slate-200">
@@ -136,7 +179,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                   onChange={(e) => setIncludeCues(e.target.checked)}
                   className="rounded border-slate-600 text-emerald-500 focus:ring-emerald-500"
                 />
-                <span>Incluir Dicas Biomecânicas de Execução</span>
+                <span>{tr('Incluir Dicas Biomecânicas de Execução', 'Include Biomechanical Execution Cues', 'Incluir Consejos Biomecánicos de Ejecución')}</span>
               </label>
 
               <label className="inline-flex items-center gap-2 cursor-pointer select-none text-slate-200">
@@ -146,7 +189,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                   onChange={(e) => setIncludeBlankBoxes(e.target.checked)}
                   className="rounded border-slate-600 text-emerald-500 focus:ring-emerald-500"
                 />
-                <span>Incluir Campos para Anotar Carga/Reps na Academia</span>
+                <span>{tr('Incluir Campos para Anotar Carga/Reps na Academia', 'Include Blank Load/Reps Boxes for Gym Logging', 'Incluir Campos para Anotar Carga/Reps en el Gimnasio')}</span>
               </label>
             </div>
           </div>
@@ -159,28 +202,28 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
             <div className="theme-preserve-dark-card bg-slate-900 text-white rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <span className="text-[10px] font-mono font-black uppercase tracking-widest text-emerald-400 block">
-                  MEUTREINO PRO • HIPERTROFIA BASEADA EM EVIDÊNCIAS
+                  {tr('MEUTREINO PRO • HIPERTROFIA BASEADA EM EVIDÊNCIAS', 'MEUTREINO PRO • EVIDENCE-BASED HYPERTROPHY', 'MEUTREINO PRO • HIPERTROFIA BASADA EN EVIDENCIA')}
                 </span>
                 <h2 className="text-lg sm:text-xl font-black mt-0.5">
                   {routine
-                    ? `Treino ${routine.letter}: ${routine.name}`
+                    ? `${tr('Treino', 'Workout', 'Entreno')} ${routine.letter}: ${routine.name}`
                     : session?.splitName}
                 </h2>
                 <p className="text-xs text-slate-300 mt-0.5">
-                  Atleta: <strong>{athleteName}</strong> ·{' '}
+                  {tr('Atleta:', 'Athlete:', 'Atleta:')} <strong>{athleteName}</strong> ·{' '}
                   {routine
-                    ? `${routine.totalSets} séries totais · ~${routine.estimatedMinutes} min`
-                    : `${session?.totalSets} séries concluídas · Tonelagem: ${session?.totalVolumeLoadKg.toLocaleString('pt-BR')} kg`}
+                    ? `${routine.totalSets} ${tr('séries totais', 'total sets', 'series totales')} · ~${routine.estimatedMinutes} min`
+                    : `${session?.totalSets} ${tr('séries concluídas', 'sets completed', 'series completadas')} · ${tr('Tonelagem', 'Tonnage', 'Tonelaje')}: ${(session?.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} kg`}
                 </p>
               </div>
 
               <div className="text-left sm:text-right text-xs font-mono text-slate-300 shrink-0">
                 {routine ? (
-                  <div>Data: ____/____/202__</div>
+                  <div>{tr('Data: ____/____/202__', 'Date: ____/____/202__', 'Fecha: ____/____/202__')}</div>
                 ) : (
                   <div>
                     {session &&
-                      new Date(session.date).toLocaleDateString('pt-BR', {
+                      new Date(session.date).toLocaleDateString(dateLocale, {
                         day: '2-digit',
                         month: 'short',
                         year: 'numeric',
@@ -194,10 +237,10 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
             {routine && (
               <div className="space-y-3">
                 <div className="text-xs font-bold text-slate-700 bg-slate-100 px-3 py-2 rounded-lg border border-slate-200">
-                  Músculos da Sessão:{' '}
+                  {tr('Músculos da Sessão:', 'Session Muscles:', 'Músculos de la Sesión:')}{' '}
                   <span className="text-slate-900">
                     {routine.muscleGroups
-                      .map((m) => MUSCLE_NAMES[m] || m)
+                      .map((m) => t.muscles[m] || MUSCLE_NAMES[m] || m)
                       .join(' • ')}
                   </span>
                 </div>
@@ -213,22 +256,22 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                           {idx + 1}. {item.exercise.name}
                         </span>
                         <span className="ml-2 text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-sky-100 text-sky-800">
-                          {MUSCLE_NAMES[item.muscleKey] || item.muscleKey}
+                          {t.muscles[item.muscleKey] || MUSCLE_NAMES[item.muscleKey] || item.muscleKey}
                         </span>
                       </div>
                       <div className="text-[11px] font-mono font-bold text-slate-700">
-                        {item.sets} séries × {item.reps} reps · Descanso: {item.rest}s
+                        {item.sets} {tr('séries', 'sets', 'series')} × {item.reps} reps · {tr('Descanso:', 'Rest:', 'Descanso:')} {item.rest}s
                       </div>
                     </div>
 
                     <div className="text-[11px] text-slate-600">
-                      <strong>Foco Anatômico:</strong> {item.exercise.target} ·{' '}
-                      <strong>Estabilidade:</strong> {item.exercise.stability}
+                      <strong>{tr('Foco Anatômico:', 'Anatomical Focus:', 'Enfoque Anatómico:')}</strong> {item.exercise.target} ·{' '}
+                      <strong>{tr('Estabilidade:', 'Stability:', 'Estabilidad:')}</strong> {item.exercise.stability}
                     </div>
 
                     {includeCues && item.exercise.cue && (
                       <div className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5 italic">
-                        <strong>Dica de Ouro:</strong> &ldquo;{item.exercise.cue}&rdquo;
+                        <strong>{tr('Dica de Ouro:', 'Key Cue:', 'Consejo Clave:')}</strong> &ldquo;{item.exercise.cue}&rdquo;
                       </div>
                     )}
 
@@ -239,8 +282,8 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                             key={sIdx}
                             className="text-[11px] font-mono text-slate-700 bg-white border border-slate-200 rounded px-2.5 py-1 flex items-center justify-between"
                           >
-                            <span>Série #{sIdx + 1}</span>
-                            <span>Carga: _______ kg × _____ reps</span>
+                            <span>{tr('Série', 'Set', 'Serie')} #{sIdx + 1}</span>
+                            <span>{tr('Carga:', 'Load:', 'Carga:')} _______ kg × _____ reps</span>
                             <span>RPE/RIR: _____</span>
                             <span>[ &nbsp; ] OK</span>
                           </div>
@@ -257,7 +300,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
               <div className="space-y-3">
                 {session.notes && (
                   <div className="text-xs bg-amber-50 border border-amber-200 text-amber-900 rounded-xl p-3">
-                    <strong>Observações Registradas:</strong> &ldquo;{session.notes}&rdquo;
+                    <strong>{tr('Observações Registradas:', 'Logged Notes:', 'Notas Registradas:')}</strong> &ldquo;{session.notes}&rdquo;
                   </div>
                 )}
 
@@ -266,10 +309,10 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                   <div className="border border-slate-300 rounded-xl p-3.5 bg-slate-100/80 space-y-2.5">
                     <div className="flex items-center justify-between border-b border-slate-300 pb-1.5">
                       <span className="text-[11px] font-black uppercase tracking-wider text-slate-900">
-                        📊 Gráfico de Volume Total da Sessão (Tonelagem por Exercício)
+                        📊 {tr('Gráfico de Volume Total da Sessão (Tonelagem por Exercício)', 'Session Total Volume Chart (Tonnage per Exercise)', 'Gráfico de Volumen Total de la Sesión (Tonelaje por Ejercicio)')}
                       </span>
                       <span className="text-xs font-mono font-black text-emerald-700">
-                        Total: {session.totalVolumeLoadKg.toLocaleString('pt-BR')} kg (100%)
+                        Total: {session.totalVolumeLoadKg.toLocaleString(dateLocale)} kg (100%)
                       </span>
                     </div>
 
@@ -299,7 +342,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                                 />
                               </div>
                               <div className="col-span-3 text-right font-mono font-bold text-slate-900">
-                                {exVol.toLocaleString('pt-BR')} kg ({sharePct}%)
+                                {exVol.toLocaleString(dateLocale)} kg ({sharePct}%)
                               </div>
                             </div>
                           );
@@ -329,26 +372,25 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                           </span>
                         </div>
                         <span className="text-xs font-mono font-bold text-slate-700">
-                          Volume: {exVol.toLocaleString('pt-BR')} kg
+                          {tr('Volume:', 'Volume:', 'Volumen:')} {exVol.toLocaleString(dateLocale)} kg
                         </span>
                       </div>
 
                       <div className="space-y-1">
                         {ex.sets.map((s, sIdx) => {
-                          const est1RM = calculate1RM(
-                            s.weight.toString(),
-                            s.reps.toString()
-                          );
+                          const safeW = Number(s?.weight) || 0;
+                          const safeR = Number(s?.reps) || 0;
+                          const est1RM = calculate1RM(safeW, safeR);
                           return (
                             <div
                               key={sIdx}
                               className="text-[11px] font-mono text-slate-800 bg-white border border-slate-200 rounded px-2.5 py-1 flex items-center justify-between"
                             >
                               <span>
-                                <strong>Série #{sIdx + 1}:</strong> {s.weight} kg × {s.reps} reps
+                                <strong>{tr('Série', 'Set', 'Serie')} #{sIdx + 1}:</strong> {safeW} kg × {safeR} reps
                               </span>
                               <span className="text-slate-600">
-                                1RM Est.: ~{est1RM || s.weight} kg
+                                {tr('1RM Est.:', 'Est. 1RM:', '1RM Est.:')} ~{est1RM || safeW} kg
                               </span>
                             </div>
                           );

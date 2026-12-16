@@ -15,7 +15,8 @@ import {
   ChevronDown,
   LayoutGrid,
   GalleryHorizontal,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Plus
 } from 'lucide-react';
 import { 
   UserProfile,
@@ -28,6 +29,7 @@ import {
 } from '../../types/workout';
 import { VersionFilterMode, RoutineViewMode } from './types';
 import { RoutineGeneratorPanel } from './RoutineGeneratorPanel';
+import { ActionSheet, ActionSheetItem } from '../common/ActionSheet';
 import { useI18n } from '../../utils/i18n';
 
 export interface RoutineListHeaderProps {
@@ -103,49 +105,77 @@ export const RoutineListHeader: React.FC<RoutineListHeaderProps> = ({
   onExecuteGenerate,
   genSuccess,
 }) => {
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
+  const [isCreateSheetOpen, setIsCreateSheetOpen] = useState(false);
   const hasActiveFilter = Boolean(searchQuery.trim() || versionFilter !== 'all');
   const showFiltersPanel = routinesCount > 1 && (isFiltersOpen || hasActiveFilter);
 
   return (
-    <div className="p-4 sm:p-6 rounded-3xl bg-[#0e1628] border border-slate-800/80 shadow-sm relative overflow-hidden w-full max-w-full min-w-0">
-      <div className="absolute -top-20 -right-20 w-64 h-64 bg-emerald-500/[0.07] rounded-full blur-3xl pointer-events-none" />
+    <div className="p-4 sm:p-5 rounded-2xl sm:rounded-3xl bg-[#0e1628] border border-slate-800/80 shadow-sm w-full max-w-full min-w-0">
+      <div className="flex items-center justify-between gap-2.5">
+        <h1 className="text-lg sm:text-2xl font-extrabold text-white tracking-tight truncate">
+          {t.workout.routinesTitle}
+        </h1>
 
-      <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center justify-between gap-2">
-          <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight">
-            {t.workout.routinesTitle}
-          </h1>
+        {/* Mobile: linha única limpa (Filtrar + "+ Novo" via ActionSheet) */}
+        <div className="flex sm:hidden items-center gap-1.5 shrink-0">
           {routinesCount > 1 && (
             <button
               type="button"
               onClick={() => setIsFiltersOpen((prev) => !prev)}
               aria-expanded={showFiltersPanel}
-              className={`sm:hidden min-h-[40px] px-3 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer border whitespace-nowrap shrink-0 ${
+              aria-label={tr('Buscar e filtrar treinos', 'Search and filter workouts', 'Buscar y filtrar entrenos')}
+              className={`min-h-[40px] min-w-[40px] px-2.5 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer border shrink-0 ${
                 showFiltersPanel
-                  ? 'bg-emerald-500/12 text-emerald-300 border-emerald-500/35'
+                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
                   : 'bg-[#090f1d] text-slate-300 border-slate-800 hover:text-white'
               }`}
-              title="Buscar e filtrar treinos"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>Filtrar</span>
+              <SlidersHorizontal className="w-4 h-4" />
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => {
+              if (isGeneratorOpen) {
+                onToggleGenerator();
+              } else {
+                setIsCreateSheetOpen(true);
+              }
+            }}
+            className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 whitespace-nowrap shrink-0 ${
+              isGeneratorOpen
+                ? 'bg-slate-800 text-white border border-slate-700'
+                : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+            }`}
+          >
+            {isGeneratorOpen ? (
+              <>
+                <X className="w-3.5 h-3.5" />
+                <span>{t.common.close}</span>
+              </>
+            ) : (
+              <>
+                <Plus className="w-4 h-4 stroke-[2.5]" />
+                <span>{tr('Novo', 'New', 'Nuevo')}</span>
+              </>
+            )}
+          </button>
         </div>
 
-        {/* Hierarquia clara: 1 ação principal + ações secundárias limpas */}
-        <div className="flex items-center gap-2 flex-wrap self-start sm:self-center shrink-0">
+        {/* Desktop: 1 linha com ações limpas */}
+        <div className="hidden sm:flex items-center gap-2 shrink-0">
           {onGenerateQuickWorkout && (
             <button
               type="button"
               onClick={onGenerateQuickWorkout}
-              className="min-h-[42px] py-2 px-3.5 rounded-xl text-xs font-semibold bg-[#090f1d] hover:bg-[#131f37] text-amber-300 border border-slate-800 hover:border-amber-500/40 transition-colors flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] whitespace-nowrap shrink-0"
-              title="Gera um treino aleatório e equilibrado de corpo inteiro"
+              className="min-h-[40px] py-2 px-3 rounded-xl text-xs font-semibold bg-[#090f1d] hover:bg-[#131f37] text-slate-200 border border-slate-800 hover:border-slate-700 transition-colors flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] whitespace-nowrap shrink-0"
+              title={tr('Gera um treino aleatório e equilibrado de corpo inteiro', 'Generate a quick balanced full-body workout', 'Genera un entreno rápido equilibrado')}
             >
               <Zap className="w-3.5 h-3.5 text-amber-400" />
-              <span>Treino Rápido</span>
+              <span>{tr('Treino Rápido', 'Quick Workout', 'Entreno Rápido')}</span>
             </button>
           )}
 
@@ -153,7 +183,7 @@ export const RoutineListHeader: React.FC<RoutineListHeaderProps> = ({
             <button
               type="button"
               onClick={onCreateManualWorkout}
-              className="min-h-[42px] py-2 px-3.5 rounded-xl text-xs font-semibold bg-[#090f1d] hover:bg-[#131f37] text-slate-200 border border-slate-800 hover:border-slate-700 transition-colors flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] whitespace-nowrap shrink-0"
+              className="min-h-[40px] py-2 px-3 rounded-xl text-xs font-semibold bg-[#090f1d] hover:bg-[#131f37] text-slate-200 border border-slate-800 hover:border-slate-700 transition-colors flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] whitespace-nowrap shrink-0"
             >
               <PlusCircle className="w-3.5 h-3.5 text-emerald-400" />
               <span>{t.workout.createManualBtn}</span>
@@ -163,10 +193,10 @@ export const RoutineListHeader: React.FC<RoutineListHeaderProps> = ({
           <button
             type="button"
             onClick={onToggleGenerator}
-            className={`min-h-[42px] py-2 px-4 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] whitespace-nowrap shrink-0 ${
+            className={`min-h-[40px] py-2 px-3.5 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] whitespace-nowrap shrink-0 ${
               isGeneratorOpen
                 ? 'bg-slate-800 text-white border border-slate-700'
-                : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-md shadow-emerald-500/20'
+                : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
             }`}
             title={t.workout.generatorSubtitle}
           >
@@ -180,19 +210,64 @@ export const RoutineListHeader: React.FC<RoutineListHeaderProps> = ({
               type="button"
               onClick={() => setIsFiltersOpen((prev) => !prev)}
               aria-expanded={showFiltersPanel}
-              className={`hidden sm:flex min-h-[42px] py-2 px-3.5 rounded-xl text-xs font-semibold transition-colors items-center gap-1.5 cursor-pointer border whitespace-nowrap shrink-0 ${
+              className={`min-h-[40px] py-2 px-3 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer border whitespace-nowrap shrink-0 ${
                 showFiltersPanel
-                  ? 'bg-emerald-500/12 text-emerald-300 border-emerald-500/35'
+                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
                   : 'bg-[#090f1d] text-slate-300 border-slate-800 hover:border-slate-700 hover:text-white'
               }`}
-              title="Buscar e filtrar treinos"
+              title={tr('Buscar e filtrar treinos', 'Search and filter workouts', 'Buscar y filtrar entrenos')}
             >
               <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>Filtrar</span>
+              <span>{tr('Filtrar', 'Filter', 'Filtrar')}</span>
             </button>
           )}
         </div>
       </div>
+
+      {/* ActionSheet Mobile para criar ou gerar treinos sem poluir o topo */}
+      <ActionSheet
+        isOpen={isCreateSheetOpen}
+        onClose={() => setIsCreateSheetOpen(false)}
+        title={tr('Novo Treino', 'New Workout', 'Nuevo Entreno')}
+        subtitle={tr('Escolha como deseja montar sua ficha', 'Choose how to build your routine', 'Elige cómo armar tu rutina')}
+        icon={<Plus className="w-5 h-5 text-emerald-400" />}
+        closeLabel={t.common.close}
+      >
+        <ActionSheetItem
+          onClick={() => {
+            setIsCreateSheetOpen(false);
+            onToggleGenerator();
+          }}
+          icon={<Sparkles className="w-4 h-4" />}
+          title={t.workout.generateAdaptiveBtn}
+          description={t.workout.generatorSubtitle}
+          variant="accent"
+        />
+
+        {onCreateManualWorkout && (
+          <ActionSheetItem
+            onClick={() => {
+              setIsCreateSheetOpen(false);
+              onCreateManualWorkout();
+            }}
+            icon={<PlusCircle className="w-4 h-4" />}
+            title={t.workout.createManualBtn}
+            description={tr('Monte sua ficha escolhendo cada exercício', 'Build your routine picking each exercise', 'Arma tu rutina eligiendo cada ejercicio')}
+          />
+        )}
+
+        {onGenerateQuickWorkout && (
+          <ActionSheetItem
+            onClick={() => {
+              setIsCreateSheetOpen(false);
+              onGenerateQuickWorkout();
+            }}
+            icon={<Zap className="w-4 h-4 text-amber-400" />}
+            title={tr('Treino Rápido', 'Quick Workout', 'Entreno Rápido')}
+            description={tr('Gera um treino equilibrado de corpo inteiro na hora', 'Generates a balanced full-body session instantly', 'Genera un entreno equilibrado al instante')}
+          />
+        )}
+      </ActionSheet>
 
       {/* Painel expansível de geração */}
       <RoutineGeneratorPanel

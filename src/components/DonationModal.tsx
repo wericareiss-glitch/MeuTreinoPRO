@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import QRCode from 'qrcode';
 import { 
   Heart, 
@@ -84,7 +84,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
   onClose,
   onShowToast 
 }) => {
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
   const [selectedPreset, setSelectedPreset] = useState<number | null>(20);
   const [customValue, setCustomValue] = useState<string>('20,00');
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>('');
@@ -92,11 +92,29 @@ export const DonationModal: React.FC<DonationModalProps> = ({
   const [copiedPayload, setCopiedPayload] = useState<boolean>(false);
   const [copiedKey, setCopiedKey] = useState<boolean>(false);
   const [isKeyRevealed, setIsKeyRevealed] = useState<boolean>(false);
+  const copiedPayloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copiedKeyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const rawKey = getProtectedCreatorKey();
   const maskedKey = getMaskedCreatorKey();
 
   const MAX_BACEN_PIX_AMOUNT = 9999999999.99;
+
+  useEffect(() => {
+    return () => {
+      if (copiedPayloadTimerRef.current) clearTimeout(copiedPayloadTimerRef.current);
+      if (copiedKeyTimerRef.current) clearTimeout(copiedKeyTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   // Reset sensitive reveal state and transient badges whenever modal closes
   useEffect(() => {
@@ -104,6 +122,14 @@ export const DonationModal: React.FC<DonationModalProps> = ({
       setIsKeyRevealed(false);
       setCopiedPayload(false);
       setCopiedKey(false);
+      if (copiedPayloadTimerRef.current) {
+        clearTimeout(copiedPayloadTimerRef.current);
+        copiedPayloadTimerRef.current = null;
+      }
+      if (copiedKeyTimerRef.current) {
+        clearTimeout(copiedKeyTimerRef.current);
+        copiedKeyTimerRef.current = null;
+      }
     }
   }, [isOpen]);
 
@@ -204,10 +230,26 @@ export const DonationModal: React.FC<DonationModalProps> = ({
     if (ok) {
       setCopiedPayload(true);
       triggerVibrate();
-      onShowToast?.('Código PIX Copia e Cola copiado com sucesso!');
-      setTimeout(() => setCopiedPayload(false), 2800);
+      onShowToast?.(
+        tr(
+          'Código PIX Copia e Cola copiado com sucesso!',
+          'PIX Copy & Paste code copied!',
+          '¡Código PIX Copiar y Pegar copiado!'
+        )
+      );
+      if (copiedPayloadTimerRef.current) clearTimeout(copiedPayloadTimerRef.current);
+      copiedPayloadTimerRef.current = setTimeout(() => {
+        copiedPayloadTimerRef.current = null;
+        setCopiedPayload(false);
+      }, 2800);
     } else {
-      onShowToast?.('Não foi possível copiar automaticamente. Tente novamente.');
+      onShowToast?.(
+        tr(
+          'Não foi possível copiar automaticamente. Tente novamente.',
+          'Could not copy automatically. Please try again.',
+          'No se pudo copiar automáticamente. Intenta de nuevo.'
+        )
+      );
     }
   };
 
@@ -216,17 +258,33 @@ export const DonationModal: React.FC<DonationModalProps> = ({
     if (ok) {
       setCopiedKey(true);
       triggerVibrate();
-      onShowToast?.('Chave PIX copiada com sucesso!');
-      setTimeout(() => setCopiedKey(false), 2800);
+      onShowToast?.(
+        tr('Chave PIX copiada com sucesso!', 'PIX key copied!', '¡Clave PIX copiada!')
+      );
+      if (copiedKeyTimerRef.current) clearTimeout(copiedKeyTimerRef.current);
+      copiedKeyTimerRef.current = setTimeout(() => {
+        copiedKeyTimerRef.current = null;
+        setCopiedKey(false);
+      }, 2800);
     } else {
-      onShowToast?.('Não foi possível copiar automaticamente. Revele e copie a chave.');
+      onShowToast?.(
+        tr(
+          'Não foi possível copiar automaticamente. Revele e copie a chave.',
+          'Could not copy automatically. Reveal and copy the key.',
+          'No se pudo copiar automáticamente. Revela y copia la clave.'
+        )
+      );
     }
   };
 
   return (
-    <div className="fixed inset-0 z-[999] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-xs animate-fadeIn">
-      <div 
+    <div
+      className="fixed inset-0 z-[999] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-xs animate-fadeIn"
+      onClick={onClose}
+    >
+      <div
         className="menu-dropdown-surface border border-theme-menu rounded-3xl w-full max-w-lg max-h-[92vh] flex flex-col shadow-2xl relative overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
       >
@@ -268,13 +326,17 @@ export const DonationModal: React.FC<DonationModalProps> = ({
         <div className="p-4 sm:p-6 overflow-y-auto space-y-5 flex-1 overscroll-contain">
           {/* Mensagem Institucional Discreta */}
           <div className="bg-theme-surface-secondary border border-theme-subtle rounded-2xl p-3.5 text-xs text-theme-muted leading-relaxed">
-            O <strong>MeuTreino Pro</strong> é um projeto independente, gratuito e sem anúncios invasivos. Sua contribuição voluntária ajuda a manter o app no ar e financia novas ferramentas de treino.
+            {tr(
+              'O MeuTreino Pro é um projeto independente, gratuito e sem anúncios invasivos. Sua contribuição voluntária ajuda a manter o app no ar e financia novas ferramentas de treino.',
+              'MeuTreino Pro is an independent, free project with no intrusive ads. Your voluntary contribution helps keep the app online and funds new training tools.',
+              'MeuTreino Pro es un proyecto independiente, gratuito y sin anuncios invasivos. Tu contribución voluntaria ayuda a mantener la app activa y financia nuevas herramientas de entrenamiento.'
+            )}
           </div>
 
           {/* 1. Escolha de Valores Fixos */}
           <div className="space-y-2">
             <label className="text-[11px] font-bold text-theme-muted uppercase tracking-wider block">
-              Escolha uma sugestão de valor:
+              {tr('Escolha uma sugestão de valor:', 'Choose a suggested amount:', 'Elige un monto sugerido:')}
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {PRESETS.map((preset) => {

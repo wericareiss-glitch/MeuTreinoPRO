@@ -6,6 +6,7 @@
 import React, { useState } from 'react';
 import { Sliders, Layers, Award, Clock, Hash, ChevronDown, ChevronUp } from 'lucide-react';
 import { SplitOption, LevelOption, EquipmentRequirement } from '../types/workout';
+import { useI18n } from '../utils/i18n';
 
 interface WorkoutConfigProps {
   split: SplitOption;
@@ -32,6 +33,7 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
   restSeconds,
   setRestSeconds,
 }) => {
+  const { tr } = useI18n();
   const [showManualSets, setShowManualSets] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState<string>(String(weeklyBudget));
 
@@ -65,15 +67,15 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
         <div className="flex items-center gap-2">
           <Sliders className="w-4 h-4 text-emerald-400" />
           <h2 className="text-xs sm:text-sm font-bold text-emerald-400 tracking-wider uppercase">
-            Parâmetros de Geração de Treino
+            {tr('Parâmetros de Geração de Treino', 'Workout Generation Parameters', 'Parámetros de Generación de Entreno')}
           </h2>
         </div>
         <div className="flex items-center gap-2">
           <span className="text-[11px] font-mono font-bold text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20">
-            {weeklyBudget} séries/sem
+            {weeklyBudget} {tr('séries/sem', 'sets/wk', 'series/sem')}
           </span>
           <span className="text-[11px] font-mono font-bold text-sky-400 bg-sky-500/10 px-2.5 py-1 rounded-lg border border-sky-500/20">
-            {restSeconds}s descanso
+            {restSeconds}s {tr('descanso', 'rest', 'descanso')}
           </span>
         </div>
       </div>
@@ -83,16 +85,16 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
         <div>
           <label className="block text-xs font-semibold text-slate-400 mb-1.5 flex items-center gap-1.5">
             <Award className="w-3.5 h-3.5 text-amber-400" />
-            Nível do Atleta
+            {tr('Nível do Atleta', 'Athlete Level', 'Nivel del Atleta')}
           </label>
           <select
             value={level}
             onChange={(e) => handleLevelChange(e.target.value as LevelOption)}
             className="w-full bg-[#0d1424] border border-[#223352] text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2.5 font-bold focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
           >
-            <option value="beginner">Iniciante</option>
-            <option value="intermediate">Intermediário</option>
-            <option value="advanced">Avançado</option>
+            <option value="beginner">{tr('Iniciante', 'Beginner', 'Principiante')}</option>
+            <option value="intermediate">{tr('Intermediário', 'Intermediate', 'Intermedio')}</option>
+            <option value="advanced">{tr('Avançado', 'Advanced', 'Avanzado')}</option>
           </select>
         </div>
 
@@ -100,38 +102,38 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
         <div>
           <label className="block text-xs font-semibold text-slate-400 mb-1.5 flex items-center gap-1.5">
             <Layers className="w-3.5 h-3.5 text-slate-500" />
-            Divisão Muscular
+            {tr('Divisão Muscular', 'Training Split', 'División Muscular')}
           </label>
           <select
             value={split}
             onChange={(e) => setSplit(e.target.value as SplitOption)}
             className="w-full bg-[#0d1424] border border-[#223352] text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2.5 font-medium focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
           >
-            <option value="fullbody">Full Body (Corpo Inteiro)</option>
-            <option value="abcde">ABCDE (5 Dias por Músculo)</option>
-            <option value="upper_lower">Upper / Lower (Superiores & Inferiores)</option>
+            <option value="fullbody">{tr('Full Body (Corpo Inteiro)', 'Full Body', 'Full Body (Cuerpo Completo)')}</option>
+            <option value="abcde">{tr('ABCDE (5 Dias por Músculo)', 'ABCDE (5-Day Split)', 'ABCDE (5 Días por Músculo)')}</option>
+            <option value="upper_lower">{tr('Upper / Lower (Superiores & Inferiores)', 'Upper / Lower', 'Upper / Lower (Torso y Pierna)')}</option>
             <option value="ppl">Push / Pull / Legs (PPL)</option>
-            <option value="lower">Lower (Foco Inferiores & Glúteos)</option>
-            <option value="upper">Upper (Foco Superiores)</option>
-            <option value="legs">Legs (Pernas Isoladas)</option>
-            <option value="push">Push (Empurrar)</option>
-            <option value="pull">Pull (Puxar)</option>
+            <option value="lower">{tr('Lower (Foco Inferiores & Glúteos)', 'Lower (Legs & Glutes Focus)', 'Lower (Enfoque Piernas y Glúteos)')}</option>
+            <option value="upper">{tr('Upper (Foco Superiores)', 'Upper (Upper Body Focus)', 'Upper (Enfoque Tren Superior)')}</option>
+            <option value="legs">{tr('Legs (Pernas Isoladas)', 'Legs (Isolated Legs)', 'Legs (Piernas Aisladas)')}</option>
+            <option value="push">{tr('Push (Empurrar)', 'Push', 'Push (Empuje)')}</option>
+            <option value="pull">{tr('Pull (Puxar)', 'Pull', 'Pull (Tracción)')}</option>
           </select>
         </div>
 
         {/* 3. Equipamentos */}
         <div>
           <label className="block text-xs font-semibold text-slate-400 mb-1.5">
-            Equipamentos
+            {tr('Equipamentos', 'Equipment', 'Equipamiento')}
           </label>
           <select
             value={equip}
             onChange={(e) => setEquip(e.target.value as EquipmentRequirement)}
             className="w-full bg-[#0d1424] border border-[#223352] text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2.5 font-medium focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
           >
-            <option value="full_gym">Academia Completa</option>
-            <option value="cables_free">Cabos & Pesos Livres</option>
-            <option value="dumbbells_only">Apenas Halteres</option>
+            <option value="full_gym">{tr('Academia Completa', 'Full Gym', 'Gimnasio Completo')}</option>
+            <option value="cables_free">{tr('Cabos & Pesos Livres', 'Cables & Free Weights', 'Cables y Pesos Libres')}</option>
+            <option value="dumbbells_only">{tr('Apenas Halteres', 'Dumbbells Only', 'Solo Mancuernas')}</option>
           </select>
         </div>
 
@@ -139,19 +141,19 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
         <div>
           <label className="block text-xs font-semibold text-slate-400 mb-1.5 flex items-center gap-1.5">
             <Clock className="w-3.5 h-3.5 text-sky-400" />
-            Descanso p/ Série
+            {tr('Descanso p/ Série', 'Rest per Set', 'Descanso p/ Serie')}
           </label>
           <select
             value={restSeconds}
             onChange={(e) => setRestSeconds(parseInt(e.target.value, 10) || 30)}
             className="w-full bg-[#0d1424] border border-[#223352] text-sky-300 font-mono font-bold text-xs sm:text-sm rounded-xl px-3 py-2.5 focus:outline-none focus:border-sky-400 transition-colors cursor-pointer"
           >
-            <option value="30">30s (Automático)</option>
+            <option value="30">{tr('30s (Automático)', '30s (Auto)', '30s (Automático)')}</option>
             <option value="45">45s</option>
-            <option value="60">60s (1 minuto)</option>
-            <option value="90">90s (1 min e meio)</option>
-            <option value="120">120s (2 minutos)</option>
-            <option value="180">180s (3 minutos)</option>
+            <option value="60">{tr('60s (1 minuto)', '60s (1 minute)', '60s (1 minuto)')}</option>
+            <option value="90">{tr('90s (1 min e meio)', '90s (1.5 minutes)', '90s (1.5 minutos)')}</option>
+            <option value="120">{tr('120s (2 minutos)', '120s (2 minutes)', '120s (2 minutos)')}</option>
+            <option value="180">{tr('180s (3 minutos)', '180s (3 minutes)', '180s (3 minutos)')}</option>
           </select>
         </div>
       </div>
@@ -164,8 +166,8 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
           className="text-xs text-slate-500 hover:text-slate-300 flex items-center gap-1.5 transition-colors cursor-pointer font-medium"
         >
           {showManualSets ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-          <span>Inserir séries semanais manualmente (opcional)</span>
-          <span className="text-[10px] font-mono text-slate-600 ml-1">· Atual: {weeklyBudget} séries</span>
+          <span>{tr('Inserir séries semanais manualmente (opcional)', 'Set weekly sets manually (optional)', 'Ingresar series semanales manualmente (opcional)')}</span>
+          <span className="text-[10px] font-mono text-slate-600 ml-1">· {tr('Atual:', 'Current:', 'Actual:')} {weeklyBudget} {tr('séries', 'sets', 'series')}</span>
         </button>
 
         {showManualSets && (
@@ -173,10 +175,10 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-semibold text-slate-300 flex items-center gap-1">
                 <Hash className="w-3.5 h-3.5 text-amber-400" />
-                <span>Volume Semanal Manual:</span>
+                <span>{tr('Volume Semanal Manual:', 'Manual Weekly Volume:', 'Volumen Semanal Manual:')}</span>
               </span>
               <span className="text-xs font-mono font-black text-amber-400">
-                {weeklyBudget} séries
+                {weeklyBudget} {tr('séries', 'sets', 'series')}
               </span>
             </div>
 
@@ -226,7 +228,7 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
                       : 'bg-[#0b1220] hover:bg-slate-800 text-slate-400 border border-slate-800'
                   }`}
                 >
-                  {preset} séries
+                  {preset} {tr('séries', 'sets', 'series')}
                 </button>
               ))}
             </div>

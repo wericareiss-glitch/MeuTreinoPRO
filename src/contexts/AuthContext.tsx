@@ -6,7 +6,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
 import { UserProfile, MuscleGroup } from '../types/workout';
 import { authStorage } from '../utils/auth';
-import { safeStorage } from '../utils/storage';
+import { getCurrentLanguage, pickLang } from '../utils/i18n';
 import {
   auth,
   syncUserProfileToCloud,
@@ -24,6 +24,7 @@ import {
   isBiometricAppLockEnabled,
   isBiometricSessionUnlocked,
   markBiometricSessionUnlocked,
+  getAppLockTimeoutMinutes,
   onBiometricChange,
 } from '../utils/biometricAuth';
 
@@ -62,8 +63,9 @@ export const AuthProvider: React.FC<{
   const currentUserRef = useRef<UserProfile | null>(currentUser);
   currentUserRef.current = currentUser;
   const lastSyncedUidRef = useRef<string | null>(null);
+  const backgroundHiddenAtRef = useRef<number | null>(null);
 
-  // Sync biometrics
+  // Sync biometrics & PIN lock
   useEffect(() => {
     const syncBiometricLock = () => {
       if (!currentUser) {
@@ -77,6 +79,32 @@ export const AuthProvider: React.FC<{
     };
     syncBiometricLock();
     return onBiometricChange(syncBiometricLock);
+  }, [currentUser?.id]);
+
+  // Auto-lock ao retornar do segundo plano conforme tempo configurado
+  useEffect(() => {
+    if (typeof document === 'undefined' || !currentUser?.id) return;
+    const uid = currentUser.id;
+    const handleVisibilityAutoLock = () => {
+      if (document.visibilityState === 'hidden') {
+        backgroundHiddenAtRef.current = Date.now();
+        return;
+      }
+      if (document.visibilityState === 'visible') {
+        const hiddenAt = backgroundHiddenAtRef.current;
+        backgroundHiddenAtRef.current = null;
+        if (hiddenAt === null) return;
+        if (!isBiometricAppLockEnabled(uid) || !isBiometricSessionUnlocked(uid)) return;
+        const timeoutMin = getAppLockTimeoutMinutes(uid);
+        const elapsedMs = Date.now() - hiddenAt;
+        if (timeoutMin === 0 || elapsedMs >= timeoutMin * 60 * 1000) {
+          markBiometricSessionUnlocked(uid, false);
+          setIsBiometricLocked(true);
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityAutoLock);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityAutoLock);
   }, [currentUser?.id]);
 
   // Push notifications check (lembretes diários + timer rápido persistido em qualquer aba)
@@ -181,7 +209,15 @@ export const AuthProvider: React.FC<{
     setCurrentUser(user);
     setIsAuthOpen(false);
     authStorage.setActiveUserId(user.id);
-    onShowToast(`Bem-vindo, ${user.name}!`);
+    const lang = getCurrentLanguage();
+    onShowToast(
+      pickLang(
+        lang,
+        `Bem-vindo, ${user.name}!`,
+        `Welcome, ${user.name}!`,
+        `¡Bienvenido, ${user.name}!`
+      )
+    );
   }, [onShowToast]);
 
   const handleLogout = useCallback(() => {
@@ -194,7 +230,8 @@ export const AuthProvider: React.FC<{
     logoutFirebase().catch(() => {});
     setCurrentUser(null);
     setIsAuthOpen(true);
-    onShowToast('Sessão encerrada.');
+    const lang = getCurrentLanguage();
+    onShowToast(pickLang(lang, 'Sessão encerrada.', 'Signed out.', 'Sesión cerrada.'));
   }, [onShowToast]);
 
   const handleDeleteProfile = useCallback((userId: string) => {
@@ -220,7 +257,15 @@ export const AuthProvider: React.FC<{
     } else {
       logoutFirebase().catch(() => {});
     }
-    onShowToast('Perfil excluído e sessão encerrada com segurança.');
+    const lang = getCurrentLanguage();
+    onShowToast(
+      pickLang(
+        lang,
+        'Perfil excluído e sessão encerrada com segurança.',
+        'Profile deleted and session securely ended.',
+        'Perfil eliminado y sesión cerrada con seguridad.'
+      )
+    );
   }, [onShowToast]);
 
   const handleSwitchProfile = useCallback(() => {
@@ -233,7 +278,15 @@ export const AuthProvider: React.FC<{
     logoutFirebase().catch(() => {});
     setCurrentUser(null);
     setIsAuthOpen(true);
-    onShowToast('Sessão bloqueada. Faça login para acessar outro perfil.');
+    const lang = getCurrentLanguage();
+    onShowToast(
+      pickLang(
+        lang,
+        'Sessão bloqueada. Faça login para acessar outro perfil.',
+        'Session locked. Sign in to access another profile.',
+        'Sesión bloqueada. Inicia sesión para acceder a otro perfil.'
+      )
+    );
   }, [onShowToast]);
 
   const updateUser = useCallback((updated: UserProfile) => {
@@ -252,7 +305,15 @@ export const AuthProvider: React.FC<{
     });
     if (updated) {
       setCurrentUser(updated);
-      onShowToast(`Metas de volume atualizadas para ${weekly} séries/semana!`);
+      const lang = getCurrentLanguage();
+      onShowToast(
+        pickLang(
+          lang,
+          `Metas de volume atualizadas para ${weekly} séries/semana!`,
+          `Volume targets updated to ${weekly} sets/week!`,
+          `¡Metas de volumen actualizadas a ${weekly} series/semana!`
+        )
+      );
       if (!updated.isVisitor && auth.currentUser?.uid === updated.id) {
         syncUserProfileToCloud(updated).catch(() => {});
       }

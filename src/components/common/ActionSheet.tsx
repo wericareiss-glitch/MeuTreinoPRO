@@ -84,7 +84,7 @@ export const ActionSheet: React.FC<ActionSheetProps> = ({
                 onClose();
               }
             }}
-            className="relative z-10 w-full sm:max-w-md bg-theme-surface border-t sm:border border-theme-menu rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden"
+            className="relative z-10 w-full sm:max-w-md bg-theme-surface border-t sm:border border-theme-menu rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[85dvh] overflow-hidden"
             style={{ overscrollBehavior: 'contain' }}
             role="dialog"
             aria-modal="true"
@@ -135,12 +135,12 @@ export const ActionSheet: React.FC<ActionSheetProps> = ({
             </div>
 
             {/* Lista de Opções (Amplas e fáceis de tocar com o polegar) */}
-            <div className="p-4 space-y-2 overflow-y-auto max-h-[60vh] overscroll-contain">
+            <div className="p-4 space-y-2 overflow-y-auto max-h-[60dvh] overscroll-contain">
               {children}
             </div>
 
-            {/* Botão de Fechar no rodapé (alcance imediato do polegar) */}
-            <div className="p-3 border-t border-theme-menu-subtle bg-theme-surface">
+            {/* Botão de Fechar no rodapé (alcance imediato do polegar + safe-area iOS) */}
+            <div className="px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-theme-menu-subtle bg-theme-surface">
               <button
                 type="button"
                 onClick={onClose}

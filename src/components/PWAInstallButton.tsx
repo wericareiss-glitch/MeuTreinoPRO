@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, Smartphone, X, Check, Share2, ExternalLink } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
@@ -18,6 +18,27 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   const [showIOSGuide, setShowIOSGuide] = useState(false);
   const [showBrowserGuide, setShowBrowserGuide] = useState(false);
   const [installSuccess, setInstallSuccess] = useState(false);
+  const installTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (installTimerRef.current) {
+        clearTimeout(installTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!showIOSGuide && !showBrowserGuide) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowIOSGuide(false);
+        setShowBrowserGuide(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showIOSGuide, showBrowserGuide]);
 
   // If already running as an installed standalone app, hide
   if (isInstalled) {
@@ -29,7 +50,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       const ok = await install();
       if (ok) {
         setInstallSuccess(true);
-        setTimeout(() => setInstallSuccess(false), 3000);
+        if (installTimerRef.current) clearTimeout(installTimerRef.current);
+        installTimerRef.current = setTimeout(() => setInstallSuccess(false), 3000);
         return;
       }
     }
@@ -70,8 +92,17 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
       {/* iOS Safari Guided Installation Modal */}
       {showIOSGuide && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-[#0f172a] border border-slate-700 rounded-3xl w-full max-w-sm p-5 shadow-2xl relative">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn"
+          onClick={() => setShowIOSGuide(false)}
+        >
+          <div
+            className="bg-[#0f172a] border border-slate-700 rounded-3xl w-full max-w-sm p-5 shadow-2xl relative"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label={t.nav.installIosTitle}
+          >
             <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
               <div className="flex items-center gap-2 text-white font-bold text-sm">
                 <Smartphone className="w-4 h-4 text-emerald-400" />
@@ -80,6 +111,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
+                aria-label={t.common.close}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -125,8 +157,17 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
       {/* Android / Browser / Desktop Guided Installation Modal */}
       {showBrowserGuide && typeof document !== 'undefined' && createPortal(
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-[#0f172a] border border-slate-700 rounded-3xl w-full max-w-sm p-5 shadow-2xl relative">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn"
+          onClick={() => setShowBrowserGuide(false)}
+        >
+          <div
+            className="bg-[#0f172a] border border-slate-700 rounded-3xl w-full max-w-sm p-5 shadow-2xl relative"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+            aria-label={isAndroid ? t.nav.installAndroidTitle : t.nav.installDesktopTitle}
+          >
             <div className="flex items-center justify-between pb-3 border-b border-slate-800 mb-4">
               <div className="flex items-center gap-2 text-white font-bold text-sm">
                 <Smartphone className="w-4 h-4 text-emerald-400" />
@@ -135,6 +176,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               <button
                 type="button"
                 onClick={() => setShowBrowserGuide(false)}
+                aria-label={t.common.close}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />

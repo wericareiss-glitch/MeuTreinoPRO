@@ -6,6 +6,7 @@
 import React, { useState } from 'react';
 import { CheckCircle2, RotateCcw } from 'lucide-react';
 import { soundManager } from '../../utils/audio';
+import { useI18n } from '../../utils/i18n';
 
 export interface WorkoutFooterActionsProps {
   onFinishSession: () => void;
@@ -16,6 +17,7 @@ export const WorkoutFooterActions: React.FC<WorkoutFooterActionsProps> = ({
   onFinishSession,
   onDiscardSession,
 }) => {
+  const { tr } = useI18n();
   const [isConfirmingCancel, setIsConfirmingCancel] = useState(false);
 
   const handleFinishSession = () => {
@@ -31,12 +33,12 @@ export const WorkoutFooterActions: React.FC<WorkoutFooterActionsProps> = ({
         className="w-full sm:flex-1 py-3.5 px-5 rounded-xl font-black text-sm bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 active:scale-[0.98] transition-all cursor-pointer"
       >
         <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
-        <span>Concluir & Salvar Treino</span>
+        <span>{tr('Concluir & Salvar Treino', 'Finish & Save Workout', 'Finalizar y Guardar Entreno')}</span>
       </button>
 
       {isConfirmingCancel ? (
         <div className="w-full sm:w-auto flex items-center justify-between gap-2 bg-slate-900 border border-rose-500/40 p-1.5 rounded-xl animate-fadeIn">
-          <span className="text-xs text-rose-300 font-bold px-1.5">Descartar treino?</span>
+          <span className="text-xs text-rose-300 font-bold px-1.5">{tr('Descartar treino?', 'Discard workout?', '¿Descartar entreno?')}</span>
           <div className="flex items-center gap-1.5">
             <button
               type="button"
@@ -46,14 +48,14 @@ export const WorkoutFooterActions: React.FC<WorkoutFooterActionsProps> = ({
               }}
               className="py-2 px-3 rounded-lg font-black text-xs bg-rose-600 hover:bg-rose-500 text-white cursor-pointer transition-all shadow-md active:scale-95"
             >
-              Sim, Cancelar
+              {tr('Sim, Cancelar', 'Yes, Discard', 'Sí, Descartar')}
             </button>
             <button
               type="button"
               onClick={() => setIsConfirmingCancel(false)}
               className="py-2 px-2.5 rounded-lg font-bold text-xs bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
             >
-              Voltar
+              {tr('Voltar', 'Back', 'Volver')}
             </button>
           </div>
         </div>
@@ -64,7 +66,7 @@ export const WorkoutFooterActions: React.FC<WorkoutFooterActionsProps> = ({
           className="w-full sm:w-auto py-3.5 px-4 rounded-xl font-bold text-xs bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-rose-400 border border-slate-800 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
         >
           <RotateCcw className="w-3.5 h-3.5" />
-          <span>Cancelar Treino</span>
+          <span>{tr('Cancelar Treino', 'Cancel Workout', 'Cancelar Entreno')}</span>
         </button>
       )}
     </div>

@@ -62,7 +62,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
   onGoToWorkout,
   onOpenAnalyticsModal,
 }) => {
-  const { t, language, dateLocale } = useI18n();
+  const { t, language, dateLocale, tr } = useI18n();
   const { isLight } = useTheme();
   // Lista de todos os exercícios registrados em sessões concluídas (normalizados sem duplicatas por caixa)
   const loggedExercises = useMemo(() => {
@@ -142,10 +142,10 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
 
     const points: ProgressionPoint[] = [];
 
-    // Percorre sessões em ordem cronológica (da mais antiga para a mais recente)
-    const sortedSessions = [...sessions].sort(
-      (a, b) => new Date(a.date).getTime() - new Date(b.date).getTime()
-    );
+    // Percorre sessões válidas em ordem cronológica (da mais antiga para a mais recente)
+    const sortedSessions = [...sessions]
+      .filter((s) => !Number.isNaN(new Date(s.date).getTime()))
+      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
 
     const targetNorm = selectedExercise.trim().toLowerCase();
 
@@ -179,6 +179,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
         });
 
         const d = new Date(sess.date);
+        if (Number.isNaN(d.getTime())) return;
         const day = d.getDate().toString().padStart(2, '0');
         const month = (d.getMonth() + 1).toString().padStart(2, '0');
 
@@ -212,6 +213,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
 
     sessions.forEach((sess) => {
       const d = new Date(sess.date);
+      if (Number.isNaN(d.getTime())) return;
       const key = `${d.getFullYear()}-${(d.getMonth() + 1).toString().padStart(2, '0')}`;
       const label = d.toLocaleDateString(dateLocale, { month: 'short', year: '2-digit' });
 
@@ -261,8 +263,12 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
     if (progressionData.length === 0) {
       return {
         status: 'baseline' as const,
-        badgeTitle: 'Aguardando Primeiro Treino',
-        message: 'Conclua seu primeiro treino para desbloquear recordes pessoais, 1RM estimado e diagnóstico automático de sobrecarga.',
+        badgeTitle: tr('Aguardando Primeiro Treino', 'Awaiting First Workout', 'Esperando Primer Entreno'),
+        message: tr(
+          'Conclua seu primeiro treino para desbloquear recordes pessoais, 1RM estimado e diagnóstico automático de sobrecarga.',
+          'Complete your first workout to unlock personal records, estimated 1RM, and automatic overload diagnostics.',
+          'Completa tu primer entreno para desbloquear récords personales, 1RM estimado y diagnóstico automático de sobrecarga.'
+        ),
         color: 'sky',
         prWeight: 0,
         pr1RM: 0,
@@ -275,8 +281,12 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
     if (progressionData.length < 2) {
       return {
         status: 'baseline' as const,
-        badgeTitle: 'Fase de Linha de Base',
-        message: 'Poucos dados históricos para determinar platô. Registre ao menos 2 a 3 sessões para ativar o diagnóstico de sobrecarga.',
+        badgeTitle: tr('Fase de Linha de Base', 'Baseline Phase', 'Fase de Línea Base'),
+        message: tr(
+          'Poucos dados históricos para determinar platô. Registre ao menos 2 a 3 sessões para ativar o diagnóstico de sobrecarga.',
+          'Not enough history yet to detect a plateau. Log at least 2 to 3 sessions to enable overload diagnostics.',
+          'Pocos datos históricos para determinar un estancamiento. Registra al menos 2 o 3 sesiones para activar el diagnóstico.'
+        ),
         color: 'sky',
         prWeight: progressionData[0]?.maxWeight || 0,
         pr1RM: progressionData[0]?.max1RM || 0,
@@ -308,8 +318,12 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
     if (isPlateau) {
       return {
         status: 'plateau' as const,
-        badgeTitle: '⚠️ Estagnação de Força Detectada',
-        message: `Carga travada em ${last.maxWeight}kg nas últimas ${recent.length} sessões sem aumento de repetições. Intervenção sugerida: realize um microciclo de deload (-10% a -15% volume), alterne para uma faixa de repetições mais baixa ou varie o ângulo de pegada.`,
+        badgeTitle: tr('⚠️ Estagnação de Força Detectada', '⚠️ Strength Plateau Detected', '⚠️ Estancamiento de Fuerza Detectado'),
+        message: tr(
+          `Carga travada em ${last.maxWeight}kg nas últimas ${recent.length} sessões sem aumento de repetições. Intervenção sugerida: realize um microciclo de deload (-10% a -15% volume), alterne para uma faixa de repetições mais baixa ou varie o ângulo de pegada.`,
+          `Load stalled at ${last.maxWeight}kg for the last ${recent.length} sessions with no rep increase. Suggested action: run a deload week (-10% to -15% volume), switch to a lower rep range, or vary grip/angle.`,
+          `Carga estancada en ${last.maxWeight}kg en las últimas ${recent.length} sesiones sin aumento de repeticiones. Sugerencia: realiza un microciclo de descarga (-10% a -15% volumen) o cambia el rango de repeticiones.`
+        ),
         color: 'amber',
         prWeight,
         pr1RM,
@@ -323,8 +337,12 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
     if (weightGain > 0) {
       return {
         status: 'progressing' as const,
-        badgeTitle: '🚀 Sobrecarga Progressiva Ativa',
-        message: `Evolução sólida de +${weightGain}kg (+${growthPercent}%) desde o início. O estímulo adaptativo está ocorrendo conforme o planejado. Continue incrementando 2.5% a 5% ao atingir o teto de repetições.`,
+        badgeTitle: tr('🚀 Sobrecarga Progressiva Ativa', '🚀 Active Progressive Overload', '🚀 Sobrecarga Progresiva Activa'),
+        message: tr(
+          `Evolução sólida de +${weightGain}kg (+${growthPercent}%) desde o início. O estímulo adaptativo está ocorrendo conforme o planejado. Continue incrementando 2.5% a 5% ao atingir o teto de repetições.`,
+          `Solid gain of +${weightGain}kg (+${growthPercent}%) since start. Adaptation is on track. Keep adding 2.5%–5% when you hit the top of your rep range.`,
+          `Evolución sólida de +${weightGain}kg (+${growthPercent}%) desde el inicio. El estímulo progresa según lo planeado. Sigue aumentando 2.5% a 5% al alcanzar el tope de repeticiones.`
+        ),
         color: 'emerald',
         prWeight,
         pr1RM,
@@ -336,8 +354,12 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
 
     return {
       status: 'consolidating' as const,
-      badgeTitle: '⚡ Adaptação Neural & Consolidando Cargas',
-      message: 'Carga estável com acúmulo de repetições e volume. Busque adicionar +1 repetição na primeira série para engatilhar a próxima sobrecarga.',
+      badgeTitle: tr('⚡ Adaptação Neural & Consolidando Cargas', '⚡ Neural Adaptation & Load Consolidation', '⚡ Adaptación Neural y Consolidación'),
+      message: tr(
+        'Carga estável com acúmulo de repetições e volume. Busque adicionar +1 repetição na primeira série para engatilhar a próxima sobrecarga.',
+        'Stable load while building reps and volume. Aim to add +1 rep on the first set to trigger your next progression.',
+        'Carga estable acumulando repeticiones y volumen. Busca añadir +1 repetición en la primera serie para activar la próxima sobrecarga.'
+      ),
       color: 'teal',
       prWeight,
       pr1RM,
@@ -345,7 +367,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
       growthPercent,
       isPlateau: false,
     };
-  }, [progressionData]);
+  }, [progressionData, tr]);
 
   const hasRealData = loggedExercises.length > 0;
 
@@ -438,7 +460,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
                 ))
               ) : (
                 <option value="Supino Reto com Barra" className="bg-slate-900 text-white">
-                  Supino Reto com Barra (Exemplo)
+                  {tr('Supino Reto com Barra (Exemplo)', 'Barbell Bench Press (Sample)', 'Press de Banca con Barra (Ejemplo)')}
                 </option>
               )}
             </select>
@@ -525,7 +547,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
           </span>
           <div className="flex items-baseline gap-1.5">
             <span className="text-xl sm:text-2xl font-black font-mono text-teal-300">
-              {diagnosis.totalVolume.toLocaleString()}
+              {diagnosis.totalVolume.toLocaleString(dateLocale)}
             </span>
             <span className="text-xs text-slate-400 font-mono">kg</span>
           </div>
@@ -592,7 +614,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
         {diagnosis.isPlateau && (
           <div className="shrink-0">
             <span className="text-[10px] font-mono font-extrabold uppercase px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40">
-              Intervenção Recomendada
+              {tr('Intervenção Recomendada', 'Action Recommended', 'Intervención Recomendada')}
             </span>
           </div>
         )}
@@ -606,10 +628,14 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
               <TrendingUp className="w-8 h-8 opacity-60 text-slate-400" />
             </div>
             <h3 className="text-base font-bold text-white mb-1.5">
-              Nenhum dado de carga registrado ainda
+              {tr('Nenhum dado de carga registrado ainda', 'No load data recorded yet', 'Aún no hay datos de carga registrados')}
             </h3>
             <p className="text-xs sm:text-sm text-slate-400 max-w-md mx-auto leading-relaxed mb-6">
-              Inicie um treino para registrar cargas e repetições. A curva de progressão e análise de volume mensal serão traçadas automaticamente.
+              {tr(
+                'Inicie um treino para registrar cargas e repetições. A curva de progressão e análise de volume mensal serão traçadas automaticamente.',
+                'Start a workout to log weights and reps. Your progression curve and monthly volume analysis will be plotted automatically.',
+                'Inicia un entreno para registrar cargas y repeticiones. Tu curva de progresión y volumen mensual se trazarán automáticamente.'
+              )}
             </p>
             <div className="flex items-center justify-center gap-3">
               <button
@@ -617,7 +643,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
                 onClick={() => setShowDemoData(true)}
                 className="px-5 py-2.5 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer transition-colors"
               >
-                Visualizar Gráficos de Exemplo
+                {tr('Visualizar Gráficos de Exemplo', 'View Sample Charts', 'Ver Gráficos de Ejemplo')}
               </button>
               {onGoToWorkout && (
                 <button
@@ -625,7 +651,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
                   onClick={onGoToWorkout}
                   className="px-5 py-2.5 rounded-xl font-bold text-xs bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 shadow-md shadow-emerald-500/20 hover:scale-105 active:scale-95 transition-all cursor-pointer"
                 >
-                  Iniciar Treino Agora
+                  {tr('Iniciar Treino Agora', 'Start Workout Now', 'Iniciar Entreno Ahora')}
                 </button>
               )}
             </div>
@@ -635,13 +661,13 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
             <div className="flex items-center justify-between mb-3 text-xs text-slate-400 font-mono">
               <span className="font-bold text-white">
                 {activeChartType === 'progression'
-                  ? `Curva de Evolução: ${selectedExercise}`
-                  : `Volume Total Mensal (kg): ${selectedExercise}`}
+                  ? tr(`Curva de Evolução: ${selectedExercise}`, `Progression Curve: ${selectedExercise}`, `Curva de Evolución: ${selectedExercise}`)
+                  : tr(`Volume Total Mensal (kg): ${selectedExercise}`, `Monthly Total Volume (kg): ${selectedExercise}`, `Volumen Mensual Total (kg): ${selectedExercise}`)}
               </span>
               <span>
                 {activeChartType === 'monthly'
-                  ? `${monthlyData.length} meses registrados`
-                  : `${progressionData.length} pontos de dados`}
+                  ? tr(`${monthlyData.length} meses registrados`, `${monthlyData.length} months logged`, `${monthlyData.length} meses registrados`)
+                  : tr(`${progressionData.length} pontos de dados`, `${progressionData.length} data points`, `${progressionData.length} puntos de datos`)}
               </span>
             </div>
 

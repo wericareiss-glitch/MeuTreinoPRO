@@ -7,9 +7,6 @@ import {
   collection, 
   doc, 
   getDoc, 
-  getDocs,
-  query,
-  limit,
 } from 'firebase/firestore';
 import { 
   db, 
@@ -24,6 +21,7 @@ import {
   deleteMeasurementFromCloud,
   normalizeRemoteProfile,
   normalizeRemoteMeasurement,
+  fetchAllSubcollectionDocs,
   FIRESTORE_SESSIONS_LIMIT,
   FIRESTORE_ROUTINES_LIMIT,
   FIRESTORE_MEASUREMENTS_LIMIT,
@@ -123,40 +121,59 @@ const AUTO_SYNC_THROTTLE_MS = 15000; // 15 segundos
 const inFlightSyncByUser = new Map<string, Promise<IntegrityReport>>();
 
 /**
+ * Converte valores de data/timestamp (Firestore Timestamp, Date, number ou string ISO) em ms epoch.
+ */
+export function parseTimestampValue(val: unknown): number {
+  if (!val) return 0;
+  if (typeof val === 'number') {
+    return Number.isFinite(val) && val > 0 ? val : 0;
+  }
+  if (val instanceof Date) {
+    const ms = val.getTime();
+    return Number.isFinite(ms) && ms > 0 ? ms : 0;
+  }
+  if (typeof val === 'object') {
+    const obj = val as { toDate?: () => Date; seconds?: number; nanoseconds?: number };
+    if (typeof obj.toDate === 'function') {
+      try {
+        const ms = obj.toDate().getTime();
+        if (Number.isFinite(ms) && ms > 0) return ms;
+      } catch {
+        // fallback
+      }
+    }
+    if (typeof obj.seconds === 'number' && Number.isFinite(obj.seconds)) {
+      const ms = obj.seconds * 1000 + Math.floor((typeof obj.nanoseconds === 'number' ? obj.nanoseconds : 0) / 1e6);
+      if (ms > 0) return ms;
+    }
+  }
+  if (typeof val === 'string') {
+    const ms = new Date(val).getTime();
+    return Number.isFinite(ms) && ms > 0 ? ms : 0;
+  }
+  return 0;
+}
+
+/**
  * Extrai timestamp de última modificação (para resolução de conflitos / merge entre dispositivos).
  */
 export function extractTimestamp(item: any): number {
   if (!item) return 0;
 
-  if (typeof item.toDate === 'function') {
-    try {
-      return item.toDate().getTime();
-    } catch {
-      // fallback
-    }
-  }
-  if (typeof item.seconds === 'number') {
-    return item.seconds * 1000;
-  }
+  const direct = parseTimestampValue(item);
+  if (direct > 0) return direct;
 
-  if (item.updatedAt) {
-    const ms = new Date(item.updatedAt).getTime();
-    if (!isNaN(ms) && ms > 0) return ms;
-  }
+  const updated = parseTimestampValue(item.updatedAt);
+  if (updated > 0) return updated;
 
-  if (item.date) {
-    const ms = new Date(item.date).getTime();
-    if (!isNaN(ms) && ms > 0) return ms;
-  }
+  const eventDate = parseTimestampValue(item.date);
+  if (eventDate > 0) return eventDate;
 
-  if (item.createdAt) {
-    const ms = new Date(item.createdAt).getTime();
-    if (!isNaN(ms) && ms > 0) return ms;
-  }
+  const created = parseTimestampValue(item.createdAt);
+  if (created > 0) return created;
 
-  if (typeof item.timestamp === 'number' && item.timestamp > 0) {
-    return item.timestamp;
-  }
+  const ts = parseTimestampValue(item.timestamp);
+  if (ts > 0) return ts;
 
   return 0;
 }
@@ -168,19 +185,14 @@ export function extractTimestamp(item: any): number {
 export function extractEventDateTimestamp(item: any): number {
   if (!item) return 0;
 
-  if (item.date) {
-    const ms = new Date(item.date).getTime();
-    if (!isNaN(ms) && ms > 0) return ms;
-  }
+  const eventDate = parseTimestampValue(item.date);
+  if (eventDate > 0) return eventDate;
 
-  if (item.createdAt) {
-    const ms = new Date(item.createdAt).getTime();
-    if (!isNaN(ms) && ms > 0) return ms;
-  }
+  const created = parseTimestampValue(item.createdAt);
+  if (created > 0) return created;
 
-  if (typeof item.timestamp === 'number' && item.timestamp > 0) {
-    return item.timestamp;
-  }
+  const ts = parseTimestampValue(item.timestamp);
+  if (ts > 0) return ts;
 
   return extractTimestamp(item);
 }
@@ -386,6 +398,12 @@ async function runVerifyAndMergeDatabase(
     const remoteRoutines: (GeneratedWorkoutRoutine & { deleted?: boolean; deletedAt?: string; order?: number })[] = [];
     const remoteMeasurements: (BodyMeasurement & { deleted?: boolean; deletedAt?: string })[] = [];
 
+    let profileReadFailed = false;
+    let sessionsReadFailed = false;
+    let routinesReadFailed = false;
+    let measurementsReadFailed = false;
+    let failedCloudReads = 0;
+
     try {
       const userDocRef = doc(db, 'users', currentUid);
       const userSnap = await getDoc(userDocRef);
@@ -394,44 +412,55 @@ async function runVerifyAndMergeDatabase(
         report.details.profile.remoteFound = true;
       }
     } catch (err) {
+      profileReadFailed = true;
+      failedCloudReads++;
       console.warn('Erro ao consultar perfil remoto no Firestore:', err);
     }
 
     try {
-      const sessionsSnap = await getDocs(
-        query(collection(db, 'users', currentUid, 'sessions'), limit(FIRESTORE_SESSIONS_LIMIT))
+      const sessionDocs = await fetchAllSubcollectionDocs(
+        collection(db, 'users', currentUid, 'sessions'),
+        FIRESTORE_SESSIONS_LIMIT
       );
-      sessionsSnap.forEach((docSnap) => {
+      sessionDocs.forEach((docSnap) => {
         remoteSessions.push(docSnap.data() as WorkoutSessionSummary & { deleted?: boolean; deletedAt?: string });
       });
       report.details.sessions.remoteCount = remoteSessions.filter((s) => !s.deleted).length;
     } catch (err) {
+      sessionsReadFailed = true;
+      failedCloudReads++;
       console.warn('Erro ao consultar sessões remotas:', err);
     }
 
     try {
-      const routinesSnap = await getDocs(
-        query(collection(db, 'users', currentUid, 'routines'), limit(FIRESTORE_ROUTINES_LIMIT))
+      const routineDocs = await fetchAllSubcollectionDocs(
+        collection(db, 'users', currentUid, 'routines'),
+        FIRESTORE_ROUTINES_LIMIT
       );
-      routinesSnap.forEach((docSnap) => {
+      routineDocs.forEach((docSnap) => {
         remoteRoutines.push(docSnap.data() as GeneratedWorkoutRoutine & { deleted?: boolean; deletedAt?: string; order?: number });
       });
       report.details.routines.remoteCount = remoteRoutines.filter((r) => !r.deleted).length;
     } catch (err) {
+      routinesReadFailed = true;
+      failedCloudReads++;
       console.warn('Erro ao consultar rotinas remotas:', err);
     }
 
     try {
-      const measurementsSnap = await getDocs(
-        query(collection(db, 'users', currentUid, 'measurements'), limit(FIRESTORE_MEASUREMENTS_LIMIT))
+      const measurementDocs = await fetchAllSubcollectionDocs(
+        collection(db, 'users', currentUid, 'measurements'),
+        FIRESTORE_MEASUREMENTS_LIMIT
       );
-      measurementsSnap.forEach((docSnap) => {
+      measurementDocs.forEach((docSnap) => {
         remoteMeasurements.push(
           normalizeRemoteMeasurement(docSnap.data()) as BodyMeasurement & { deleted?: boolean; deletedAt?: string }
         );
       });
       report.details.measurements.remoteCount = remoteMeasurements.filter((m) => !m.deleted).length;
     } catch (err) {
+      measurementsReadFailed = true;
+      failedCloudReads++;
       console.warn('Erro ao consultar medidas remotas:', err);
     }
 
@@ -467,10 +496,10 @@ async function runVerifyAndMergeDatabase(
     for (const rSession of remoteSessions) {
       const key = rSession.id || `session_${rSession.date}`;
       const localItem = sessionsMap.get(key);
-      const localDeletedAt = tombstones.sessions[key] ? new Date(tombstones.sessions[key]).getTime() : 0;
+      const localDeletedAt = parseTimestampValue(tombstones.sessions[key]);
 
       if (rSession.deleted) {
-        const remoteDeletedAt = new Date(rSession.deletedAt || rSession.updatedAt || 0).getTime() || Date.now();
+        const remoteDeletedAt = parseTimestampValue(rSession.deletedAt) || parseTimestampValue(rSession.updatedAt) || 0;
         if (localItem && extractTimestamp(localItem) > remoteDeletedAt) {
           // Item local foi restaurado (ex.: importação de backup) com timestamp mais recente que o tombstone remoto
           if (await safeCloudWrite(() => syncSessionToCloud(currentUid, { ...localItem, id: key }), `restauração sessão ${key}`)) {
@@ -484,7 +513,7 @@ async function runVerifyAndMergeDatabase(
           sessionsUpdatedFromRemote++;
         }
         if (remoteDeletedAt > localDeletedAt) {
-          tombstones.sessions[key] = rSession.deletedAt || nowIso;
+          tombstones.sessions[key] = new Date(remoteDeletedAt).toISOString();
           tombstonesChanged = true;
         }
         continue;
@@ -528,12 +557,14 @@ async function runVerifyAndMergeDatabase(
       }
     }
 
-    const remoteSessionKeys = new Set(remoteSessions.map((s) => s.id || `session_${s.date}`));
-    for (const lSession of localSessions) {
-      const key = lSession.id || `session_${lSession.date}`;
-      if (!remoteSessionKeys.has(key) && sessionsMap.has(key)) {
-        if (await safeCloudWrite(() => syncSessionToCloud(currentUid, { ...lSession, id: key }), `sessão ${key}`)) {
-          sessionsPushed++;
+    if (!sessionsReadFailed) {
+      const remoteSessionKeys = new Set(remoteSessions.map((s) => s.id || `session_${s.date}`));
+      for (const lSession of localSessions) {
+        const key = lSession.id || `session_${lSession.date}`;
+        if (!remoteSessionKeys.has(key) && sessionsMap.has(key)) {
+          if (await safeCloudWrite(() => syncSessionToCloud(currentUid, { ...lSession, id: key }), `sessão ${key}`)) {
+            sessionsPushed++;
+          }
         }
       }
     }
@@ -574,10 +605,10 @@ async function runVerifyAndMergeDatabase(
     for (const rRoutine of remoteRoutines) {
       const key = rRoutine.id || `routine_${rRoutine.letter || 'A'}`;
       const localItem = routinesMap.get(key);
-      const localDeletedAt = tombstones.routines[key] ? new Date(tombstones.routines[key]).getTime() : 0;
+      const localDeletedAt = parseTimestampValue(tombstones.routines[key]);
 
       if (rRoutine.deleted) {
-        const remoteDeletedAt = new Date(rRoutine.deletedAt || rRoutine.updatedAt || 0).getTime() || Date.now();
+        const remoteDeletedAt = parseTimestampValue(rRoutine.deletedAt) || parseTimestampValue(rRoutine.updatedAt) || 0;
         if (localItem && extractTimestamp(localItem) > remoteDeletedAt) {
           if (
             await safeCloudWrite(
@@ -600,7 +631,7 @@ async function runVerifyAndMergeDatabase(
           routinesUpdatedFromRemote++;
         }
         if (remoteDeletedAt > localDeletedAt) {
-          tombstones.routines[key] = rRoutine.deletedAt || nowIso;
+          tombstones.routines[key] = new Date(remoteDeletedAt).toISOString();
           tombstonesChanged = true;
         }
         continue;
@@ -645,22 +676,24 @@ async function runVerifyAndMergeDatabase(
       }
     }
 
-    const remoteRoutineKeys = new Set(remoteRoutines.map((r) => r.id || `routine_${r.letter || 'A'}`));
-    for (const lRoutine of localRoutines) {
-      const key = lRoutine.id || `routine_${lRoutine.letter || 'A'}`;
-      if (!remoteRoutineKeys.has(key) && routinesMap.has(key)) {
-        if (
-          await safeCloudWrite(
-            () =>
-              syncRoutineToCloud(currentUid, {
-                ...lRoutine,
-                id: key,
-                order: localOrderMap.get(key),
-              } as GeneratedWorkoutRoutine),
-            `rotina ${key}`
-          )
-        ) {
-          routinesPushed++;
+    if (!routinesReadFailed) {
+      const remoteRoutineKeys = new Set(remoteRoutines.map((r) => r.id || `routine_${r.letter || 'A'}`));
+      for (const lRoutine of localRoutines) {
+        const key = lRoutine.id || `routine_${lRoutine.letter || 'A'}`;
+        if (!remoteRoutineKeys.has(key) && routinesMap.has(key)) {
+          if (
+            await safeCloudWrite(
+              () =>
+                syncRoutineToCloud(currentUid, {
+                  ...lRoutine,
+                  id: key,
+                  order: localOrderMap.get(key),
+                } as GeneratedWorkoutRoutine),
+              `rotina ${key}`
+            )
+          ) {
+            routinesPushed++;
+          }
         }
       }
     }
@@ -704,10 +737,10 @@ async function runVerifyAndMergeDatabase(
     for (const rM of remoteMeasurements) {
       const key = rM.id || `m_${rM.date}`;
       const localItem = measurementsMap.get(key);
-      const localDeletedAt = tombstones.measurements[key] ? new Date(tombstones.measurements[key]).getTime() : 0;
+      const localDeletedAt = parseTimestampValue(tombstones.measurements[key]);
 
       if (rM.deleted) {
-        const remoteDeletedAt = new Date(rM.deletedAt || rM.updatedAt || 0).getTime() || Date.now();
+        const remoteDeletedAt = parseTimestampValue(rM.deletedAt) || parseTimestampValue(rM.updatedAt) || 0;
         if (localItem && extractTimestamp(localItem) > remoteDeletedAt) {
           if (await safeCloudWrite(() => syncMeasurementToCloud(currentUid, { ...localItem, id: key }), `restauração medida ${key}`)) {
             measurementsPushed++;
@@ -720,7 +753,7 @@ async function runVerifyAndMergeDatabase(
           measurementsUpdatedFromRemote++;
         }
         if (remoteDeletedAt > localDeletedAt) {
-          tombstones.measurements[key] = rM.deletedAt || nowIso;
+          tombstones.measurements[key] = new Date(remoteDeletedAt).toISOString();
           tombstonesChanged = true;
         }
         continue;
@@ -752,12 +785,14 @@ async function runVerifyAndMergeDatabase(
       }
     }
 
-    const remoteMeasurementKeys = new Set(remoteMeasurements.map((m) => m.id || `m_${m.date}`));
-    for (const lM of localMeasurements) {
-      const key = lM.id || `m_${lM.date}`;
-      if (!remoteMeasurementKeys.has(key) && measurementsMap.has(key)) {
-        if (await safeCloudWrite(() => syncMeasurementToCloud(currentUid, { ...lM, id: key }), `medida ${key}`)) {
-          measurementsPushed++;
+    if (!measurementsReadFailed) {
+      const remoteMeasurementKeys = new Set(remoteMeasurements.map((m) => m.id || `m_${m.date}`));
+      for (const lM of localMeasurements) {
+        const key = lM.id || `m_${lM.date}`;
+        if (!remoteMeasurementKeys.has(key) && measurementsMap.has(key)) {
+          if (await safeCloudWrite(() => syncMeasurementToCloud(currentUid, { ...lM, id: key }), `medida ${key}`)) {
+            measurementsPushed++;
+          }
         }
       }
     }
@@ -782,7 +817,8 @@ async function runVerifyAndMergeDatabase(
     // ========================================================
     // F. MERGE DO PERFIL DO USUÁRIO
     // ========================================================
-    if (localUser && remoteProfile) {
+    let mergedProfileForEvent: UserProfile | undefined = undefined;
+    if (!profileReadFailed && localUser && remoteProfile) {
       const localTs = extractTimestamp(localUser);
       const remoteTs = extractTimestamp(remoteProfile);
 
@@ -799,6 +835,7 @@ async function runVerifyAndMergeDatabase(
         authStorage.saveUsers(
           rawUsers.map((u) => (u.id === localUser.id ? mergedUser : u))
         );
+        mergedProfileForEvent = mergedUser;
         report.details.profile.status = 'merged_to_local';
         hasLocalChangesMade = true;
       } else if (localTs > remoteTs) {
@@ -808,11 +845,11 @@ async function runVerifyAndMergeDatabase(
       } else {
         report.details.profile.status = 'in_sync';
       }
-    } else if (localUser && !remoteProfile) {
+    } else if (!profileReadFailed && localUser && !remoteProfile) {
       if (await safeCloudWrite(() => syncUserProfileToCloud({ ...localUser, id: currentUid }), 'perfil')) {
         report.details.profile.status = 'pushed_to_cloud';
       }
-    } else if (!localUser && remoteProfile) {
+    } else if (!profileReadFailed && !localUser && remoteProfile) {
       const restoredUser: UserProfile = {
         ...remoteProfile,
         password: '',
@@ -822,6 +859,7 @@ async function runVerifyAndMergeDatabase(
       users.push(restoredUser);
       authStorage.saveUsers(users);
       authStorage.setActiveUserId(currentUid);
+      mergedProfileForEvent = restoredUser;
       report.details.profile.status = 'merged_to_local';
       hasLocalChangesMade = true;
     }
@@ -832,20 +870,22 @@ async function runVerifyAndMergeDatabase(
       measurementsPushed + measurementsPulled + measurementsUpdatedFromRemote +
       (report.details.profile.status !== 'in_sync' && report.details.profile.status !== 'unchanged' ? 1 : 0);
 
+    const totalFailures = failedCloudReads + failedCloudWrites;
+
     report.discrepanciesResolved = totalDiscrepancies;
     report.hasLocalUpdates = hasLocalChangesMade;
-    if (failedCloudWrites === 0 || totalDiscrepancies > 0) {
+    if (totalFailures === 0) {
       safeStorage.set(`firebase_last_sync_${userId}`, nowIso);
     }
     safeStorage.set(`firebase_last_integrity_check_${userId}`, nowIso);
     safeStorage.set(`firebase_last_integrity_report_${userId}`, report);
 
-    if (failedCloudWrites > 0) {
-      report.status = totalDiscrepancies > 0 ? 'merged' : 'error';
+    if (totalFailures > 0) {
+      report.status = 'error';
       report.summaryMessage =
         totalDiscrepancies > 0
-          ? `Sincronização parcial: ${totalDiscrepancies} item(ns) reconciliados, mas ${failedCloudWrites} envio(s) falharam e serão tentados novamente.`
-          : `Falha ao enviar ${failedCloudWrites} item(ns) para a nuvem. Seus dados locais permanecem intactos.`;
+          ? `Sincronização parcial: ${totalDiscrepancies} item(ns) reconciliados, mas ${totalFailures} operação(ões) na nuvem falharam.`
+          : `Falha ao sincronizar com a nuvem (${totalFailures} erro(s) de leitura/envio). Seus dados locais permanecem intactos.`;
     } else if (totalDiscrepancies > 0) {
       report.status = 'merged';
       report.summaryMessage = `Sincronização concluída: ${totalDiscrepancies} item(ns) reconciliados entre seus dispositivos com base nos timestamps mais recentes.`;
@@ -865,6 +905,7 @@ async function runVerifyAndMergeDatabase(
             report,
             discrepanciesResolved: totalDiscrepancies,
             hasLocalUpdates: hasLocalChangesMade,
+            ...(mergedProfileForEvent ? { profile: mergedProfileForEvent } : {}),
             routines: mergedRoutines,
             sessions: mergedSessions,
             measurements: mergedMeasurements,

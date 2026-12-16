@@ -41,12 +41,13 @@ export function duplicateWorkoutRoutine(
   const nextVersion =
     existingRoutines.reduce((maxV, r) => Math.max(maxV, r.version || 1), 0) + 1;
 
-  const clonedItems: WorkoutItem[] = source.items.map((item, idx) => ({
+  const sourceItems = Array.isArray(source.items) ? source.items : [];
+  const clonedItems: WorkoutItem[] = sourceItems.map((item, idx) => ({
     ...item,
     id: `${generateSafeId('item')}_${idx}`,
     exercise: {
       ...item.exercise,
-      equip: [...item.exercise.equip],
+      equip: Array.isArray(item.exercise?.equip) ? [...item.exercise.equip] : [],
     },
   }));
 
@@ -59,7 +60,7 @@ export function duplicateWorkoutRoutine(
     ...source,
     id: generateSafeId('custom_routine'),
     name: buildDuplicatedRoutineName(source.name, existingRoutines),
-    muscleGroups: [...source.muscleGroups],
+    muscleGroups: Array.isArray(source.muscleGroups) ? [...source.muscleGroups] : [],
     items: clonedItems,
     totalSets,
     isCustom: true,

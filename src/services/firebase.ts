@@ -8,11 +8,7 @@ import {
   getAuth, 
   signInWithPopup, 
   GoogleAuthProvider, 
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
   signOut,
-  updateProfile as updateFirebaseAuthProfile,
-  onAuthStateChanged,
   User as FirebaseUser
 } from 'firebase/auth';
 import { 
@@ -25,8 +21,16 @@ import {
   collection, 
   query, 
   limit,
+  orderBy,
+  startAfter,
+  documentId,
   getDocFromServer,
-  serverTimestamp 
+  serverTimestamp,
+  CollectionReference,
+  Query,
+  QuerySnapshot,
+  QueryDocumentSnapshot,
+  DocumentData
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { UserProfile, GeneratedWorkoutRoutine, WorkoutSessionSummary, BodyMeasurement } from '../types/workout';
@@ -215,44 +219,6 @@ export async function loginWithGoogle(): Promise<{
   }
 }
 
-export async function registerWithEmailFirebase(
-  email: string, 
-  pass: string, 
-  name: string
-): Promise<{ user?: FirebaseUser; error?: string }> {
-  try {
-    const cred = await createUserWithEmailAndPassword(auth, email, pass);
-    if (cred.user && name) {
-      await updateFirebaseAuthProfile(cred.user, { displayName: name });
-    }
-    return { user: cred.user };
-  } catch (err: any) {
-    console.error('Erro no cadastro Firebase:', err);
-    let msg = 'Falha ao cadastrar no banco online.';
-    if (err?.code === 'auth/email-already-in-use') msg = 'Este e-mail já está em uso.';
-    else if (err?.code === 'auth/weak-password') msg = 'A senha deve ter pelo menos 6 caracteres.';
-    else if (err?.code === 'auth/invalid-email') msg = 'E-mail inválido.';
-    return { error: msg };
-  }
-}
-
-export async function loginWithEmailFirebase(
-  email: string, 
-  pass: string
-): Promise<{ user?: FirebaseUser; error?: string }> {
-  try {
-    const cred = await signInWithEmailAndPassword(auth, email, pass);
-    return { user: cred.user };
-  } catch (err: any) {
-    console.error('Erro no login Firebase:', err);
-    let msg = 'E-mail ou senha incorretos.';
-    if (err?.code === 'auth/user-not-found' || err?.code === 'auth/wrong-password') {
-      msg = 'E-mail ou senha incorretos.';
-    }
-    return { error: msg };
-  }
-}
-
 export async function logoutFirebase(): Promise<void> {
   try {
     await signOut(auth);
@@ -312,6 +278,8 @@ export function isFirebaseCloudSyncAvailable(userId?: string): boolean {
 }
 
 function clampNumberOpt(val: unknown, min: number, max: number): number | undefined {
+  if (val === null || val === undefined) return undefined;
+  if (typeof val === 'string' && val.trim() === '') return undefined;
   const num = typeof val === 'number' ? val : Number(val);
   if (!Number.isFinite(num)) return undefined;
   return Math.min(max, Math.max(min, num));
@@ -325,6 +293,32 @@ function trimStringOpt(val: unknown, maxLen: number): string | undefined {
 export const FIRESTORE_SESSIONS_LIMIT = 500;
 export const FIRESTORE_ROUTINES_LIMIT = 200;
 export const FIRESTORE_MEASUREMENTS_LIMIT = 300;
+const FIRESTORE_MAX_PAGINATION_PAGES = 25;
+
+/**
+ * Lê todos os documentos de uma subcoleção usando paginação determinística por documentId() + startAfter,
+ * evitando truncamento silencioso quando tombstones antigos acumulam além de um único limit().
+ */
+export async function fetchAllSubcollectionDocs(
+  colRef: CollectionReference<DocumentData>,
+  pageSize: number = 250
+): Promise<QueryDocumentSnapshot<DocumentData>[]> {
+  const allDocs: QueryDocumentSnapshot<DocumentData>[] = [];
+  let lastDoc: QueryDocumentSnapshot<DocumentData> | null = null;
+
+  for (let page = 0; page < FIRESTORE_MAX_PAGINATION_PAGES; page++) {
+    const q: Query<DocumentData> = lastDoc
+      ? query(colRef, orderBy(documentId()), startAfter(lastDoc), limit(pageSize))
+      : query(colRef, orderBy(documentId()), limit(pageSize));
+    const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+    if (snap.empty) break;
+    allDocs.push(...snap.docs);
+    if (snap.docs.length < pageSize) break;
+    lastDoc = snap.docs[snap.docs.length - 1];
+  }
+
+  return allDocs;
+}
 
 export function normalizeRemoteProfile(raw: any): UserProfile {
   const cleaned: Record<string, any> = { ...raw };
@@ -332,6 +326,7 @@ export function normalizeRemoteProfile(raw: any): UserProfile {
   if (cleaned.nutritionPlan === null) cleaned.nutritionPlan = undefined;
   if (cleaned.age === null) cleaned.age = undefined;
   if (cleaned.email === null) cleaned.email = undefined;
+  if (cleaned.equip === null) cleaned.equip = undefined;
   return cleaned as UserProfile;
 }
 
@@ -365,6 +360,7 @@ function buildAllowedUserProfilePayload(profile: UserProfile, currentUid: string
     focus: trimStringOpt(profile.focus, 32),
     frequency: clampNumberOpt(profile.frequency, 1, 7),
     preferredSplit: trimStringOpt(profile.preferredSplit, 40),
+    equip: trimStringOpt(profile.equip, 32),
     exercisesPerMuscle: clampNumberOpt(profile.exercisesPerMuscle, 1, 10),
     weeklyBudget: clampNumberOpt(profile.weeklyBudget, 0, 500),
     restSeconds: clampNumberOpt(rawRest, 10, 600),
@@ -561,8 +557,7 @@ export async function deleteRoutineFromCloud(userId: string, routineId: string):
         deleted: true,
         deletedAt: nowIso,
         updatedAt: nowIso,
-      }),
-      { merge: true }
+      })
     );
     return true;
   } catch (err) {
@@ -614,8 +609,7 @@ export async function deleteSessionFromCloud(userId: string, sessionId: string):
         deleted: true,
         deletedAt: nowIso,
         updatedAt: nowIso,
-      }),
-      { merge: true }
+      })
     );
     return true;
   } catch (err) {
@@ -637,9 +631,12 @@ export async function clearAllSessionsFromCloud(userId: string): Promise<boolean
   const path = `users/${currentUid}/sessions`;
   const nowIso = new Date().toISOString();
   try {
-    const snap = await getDocs(query(collection(db, 'users', currentUid, 'sessions'), limit(FIRESTORE_SESSIONS_LIMIT)));
+    const sessionDocs = await fetchAllSubcollectionDocs(
+      collection(db, 'users', currentUid, 'sessions'),
+      FIRESTORE_SESSIONS_LIMIT
+    );
     await Promise.all(
-      snap.docs.map((docItem) =>
+      sessionDocs.map((docItem) =>
         setDoc(
           doc(db, 'users', currentUid, 'sessions', docItem.id),
           deepCleanForFirestore({
@@ -649,8 +646,7 @@ export async function clearAllSessionsFromCloud(userId: string): Promise<boolean
             deleted: true,
             deletedAt: nowIso,
             updatedAt: nowIso,
-          }),
-          { merge: true }
+          })
         )
       )
     );
@@ -681,9 +677,12 @@ export async function deleteAllUserDataFromCloud(userId: string): Promise<boolea
       { name: 'measurements', max: FIRESTORE_MEASUREMENTS_LIMIT },
     ];
     for (const sub of subcollections) {
-      const snap = await getDocs(query(collection(db, 'users', currentUid, sub.name), limit(sub.max)));
+      const subDocs = await fetchAllSubcollectionDocs(
+        collection(db, 'users', currentUid, sub.name),
+        sub.max
+      );
       await Promise.all(
-        snap.docs.map((docItem) => deleteDoc(doc(db, 'users', currentUid, sub.name, docItem.id)))
+        subDocs.map((docItem) => deleteDoc(doc(db, 'users', currentUid, sub.name, docItem.id)))
       );
     }
     await deleteDoc(doc(db, 'users', currentUid));
@@ -737,8 +736,7 @@ export async function deleteMeasurementFromCloud(userId: string, measurementId: 
         deleted: true,
         deletedAt: nowIso,
         updatedAt: nowIso,
-      }),
-      { merge: true }
+      })
     );
     return true;
   } catch (err) {
@@ -760,13 +758,11 @@ export async function syncAllToFirebase(userId: string, userProfile: UserProfile
     return false;
   }
   const currentUid = auth.currentUser.uid;
-  let hadSuccess = false;
   let hadFailure = false;
 
   try {
     const okProfile = await syncUserProfileToCloud({ ...userProfile, id: currentUid });
-    if (okProfile) hadSuccess = true;
-    else hadFailure = true;
+    if (!okProfile) hadFailure = true;
   } catch (err) {
     if (isOfflineError(err)) return false;
     hadFailure = true;
@@ -774,18 +770,18 @@ export async function syncAllToFirebase(userId: string, userProfile: UserProfile
   }
 
   const routines = safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${userId}_routines`, []);
+  const routineIds = new Set(routines.map((r) => r.id));
   if (routines.length > 0) {
     const okRoutines = await syncRoutinesToCloud(currentUid, routines);
-    if (okRoutines) hadSuccess = true;
-    else hadFailure = true;
+    if (!okRoutines) hadFailure = true;
   }
 
   const sessions = safeStorage.get<WorkoutSessionSummary[]>(`alex_u_${userId}_sessions`, []);
+  const sessionIds = new Set(sessions.map((s) => s.id));
   for (const session of sessions) {
     try {
       const ok = await syncSessionToCloud(currentUid, session);
-      if (ok) hadSuccess = true;
-      else hadFailure = true;
+      if (!ok) hadFailure = true;
     } catch (err) {
       if (isOfflineError(err)) return false;
       hadFailure = true;
@@ -794,11 +790,11 @@ export async function syncAllToFirebase(userId: string, userProfile: UserProfile
   }
 
   const measurements = safeStorage.get<BodyMeasurement[]>(`alex_u_${userId}_measurements`, []);
+  const measurementIds = new Set(measurements.map((m) => m.id));
   for (const m of measurements) {
     try {
       const ok = await syncMeasurementToCloud(currentUid, m);
-      if (ok) hadSuccess = true;
-      else hadFailure = true;
+      if (!ok) hadFailure = true;
     } catch (err) {
       if (isOfflineError(err)) return false;
       hadFailure = true;
@@ -806,10 +802,48 @@ export async function syncAllToFirebase(userId: string, userProfile: UserProfile
     }
   }
 
-  if (hadSuccess) {
+  // Propaga exclusões feitas offline (tombstones locais) para a nuvem
+  const tombstones = safeStorage.get<{
+    routines?: Record<string, string>;
+    sessions?: Record<string, string>;
+    measurements?: Record<string, string>;
+  }>(`alex_u_${userId}_deleted_tombstones`, {});
+
+  for (const rId of Object.keys(tombstones?.routines || {})) {
+    if (routineIds.has(rId)) continue;
+    try {
+      const ok = await deleteRoutineFromCloud(currentUid, rId);
+      if (!ok) hadFailure = true;
+    } catch (err) {
+      if (isOfflineError(err)) return false;
+      hadFailure = true;
+    }
+  }
+  for (const sId of Object.keys(tombstones?.sessions || {})) {
+    if (sessionIds.has(sId)) continue;
+    try {
+      const ok = await deleteSessionFromCloud(currentUid, sId);
+      if (!ok) hadFailure = true;
+    } catch (err) {
+      if (isOfflineError(err)) return false;
+      hadFailure = true;
+    }
+  }
+  for (const mId of Object.keys(tombstones?.measurements || {})) {
+    if (measurementIds.has(mId)) continue;
+    try {
+      const ok = await deleteMeasurementFromCloud(currentUid, mId);
+      if (!ok) hadFailure = true;
+    } catch (err) {
+      if (isOfflineError(err)) return false;
+      hadFailure = true;
+    }
+  }
+
+  if (!hadFailure) {
     safeStorage.set(`firebase_last_sync_${currentUid}`, new Date().toISOString());
   }
-  return hadSuccess || !hadFailure;
+  return !hadFailure;
 }
 
 /**
@@ -837,10 +871,13 @@ export async function fetchUserDataFromFirebase(userId: string): Promise<{
       profile = normalizeRemoteProfile(userDocSnap.data());
     }
 
-    // 2. Rotinas (filtra tombstones excluídos e respeita ordem personalizada)
-    const routinesSnap = await getDocs(query(collection(db, 'users', currentUid, 'routines'), limit(FIRESTORE_ROUTINES_LIMIT)));
+    // 2. Rotinas (paginado, filtra tombstones excluídos e respeita ordem personalizada)
+    const routinesDocs = await fetchAllSubcollectionDocs(
+      collection(db, 'users', currentUid, 'routines'),
+      FIRESTORE_ROUTINES_LIMIT
+    );
     const routines: GeneratedWorkoutRoutine[] = [];
-    routinesSnap.forEach((docItem) => {
+    routinesDocs.forEach((docItem) => {
       const data = docItem.data() as GeneratedWorkoutRoutine & { deleted?: boolean };
       if (!data.deleted) {
         routines.push(data);
@@ -855,10 +892,13 @@ export async function fetchUserDataFromFirebase(userId: string): Promise<{
       return String(a.letter || '').localeCompare(String(b.letter || ''));
     });
 
-    // 3. Sessões (filtra tombstones excluídos e ordena por data da sessão)
-    const sessionsSnap = await getDocs(query(collection(db, 'users', currentUid, 'sessions'), limit(FIRESTORE_SESSIONS_LIMIT)));
+    // 3. Sessões (paginado, filtra tombstones excluídos e ordena por data da sessão)
+    const sessionsDocs = await fetchAllSubcollectionDocs(
+      collection(db, 'users', currentUid, 'sessions'),
+      FIRESTORE_SESSIONS_LIMIT
+    );
     const sessions: WorkoutSessionSummary[] = [];
-    sessionsSnap.forEach((docItem) => {
+    sessionsDocs.forEach((docItem) => {
       const data = docItem.data() as WorkoutSessionSummary & { deleted?: boolean };
       if (!data.deleted) {
         sessions.push(data);
@@ -866,10 +906,13 @@ export async function fetchUserDataFromFirebase(userId: string): Promise<{
     });
     sessions.sort((a, b) => (new Date(b.date).getTime() || 0) - (new Date(a.date).getTime() || 0));
 
-    // 4. Medidas (filtra tombstones excluídos e ordena por data da medição)
-    const measurementsSnap = await getDocs(query(collection(db, 'users', currentUid, 'measurements'), limit(FIRESTORE_MEASUREMENTS_LIMIT)));
+    // 4. Medidas (paginado, filtra tombstones excluídos e ordena por data da medição)
+    const measurementsDocs = await fetchAllSubcollectionDocs(
+      collection(db, 'users', currentUid, 'measurements'),
+      FIRESTORE_MEASUREMENTS_LIMIT
+    );
     const measurements: BodyMeasurement[] = [];
-    measurementsSnap.forEach((docItem) => {
+    measurementsDocs.forEach((docItem) => {
       const data = normalizeRemoteMeasurement(docItem.data()) as BodyMeasurement & { deleted?: boolean };
       if (!data.deleted) {
         measurements.push(data);

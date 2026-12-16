@@ -27,6 +27,7 @@ import { TabType } from '../types/navigation';
 import { useI18n } from '../utils/i18n';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ThemeToggle } from './ThemeToggle';
+import { ActionSheet, ActionSheetItem } from './common/ActionSheet';
 
 interface HeaderProps {
   user: UserProfile | null;
@@ -63,6 +64,7 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const { t } = useI18n();
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
   const desktopMenuRef = useRef<HTMLDivElement>(null);
@@ -100,6 +102,7 @@ export const Header: React.FC<HeaderProps> = ({
   useEffect(() => {
     if (activeTab === 'treino_ativo') {
       setToolsMenuOpen(false);
+      setMobileToolsOpen(false);
       setProfileMenuOpen(false);
     }
   }, [activeTab]);
@@ -112,8 +115,8 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-50 w-full max-w-full overflow-x-clip bg-[#0d1424]/92 backdrop-blur-xl border-b border-slate-800/80">
-      <div className="max-w-6xl mx-auto w-full min-w-0 px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-6">
+    <header className="sticky top-0 z-50 w-full max-w-full overflow-x-clip bg-[#0d1424]/92 backdrop-blur-xl border-b border-slate-800/80 pt-safe-top">
+      <div className="max-w-6xl mx-auto w-full min-w-0 px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-6">
         {/* Zona 1: Marca (1 linha limpa) */}
         <button
           type="button"
@@ -238,22 +241,18 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           ) : (
             <>
-              {/* Atalho de Treino Ativo apenas no Mobile (no Desktop já está na barra de navegação) */}
-              {hasActiveWorkout && (
-                <button
-                  type="button"
-                  onClick={() => onSelectTab('treino_ativo')}
-                  className="md:hidden min-h-[36px] py-1 px-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-sm cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
-                  title={t.nav.returnToActiveTitle}
-                >
-                  <Zap className="w-3.5 h-3.5 fill-slate-950 shrink-0" />
-                  <span className="font-mono tabular-nums">
-                    {completedSetsCount}/{activeSetsCount}
-                  </span>
-                </button>
-              )}
-
               <ThemeToggle variant="compact" />
+
+              {/* Botão de Ferramentas Mobile (paridade total com o menu Desktop via ActionSheet ergonômico) */}
+              <button
+                type="button"
+                onClick={() => setMobileToolsOpen(true)}
+                className="md:hidden min-h-[40px] min-w-[40px] p-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 flex items-center justify-center transition-colors cursor-pointer active:scale-95 shrink-0"
+                title={t.nav.toolsAndFeatures}
+                aria-label={t.nav.toolsAndFeatures}
+              >
+                <Sliders className="w-4 h-4 text-emerald-400" />
+              </button>
 
               {/* Controles Desktop */}
               <div className="hidden md:flex items-center gap-2">
@@ -363,28 +362,13 @@ export const Header: React.FC<HeaderProps> = ({
                         type="button"
                         onClick={() => {
                           setProfileMenuOpen(false);
-                          onSelectTab('perfil');
+                          onOpenProfile();
                         }}
                         className="w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-semibold menu-item-btn text-left cursor-pointer group"
                       >
                         <div className="flex items-center gap-2">
                           <User className="w-3.5 h-3.5 menu-item-icon" />
                           <span>{t.nav.viewFullProfile}</span>
-                        </div>
-                        <ChevronRight className="w-3.5 h-3.5 opacity-60" />
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setProfileMenuOpen(false);
-                          onOpenProfile();
-                        }}
-                        className="w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-semibold menu-item-btn text-left cursor-pointer group"
-                      >
-                        <div className="flex items-center gap-2">
-                          <Sliders className="w-3.5 h-3.5 menu-item-icon" />
-                          <span>{t.nav.editProfileData}</span>
                         </div>
                         <ChevronRight className="w-3.5 h-3.5 opacity-60" />
                       </button>
@@ -413,7 +397,10 @@ export const Header: React.FC<HeaderProps> = ({
             <div className="relative" ref={desktopMenuRef}>
               <button
                 type="button"
-                onClick={() => setToolsMenuOpen((prev) => !prev)}
+                onClick={() => {
+                  setToolsMenuOpen((prev) => !prev);
+                  setProfileMenuOpen(false);
+                }}
                 className={`py-1.5 px-3 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 shadow-sm ${
                   toolsMenuOpen
                     ? 'bg-slate-700 text-white border-slate-500 shadow-md'
@@ -557,6 +544,86 @@ export const Header: React.FC<HeaderProps> = ({
           )}
         </div>
       </div>
+
+      {/* ActionSheet Mobile de Ferramentas e Atalhos */}
+      <ActionSheet
+        isOpen={mobileToolsOpen}
+        onClose={() => setMobileToolsOpen(false)}
+        title={t.nav.toolsAndFeatures}
+        subtitle={user ? `${user.name} · @${user.username}` : t.appTitle}
+        icon={<Sliders className="w-5 h-5 text-emerald-400" />}
+        closeLabel={t.common.close}
+      >
+        {onOpenAnalytics && (
+          <ActionSheetItem
+            onClick={() => {
+              setMobileToolsOpen(false);
+              onOpenAnalytics();
+            }}
+            icon={<TrendingUp className="w-4 h-4" />}
+            title={t.nav.evolutionCharts}
+            description={t.nav.evolutionChartsDesc}
+            variant="accent"
+          />
+        )}
+
+        {onOpenMeasurements && (
+          <ActionSheetItem
+            onClick={() => {
+              setMobileToolsOpen(false);
+              onOpenMeasurements();
+            }}
+            icon={<Activity className="w-4 h-4" />}
+            title={t.nav.bodyMeasurements}
+            description={t.nav.bodyMeasurementsDesc}
+          />
+        )}
+
+        {onOpenHistory && (
+          <ActionSheetItem
+            onClick={() => {
+              setMobileToolsOpen(false);
+              onOpenHistory();
+            }}
+            icon={<Calendar className="w-4 h-4" />}
+            title={t.nav.workoutHistory}
+            description={t.nav.workoutHistoryDesc}
+          />
+        )}
+
+        {user && (
+          <ActionSheetItem
+            onClick={() => {
+              setMobileToolsOpen(false);
+              onOpenVolumeBudget();
+            }}
+            icon={<Sparkles className="w-4 h-4" />}
+            title={`${t.nav.setTargets} (${user.weeklyBudget}s)`}
+            description={t.nav.profileData}
+          />
+        )}
+
+        <ActionSheetItem
+          onClick={() => onToggleMute()}
+          icon={isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+          title={t.nav.soundEffects}
+          description={isMuted ? t.nav.offLabel : t.nav.onLabel}
+          badge={isMuted ? t.nav.offLabel : t.nav.onLabel}
+        />
+
+        <ActionSheetItem
+          onClick={() => {
+            setMobileToolsOpen(false);
+            onShare();
+          }}
+          icon={<Share2 className="w-4 h-4" />}
+          title={t.nav.shareApp}
+        />
+
+        <div className="pt-2 border-t border-theme-menu-subtle">
+          <PWAInstallButton variant="full" className="w-full py-2.5 text-xs" />
+        </div>
+      </ActionSheet>
     </header>
   );
 };

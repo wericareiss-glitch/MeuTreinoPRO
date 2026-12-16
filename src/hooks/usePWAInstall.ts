@@ -30,9 +30,13 @@ export function usePWAInstall() {
       (window.navigator as unknown as { standalone?: boolean }).standalone === true;
     setIsInstalled(isStandalone);
 
-    // Detect iOS and Android devices
+    // Detect iOS / iPadOS and Android devices
     const userAgent = window.navigator.userAgent.toLowerCase();
-    setIsIOS(/iphone|ipad|ipod/.test(userAgent));
+    const isModernIPad =
+      userAgent.includes('macintosh') &&
+      typeof window.navigator.maxTouchPoints === 'number' &&
+      window.navigator.maxTouchPoints > 1;
+    setIsIOS(/iphone|ipad|ipod/.test(userAgent) || isModernIPad);
     setIsAndroid(/android/.test(userAgent));
 
     try {

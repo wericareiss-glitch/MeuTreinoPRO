@@ -193,6 +193,8 @@ export interface UserProfile {
   periodizationStrategy?: PeriodizationStrategy;
   frequency?: number; // 2, 3, 4, 5, 6 days per week
   preferredSplit?: SplitOption;
+  equip?: EquipmentRequirement;
+  restSeconds?: number;
   exercisesPerMuscle?: 1 | 2; // 1 = 1 exercício por músculo, 2 = Base + Complementar
   weeklyBudget: number; // e.g. 80, 96, 120, 144, 160, 192 sets
   muscleBudgets: Record<MuscleGroup, number>; // sets allocated per muscle group

@@ -24,7 +24,11 @@ class SoundManager {
   }
 
   public setMuted(muted: boolean) {
+    if (this.isMuted === muted) return;
     this.isMuted = muted;
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('meutreino:mute-changed', { detail: { muted } }));
+    }
   }
 
   public getMuted(): boolean {
@@ -75,13 +79,47 @@ class SoundManager {
     return this.silentAudioUrl;
   }
 
+  private readonly IOS_KEEPALIVE_KEY = 'meutreino_ios_keepalive';
+
+  public isIOSDevice(): boolean {
+    if (typeof navigator === 'undefined') return false;
+    const ua = navigator.userAgent.toLowerCase();
+    return (
+      /iphone|ipad|ipod/.test(ua) ||
+      (ua.includes('macintosh') && typeof navigator.maxTouchPoints === 'number' && navigator.maxTouchPoints > 1)
+    );
+  }
+
+  public getIOSKeepAliveEnabled(): boolean {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem(this.IOS_KEEPALIVE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  }
+
+  public setIOSKeepAliveEnabled(enabled: boolean): void {
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.setItem(this.IOS_KEEPALIVE_KEY, enabled ? 'true' : 'false');
+      } catch {
+        // Ignore storage errors in private mode
+      }
+    }
+    if (!enabled && this.isIOSDevice()) {
+      this.stopBackgroundKeepAlive();
+    }
+  }
+
   /**
    * Ativa reprodução de áudio silencioso em loop contínuo.
-   * No iOS Safari e Android Chrome, uma tag <audio loop> ativa impede que o sistema operacional
-   * suspenda os timers e o processo da aba quando a tela é desligada com o botão de energia.
+   * No Android Chrome impede que o SO suspenda timers em segundo plano.
+   * No iOS/iPadOS, é opt-in (desativado por padrão) para não pausar nem reduzir volume do Spotify / Apple Music.
    */
   public startBackgroundKeepAlive() {
     if (typeof window === 'undefined') return;
+    if (this.isIOSDevice() && !this.getIOSKeepAliveEnabled()) return;
     if (this.isKeepAliveActive && this.silentAudioEl) return;
 
     try {

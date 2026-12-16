@@ -13,14 +13,19 @@ import {
   AlertCircle,
   Dumbbell,
   ShieldCheck,
+  Hash,
 } from 'lucide-react';
 import { UserProfile } from '../types/workout';
 import {
   authenticateWithBiometrics,
   getDeviceBiometricLabel,
+  hasUserBiometricEnabled,
+  hasUserPinConfigured,
   markBiometricSessionUnlocked,
+  verifyUserPin,
 } from '../utils/biometricAuth';
 import { authStorage } from '../utils/auth';
+import { useI18n } from '../utils/i18n';
 
 interface BiometricLockScreenProps {
   user: UserProfile;
@@ -28,13 +33,26 @@ interface BiometricLockScreenProps {
   onSwitchAccount: () => void;
 }
 
+type UnlockMode = 'biometric' | 'pin' | 'password';
+
 export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
   user,
   onUnlocked,
   onSwitchAccount,
 }) => {
+  const { tr } = useI18n();
+  const hasBiometrics = hasUserBiometricEnabled(user.id);
+  const hasPin = hasUserPinConfigured(user.id);
+  const hasPassword = !user.isVisitor && authStorage.userHasPassword(user.id);
+
+  const [unlockMode, setUnlockMode] = useState<UnlockMode>(() => {
+    if (hasBiometrics) return 'biometric';
+    if (hasPin) return 'pin';
+    return 'password';
+  });
   const [isScanning, setIsScanning] = useState(false);
-  const [showPasswordFallback, setShowPasswordFallback] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [isVerifyingPin, setIsVerifyingPin] = useState(false);
   const [password, setPassword] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const biometricLabel = getDeviceBiometricLabel();
@@ -65,24 +83,82 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
     }
   }, [user.id, onUnlocked]);
 
-  const hasPassword = !user.isVisitor && authStorage.userHasPassword(user.id);
+  const handlePinUnlock = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    const cleanPin = pinInput.replace(/\D/g, '');
+    if (cleanPin.length < 4 || cleanPin.length > 6) {
+      setErrorMsg(
+        tr(
+          'Digite seu PIN de 4 a 6 números.',
+          'Enter your 4 to 6-digit PIN.',
+          'Ingresa tu PIN de 4 a 6 dígitos.'
+        )
+      );
+      return;
+    }
+    setIsVerifyingPin(true);
+    const res = await verifyUserPin(user.id, cleanPin);
+    if (!isMountedRef.current) return;
+    setIsVerifyingPin(false);
+
+    if (res.blocked) {
+      setErrorMsg(
+        tr(
+          `Muitas tentativas incorretas. Aguarde ${res.remainingSec || 30}s para tentar novamente.`,
+          `Too many failed attempts. Wait ${res.remainingSec || 30}s to try again.`,
+          `Demasiados intentos fallidos. Espera ${res.remainingSec || 30}s para intentar de nuevo.`
+        )
+      );
+      return;
+    }
+    if (!res.valid) {
+      setPinInput('');
+      setErrorMsg(
+        tr(
+          'PIN incorreto. Tente novamente.',
+          'Incorrect PIN. Try again.',
+          'PIN incorrecto. Inténtalo de nuevo.'
+        )
+      );
+      return;
+    }
+    markBiometricSessionUnlocked(user.id, true);
+    onUnlocked();
+  };
 
   const handlePasswordUnlock = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
     if (!hasPassword) {
-      setErrorMsg('Este perfil não possui senha cadastrada. Use sua biometria ou troque de conta.');
+      setErrorMsg(
+        tr(
+          'Este perfil não possui senha cadastrada. Use sua biometria, PIN ou troque de conta.',
+          'This profile has no password set. Use biometrics, PIN, or switch accounts.',
+          'Este perfil no tiene contraseña. Usa biometría, PIN o cambia de cuenta.'
+        )
+      );
       return;
     }
     const status = authStorage.verifyUserPasswordWithStatus(user.id, password);
     if (status.blocked) {
       setErrorMsg(
-        `Muitas tentativas incorretas. Aguarde ${status.remainingSec}s antes de tentar novamente ou use sua biometria.`
+        tr(
+          `Muitas tentativas incorretas. Aguarde ${status.remainingSec}s antes de tentar novamente.`,
+          `Too many failed attempts. Wait ${status.remainingSec}s before trying again.`,
+          `Demasiados intentos fallidos. Espera ${status.remainingSec}s antes de reintentar.`
+        )
       );
       return;
     }
     if (!status.valid) {
-      setErrorMsg('Senha incorreta. Tente novamente ou use sua biometria.');
+      setErrorMsg(
+        tr(
+          'Senha incorreta. Tente novamente.',
+          'Incorrect password. Try again.',
+          'Contraseña incorrecta. Inténtalo de nuevo.'
+        )
+      );
       return;
     }
     markBiometricSessionUnlocked(user.id, true);
@@ -90,7 +166,7 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-[#070b14]/95 backdrop-blur-xl animate-fadeIn">
+    <div className="fixed inset-0 z-[90] min-h-dvh flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] bg-[#070b14]/95 backdrop-blur-xl animate-fadeIn">
       <div className="w-full max-w-sm bg-[#101828] border border-emerald-500/35 rounded-3xl p-6 sm:p-7 shadow-2xl text-center relative overflow-hidden">
         <div className="absolute -top-20 left-1/2 -translate-x-1/2 w-56 h-56 bg-emerald-500/15 rounded-full blur-3xl pointer-events-none" />
 
@@ -102,19 +178,23 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
 
           <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 mb-2">
             <ShieldCheck className="w-3 h-3" />
-            <span>Sessão Protegida</span>
+            <span>{tr('Sessão Protegida', 'Protected Session', 'Sesión Protegida')}</span>
           </span>
 
           <h2 className="text-lg sm:text-xl font-black text-white tracking-tight">
-            Olá, {user.name.split(' ')[0]}
+            {tr('Olá', 'Hello', 'Hola')}, {user.name.split(' ')[0]}
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Use seu <strong className="text-slate-200">{biometricLabel}</strong> para desbloquear o MeuTreino Pro instantaneamente.
+            {unlockMode === 'biometric'
+              ? `${tr('Use seu', 'Use your', 'Usa tu')} ${biometricLabel} ${tr('para desbloquear o MeuTreino Pro.', 'to unlock MeuTreino Pro.', 'para desbloquear MeuTreino Pro.')}`
+              : unlockMode === 'pin'
+              ? tr('Digite seu PIN de acesso para continuar.', 'Enter your access PIN to continue.', 'Ingresa tu PIN de acceso para continuar.')
+              : tr('Digite a senha do seu perfil para continuar.', 'Enter your profile password to continue.', 'Ingresa la contraseña de tu perfil para continuar.')}
           </p>
         </div>
 
-        {/* Biometric Scanner Trigger */}
-        {!showPasswordFallback ? (
+        {/* Biometric Mode */}
+        {unlockMode === 'biometric' && hasBiometrics && (
           <div className="my-6 flex flex-col items-center space-y-4 relative z-10">
             <button
               type="button"
@@ -125,11 +205,11 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
                   ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300 animate-pulse shadow-emerald-500/30'
                   : 'bg-[#0b1220] hover:bg-emerald-500/15 border-emerald-500/50 text-emerald-400 shadow-emerald-500/15'
               }`}
-              title={`Toque para desbloquear com ${biometricLabel}`}
+              title={`${tr('Toque para desbloquear com', 'Tap to unlock with', 'Toca para desbloquear con')} ${biometricLabel}`}
             >
               <Fingerprint className="w-11 h-11 stroke-[1.8]" />
               <span className="text-[10px] font-extrabold uppercase tracking-wider">
-                {isScanning ? 'Lendo...' : 'Tocar'}
+                {isScanning ? tr('Lendo...', 'Scanning...', 'Leyendo...') : tr('Tocar', 'Tap', 'Tocar')}
               </span>
             </button>
 
@@ -137,21 +217,61 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
               type="button"
               disabled={isScanning}
               onClick={handleBiometricUnlock}
-              className="w-full py-3.5 px-4 rounded-2xl font-black text-xs bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-95"
+              className="w-full min-h-[44px] py-3 px-4 rounded-2xl font-black text-xs bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-95"
             >
               <ScanFace className="w-4 h-4" />
               <span>
                 {isScanning
-                  ? 'Verificando Biometria...'
-                  : `Desbloquear com ${biometricLabel}`}
+                  ? tr('Verificando Biometria...', 'Verifying Biometrics...', 'Verificando Biometría...')
+                  : `${tr('Desbloquear com', 'Unlock with', 'Desbloquear con')} ${biometricLabel}`}
               </span>
             </button>
           </div>
-        ) : (
+        )}
+
+        {/* PIN Mode */}
+        {unlockMode === 'pin' && hasPin && (
+          <form onSubmit={handlePinUnlock} className="my-5 space-y-3 text-left relative z-10">
+            <div>
+              <label className="text-[11px] font-bold text-slate-300 block mb-1.5 text-center">
+                {tr('PIN de Acesso (4 a 6 dígitos)', 'Access PIN (4 to 6 digits)', 'PIN de Acceso (4 a 6 dígitos)')}
+              </label>
+              <div className="relative flex items-center">
+                <Hash className="w-4 h-4 text-slate-500 absolute left-3.5" />
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  enterKeyHint="done"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  autoFocus
+                  value={pinInput}
+                  onChange={(e) => setPinInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  placeholder="••••"
+                  className="w-full bg-[#0b1220] border border-slate-700 rounded-xl pl-10 pr-4 py-3 text-center text-lg font-mono tracking-[0.45em] text-white focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={isVerifyingPin || pinInput.length < 4}
+              className="w-full min-h-[44px] py-3 px-4 rounded-xl font-black text-xs bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 shadow-lg shadow-emerald-500/20 transition-all cursor-pointer"
+            >
+              {isVerifyingPin
+                ? tr('Verificando PIN...', 'Verifying PIN...', 'Verificando PIN...')
+                : tr('Desbloquear com PIN', 'Unlock with PIN', 'Desbloquear con PIN')}
+            </button>
+          </form>
+        )}
+
+        {/* Legacy Password Mode */}
+        {unlockMode === 'password' && (
           <form onSubmit={handlePasswordUnlock} className="my-5 space-y-3 text-left relative z-10">
             <div>
               <label className="text-[11px] font-bold text-slate-300 block mb-1">
-                Senha do Perfil
+                {tr('Senha do Perfil', 'Profile Password', 'Contraseña del Perfil')}
               </label>
               <div className="relative flex items-center">
                 <Lock className="w-4 h-4 text-slate-500 absolute left-3" />
@@ -161,7 +281,7 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
                   autoFocus
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Digite sua senha..."
+                  placeholder={tr('Digite sua senha...', 'Enter your password...', 'Escribe tu contraseña...')}
                   className="w-full bg-[#0b1220] border border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>
@@ -169,9 +289,9 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
 
             <button
               type="submit"
-              className="w-full py-3 px-4 rounded-xl font-black text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/20 transition-all cursor-pointer"
+              className="w-full min-h-[44px] py-3 px-4 rounded-xl font-black text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/20 transition-all cursor-pointer"
             >
-              Desbloquear com Senha
+              {tr('Desbloquear com Senha', 'Unlock with Password', 'Desbloquear con Contraseña')}
             </button>
           </form>
         )}
@@ -183,30 +303,52 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
           </div>
         )}
 
-        {/* Footer Actions: Toggle Password Fallback or Switch Profile */}
-        <div className="pt-3 border-t border-slate-800/90 flex items-center justify-between gap-2 text-xs relative z-10">
-          {hasPassword && (
-            <button
-              type="button"
-              onClick={() => {
-                setShowPasswordFallback((prev) => !prev);
-                setErrorMsg(null);
-              }}
-              className="text-slate-400 hover:text-white font-bold flex items-center gap-1.5 py-1 cursor-pointer transition-colors"
-            >
-              {showPasswordFallback ? (
-                <>
-                  <Fingerprint className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Usar Biometria</span>
-                </>
-              ) : (
-                <>
-                  <KeyRound className="w-3.5 h-3.5 text-sky-400" />
-                  <span>Usar Senha</span>
-                </>
-              )}
-            </button>
-          )}
+        {/* Footer Actions: Mode Switchers & Switch Account */}
+        <div className="pt-3 border-t border-slate-800/90 flex items-center justify-between gap-2 flex-wrap text-xs relative z-10">
+          <div className="flex items-center gap-3">
+            {hasBiometrics && unlockMode !== 'biometric' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setUnlockMode('biometric');
+                  setErrorMsg(null);
+                }}
+                className="text-slate-300 hover:text-white font-bold flex items-center gap-1.5 py-1 cursor-pointer transition-colors"
+              >
+                <Fingerprint className="w-3.5 h-3.5 text-emerald-400" />
+                <span>{tr('Biometria', 'Biometrics', 'Biometría')}</span>
+              </button>
+            )}
+
+            {hasPin && unlockMode !== 'pin' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setUnlockMode('pin');
+                  setPinInput('');
+                  setErrorMsg(null);
+                }}
+                className="text-slate-300 hover:text-white font-bold flex items-center gap-1.5 py-1 cursor-pointer transition-colors"
+              >
+                <Hash className="w-3.5 h-3.5 text-emerald-400" />
+                <span>{tr('Usar PIN', 'Use PIN', 'Usar PIN')}</span>
+              </button>
+            )}
+
+            {hasPassword && unlockMode !== 'password' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setUnlockMode('password');
+                  setErrorMsg(null);
+                }}
+                className="text-slate-400 hover:text-white font-bold flex items-center gap-1.5 py-1 cursor-pointer transition-colors"
+              >
+                <KeyRound className="w-3.5 h-3.5 text-sky-400" />
+                <span>{tr('Senha', 'Password', 'Contraseña')}</span>
+              </button>
+            )}
+          </div>
 
           <button
             type="button"
@@ -214,7 +356,7 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
             className="text-rose-400 hover:text-rose-300 font-bold flex items-center gap-1 py-1 ml-auto cursor-pointer transition-colors"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span>Trocar Conta</span>
+            <span>{tr('Trocar Conta', 'Switch Account', 'Cambiar Cuenta')}</span>
           </button>
         </div>
       </div>

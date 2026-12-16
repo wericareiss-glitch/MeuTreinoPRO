@@ -43,13 +43,19 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
   activeExerciseName,
   hasBottomNav = false,
 }) => {
-  const { t, language } = useI18n();
+  const { t, tr, language } = useI18n();
   const [timeLeft, setTimeLeft] = useState(initialSeconds);
   const [totalTime, setTotalTime] = useState(initialSeconds);
   const [isRunning, setIsRunning] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const [isPip, setIsPip] = useState(true); // Modo discreto padrão (Mini pill flutuante)
   const [hasStartedEver, setHasStartedEver] = useState(false);
+  const [justFinished, setJustFinished] = useState(false);
+  const [isIOSDevice] = useState(() => soundManager.isIOSDevice());
+  const [iosKeepAliveEnabled, setIosKeepAliveEnabled] = useState(() =>
+    soundManager.getIOSKeepAliveEnabled()
+  );
+  const finishFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const restLabel = language === 'en' ? 'Rest' : 'Descanso';
   const resetLabel = language === 'en' ? 'Reset' : 'Reiniciar';
@@ -136,11 +142,29 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
     };
   }, [isRunning]);
 
+  useEffect(() => {
+    return () => {
+      if (finishFlashTimerRef.current) {
+        clearTimeout(finishFlashTimerRef.current);
+      }
+    };
+  }, []);
+
   const triggerCompletionAlert = useCallback(() => {
     if (hasFinishedAlertedRef.current) return;
     hasFinishedAlertedRef.current = true;
     soundManager.playTimerFinish();
     soundManager.vibrate([300, 150, 300, 150, 500]);
+
+    // Feedback visual tátil para compensar ausência de vibração no iOS Safari
+    setJustFinished(true);
+    if (finishFlashTimerRef.current) {
+      clearTimeout(finishFlashTimerRef.current);
+    }
+    finishFlashTimerRef.current = setTimeout(() => {
+      setJustFinished(false);
+      finishFlashTimerRef.current = null;
+    }, 3000);
 
     sendAppNotification(
       t.active.restCompleteToast,
@@ -287,9 +311,11 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
 
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: `⏱️ Descanso: ${formattedTime}`,
-        artist: activeExerciseName ? `Exercício: ${activeExerciseName}` : 'MeuTreino Pro • Recuperação',
-        album: 'Toque em ⏮ -15s  |  ⏭ +15s',
+        title: `⏱️ ${restLabel}: ${formattedTime}`,
+        artist: activeExerciseName
+          ? `${tr('Exercício', 'Exercise', 'Ejercicio')}: ${activeExerciseName}`
+          : tr('MeuTreino Pro • Recuperação', 'MeuTreino Pro • Recovery', 'MeuTreino Pro • Recuperación'),
+        album: tr('Toque em ⏮ -15s  |  ⏭ +15s', 'Tap ⏮ -15s  |  ⏭ +15s', 'Toca ⏮ -15s  |  ⏭ +15s'),
         artwork: [
           { src: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
           { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png' },
@@ -309,7 +335,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
     } catch {
       // Safe fallback if browser restricts MediaSession metadata updates
     }
-  }, [hasStartedEver, isRunning, formattedTime, activeExerciseName, totalTime, timeLeft]);
+  }, [hasStartedEver, isRunning, formattedTime, activeExerciseName, totalTime, timeLeft, restLabel, tr]);
 
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
@@ -398,7 +424,13 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
   if (isPip) {
     return (
       <div className={`fixed ${bottomPositionClass} left-1/2 -translate-x-1/2 z-30 animate-fadeIn transition-all duration-200`}>
-        <div className="bg-[#0b1220]/95 backdrop-blur-xl border border-sky-500/35 rounded-2xl px-3.5 py-2 shadow-2xl shadow-black/70 flex items-center gap-2.5 ring-1 ring-sky-400/15">
+        <div
+          className={`bg-[#0b1220]/95 backdrop-blur-xl border rounded-2xl px-3.5 py-2 shadow-2xl shadow-black/70 flex items-center gap-2.5 ring-1 transition-all ${
+            justFinished
+              ? 'border-emerald-400 ring-emerald-400/40 animate-rest-finish'
+              : 'border-sky-500/35 ring-sky-400/15'
+          }`}
+        >
           <div className="flex items-center gap-1.5">
             <Clock className="w-3.5 h-3.5 text-sky-400 shrink-0" />
             <span className="text-xs font-semibold text-slate-400 hidden sm:inline">
@@ -414,7 +446,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
             type="button"
             onClick={() => handleAdjust(30)}
             className="min-h-[34px] px-2.5 py-1 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-sky-300 text-xs font-mono font-semibold border border-slate-700/80 cursor-pointer active:scale-95 transition-colors"
-            title="Mais 30s"
+            title={tr('Mais 30s', 'Add 30s', 'Añadir 30s')}
           >
             +30s
           </button>
@@ -425,8 +457,8 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
             className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors cursor-pointer active:scale-95 ${
               isRunning ? 'bg-amber-400 hover:bg-amber-300 text-slate-950' : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
             }`}
-            title={isRunning ? 'Pausar' : 'Retomar'}
-            aria-label={isRunning ? 'Pausar descanso' : 'Retomar descanso'}
+            title={isRunning ? tr('Pausar', 'Pause', 'Pausar') : tr('Retomar', 'Resume', 'Reanudar')}
+            aria-label={isRunning ? tr('Pausar descanso', 'Pause rest', 'Pausar descanso') : tr('Retomar descanso', 'Resume rest', 'Reanudar descanso')}
           >
             {isRunning ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
           </button>
@@ -435,8 +467,8 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
             type="button"
             onClick={() => setIsPip(false)}
             className="w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70 flex items-center justify-center transition-colors cursor-pointer"
-            title="Expandir barra"
-            aria-label="Expandir barra de descanso"
+            title={tr('Expandir barra', 'Expand bar', 'Expandir barra')}
+            aria-label={tr('Expandir barra de descanso', 'Expand rest timer bar', 'Expandir barra de descanso')}
           >
             <Maximize2 className="w-3.5 h-3.5" />
           </button>
@@ -445,8 +477,8 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
             type="button"
             onClick={handleStopAndClose}
             className="w-8 h-8 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 flex items-center justify-center transition-colors cursor-pointer"
-            title="Fechar descanso"
-            aria-label="Fechar descanso"
+            title={tr('Fechar descanso', 'Close rest timer', 'Cerrar descanso')}
+            aria-label={tr('Fechar descanso', 'Close rest timer', 'Cerrar descanso')}
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -458,7 +490,13 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
   // 2. MODO PADRÃO COMPACTO & RESPONSIVO (Capsule Moderna)
   return (
     <div className={`fixed ${bottomPositionClass} left-1/2 -translate-x-1/2 z-30 w-[calc(100vw-1.5rem)] max-w-md animate-fadeIn transition-all duration-200`}>
-      <div className="bg-[#0e1628]/95 backdrop-blur-xl border border-sky-500/30 rounded-2xl p-3 sm:p-3.5 shadow-2xl shadow-black/75 ring-1 ring-sky-400/15 transition-all">
+      <div
+        className={`bg-[#0e1628]/95 backdrop-blur-xl border rounded-2xl p-3 sm:p-3.5 shadow-2xl shadow-black/75 ring-1 transition-all ${
+          justFinished
+            ? 'border-emerald-400 ring-emerald-400/40 animate-rest-finish'
+            : 'border-sky-500/30 ring-sky-400/15'
+        }`}
+      >
         {/* Barra de Progresso Fina no Topo */}
         <div className="w-full h-1.5 bg-slate-800/90 rounded-full overflow-hidden mb-2.5">
           <div
@@ -495,7 +533,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
               type="button"
               onClick={() => handleAdjust(-15)}
               className="min-h-[38px] px-2.5 py-1 bg-slate-800/90 hover:bg-slate-700 text-slate-200 font-mono text-xs font-semibold rounded-xl border border-slate-700/80 transition-colors active:scale-95 cursor-pointer"
-              title="Menos 15s (também disponível na tela de bloqueio ⏮)"
+              title={tr('Menos 15s (também disponível na tela de bloqueio ⏮)', 'Minus 15s (also available on lock screen ⏮)', 'Menos 15s (también disponible en pantalla de bloqueo ⏮)')}
             >
               -15s
             </button>
@@ -503,7 +541,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
               type="button"
               onClick={() => handleAdjust(30)}
               className="min-h-[38px] px-2.5 py-1 bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 font-mono text-xs font-semibold rounded-xl border border-sky-500/30 transition-colors active:scale-95 cursor-pointer"
-              title="Mais 30s (na tela de bloqueio ⏭ adiciona +15s)"
+              title={tr('Mais 30s (na tela de bloqueio ⏭ adiciona +15s)', 'Plus 30s (lock screen ⏭ adds +15s)', 'Más 30s (en pantalla de bloqueo ⏭ añade +15s)')}
             >
               +30s
             </button>
@@ -518,8 +556,8 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
                   ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
                   : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
               }`}
-              title={isRunning ? 'Pausar Cronômetro' : 'Continuar Cronômetro'}
-              aria-label={isRunning ? 'Pausar Cronômetro' : 'Continuar Cronômetro'}
+              title={isRunning ? tr('Pausar Cronômetro', 'Pause Timer', 'Pausar Temporizador') : tr('Continuar Cronômetro', 'Resume Timer', 'Reanudar Temporizador')}
+              aria-label={isRunning ? tr('Pausar Cronômetro', 'Pause Timer', 'Pausar Temporizador') : tr('Continuar Cronômetro', 'Resume Timer', 'Reanudar Temporizador')}
             >
               {isRunning ? <Pause className="w-4 h-4 fill-current" /> : <Play className="w-4 h-4 fill-current ml-0.5" />}
             </button>
@@ -528,8 +566,8 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
               type="button"
               onClick={() => setIsPip(true)}
               className="w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
-              title="Minimizar para chip compacto"
-              aria-label="Minimizar descanso"
+              title={tr('Minimizar para chip compacto', 'Minimize to compact chip', 'Minimizar a chip compacto')}
+              aria-label={tr('Minimizar descanso', 'Minimize rest timer', 'Minimizar descanso')}
             >
               <Minimize2 className="w-3.5 h-3.5" />
             </button>
@@ -538,8 +576,8 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
               type="button"
               onClick={() => setIsExpanded((prev) => !prev)}
               className="w-8 h-8 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer"
-              title={isExpanded ? 'Ocultar opções' : 'Mais opções e presets'}
-              aria-label={isExpanded ? 'Ocultar opções' : 'Mais opções e presets'}
+              title={isExpanded ? tr('Ocultar opções', 'Hide options', 'Ocultar opciones') : tr('Mais opções e presets', 'More options and presets', 'Más opciones y presets')}
+              aria-label={isExpanded ? tr('Ocultar opções', 'Hide options', 'Ocultar opciones') : tr('Mais opções e presets', 'More options and presets', 'Más opciones y presets')}
             >
               {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
             </button>
@@ -548,8 +586,8 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
               type="button"
               onClick={handleStopAndClose}
               className="w-8 h-8 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 flex items-center justify-center transition-colors cursor-pointer"
-              title="Fechar descanso"
-              aria-label="Fechar descanso"
+              title={tr('Fechar descanso', 'Close rest timer', 'Cerrar descanso')}
+              aria-label={tr('Fechar descanso', 'Close rest timer', 'Cerrar descanso')}
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -587,6 +625,37 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
                   <span className="font-bold">{lockscreenLabel}</span>
                 </div>
                 <span className="font-mono text-[9px] text-slate-400">⏮ -15s · ⏯ · ⏭ +15s</span>
+              </div>
+            )}
+
+            {isIOSDevice && (
+              <div className="px-2.5 py-2 rounded-xl bg-slate-900/70 border border-slate-800 flex items-center justify-between gap-2 text-[10px]">
+                <div className="min-w-0">
+                  <span className="font-bold text-slate-200 block">
+                    {tr('Áudio contínuo em tela bloqueada (iOS)', 'Background lock-screen audio (iOS)', 'Audio continuo en pantalla bloqueada (iOS)')}
+                  </span>
+                  <span className="text-slate-400 block truncate">
+                    {tr('Desativado por padrão para não pausar sua música.', 'Off by default so your music stays playing.', 'Desactivado por defecto para no pausar tu música.')}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !iosKeepAliveEnabled;
+                    setIosKeepAliveEnabled(next);
+                    soundManager.setIOSKeepAliveEnabled(next);
+                    if (next && isRunning) {
+                      soundManager.startBackgroundKeepAlive();
+                    }
+                  }}
+                  className={`min-h-[32px] px-2.5 py-1 rounded-lg font-bold shrink-0 border transition-colors cursor-pointer ${
+                    iosKeepAliveEnabled
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                      : 'bg-slate-800 text-slate-400 border-slate-700'
+                  }`}
+                >
+                  {iosKeepAliveEnabled ? t.nav.onLabel : t.nav.offLabel}
+                </button>
               </div>
             )}
 

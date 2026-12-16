@@ -6,6 +6,7 @@
 import { WorkoutSessionSummary } from '../types/workout';
 import { safeStorage, getStartOfCurrentWeekMs } from './storage';
 import { soundManager } from './audio';
+import { getCurrentLanguage, Language } from './i18n';
 
 export interface DailyReminderConfig {
   enabled: boolean;
@@ -28,7 +29,12 @@ export const DEFAULT_REMINDER_CONFIG: DailyReminderConfig = {
   notifiedSlots: [],
 };
 
-const DAY_NAMES_SHORT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const DAY_NAMES_BY_LANG: Record<Language, string[]> = {
+  pt: ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'],
+  en: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'],
+  es: ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'],
+};
+const HABIT_REMINDERS_CACHE_NAME = 'meutreino-habit-reminders';
 
 export async function requestNotificationPermission(): Promise<boolean> {
   if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -158,7 +164,11 @@ export function getReminderConfig(userId: string): DailyReminderConfig {
 /**
  * Salva configuração de lembretes diários do usuário
  */
-export function saveReminderConfig(userId: string, config: DailyReminderConfig): void {
+export function saveReminderConfig(
+  userId: string,
+  config: DailyReminderConfig,
+  options?: { syncToSw?: boolean }
+): void {
   const times = normalizeReminderTimes(config);
   const normalized: DailyReminderConfig = {
     ...config,
@@ -170,6 +180,26 @@ export function saveReminderConfig(userId: string, config: DailyReminderConfig):
     window.dispatchEvent(
       new CustomEvent('meutreino:reminder-updated', { detail: { userId, config: normalized } })
     );
+  }
+  if (options?.syncToSw !== false) {
+    syncHabitsToServiceWorker(normalized);
+  }
+}
+
+/**
+ * Lê slots já notificados pelo Service Worker em background para evitar disparos duplicados
+ */
+async function readSwNotifiedSlots(todayStr: string): Promise<string[]> {
+  if (typeof window === 'undefined' || !('caches' in window)) return [];
+  try {
+    const cache = await caches.open(HABIT_REMINDERS_CACHE_NAME);
+    const res = await cache.match('/__meutreino_habit_schedule__');
+    if (!res) return [];
+    const data = await res.json();
+    if (!Array.isArray(data?.notifiedSlots)) return [];
+    return data.notifiedSlots.filter((s: unknown): s is string => typeof s === 'string' && s.startsWith(todayStr));
+  } catch {
+    return [];
   }
 }
 
@@ -185,6 +215,8 @@ export function getNextScheduledReminderInfo(config: DailyReminderConfig): {
     return null;
   }
 
+  const lang = getCurrentLanguage();
+  const dayNames = DAY_NAMES_BY_LANG[lang] || DAY_NAMES_BY_LANG.pt;
   const times = normalizeReminderTimes(config);
   const now = new Date();
   const currentDay = now.getDay();
@@ -210,21 +242,23 @@ export function getNextScheduledReminderInfo(config: DailyReminderConfig): {
 
       let dayLabel = '';
       if (dayOffset === 0) {
-        dayLabel = 'Hoje';
+        dayLabel = lang === 'en' ? 'Today' : lang === 'es' ? 'Hoy' : 'Hoje';
       } else if (dayOffset === 1) {
-        dayLabel = `Amanhã (${DAY_NAMES_SHORT[checkDay]})`;
+        const tomorrowWord = lang === 'en' ? 'Tomorrow' : lang === 'es' ? 'Mañana' : 'Amanhã';
+        dayLabel = `${tomorrowWord} (${dayNames[checkDay]})`;
       } else {
-        dayLabel = `${DAY_NAMES_SHORT[checkDay]}`;
+        dayLabel = `${dayNames[checkDay]}`;
       }
 
+      const inWord = lang === 'en' ? 'in' : lang === 'es' ? 'en' : 'em';
       let countdownText = '';
       if (diffHours === 0) {
-        countdownText = `em ${diffRemMinutes} min`;
+        countdownText = `${inWord} ${diffRemMinutes} min`;
       } else if (diffHours < 24) {
-        countdownText = `em ${diffHours}h ${diffRemMinutes > 0 ? `${diffRemMinutes}m` : ''}`.trim();
+        countdownText = `${inWord} ${diffHours}h ${diffRemMinutes > 0 ? `${diffRemMinutes}m` : ''}`.trim();
       } else {
         const days = Math.floor(diffHours / 24);
-        countdownText = `em ${days}d ${diffHours % 24}h`;
+        countdownText = `${inWord} ${days}d ${diffHours % 24}h`;
       }
 
       return {
@@ -270,9 +304,15 @@ export async function checkAndTriggerScheduledNotification(
   const currentM = now.getMinutes();
   const currentTotalMinutes = currentH * 60 + currentM;
 
-  const notifiedSlots = Array.isArray(config.notifiedSlots)
+  const localSlots = Array.isArray(config.notifiedSlots)
     ? config.notifiedSlots.filter((slot) => slot.startsWith(todayStr))
     : [];
+  const swSlots = await readSwNotifiedSlots(todayStr);
+  const notifiedSlots = Array.from(new Set([...localSlots, ...swSlots]));
+  if (notifiedSlots.length > localSlots.length) {
+    config.notifiedSlots = notifiedSlots;
+    saveReminderConfig(userId, config, { syncToSw: false });
+  }
 
   let triggeredAny = false;
 
@@ -430,12 +470,25 @@ export function getWeeklyMicrocycleStatus(
   const completedThisWeek = sessionsPerWeek.get(currentWeekStartMs) || 0;
   const percentage = Math.min(100, Math.round((completedThisWeek / safeTarget) * 100));
 
+  const lang = getCurrentLanguage();
   let statusMessage = '';
   if (completedThisWeek >= safeTarget) {
-    statusMessage = `🔥 Meta da semana batida (${completedThisWeek}/${safeTarget} treinos)! Parabéns pela consistência.`;
+    if (lang === 'en') {
+      statusMessage = `🔥 Weekly goal hit (${completedThisWeek}/${safeTarget} workouts)! Great consistency.`;
+    } else if (lang === 'es') {
+      statusMessage = `🔥 ¡Meta semanal alcanzada (${completedThisWeek}/${safeTarget} entrenos)! Gran constancia.`;
+    } else {
+      statusMessage = `🔥 Meta da semana batida (${completedThisWeek}/${safeTarget} treinos)! Parabéns pela consistência.`;
+    }
   } else {
     const remaining = safeTarget - completedThisWeek;
-    statusMessage = `Resta${remaining > 1 ? 'm' : ''} ${remaining} treino${remaining > 1 ? 's' : ''} para concluir a meta de ${safeTarget}x nesta semana!`;
+    if (lang === 'en') {
+      statusMessage = `${remaining} workout${remaining > 1 ? 's' : ''} left to complete your ${safeTarget}x weekly goal!`;
+    } else if (lang === 'es') {
+      statusMessage = `Falta${remaining > 1 ? 'n' : ''} ${remaining} entrenamiento${remaining > 1 ? 's' : ''} para completar tu meta de ${safeTarget}x esta semana.`;
+    } else {
+      statusMessage = `Resta${remaining > 1 ? 'm' : ''} ${remaining} treino${remaining > 1 ? 's' : ''} para concluir a meta de ${safeTarget}x nesta semana!`;
+    }
   }
 
   // Conta semanas calendário consecutivas em que a meta semanal foi atingida
@@ -532,8 +585,15 @@ export function analyzeWorkoutHabits(sessions: WorkoutSessionSummary[]): HabitAn
   const primaryCount = sortedTimes.length > 0 ? sortedTimes[0][1] : 0;
   const confidencePercentage = Math.min(98, Math.round((primaryCount / sessions.length) * 100) + 20);
 
-  const dayLabels = habitualDays.map((d) => DAY_NAMES_SHORT[d]).join(', ');
-  const summaryText = `Com base em ${sessions.length} treinos analisados, você costuma treinar às ${primaryTime} (${dayLabels}).`;
+  const lang = getCurrentLanguage();
+  const dayNames = DAY_NAMES_BY_LANG[lang] || DAY_NAMES_BY_LANG.pt;
+  const dayLabels = habitualDays.map((d) => dayNames[d]).join(', ');
+  const summaryText =
+    lang === 'en'
+      ? `Based on ${sessions.length} analyzed workouts, you usually train at ${primaryTime} (${dayLabels}).`
+      : lang === 'es'
+      ? `Según ${sessions.length} entrenamientos analizados, sueles entrenar a las ${primaryTime} (${dayLabels}).`
+      : `Com base em ${sessions.length} treinos analisados, você costuma treinar às ${primaryTime} (${dayLabels}).`;
 
   return {
     hasEnoughData: true,

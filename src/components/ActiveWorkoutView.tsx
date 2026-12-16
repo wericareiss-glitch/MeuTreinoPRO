@@ -31,7 +31,9 @@ import {
   findNextIncompleteExerciseIndex,
 } from './activeWorkout';
 
-import { JointMobilityModal } from './JointMobilityModal';
+const JointMobilityModal = React.lazy(() =>
+  import('./JointMobilityModal').then((m) => ({ default: m.JointMobilityModal }))
+);
 
 export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   routine,
@@ -68,6 +70,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
   const [dragOffsetY, setDragOffsetY] = useState<number>(0);
   const [dropTargetIdx, setDropTargetIdx] = useState<number | null>(null);
+  const focusSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
 
   // Modo de visualização (1 por vez vs Lista) + Exercício em foco para reduzir scroll
   const [viewMode, setViewMode] = useState<ActiveWorkoutViewMode>(() => {
@@ -167,6 +170,10 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
 
   const handleSelectExercise = useCallback(
     (idx: number) => {
+      if (autoAdvanceTimerRef.current) {
+        clearTimeout(autoAdvanceTimerRef.current);
+        autoAdvanceTimerRef.current = null;
+      }
       setFocusedExerciseIdx(idx);
       if (latestViewModeRef.current === 'list') {
         scrollToExerciseCard(idx);
@@ -202,12 +209,18 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       const setNum = lastUnderscore > 0 ? parseInt(logKey.slice(lastUnderscore + 1), 10) : NaN;
       const wasDone =
         itemIdx >= 0 && Number.isFinite(setNum)
-          ? Boolean(getWorkoutSetLog(currentLogs, items[itemIdx], setNum)?.done)
+          ? Boolean(getWorkoutSetLog(currentLogs, items[itemIdx], setNum, items)?.done)
           : Boolean(currentLogs[logKey]?.done);
 
       latestOnToggleSetRef.current(logKey, restSec);
 
-      if (wasDone) return;
+      if (wasDone) {
+        if (autoAdvanceTimerRef.current) {
+          clearTimeout(autoAdvanceTimerRef.current);
+          autoAdvanceTimerRef.current = null;
+        }
+        return;
+      }
 
       // Verifica se o exercício correspondente acabou de ser 100% concluído (suporta exercícios duplicados)
       if (itemIdx < 0) return;
@@ -220,7 +233,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       };
 
       for (let s = 1; s <= targetItem.sets; s++) {
-        if (getWorkoutSetLog(simulatedLogs, targetItem, s)?.done) {
+        if (getWorkoutSetLog(simulatedLogs, targetItem, s, items)?.done) {
           doneAfterToggle++;
         }
       }
@@ -473,6 +486,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   const [localNotes, setLocalNotes] = useState(workoutNotes);
   const [notesSaveStatus, setNotesSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
   const notesDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const notesSavedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestNotesRef = useRef(workoutNotes);
   const skipUnmountNotesFlushRef = useRef(false);
 
@@ -489,6 +503,10 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
 
   useEffect(() => {
     return () => {
+      if (notesSavedTimerRef.current) {
+        clearTimeout(notesSavedTimerRef.current);
+        notesSavedTimerRef.current = null;
+      }
       if (notesDebounceTimerRef.current) {
         clearTimeout(notesDebounceTimerRef.current);
         notesDebounceTimerRef.current = null;
@@ -518,6 +536,16 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     onDiscardSession();
   }, [onDiscardSession]);
 
+  const scheduleNotesSavedReset = () => {
+    if (notesSavedTimerRef.current) {
+      clearTimeout(notesSavedTimerRef.current);
+    }
+    notesSavedTimerRef.current = setTimeout(() => {
+      notesSavedTimerRef.current = null;
+      setNotesSaveStatus((curr) => (curr === 'saved' ? 'idle' : curr));
+    }, 1500);
+  };
+
   const handleNotesChange = (val: string) => {
     skipUnmountNotesFlushRef.current = false;
     setLocalNotes(val);
@@ -532,9 +560,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       onUpdateWorkoutNotes(val);
       setNotesSaveStatus('saved');
       notesDebounceTimerRef.current = null;
-      setTimeout(() => {
-        setNotesSaveStatus((curr) => (curr === 'saved' ? 'idle' : curr));
-      }, 1500);
+      scheduleNotesSavedReset();
     }, 450);
   };
 
@@ -544,9 +570,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       notesDebounceTimerRef.current = null;
       onUpdateWorkoutNotes(localNotes);
       setNotesSaveStatus('saved');
-      setTimeout(() => {
-        setNotesSaveStatus((curr) => (curr === 'saved' ? 'idle' : curr));
-      }, 1500);
+      scheduleNotesSavedReset();
     }
   };
 
@@ -602,7 +626,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   workoutItems.forEach((item) => {
     totalSets += item.sets;
     for (let s = 1; s <= item.sets; s++) {
-      if (getWorkoutSetLog(logs, item, s)?.done) {
+      if (getWorkoutSetLog(logs, item, s, workoutItems)?.done) {
         completedSets++;
       }
     }
@@ -626,7 +650,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       }
 
       for (let s = 1; s <= item.sets; s++) {
-        const log = getWorkoutSetLog(logs, item, s);
+        const log = getWorkoutSetLog(logs, item, s, workoutItems);
         const hist = history[getLegacySetLogKey(item.exercise.id, s)];
 
         const currW = parseDecimalNumber(log?.weight);
@@ -706,7 +730,40 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
         const safeIdx = Math.max(0, Math.min(focusedExerciseIdx, workoutItems.length - 1));
         const focusedItem = workoutItems[safeIdx];
         return (
-          <div className="space-y-3">
+          <div
+            className="space-y-3"
+            onTouchStart={(e) => {
+              const target = e.target as HTMLElement;
+              if (target.closest('input, button, select, [data-set-row]')) {
+                focusSwipeStartRef.current = null;
+                return;
+              }
+              const touch = e.touches[0];
+              if (touch) {
+                focusSwipeStartRef.current = { x: touch.clientX, y: touch.clientY };
+              }
+            }}
+            onTouchEnd={(e) => {
+              if (!focusSwipeStartRef.current) return;
+              const touch = e.changedTouches[0];
+              if (!touch) {
+                focusSwipeStartRef.current = null;
+                return;
+              }
+              const dx = touch.clientX - focusSwipeStartRef.current.x;
+              const dy = touch.clientY - focusSwipeStartRef.current.y;
+              focusSwipeStartRef.current = null;
+              if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 2) {
+                if (dx < 0 && safeIdx < workoutItems.length - 1) {
+                  soundManager.vibrate(12);
+                  handleSelectExercise(safeIdx + 1);
+                } else if (dx > 0 && safeIdx > 0) {
+                  soundManager.vibrate(12);
+                  handleSelectExercise(safeIdx - 1);
+                }
+              }
+            }}
+          >
             <MemoizedWorkoutItemRow
               key={focusedItem.id}
               item={focusedItem}

@@ -842,6 +842,8 @@ export const authStorage = {
         | 'focus'
         | 'frequency'
         | 'preferredSplit'
+        | 'equip'
+        | 'restSeconds'
         | 'exercisesPerMuscle'
         | 'weeklyBudget'
         | 'muscleBudgets'
@@ -916,6 +918,9 @@ export const authStorage = {
       const nowIso = new Date().toISOString();
 
       const clampNum = (v: unknown, min: number, max: number, fallback: number): number => {
+        if (v === null || v === undefined || (typeof v === 'string' && v.trim() === '')) {
+          return fallback;
+        }
         const n = Number(v);
         return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
       };
@@ -946,13 +951,18 @@ export const authStorage = {
         password: rawUser.password ? hashPassword(String(rawUser.password)) : '',
         weightKg: clampNum(rawUser.weightKg, 20, 300, 75),
         heightM: clampNum(normalizedHeightInput, 100, 250, 175),
-        age: rawUser.age !== undefined ? Math.round(clampNum(rawUser.age, 12, 100, 28)) : undefined,
+        age:
+          rawUser.age !== undefined && rawUser.age !== null && String(rawUser.age).trim() !== ''
+            ? Math.round(clampNum(rawUser.age, 12, 100, 28))
+            : undefined,
         bodyFatPercent:
-          rawUser.bodyFatPercent !== undefined
+          rawUser.bodyFatPercent !== undefined &&
+          rawUser.bodyFatPercent !== null &&
+          String(rawUser.bodyFatPercent).trim() !== ''
             ? clampNum(rawUser.bodyFatPercent, 2, 70, 15)
             : undefined,
         frequency: Math.round(clampNum(rawUser.frequency, 1, 7, 4)),
-        exercisesPerMuscle: Math.round(clampNum(rawUser.exercisesPerMuscle, 1, 6, 2)),
+        exercisesPerMuscle: (rawUser.exercisesPerMuscle === 2 ? 2 : 1) as 1 | 2,
         weeklyBudget: clampedWeeklyBudget,
         muscleBudgets: sanitizedMuscleBudgets,
         updatedAt: nowIso,
@@ -994,10 +1004,14 @@ export const authStorage = {
         users[existingIdx] = {
           ...importedUser,
           id: existingUser.id,
+          email: isExistingGoogleAccount ? existingUser.email : (importedUser.email || existingUser.email),
+          isVisitor: isExistingGoogleAccount ? false : Boolean(importedUser.isVisitor),
           password: preservedPassword,
           updatedAt: nowIso,
         };
         importedUser.id = existingUser.id;
+        importedUser.email = users[existingIdx].email;
+        importedUser.isVisitor = users[existingIdx].isVisitor;
       } else {
         users.push(importedUser);
       }
@@ -1016,7 +1030,7 @@ export const authStorage = {
         if (sanitizedBackup.settings.equip) safeStorage.set(`alex_u_${uid}_equip`, sanitizedBackup.settings.equip);
         if (sanitizedBackup.settings.weeklyBudget) safeStorage.set(`alex_u_${uid}_weekly_budget`, sanitizedBackup.settings.weeklyBudget);
         if (typeof sanitizedBackup.settings.exercisesPerMuscle === 'number' && sanitizedBackup.settings.exercisesPerMuscle > 0) {
-          safeStorage.set(`alex_u_${uid}_ex_per_muscle`, sanitizedBackup.settings.exercisesPerMuscle);
+          safeStorage.set(`alex_u_${uid}_ex_per_muscle`, sanitizedBackup.settings.exercisesPerMuscle === 2 ? 2 : 1);
         }
         if (typeof sanitizedBackup.settings.restSeconds === 'number' && sanitizedBackup.settings.restSeconds > 0) {
           safeStorage.set(`alex_u_${uid}_rest_seconds`, sanitizedBackup.settings.restSeconds);
@@ -1040,9 +1054,13 @@ export const authStorage = {
         }
       }
       if (Array.isArray(sanitizedBackup.measurements)) {
-        const stampedMeasurements = sanitizedBackup.measurements.map((m: any) =>
-          m && typeof m === 'object' ? { ...m, updatedAt: nowIso } : m
-        );
+        const stampedMeasurements = sanitizedBackup.measurements
+          .map((m: any) => (m && typeof m === 'object' ? { ...m, updatedAt: nowIso } : m))
+          .sort((a: any, b: any) => {
+            const ta = new Date(a?.date || 0).getTime();
+            const tb = new Date(b?.date || 0).getTime();
+            return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
+          });
         safeStorage.set(`alex_u_${uid}_measurements`, stampedMeasurements);
       }
       if (Array.isArray(sanitizedBackup.workoutItems)) safeStorage.set(`alex_u_${uid}_workout`, sanitizedBackup.workoutItems);
@@ -1053,9 +1071,13 @@ export const authStorage = {
         safeStorage.set(`alex_u_${uid}_history_logs`, sanitizedBackup.historyLogs);
       }
       if (Array.isArray(sanitizedBackup.sessions)) {
-        const stampedSessions = sanitizedBackup.sessions.map((s: any) =>
-          s && typeof s === 'object' ? { ...s, updatedAt: nowIso } : s
-        );
+        const stampedSessions = sanitizedBackup.sessions
+          .map((s: any) => (s && typeof s === 'object' ? { ...s, updatedAt: nowIso } : s))
+          .sort((a: any, b: any) => {
+            const ta = new Date(a?.date || 0).getTime();
+            const tb = new Date(b?.date || 0).getTime();
+            return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
+          });
         safeStorage.set(`alex_u_${uid}_sessions`, stampedSessions);
       }
       if (sanitizedBackup.weeklyVolume && typeof sanitizedBackup.weeklyVolume === 'object') {
@@ -1244,7 +1266,7 @@ export const authStorage = {
         email: newEmail || existingTarget.email,
         isVisitor: false,
         password: '',
-        updatedAt: nowIso,
+        updatedAt: existingTarget.updatedAt || existingTarget.createdAt || nowIso,
       };
       remainingUsers.push(merged);
       this.saveUsers(remainingUsers);
@@ -1254,6 +1276,10 @@ export const authStorage = {
     }
 
     if (current) {
+      // Preserva o timestamp anterior ao vínculo para não vencer indevidamente o perfil real salvo na nuvem
+      const preservedUpdatedAt = current.isVisitor
+        ? existingTarget?.updatedAt || current.updatedAt || current.createdAt || nowIso
+        : current.updatedAt || existingTarget?.updatedAt || current.createdAt || nowIso;
       const updated: UserProfile = {
         ...(existingTarget || {}),
         ...current,
@@ -1265,7 +1291,7 @@ export const authStorage = {
           current.name === 'Atleta Visitante' && (existingTarget?.name || firebaseUser.displayName)
             ? existingTarget?.name || firebaseUser.displayName || current.name
             : current.name,
-        updatedAt: nowIso,
+        updatedAt: preservedUpdatedAt,
       };
       remainingUsers.push(updated);
       this.saveUsers(remainingUsers);

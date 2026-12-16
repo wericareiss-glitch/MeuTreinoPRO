@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { Exercise, ProgressionSuggestion } from '../../types/workout';
 import { ExerciseCardMenu } from './ExerciseCardMenu';
+import { useI18n } from '../../utils/i18n';
 
 interface ExerciseCardHeaderProps {
   index: number;
@@ -78,86 +79,75 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
   onDeleteExercise,
   onOpenAnalytics,
 }) => {
+  const { tr } = useI18n();
   const [showMenu, setShowMenu] = React.useState(false);
 
   return (
-    <div className="p-3 sm:p-4 landscape:p-3 bg-slate-900/90 border-b border-slate-800 space-y-2.5">
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        {/* Lado Esquerdo do Cabeçalho */}
-        <div className="flex items-center gap-2 min-w-0 flex-1 flex-wrap">
-          {/* Alça de Segurar e Arrastar (Modo Lista) ou Badge de Posição (Modo Foco) */}
+    <div className="px-3.5 py-3 sm:px-4 sm:py-3.5 bg-[#0e1628] border-b border-slate-800/80 space-y-2">
+      {/* Linha 1: Posição/Arrastar + Nome do Exercício + Progresso + Menu */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           {hideDragHandle ? (
-            <span className="px-2 py-1 rounded-xl bg-slate-800/90 border border-slate-700/80 text-[10px] font-mono font-black text-slate-300 shrink-0 select-none">
-              #{index + 1}
+            <span className="text-xs font-mono font-bold text-slate-500 shrink-0 select-none tabular-nums">
+              {index + 1}.
             </span>
           ) : (
             <button
               type="button"
               onPointerDown={(e) => onPointerDownDragHandle?.(index, e)}
-              className={`drag-handle-touch touch-none select-none p-1.5 -ml-1 rounded-xl border cursor-grab active:cursor-grabbing shrink-0 flex items-center gap-1 transition-all ${
+              className={`drag-handle-touch touch-none select-none p-1.5 -ml-1.5 rounded-lg cursor-grab active:cursor-grabbing shrink-0 flex items-center transition-colors ${
                 isDragging
-                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400 ring-2 ring-emerald-500/30 scale-105'
+                  ? 'bg-emerald-500/20 text-emerald-300'
                   : isHoldingDrag
-                  ? 'bg-amber-500/20 text-amber-300 border-amber-400/70 ring-2 ring-amber-400/30 animate-pulse'
-                  : 'bg-slate-800/90 hover:bg-slate-700 text-slate-400 hover:text-emerald-400 border-slate-700/80 shadow-xs'
+                  ? 'bg-amber-500/20 text-amber-300'
+                  : 'text-slate-500 hover:text-slate-200 hover:bg-slate-800/70'
               }`}
-              title="Segure e arraste para trocar a ordem deste exercício"
-              aria-label={`Segure e arraste para trocar a ordem de ${exercise.name}`}
+              title={tr('Segure e arraste para trocar a ordem deste exercício', 'Hold and drag to reorder this exercise', 'Mantén y arrastra para cambiar el orden')}
+              aria-label={tr(`Segure e arraste para trocar a ordem de ${exercise.name}`, `Hold and drag to reorder ${exercise.name}`, `Mantén y arrastra para reordenar ${exercise.name}`)}
             >
               <GripVertical className="w-4 h-4" />
-              <span className="text-[10px] font-mono font-black text-slate-300 pr-0.5">
-                #{index + 1}
-              </span>
             </button>
           )}
 
-          <span className="text-[10px] sm:text-[11px] font-black uppercase tracking-wider text-sky-400 bg-sky-500/10 px-2 py-0.5 rounded-md border border-sky-500/20 shrink-0">
-            {muscleName}
-          </span>
-
-          <h3 className="text-sm sm:text-base font-bold text-white tracking-tight truncate max-w-full">
+          <h3 className="text-sm sm:text-base font-bold text-white tracking-tight truncate">
             {exercise.name}
           </h3>
+        </div>
 
-          {/* Badge de Progresso de Séries do Exercício */}
+        <div className="flex items-center gap-1 shrink-0">
+          {autoSaveStatus === 'saving' && (
+            <span className="text-[11px] text-slate-400 font-mono mr-1">
+              {tr('salvando...', 'saving...', 'guardando...')}
+            </span>
+          )}
+
           <button
             type="button"
             onClick={onToggleCardCollapsed}
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-extrabold border transition-all cursor-pointer shrink-0 active:scale-95 ${
+            className={`min-h-[34px] inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-mono font-bold transition-colors cursor-pointer shrink-0 active:scale-95 tabular-nums ${
               isAllSetsDone
-                ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-sm'
-                : completedSetsCount > 0
-                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
-                : 'bg-slate-800/90 text-slate-300 border-slate-700'
+                ? 'bg-emerald-500/15 text-emerald-300'
+                : 'text-slate-300 hover:bg-slate-800/70'
             }`}
-            title={isCardCollapsed ? 'Expandir séries deste exercício' : 'Recolher séries deste exercício'}
+            title={isCardCollapsed ? tr('Expandir séries deste exercício', 'Expand sets', 'Expandir series') : tr('Recolher séries deste exercício', 'Collapse sets', 'Contraer series')}
           >
             <span>
-              {isAllSetsDone ? '✓ Concluído' : `${completedSetsCount}/${setsCount} séries`}
+              {isAllSetsDone
+                ? tr('✓ Feito', '✓ Done', '✓ Listo')
+                : `${completedSetsCount}/${setsCount}`}
             </span>
-            {isCardCollapsed ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
+            {isCardCollapsed ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
           </button>
 
-          {autoSaveStatus === 'saving' && (
-            <span className="text-[10px] text-amber-400 flex items-center gap-1 font-mono shrink-0">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-ping" />
-              <span>salvando</span>
-            </span>
-          )}
-        </div>
-
-        {/* Lado Direito do Cabeçalho: Menu de 3 Pontos */}
-        <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-          {/* Menu de 3 Pontos */}
           <div className="relative shrink-0">
             <button
               type="button"
               onClick={() => setShowMenu((prev) => !prev)}
-              className="w-9 h-9 rounded-xl bg-transparent hover:bg-black/5 dark:hover:bg-white/10 text-theme-muted hover:text-theme-heading flex items-center justify-center transition-colors cursor-pointer active:scale-95"
-              title="Opções do exercício"
-              aria-label="Opções do exercício"
+              className="w-9 h-9 rounded-lg hover:bg-slate-800/70 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer active:scale-95"
+              title={tr('Opções do exercício', 'Exercise options', 'Opciones del ejercicio')}
+              aria-label={tr('Opções do exercício', 'Exercise options', 'Opciones del ejercicio')}
             >
-              <MoreVertical className="w-5 h-5" />
+              <MoreVertical className="w-4 h-4" />
             </button>
 
             {showMenu && (
@@ -183,65 +173,60 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
         </div>
       </div>
 
-      {/* Temporizador de Descanso Discreto e Compacto */}
-      <div className="flex items-center justify-center pt-0.5">
-        <div className="inline-flex items-center gap-1.5 bg-slate-950/70 px-2.5 py-0.5 rounded-full border border-slate-800 text-[11px] shadow-xs">
-          <Clock className="w-3 h-3 text-slate-400 shrink-0" />
-          <span className="text-[10px] font-medium text-slate-400">Descanso:</span>
+      {/* Linha 2: Metadados limpos sem pílulas (Grupo muscular · Descanso inline) */}
+      <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
+        <span className="font-medium text-slate-400 truncate">
+          {muscleName}
+        </span>
+
+        <div className="inline-flex items-center gap-1.5 shrink-0">
+          <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
           <button
             type="button"
             onClick={() => onAdjustRest(-15)}
-            className="w-5 h-5 rounded-md bg-slate-800/90 hover:bg-slate-700 active:bg-slate-600 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer font-bold active:scale-90 transition-all touch-manipulation"
-            title="-15s descanso"
-            aria-label="Diminuir 15 segundos de descanso"
+            className="w-6 h-6 rounded-md bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer active:scale-90 transition-colors touch-manipulation"
+            title={tr('-15s descanso', '-15s rest', '-15s descanso')}
+            aria-label={tr('Diminuir 15 segundos de descanso', 'Decrease rest by 15 seconds', 'Disminuir 15 segundos de descanso')}
           >
-            <Minus className="w-2.5 h-2.5 stroke-[2.5]" />
+            <Minus className="w-3 h-3 stroke-[2.5]" />
           </button>
           <span
-            className="text-slate-200 font-mono font-bold text-[11px] min-w-[24px] text-center"
-            title="Tempo de descanso configurado para este exercício"
+            className="text-slate-200 font-mono font-semibold text-xs min-w-[28px] text-center tabular-nums"
+            title={tr('Tempo de descanso configurado para este exercício', 'Configured rest time for this exercise', 'Tiempo de descanso configurado')}
           >
             {restSeconds}s
           </span>
           <button
             type="button"
             onClick={() => onAdjustRest(15)}
-            className="w-5 h-5 rounded-md bg-slate-800/90 hover:bg-slate-700 active:bg-slate-600 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer font-bold active:scale-90 transition-all touch-manipulation"
-            title="+15s descanso"
-            aria-label="Aumentar 15 segundos de descanso"
+            className="w-6 h-6 rounded-md bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer active:scale-90 transition-colors touch-manipulation"
+            title={tr('+15s descanso', '+15s rest', '+15s descanso')}
+            aria-label={tr('Aumentar 15 segundos de descanso', 'Increase rest by 15 seconds', 'Aumentar 15 segundos de descanso')}
           >
-            <Plus className="w-2.5 h-2.5 stroke-[2.5]" />
+            <Plus className="w-3 h-3 stroke-[2.5]" />
           </button>
         </div>
       </div>
 
-      {/* Banner Preditivo de Sobrecarga Progressiva */}
+      {/* Linha 3 (opcional): Sugestão única e enxuta de Sobrecarga Progressiva */}
       {progression && progression.status === 'progress' && (
-        <div className="w-full bg-emerald-950/40 border border-emerald-500/40 rounded-xl p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs animate-fadeIn">
-          <div className="flex items-start sm:items-center gap-2 min-w-0 flex-1">
-            <div className="p-1.5 rounded-lg bg-emerald-500/20 text-emerald-400 shrink-0 mt-0.5 sm:mt-0">
-              <TrendingUp className="w-4 h-4 stroke-[2.5]" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="font-extrabold text-white text-xs">
-                  ⚡ Sobrecarga Preditiva: <strong className="text-emerald-400 font-mono">{progression.suggestedWeight}kg</strong>
-                </span>
-                <span className="text-[10px] bg-emerald-500/15 text-emerald-300 font-bold px-1.5 py-0.2 rounded border border-emerald-500/30">
-                  +{Math.round((progression.suggestedWeight - (progression.currentWeight || 0)) * 10) / 10}kg
-                </span>
-              </div>
-              <span className="text-[10.5px] text-slate-300 leading-snug break-words block mt-0.5">
-                {progression.reason}
+        <div className="pt-2 border-t border-slate-800/70 flex items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-1.5 min-w-0 text-slate-300">
+            <TrendingUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span className="truncate">
+              {tr('Sugestão:', 'Suggested:', 'Sugerencia:')}{' '}
+              <strong className="text-emerald-400 font-mono tabular-nums">{progression.suggestedWeight}kg</strong>
+              <span className="text-slate-500 font-mono ml-1 tabular-nums">
+                (+{Math.round((progression.suggestedWeight - (progression.currentWeight || 0)) * 10) / 10}kg)
               </span>
-            </div>
+            </span>
           </div>
           <button
             type="button"
             onClick={() => onApplySuggestedWeight(progression.suggestedWeight)}
-            className="w-full sm:w-auto px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-[11px] shadow-sm transition-all cursor-pointer shrink-0 active:scale-95 text-center"
+            className="min-h-[30px] px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-[11px] transition-colors cursor-pointer shrink-0 active:scale-95 whitespace-nowrap"
           >
-            Aplicar Carga
+            {tr('Aplicar', 'Apply', 'Aplicar')}
           </button>
         </div>
       )}

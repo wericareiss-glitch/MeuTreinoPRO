@@ -45,7 +45,8 @@
         if ('caches' in window) {
           caches.keys().then(function(names) {
             names.forEach(function(name) {
-              if (isDevEnv || name.indexOf('meutreino-sw-v6.1') === -1) {
+              var isPersistentReminders = name === 'meutreino-habit-reminders';
+              if (isDevEnv || (!isPersistentReminders && name.indexOf('meutreino-sw-v6.2') === -1)) {
                 caches.delete(name);
               }
             });

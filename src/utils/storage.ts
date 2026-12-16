@@ -206,6 +206,9 @@ async function idbRemove(key: string): Promise<void> {
  */
 function freeLocalStorageQuotaForKey(targetKey: string, encodedPayload: string): void {
   try {
+    // Always persist the newest target payload to IndexedDB first
+    idbSet(targetKey, encodedPayload).catch(() => {});
+
     const keysToEvict: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
@@ -218,13 +221,34 @@ function freeLocalStorageQuotaForKey(targetKey: string, encodedPayload: string):
       if (existingRaw) {
         idbSet(heavyKey, existingRaw).catch(() => {});
         localStorage.removeItem(heavyKey);
+        keysFromLocalStorage.delete(heavyKey);
       }
     }
-    if (!isHeavyStorageKey(targetKey)) {
+
+    if (isHeavyStorageKey(targetKey)) {
+      // Remove stale localStorage copy of targetKey first so it can never overwrite newer IndexedDB data on reload
+      localStorage.removeItem(targetKey);
+      keysFromLocalStorage.delete(targetKey);
+      try {
+        localStorage.setItem(targetKey, encodedPayload);
+        keysFromLocalStorage.add(targetKey);
+      } catch {
+        // Leave out of localStorage; IndexedDB holds the authoritative newest value
+      }
+    } else {
       localStorage.setItem(targetKey, encodedPayload);
+      keysFromLocalStorage.add(targetKey);
     }
   } catch {
-    // IndexedDB + memoryCache hold all data safely even if localStorage is 100% full
+    // Ensure stale copy of targetKey is removed if localStorage is full
+    if (isHeavyStorageKey(targetKey)) {
+      try {
+        localStorage.removeItem(targetKey);
+        keysFromLocalStorage.delete(targetKey);
+      } catch {
+        // Ignore removal errors
+      }
+    }
   }
 }
 
@@ -601,7 +625,8 @@ export function calculate1RM(
   if (isNaN(w) || isNaN(r) || w <= 0 || r <= 0) return null;
 
   if (r <= 1) return Math.round(w * 10) / 10;
-  const est = w * (1 + r / 30);
+  const cappedReps = Math.min(r, 30);
+  const est = w * (1 + cappedReps / 30);
   return Math.round(est * 10) / 10;
 }
 

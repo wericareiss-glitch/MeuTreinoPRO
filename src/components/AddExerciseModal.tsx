@@ -3,12 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
-import { X, Plus, Search, Dumbbell, Sparkles } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { X, Plus, Search } from 'lucide-react';
 import { EquipmentRequirement, Exercise, MuscleGroup, WorkoutItem } from '../types/workout';
 import { EXERCISE_DATABASE, MUSCLE_NAMES } from '../data/exerciseDatabase';
 import { ALL_MUSCLE_GROUPS } from '../utils/auth';
 import { getStoredCustomExercises, saveCustomExercise } from '../utils/exerciseFilters';
+import { useI18n } from '../utils/i18n';
 
 interface AddExerciseModalProps {
   isOpen: boolean;
@@ -21,6 +22,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
   onClose,
   onAddExercise,
 }) => {
+  const { t, tr } = useI18n();
   const [selectedMuscle, setSelectedMuscle] = useState<MuscleGroup | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isCustomMode, setIsCustomMode] = useState(false);
@@ -47,36 +49,52 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
     }
   }, [isOpen]);
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
-  // Flatten and deduplicate all exercises from custom storage + built-in database
-  const seenIds = new Set<string>();
-  const allExercises: Exercise[] = [];
-  const pushUnique = (ex: Exercise) => {
-    if (!ex?.id || seenIds.has(ex.id)) return;
-    seenIds.add(ex.id);
-    allExercises.push(ex);
-  };
-  getStoredCustomExercises().forEach(pushUnique);
-  ALL_MUSCLE_GROUPS.forEach((m) => {
-    (EXERCISE_DATABASE[m] || []).forEach(pushUnique);
-  });
+  // Flatten and deduplicate all exercises from custom storage + built-in database only when modal opens
+  const allExercises = useMemo(() => {
+    if (!isOpen) return [];
+    const seenIds = new Set<string>();
+    const list: Exercise[] = [];
+    const pushUnique = (ex: Exercise) => {
+      if (!ex?.id || seenIds.has(ex.id)) return;
+      seenIds.add(ex.id);
+      list.push(ex);
+    };
+    getStoredCustomExercises().forEach(pushUnique);
+    ALL_MUSCLE_GROUPS.forEach((m) => {
+      (EXERCISE_DATABASE[m] || []).forEach(pushUnique);
+    });
+    return list;
+  }, [isOpen]);
+
+  if (!isOpen) return null;
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredExercises = allExercises.filter((ex) => {
     const matchesMuscle = selectedMuscle === 'all' || ex.muscleKey === selectedMuscle;
-    const muscleLabel = (MUSCLE_NAMES[ex.muscleKey] || ex.muscleKey || '').toLowerCase();
+    const muscleLabel = (t.muscles[ex.muscleKey] || MUSCLE_NAMES[ex.muscleKey] || ex.muscleKey || '').toLowerCase();
+    const rawMuscleLabel = (MUSCLE_NAMES[ex.muscleKey] || '').toLowerCase();
     const matchesSearch =
       normalizedQuery === '' ||
       (ex.name || '').toLowerCase().includes(normalizedQuery) ||
       (ex.target || '').toLowerCase().includes(normalizedQuery) ||
-      muscleLabel.includes(normalizedQuery);
+      muscleLabel.includes(normalizedQuery) ||
+      rawMuscleLabel.includes(normalizedQuery);
     return matchesMuscle && matchesSearch;
   });
 
   const handleSelectPredefined = (ex: Exercise) => {
+    const uid = Math.random().toString(36).slice(2, 7);
     const newItem: WorkoutItem = {
-      id: `${ex.muscleKey}_${ex.id}_${Date.now()}`,
+      id: `${ex.muscleKey}_${ex.id}_${Date.now()}_${uid}`,
       muscleKey: ex.muscleKey,
       exercise: ex,
       sets: 3,
@@ -99,17 +117,26 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
         ? ['full_gym', 'cables_free']
         : ['full_gym', 'cables_free', 'dumbbells_only'];
 
+    const uid = Math.random().toString(36).slice(2, 7);
     const customEx: Exercise = {
-      id: `custom_${Date.now()}`,
+      id: `custom_${Date.now()}_${uid}`,
       name: customName.trim(),
       category: customCategory,
       muscleKey: customMuscle,
       equip: equipList,
       profile: 'Personalizado',
       stability: 'Alta',
-      target: MUSCLE_NAMES[customMuscle],
-      bio: 'Exercício personalizado adicionado pelo atleta.',
-      cue: 'Mantenha a postura controlada e respeite a cadência de 3 segundos na fase excêntrica.',
+      target: t.muscles[customMuscle] || MUSCLE_NAMES[customMuscle],
+      bio: tr(
+        'Exercício personalizado adicionado pelo atleta.',
+        'Custom exercise added by the athlete.',
+        'Ejercicio personalizado añadido por el atleta.'
+      ),
+      cue: tr(
+        'Mantenha a postura controlada e respeite a cadência de 3 segundos na fase excêntrica.',
+        'Keep controlled posture and respect a 3-second eccentric tempo.',
+        'Mantén una postura controlada y respeta una cadencia excéntrica de 3 segundos.'
+      ),
     };
     saveCustomExercise(customEx);
 
@@ -119,7 +146,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
     const safeRest = Number.isFinite(parsedRest) ? Math.min(600, Math.max(10, parsedRest)) : 90;
 
     const newItem: WorkoutItem = {
-      id: `${customMuscle}_${customEx.id}_${Date.now()}`,
+      id: `${customMuscle}_${customEx.id}_${Date.now()}_${uid}`,
       muscleKey: customMuscle,
       exercise: customEx,
       sets: safeSets,
@@ -133,8 +160,16 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-fadeIn">
-      <div className="bg-[#101828] border border-[#1e2c45] rounded-3xl w-full max-w-xl max-h-[85vh] flex flex-col shadow-2xl relative overflow-hidden">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-fadeIn"
+      onClick={onClose}
+    >
+      <div
+        className="bg-[#101828] border border-[#1e2c45] rounded-3xl w-full max-w-xl max-h-[85vh] flex flex-col shadow-2xl relative overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+      >
         {/* Header */}
         <div className="p-5 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -143,17 +178,18 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
             </div>
             <div>
               <h3 className="text-base font-bold text-white tracking-tight">
-                Adicionar Exercício ao Treino
+                {tr('Adicionar Exercício ao Treino', 'Add Exercise to Workout', 'Añadir Ejercicio al Entreno')}
               </h3>
               <p className="text-xs text-slate-400">
-                Escolha da lista ou crie seu próprio exercício
+                {tr('Escolha da lista ou crie seu próprio exercício', 'Choose from the catalog or create your own', 'Elige de la lista o crea tu propio ejercicio')}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+            aria-label={t.common.close}
           >
             <X className="w-5 h-5" />
           </button>
@@ -164,24 +200,24 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
           <button
             type="button"
             onClick={() => setIsCustomMode(false)}
-            className={`flex-1 py-2 text-xs font-bold rounded-xl border transition-all ${
+            className={`flex-1 py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer ${
               !isCustomMode
                 ? 'bg-sky-500/20 border-sky-500/40 text-sky-300'
                 : 'bg-[#0b1220] border-slate-800 text-slate-400 hover:text-white'
             }`}
           >
-            Da Lista de Exercícios
+            {tr('Da Lista de Exercícios', 'From Exercise Catalog', 'De la Lista de Ejercicios')}
           </button>
           <button
             type="button"
             onClick={() => setIsCustomMode(true)}
-            className={`flex-1 py-2 text-xs font-bold rounded-xl border transition-all ${
+            className={`flex-1 py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer ${
               isCustomMode
                 ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
                 : 'bg-[#0b1220] border-slate-800 text-slate-400 hover:text-white'
             }`}
           >
-            Criar Exercício Personalizado
+            {tr('Criar Exercício Personalizado', 'Create Custom Exercise', 'Crear Ejercicio Personalizado')}
           </button>
         </div>
 
@@ -193,7 +229,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
               <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
               <input
                 type="text"
-                placeholder="Buscar por nome ou músculo..."
+                placeholder={tr('Buscar por nome ou músculo...', 'Search by name or muscle...', 'Buscar por nombre o músculo...')}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full bg-[#0b1220] border border-slate-800 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500"
@@ -205,60 +241,82 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedMuscle('all')}
-                className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap text-xs transition-colors ${
+                className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap text-xs transition-colors cursor-pointer ${
                   selectedMuscle === 'all'
                     ? 'bg-sky-500 text-slate-950 font-bold'
                     : 'bg-[#0b1220] text-slate-400 hover:text-white border border-slate-800'
                 }`}
               >
-                Todos
+                {tr('Todos', 'All', 'Todos')}
               </button>
               {ALL_MUSCLE_GROUPS.map((m) => (
                 <button
                   key={m}
                   type="button"
                   onClick={() => setSelectedMuscle(m)}
-                  className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap text-xs transition-colors ${
+                  className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap text-xs transition-colors cursor-pointer ${
                     selectedMuscle === m
                       ? 'bg-sky-500 text-slate-950 font-bold'
                       : 'bg-[#0b1220] text-slate-400 hover:text-white border border-slate-800'
                   }`}
                 >
-                  {MUSCLE_NAMES[m]}
+                  {t.muscles[m] || MUSCLE_NAMES[m]}
                 </button>
               ))}
             </div>
 
             {/* List */}
             <div className="overflow-y-auto space-y-2 flex-1 pr-1">
-              {filteredExercises.map((ex) => (
-                <div
-                  key={ex.id}
-                  onClick={() => handleSelectPredefined(ex)}
-                  className="p-3 rounded-xl bg-[#0b1220] border border-slate-800 hover:border-emerald-500/40 hover:bg-[#101b31] transition-all cursor-pointer flex items-center justify-between gap-3 group"
-                >
-                  <div className="flex-1 truncate">
-                    <div className="flex items-center gap-2 mb-0.5">
-                      <span className="text-[10px] font-bold uppercase text-sky-400">
-                        {MUSCLE_NAMES[ex.muscleKey]}
+              {filteredExercises.length === 0 ? (
+                <div className="py-10 px-4 text-center rounded-2xl bg-[#0b1220] border border-slate-800/80 space-y-2.5">
+                  <p className="text-xs font-bold text-slate-300">
+                    {tr(
+                      'Nenhum exercício encontrado para esse filtro.',
+                      'No exercises found matching this filter.',
+                      'No se encontraron ejercicios para este filtro.'
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setSelectedMuscle('all');
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 text-xs font-bold transition-colors cursor-pointer"
+                  >
+                    {tr('Limpar filtros', 'Clear filters', 'Limpiar filtros')}
+                  </button>
+                </div>
+              ) : (
+                filteredExercises.map((ex) => (
+                  <div
+                    key={ex.id}
+                    onClick={() => handleSelectPredefined(ex)}
+                    className="p-3 rounded-xl bg-[#0b1220] border border-slate-800 hover:border-emerald-500/40 hover:bg-[#101b31] transition-all cursor-pointer flex items-center justify-between gap-3 group"
+                  >
+                    <div className="flex-1 truncate">
+                      <div className="flex items-center gap-2 mb-0.5">
+                        <span className="text-[10px] font-bold uppercase text-sky-400">
+                          {t.muscles[ex.muscleKey] || MUSCLE_NAMES[ex.muscleKey]}
+                        </span>
+                        <span className="text-[10px] text-slate-400 font-medium">
+                          · {ex.profile}
+                        </span>
+                      </div>
+                      <span className="text-xs font-bold text-white group-hover:text-emerald-300 transition-colors truncate block">
+                        {ex.name}
                       </span>
-                      <span className="text-[10px] text-slate-400 font-medium">
-                        · {ex.profile}
+                      <span className="text-[10px] text-slate-400 truncate block">
+                        {ex.target}
                       </span>
                     </div>
-                    <span className="text-xs font-bold text-white group-hover:text-emerald-300 transition-colors truncate block">
-                      {ex.name}
-                    </span>
-                    <span className="text-[10px] text-slate-400 truncate block">
-                      {ex.target}
-                    </span>
-                  </div>
 
-                  <div className="p-1.5 rounded-lg bg-slate-800 group-hover:bg-emerald-500 group-hover:text-slate-950 text-slate-400 transition-colors shrink-0">
-                    <Plus className="w-4 h-4 stroke-[2.5]" />
+                    <div className="p-1.5 rounded-lg bg-slate-800 group-hover:bg-emerald-500 group-hover:text-slate-950 text-slate-400 transition-colors shrink-0">
+                      <Plus className="w-4 h-4 stroke-[2.5]" />
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
           </div>
         ) : (
@@ -266,14 +324,14 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
           <form onSubmit={handleCreateCustom} className="p-5 space-y-3 overflow-y-auto flex-1">
             <div>
               <label className="text-xs font-semibold text-slate-300 block mb-1">
-                Nome do Exercício
+                {tr('Nome do Exercício', 'Exercise Name', 'Nombre del Ejercicio')}
               </label>
               <input
                 type="text"
                 required
                 value={customName}
                 onChange={(e) => setCustomName(e.target.value)}
-                placeholder="Ex: Crucifixo Inclinado no Cabo"
+                placeholder={tr('Ex: Crucifixo Inclinado no Cabo', 'E.g. Incline Cable Fly', 'Ej: Aperturas Inclinadas en Polea')}
                 className="w-full bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
               />
             </div>
@@ -281,7 +339,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="text-xs font-semibold text-slate-300 block mb-1">
-                  Grupamento Muscular
+                  {tr('Grupamento Muscular', 'Muscle Group', 'Grupo Muscular')}
                 </label>
                 <select
                   value={customMuscle}
@@ -290,7 +348,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
                 >
                   {ALL_MUSCLE_GROUPS.map((m) => (
                     <option key={m} value={m}>
-                      {MUSCLE_NAMES[m]}
+                      {t.muscles[m] || MUSCLE_NAMES[m]}
                     </option>
                   ))}
                 </select>
@@ -298,18 +356,18 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
 
               <div>
                 <label className="text-xs font-semibold text-slate-300 block mb-1">
-                  Equipamento / Tipo
+                  {tr('Equipamento / Tipo', 'Equipment / Type', 'Equipo / Tipo')}
                 </label>
                 <select
                   value={customCategory}
                   onChange={(e) => setCustomCategory(e.target.value)}
                   className="w-full bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
                 >
-                  <option value="Halter">Halteres</option>
-                  <option value="Cabo">Polia / Cabos</option>
-                  <option value="Máquina">Máquina Guiada</option>
-                  <option value="Barra">Barra Livre</option>
-                  <option value="Peso Corporal">Calistenia / Corporal</option>
+                  <option value="Halter">{tr('Halteres', 'Dumbbells', 'Mancuernas')}</option>
+                  <option value="Cabo">{tr('Polia / Cabos', 'Cables / Pulley', 'Polea / Cables')}</option>
+                  <option value="Máquina">{tr('Máquina Guiada', 'Machine', 'Máquina Guiada')}</option>
+                  <option value="Barra">{tr('Barra Livre', 'Barbell', 'Barra Libre')}</option>
+                  <option value="Peso Corporal">{tr('Calistenia / Corporal', 'Bodyweight', 'Peso Corporal')}</option>
                 </select>
               </div>
             </div>
@@ -317,7 +375,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
             <div className="grid grid-cols-3 gap-2">
               <div>
                 <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                  Séries
+                  {tr('Séries', 'Sets', 'Series')}
                 </label>
                 <input
                   type="number"
@@ -335,20 +393,20 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
 
               <div>
                 <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                  Faixa de Reps
+                  {tr('Faixa de Reps', 'Rep Range', 'Rango de Reps')}
                 </label>
                 <input
                   type="text"
                   value={customReps}
                   onChange={(e) => setCustomReps(e.target.value)}
-                  placeholder="8 a 10"
+                  placeholder="8-10"
                   className="w-full bg-[#0b1220] border border-slate-700/80 rounded-xl px-2 py-1.5 text-center text-xs font-mono text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>
 
               <div>
                 <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                  Descanso (s)
+                  {tr('Descanso (s)', 'Rest (s)', 'Descanso (s)')}
                 </label>
                 <input
                   type="number"
@@ -368,10 +426,10 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
 
             <button
               type="submit"
-              className="w-full mt-4 py-2.5 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors flex items-center justify-center gap-1.5 shadow-md shadow-emerald-500/20"
+              className="w-full mt-4 py-2.5 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors flex items-center justify-center gap-1.5 shadow-md shadow-emerald-500/20 cursor-pointer"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span>Inserir no Treino</span>
+              <span>{tr('Inserir no Treino', 'Add to Workout', 'Añadir al Entreno')}</span>
             </button>
           </form>
         )}

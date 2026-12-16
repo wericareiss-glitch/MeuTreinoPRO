@@ -6,6 +6,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { WorkoutSessionSummary, WorkoutLogs, BodyMeasurement, MuscleGroup, GeneratedWorkoutRoutine } from '../types/workout';
 import { safeStorage } from '../utils/storage';
+import { getCurrentLanguage, pickLang } from '../utils/i18n';
 import { recalculateSessionSummary, recomputeWeeklyVolumeFromSessions } from '../utils/sessionEditor';
 import { useAuth } from './AuthContext';
 import {
@@ -204,7 +205,15 @@ export const HistoryProvider: React.FC<{
     if (currentUser && !currentUser.isVisitor) {
       syncMeasurementToCloud(uid, stampedItem).catch(() => {});
     }
-    onShowToast('Check-in corporal salvo com sucesso!');
+    const lang = getCurrentLanguage();
+    onShowToast(
+      pickLang(
+        lang,
+        'Check-in corporal salvo com sucesso!',
+        'Body check-in saved successfully!',
+        '¡Check-in corporal guardado con éxito!'
+      )
+    );
   }, [uid, currentUser, onShowToast, sortMeasurementsDesc]);
 
   const handleDeleteMeasurement = useCallback((id: string) => {
@@ -218,7 +227,15 @@ export const HistoryProvider: React.FC<{
     if (currentUser && !currentUser.isVisitor) {
       deleteMeasurementFromCloud(uid, id).catch(() => {});
     }
-    onShowToast('Registo de medição removido.');
+    const lang = getCurrentLanguage();
+    onShowToast(
+      pickLang(
+        lang,
+        'Registro de medição removido.',
+        'Measurement record removed.',
+        'Registro de medición eliminado.'
+      )
+    );
   }, [uid, currentUser, onShowToast]);
 
   const handleOpenAnalytics = useCallback((exerciseName?: string) => {
@@ -243,7 +260,15 @@ export const HistoryProvider: React.FC<{
     if (currentUser && !currentUser.isVisitor) {
       clearAllSessionsFromCloud(uid).catch(() => {});
     }
-    onShowToast('Histórico deste perfil foi apagado.');
+    const lang = getCurrentLanguage();
+    onShowToast(
+      pickLang(
+        lang,
+        'Histórico deste perfil foi apagado.',
+        'History for this profile has been cleared.',
+        'El historial de este perfil fue borrado.'
+      )
+    );
   }, [uid, currentUser, onShowToast]);
 
   const addCompletedSession = useCallback((
@@ -308,7 +333,15 @@ export const HistoryProvider: React.FC<{
       syncSessionToCloud(uid, normalized).catch(() => {});
     }
 
-    onShowToast('Registro da sessão atualizado com sucesso!');
+    const lang = getCurrentLanguage();
+    onShowToast(
+      pickLang(
+        lang,
+        'Registro da sessão atualizado com sucesso!',
+        'Session record updated successfully!',
+        '¡Registro de sesión actualizado con éxito!'
+      )
+    );
   }, [uid, currentUser, onShowToast]);
 
   return (

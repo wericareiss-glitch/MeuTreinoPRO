@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { 
   Cloud, 
   RefreshCw, 
@@ -36,6 +36,7 @@ import { safeStorage } from '../utils/storage';
 import { authStorage } from '../utils/auth';
 import { soundManager } from '../utils/audio';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { useI18n } from '../utils/i18n';
 
 interface FirebaseSyncCardProps {
   user: UserProfile;
@@ -43,6 +44,7 @@ interface FirebaseSyncCardProps {
 }
 
 export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefreshData }) => {
+  const { tr, dateLocale } = useI18n();
   const [isSyncing, setIsSyncing] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
   const [isVerifyingIntegrity, setIsVerifyingIntegrity] = useState(false);
@@ -57,7 +59,26 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
   });
 
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error' | 'info' | 'loading'; message: string } | null>(null);
+  const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [firebaseAuthUser, setFirebaseAuthUser] = useState<FirebaseUser | null>(() => auth.currentUser);
+
+  const scheduleClearFeedback = useCallback((onlyInfo = false, ms = 5000) => {
+    if (feedbackTimerRef.current) {
+      clearTimeout(feedbackTimerRef.current);
+    }
+    feedbackTimerRef.current = setTimeout(() => {
+      feedbackTimerRef.current = null;
+      setFeedback((prev) => (onlyInfo ? (prev?.type === 'info' ? null : prev) : null));
+    }, ms);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (feedbackTimerRef.current) {
+        clearTimeout(feedbackTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
@@ -75,10 +96,16 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
   // Email ou ID da conta autenticada
   const activeEmail =
     (isCloudConnected ? firebaseAuthUser?.email : null) ||
-    (user.isVisitor ? 'Atleta Visitante (Local)' : user.email || user.name);
+    (user.isVisitor
+      ? tr('Atleta Visitante (Local)', 'Guest Athlete (Local)', 'Atleta Invitado (Local)')
+      : user.email || user.name);
   const isOnline = useOnlineStatus();
 
   useEffect(() => {
+    if (feedbackTimerRef.current) {
+      clearTimeout(feedbackTimerRef.current);
+      feedbackTimerRef.current = null;
+    }
     setLastSyncTime(safeStorage.get<string | null>(`firebase_last_sync_${user.id}`, null));
     setIntegrityReport(safeStorage.get<IntegrityReport | null>(`firebase_last_integrity_report_${user.id}`, null));
     setFeedback(null);
@@ -97,12 +124,18 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
   }, [user.id]);
 
   const formatLastSync = (isoString: string | null) => {
-    if (!isoString) return 'Ainda não sincronizado';
+    if (!isoString) return tr('Ainda não sincronizado', 'Not synced yet', 'Aún no sincronizado');
     try {
       const d = new Date(isoString);
-      return `Última verificação: ${d.toLocaleDateString('pt-BR')} às ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+      const dateStr = d.toLocaleDateString(dateLocale);
+      const timeStr = d.toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' });
+      return tr(
+        `Última verificação: ${dateStr} às ${timeStr}`,
+        `Last check: ${dateStr} at ${timeStr}`,
+        `Última verificación: ${dateStr} a las ${timeStr}`
+      );
     } catch {
-      return 'Sincronizado recentemente';
+      return tr('Sincronizado recentemente', 'Synced recently', 'Sincronizado recientemente');
     }
   };
 
@@ -112,13 +145,24 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
     if (!auth.currentUser || auth.currentUser.uid !== user.id || user.isVisitor || user.id.startsWith('user_guest_')) {
       setFeedback({
         type: 'info',
-        message: 'Modo visitante / local ativo. Seus dados estão salvos com segurança no aparelho. Conecte sua conta Google para sincronizar com a nuvem.'
+        message: tr(
+          'Modo visitante / local ativo. Seus dados estão salvos com segurança no aparelho. Conecte sua conta Google para sincronizar com a nuvem.',
+          'Guest / local mode active. Your data is safely saved on this device. Connect your Google account to sync with the cloud.',
+          'Modo invitado / local activo. Tus datos están seguros en este dispositivo. Conecta tu cuenta de Google para sincronizar con la nube.'
+        ),
       });
-      setTimeout(() => setFeedback((prev) => (prev?.type === 'info' ? null : prev)), 5000);
+      scheduleClearFeedback(true);
       return;
     }
     setIsVerifyingIntegrity(true);
-    setFeedback({ type: 'loading', message: 'Comparando seus dados locais com a nuvem...' });
+    setFeedback({
+      type: 'loading',
+      message: tr(
+        'Comparando seus dados locais com a nuvem...',
+        'Comparing your local data with the cloud...',
+        'Comparando tus datos locales con la nube...'
+      ),
+    });
     soundManager.vibrate(20);
 
     try {
@@ -126,20 +170,35 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
       setIntegrityReport(report);
 
       if (report.status === 'error') {
-        setFeedback({ type: 'error', message: 'Não foi possível completar a verificação. Verifique sua conexão.' });
+        setFeedback({
+          type: 'error',
+          message: tr(
+            'Não foi possível completar a verificação. Verifique sua conexão.',
+            'Could not complete verification. Check your connection.',
+            'No se pudo completar la verificación. Revisa tu conexión.'
+          ),
+        });
       } else {
         setLastSyncTime(report.timestamp);
         if (report.discrepanciesResolved > 0) {
           setFeedback({
             type: 'success',
-            message: `Integridade restaurada! ${report.discrepanciesResolved} item(ns) foram mesclados automaticamente entre seus dispositivos.`,
+            message: tr(
+              `Integridade restaurada! ${report.discrepanciesResolved} item(ns) foram mesclados automaticamente entre seus dispositivos.`,
+              `Integrity restored! ${report.discrepanciesResolved} item(s) were automatically merged across your devices.`,
+              `¡Integridad restaurada! ${report.discrepanciesResolved} elemento(s) se fusionaron automáticamente entre tus dispositivos.`
+            ),
           });
           soundManager.vibrate([40, 60, 40]);
           setShowDetails(true);
         } else {
           setFeedback({
             type: 'success',
-            message: 'Tudo sincronizado! Todos os seus treinos, rotinas e medidas estão salvos na nuvem.',
+            message: tr(
+              'Tudo sincronizado! Todos os seus treinos, rotinas e medidas estão salvos na nuvem.',
+              'All synced! All your workouts, routines and measurements are saved in the cloud.',
+              '¡Todo sincronizado! Todos tus entrenos, rutinas y medidas están guardados en la nube.'
+            ),
           });
           soundManager.vibrate(30);
         }
@@ -148,13 +207,18 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
       if (onRefreshData) {
         onRefreshData();
       }
-    } catch (err) {
-      setFeedback({ type: 'error', message: 'Erro inesperado na verificação de integridade.' });
+    } catch {
+      setFeedback({
+        type: 'error',
+        message: tr(
+          'Erro inesperado na verificação de integridade.',
+          'Unexpected error during integrity check.',
+          'Error inesperado durante la verificación de integridad.'
+        ),
+      });
     } finally {
       setIsVerifyingIntegrity(false);
-      setTimeout(() => {
-        setFeedback((prev) => (prev?.type === 'info' ? null : prev));
-      }, 5000);
+      scheduleClearFeedback(true);
     }
   };
 
@@ -164,9 +228,13 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
     if (!auth.currentUser || auth.currentUser.uid !== user.id || user.isVisitor || user.id.startsWith('user_guest_')) {
       setFeedback({
         type: 'info',
-        message: 'Conecte sua conta Google no perfil ou na tela de login para salvar seus dados na nuvem.'
+        message: tr(
+          'Conecte sua conta Google no perfil ou na tela de login para salvar seus dados na nuvem.',
+          'Connect your Google account in Profile or on the login screen to save your data to the cloud.',
+          'Conecta tu cuenta de Google en el perfil o en la pantalla de inicio para guardar tus datos en la nube.'
+        ),
       });
-      setTimeout(() => setFeedback((prev) => (prev?.type === 'info' ? null : prev)), 5000);
+      scheduleClearFeedback(true);
       return;
     }
     setIsSyncing(true);
@@ -177,16 +245,37 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
         const nowIso = new Date().toISOString();
         safeStorage.set(`firebase_last_sync_${user.id}`, nowIso);
         setLastSyncTime(nowIso);
-        setFeedback({ type: 'success', message: 'Backup completo enviado para a nuvem com sucesso!' });
+        setFeedback({
+          type: 'success',
+          message: tr(
+            'Backup completo enviado para a nuvem com sucesso!',
+            'Full backup uploaded to the cloud successfully!',
+            '¡Copia de seguridad completa enviada a la nube con éxito!'
+          ),
+        });
         soundManager.vibrate([30, 50, 30]);
       } else {
-        setFeedback({ type: 'error', message: 'Não foi possível enviar agora. Verifique sua conexão.' });
+        setFeedback({
+          type: 'error',
+          message: tr(
+            'Não foi possível enviar agora. Verifique sua conexão.',
+            'Could not upload right now. Check your connection.',
+            'No se pudo subir ahora. Revisa tu conexión.'
+          ),
+        });
       }
-    } catch (err) {
-      setFeedback({ type: 'error', message: 'Erro inesperado no envio de dados.' });
+    } catch {
+      setFeedback({
+        type: 'error',
+        message: tr(
+          'Erro inesperado no envio de dados.',
+          'Unexpected error uploading data.',
+          'Error inesperado al subir los datos.'
+        ),
+      });
     } finally {
       setIsSyncing(false);
-      setTimeout(() => setFeedback(null), 5000);
+      scheduleClearFeedback(false);
     }
   };
 
@@ -196,9 +285,13 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
     if (!auth.currentUser || auth.currentUser.uid !== user.id || user.isVisitor || user.id.startsWith('user_guest_')) {
       setFeedback({
         type: 'info',
-        message: 'Conecte sua conta Google para restaurar seus treinos salvos na nuvem.'
+        message: tr(
+          'Conecte sua conta Google para restaurar seus treinos salvos na nuvem.',
+          'Connect your Google account to restore your workouts saved in the cloud.',
+          'Conecta tu cuenta de Google para restaurar tus entrenamientos guardados en la nube.'
+        ),
       });
-      setTimeout(() => setFeedback((prev) => (prev?.type === 'info' ? null : prev)), 5000);
+      scheduleClearFeedback(true);
       return;
     }
     setIsRestoring(true);
@@ -212,39 +305,43 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
         const restoredMeasurements = remoteData.measurements || [];
 
         if (!hasProfile && restoredRoutines.length === 0 && restoredSessions.length === 0 && restoredMeasurements.length === 0) {
-          setFeedback({ type: 'info', message: 'Nenhum dado salvo foi encontrado na nuvem para esta conta. Seus dados locais foram preservados.' });
+          setFeedback({
+            type: 'info',
+            message: tr(
+              'Nenhum dado salvo foi encontrado na nuvem para esta conta. Seus dados locais foram preservados.',
+              'No saved data was found in the cloud for this account. Your local data was preserved.',
+              'No se encontraron datos guardados en la nube para esta cuenta. Tus datos locales se conservaron.'
+            ),
+          });
           return;
         }
 
         // Limpa tombstones locais para que dados restaurados da nuvem não sejam excluídos no próximo sync
         safeStorage.remove(`alex_u_${user.id}_deleted_tombstones`);
 
+        let restoredProfile: UserProfile | undefined = undefined;
         if (remoteData.profile) {
-          authStorage.updateUserPreservingPassword({
+          restoredProfile = {
             ...user,
             ...remoteData.profile,
             id: user.id,
             password: '',
-          });
+          };
+          authStorage.updateUserPreservingPassword(restoredProfile);
         }
-        if (restoredRoutines.length > 0) {
-          safeStorage.set(`alex_u_${user.id}_routines`, restoredRoutines);
-          safeStorage.set(`alex_u_${user.id}_has_init_routines`, true);
-        }
-        if (restoredSessions.length > 0) {
-          safeStorage.set(`alex_u_${user.id}_sessions`, restoredSessions);
-          safeStorage.set(
-            `alex_u_${user.id}_history_logs`,
-            rebuildHistoryLogsFromSessions(restoredSessions, restoredRoutines)
-          );
-          safeStorage.set(
-            `alex_u_${user.id}_weekly_volume`,
-            recalculateWeeklyVolumeFromSessions(restoredSessions)
-          );
-        }
-        if (restoredMeasurements.length > 0) {
-          safeStorage.set(`alex_u_${user.id}_measurements`, restoredMeasurements);
-        }
+        safeStorage.set(`alex_u_${user.id}_routines`, restoredRoutines);
+        safeStorage.set(`alex_u_${user.id}_has_init_routines`, true);
+        safeStorage.set(`alex_u_${user.id}_sessions`, restoredSessions);
+        safeStorage.set(
+          `alex_u_${user.id}_history_logs`,
+          rebuildHistoryLogsFromSessions(restoredSessions, restoredRoutines)
+        );
+        safeStorage.set(
+          `alex_u_${user.id}_weekly_volume`,
+          recalculateWeeklyVolumeFromSessions(restoredSessions)
+        );
+        safeStorage.set(`alex_u_${user.id}_measurements`, restoredMeasurements);
+
         const nowIso = new Date().toISOString();
         safeStorage.set(`firebase_last_sync_${user.id}`, nowIso);
         setLastSyncTime(nowIso);
@@ -256,26 +353,48 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
                 userId: user.id,
                 hasLocalUpdates: true,
                 profileUpdated: hasProfile,
-                ...(restoredRoutines.length > 0 ? { routines: restoredRoutines } : {}),
-                ...(restoredSessions.length > 0 ? { sessions: restoredSessions } : {}),
-                ...(restoredMeasurements.length > 0 ? { measurements: restoredMeasurements } : {}),
+                ...(restoredProfile ? { profile: restoredProfile } : {}),
+                routines: restoredRoutines,
+                sessions: restoredSessions,
+                measurements: restoredMeasurements,
               },
             })
           );
         }
-        setFeedback({ type: 'success', message: 'Dados restaurados da nuvem para este aparelho com sucesso!' });
+        setFeedback({
+          type: 'success',
+          message: tr(
+            'Dados restaurados da nuvem para este aparelho com sucesso!',
+            'Data restored from the cloud to this device successfully!',
+            '¡Datos restaurados desde la nube a este dispositivo con éxito!'
+          ),
+        });
         soundManager.vibrate([40, 60, 40]);
         if (onRefreshData) {
           onRefreshData();
         }
       } else {
-        setFeedback({ type: 'error', message: 'Nenhum dado encontrado na nuvem para esta conta.' });
+        setFeedback({
+          type: 'error',
+          message: tr(
+            'Nenhum dado encontrado na nuvem para esta conta.',
+            'No data found in the cloud for this account.',
+            'No se encontraron datos en la nube para esta cuenta.'
+          ),
+        });
       }
-    } catch (err) {
-      setFeedback({ type: 'error', message: 'Erro ao baixar dados da nuvem.' });
+    } catch {
+      setFeedback({
+        type: 'error',
+        message: tr(
+          'Erro ao baixar dados da nuvem.',
+          'Error downloading data from the cloud.',
+          'Error al descargar datos de la nube.'
+        ),
+      });
     } finally {
       setIsRestoring(false);
-      setTimeout(() => setFeedback(null), 5000);
+      scheduleClearFeedback(false);
     }
   };
 
@@ -293,22 +412,26 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="text-base sm:text-lg font-bold text-white tracking-tight">
-                Backup & Sincronização na Nuvem
+                {tr('Backup & Sincronização na Nuvem', 'Cloud Backup & Sync', 'Copia y Sincronización en la Nube')}
               </h3>
               {isCloudConnected ? (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
                   <Database className="w-3 h-3" />
-                  Nuvem Conectada
+                  {tr('Nuvem Conectada', 'Cloud Connected', 'Nube Conectada')}
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30">
                   <Database className="w-3 h-3" />
-                  Salvo no Aparelho
+                  {tr('Salvo no Aparelho', 'Saved on Device', 'Guardado en el Dispositivo')}
                 </span>
               )}
             </div>
             <p className="text-xs text-slate-400 mt-0.5">
-              Seus treinos e medidas sincronizados automaticamente entre seus dispositivos
+              {tr(
+                'Seus treinos e medidas sincronizados automaticamente entre seus dispositivos',
+                'Your workouts and measurements synced automatically across your devices',
+                'Tus entrenamientos y medidas sincronizados automáticamente entre tus dispositivos'
+              )}
             </p>
           </div>
         </div>
@@ -317,7 +440,9 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
         <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-800/80 border border-slate-700/80 text-xs self-start sm:self-auto">
           <span className={`w-2 h-2 rounded-full ${isOnline ? 'bg-emerald-400 animate-ping' : 'bg-amber-400'}`} />
           <span className="text-slate-200 font-medium">
-            {isOnline ? 'Conexão Segura Ativa' : 'Modo Offline (Salva Local)'}
+            {isOnline
+              ? tr('Conexão Segura Ativa', 'Secure Connection Active', 'Conexión Segura Activa')
+              : tr('Modo Offline (Salva Local)', 'Offline Mode (Local Save)', 'Modo Sin Conexión (Guardado Local)')}
           </span>
         </div>
       </div>
@@ -330,10 +455,10 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
           </div>
           <div className="min-w-0">
             <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block">
-              Conta do Atleta
+              {tr('Conta do Atleta', 'Athlete Account', 'Cuenta del Atleta')}
             </span>
             <span className="text-xs font-semibold text-slate-200 truncate block">
-              {activeEmail || user.name || 'Atleta Autenticado'}
+              {activeEmail || user.name || tr('Atleta Autenticado', 'Authenticated Athlete', 'Atleta Autenticado')}
             </span>
           </div>
         </div>
@@ -344,7 +469,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
           </div>
           <div className="min-w-0">
             <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block">
-              Integridade dos Dados
+              {tr('Integridade dos Dados', 'Data Integrity', 'Integridad de Datos')}
             </span>
             <span className="text-xs text-slate-300 truncate block">
               {formatLastSync(lastSyncTime)}
@@ -388,8 +513,8 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
           <ShieldCheck className={`w-5 h-5 ${isVerifyingIntegrity ? 'animate-spin' : ''}`} />
           <span>
             {isVerifyingIntegrity
-              ? 'Sincronizando Dados...'
-              : 'Sincronizar e Verificar Dados'}
+              ? tr('Sincronizando Dados...', 'Syncing Data...', 'Sincronizando Datos...')
+              : tr('Sincronizar e Verificar Dados', 'Sync & Verify Data', 'Sincronizar y Verificar Datos')}
           </span>
         </button>
 
@@ -400,10 +525,10 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
             onClick={handleSyncNow}
             disabled={isSyncing || !isOnline}
             className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 disabled:opacity-50 transition-all cursor-pointer"
-            title="Enviar todos os treinos e registros para a nuvem"
+            title={tr('Enviar todos os treinos e registros para a nuvem', 'Upload all workouts and logs to the cloud', 'Subir todos los entrenamientos y registros a la nube')}
           >
             <UploadCloud className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
-            <span>{isSyncing ? 'Enviando...' : 'Enviar para a Nuvem'}</span>
+            <span>{isSyncing ? tr('Enviando...', 'Uploading...', 'Subiendo...') : tr('Enviar para a Nuvem', 'Upload to Cloud', 'Subir a la Nube')}</span>
           </button>
 
           <button
@@ -411,10 +536,10 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
             onClick={handleRestoreFromCloud}
             disabled={isRestoring || !isOnline}
             className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 disabled:opacity-50 transition-all cursor-pointer"
-            title="Restaurar dados salvos na nuvem para este aparelho"
+            title={tr('Restaurar dados salvos na nuvem para este aparelho', 'Restore cloud-saved data to this device', 'Restaurar datos guardados en la nube a este dispositivo')}
           >
             <DownloadCloud className={`w-4 h-4 ${isRestoring ? 'animate-spin' : ''}`} />
-            <span>{isRestoring ? 'Baixando...' : 'Restaurar da Nuvem'}</span>
+            <span>{isRestoring ? tr('Baixando...', 'Downloading...', 'Descargando...') : tr('Restaurar da Nuvem', 'Restore from Cloud', 'Restaurar desde la Nube')}</span>
           </button>
         </div>
       </div>
@@ -427,10 +552,24 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
       >
         <span className="flex items-center gap-2">
           <Activity className="w-3.5 h-3.5 text-emerald-400" />
-          <span>Resumo da Sincronização</span>
+          <span>{tr('Resumo da Sincronização', 'Sync Summary', 'Resumen de Sincronización')}</span>
           {integrityReport && (
-            <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-emerald-500/20 text-emerald-300">
-              {integrityReport.status === 'healthy' ? 'Sincronizado' : `${integrityReport.discrepanciesResolved} atualizados`}
+            <span
+              className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
+                integrityReport.status === 'error'
+                  ? 'bg-rose-500/20 text-rose-300'
+                  : 'bg-emerald-500/20 text-emerald-300'
+              }`}
+            >
+              {integrityReport.status === 'error'
+                ? tr('Erro na sincronização', 'Sync error', 'Error de sincronización')
+                : integrityReport.status === 'healthy'
+                ? tr('Sincronizado', 'Synced', 'Sincronizado')
+                : tr(
+                    `${integrityReport.discrepanciesResolved} atualizados`,
+                    `${integrityReport.discrepanciesResolved} updated`,
+                    `${integrityReport.discrepanciesResolved} actualizados`
+                  )}
             </span>
           )}
         </span>
@@ -445,12 +584,12 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
             <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
               <div className="flex items-center gap-1.5 text-slate-400 mb-1">
                 <History className="w-3.5 h-3.5 text-sky-400" />
-                <span className="font-semibold text-[11px]">Treinos</span>
+                <span className="font-semibold text-[11px]">{tr('Treinos', 'Workouts', 'Entrenos')}</span>
               </div>
               <div className="text-slate-200 font-mono text-xs">
                 {integrityReport?.details.sessions.mergedTotal ?? '—'}
                 <span className="text-[10px] text-slate-500 block">
-                  {integrityReport?.details.sessions.localCount ?? 0} loc / {integrityReport?.details.sessions.remoteCount ?? 0} nuvem
+                  {integrityReport?.details.sessions.localCount ?? 0} loc / {integrityReport?.details.sessions.remoteCount ?? 0} {tr('nuvem', 'cloud', 'nube')}
                 </span>
               </div>
             </div>
@@ -459,12 +598,12 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
             <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
               <div className="flex items-center gap-1.5 text-slate-400 mb-1">
                 <Layers className="w-3.5 h-3.5 text-purple-400" />
-                <span className="font-semibold text-[11px]">Rotinas</span>
+                <span className="font-semibold text-[11px]">{tr('Rotinas', 'Routines', 'Rutinas')}</span>
               </div>
               <div className="text-slate-200 font-mono text-xs">
                 {integrityReport?.details.routines.mergedTotal ?? '—'}
                 <span className="text-[10px] text-slate-500 block">
-                  {integrityReport?.details.routines.localCount ?? 0} loc / {integrityReport?.details.routines.remoteCount ?? 0} nuvem
+                  {integrityReport?.details.routines.localCount ?? 0} loc / {integrityReport?.details.routines.remoteCount ?? 0} {tr('nuvem', 'cloud', 'nube')}
                 </span>
               </div>
             </div>
@@ -473,12 +612,12 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
             <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
               <div className="flex items-center gap-1.5 text-slate-400 mb-1">
                 <Activity className="w-3.5 h-3.5 text-amber-400" />
-                <span className="font-semibold text-[11px]">Medidas</span>
+                <span className="font-semibold text-[11px]">{tr('Medidas', 'Measures', 'Medidas')}</span>
               </div>
               <div className="text-slate-200 font-mono text-xs">
                 {integrityReport?.details.measurements.mergedTotal ?? '—'}
                 <span className="text-[10px] text-slate-500 block">
-                  {integrityReport?.details.measurements.localCount ?? 0} loc / {integrityReport?.details.measurements.remoteCount ?? 0} nuvem
+                  {integrityReport?.details.measurements.localCount ?? 0} loc / {integrityReport?.details.measurements.remoteCount ?? 0} {tr('nuvem', 'cloud', 'nube')}
                 </span>
               </div>
             </div>
@@ -487,16 +626,16 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
             <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
               <div className="flex items-center gap-1.5 text-slate-400 mb-1">
                 <User className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="font-semibold text-[11px]">Perfil</span>
+                <span className="font-semibold text-[11px]">{tr('Perfil', 'Profile', 'Perfil')}</span>
               </div>
               <div className="text-emerald-400 font-medium text-[11px]">
                 {!integrityReport
                   ? '—'
                   : integrityReport.details.profile.status === 'in_sync'
-                  ? 'Sincronizado'
+                  ? tr('Sincronizado', 'Synced', 'Sincronizado')
                   : integrityReport.details.profile.status === 'merged_to_local'
-                  ? 'Atualizado'
-                  : 'Alinhado'}
+                  ? tr('Atualizado', 'Updated', 'Actualizado')
+                  : tr('Alinhado', 'Aligned', 'Alineado')}
               </div>
             </div>
           </div>
@@ -506,12 +645,20 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
             <div>
               <span className="text-slate-200 font-semibold block mb-0.5">
                 {isCloudConnected
-                  ? 'Sincronização Multi-Dispositivo Ativa'
-                  : 'Armazenamento Local Ativo'}
+                  ? tr('Sincronização Multi-Dispositivo Ativa', 'Multi-Device Sync Active', 'Sincronización Multidispositivo Activa')
+                  : tr('Armazenamento Local Ativo', 'Local Storage Active', 'Almacenamiento Local Activo')}
               </span>
               {isCloudConnected
-                ? 'O aplicativo sincroniza automaticamente seus treinos ao reconectar à internet, permitindo usar o celular na academia e o computador em casa sem perder nenhuma série.'
-                : 'Seus treinos estão salvos com segurança neste aparelho. Conecte uma conta Google para ativar a sincronização automática na nuvem.'}
+                ? tr(
+                    'O aplicativo sincroniza automaticamente seus treinos ao reconectar à internet, permitindo usar o celular na academia e o computador em casa sem perder nenhuma série.',
+                    'The app automatically syncs your workouts when reconnecting to the internet, letting you train on mobile and review on desktop without losing a single set.',
+                    'La app sincroniza automáticamente tus entrenamientos al reconectarte a internet, permitiéndote entrenar en el móvil y revisar en el ordenador sin perder ninguna serie.'
+                  )
+                : tr(
+                    'Seus treinos estão salvos com segurança neste aparelho. Conecte uma conta Google para ativar a sincronização automática na nuvem.',
+                    'Your workouts are safely saved on this device. Connect a Google account to enable automatic cloud sync.',
+                    'Tus entrenamientos están guardados de forma segura en este dispositivo. Conecta una cuenta de Google para activar la sincronización automática en la nube.'
+                  )}
             </div>
           </div>
         </div>
@@ -519,8 +666,16 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
 
       <p className="text-[11px] text-slate-500 text-center mt-3">
         {isCloudConnected
-          ? '✓ Sincronização automática entre este aparelho e a nuvem ativada'
-          : 'Modo local ativo · Conecte sua conta Google para backup automático na nuvem'}
+          ? tr(
+              '✓ Sincronização automática entre este aparelho e a nuvem ativada',
+              '✓ Automatic sync between this device and the cloud is active',
+              '✓ Sincronización automática entre este dispositivo y la nube activada'
+            )
+          : tr(
+              'Modo local ativo · Conecte sua conta Google para backup automático na nuvem',
+              'Local mode active · Connect your Google account for automatic cloud backup',
+              'Modo local activo · Conecta tu cuenta de Google para copia automática en la nube'
+            )}
       </p>
     </div>
   );

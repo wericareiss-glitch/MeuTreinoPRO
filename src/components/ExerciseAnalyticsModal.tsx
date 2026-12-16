@@ -89,21 +89,28 @@ interface ProgressionPoint {
 }
 
 // Custom Tooltip component for Recharts load progression
-const CustomLoadRpeTooltip = ({ active, payload, label }: any) => {
+const CustomLoadRpeTooltip = ({
+  active,
+  payload,
+  label,
+  dateLocale = 'pt-BR',
+  tr,
+}: any) => {
   if (!active || !payload || !payload.length) return null;
   const data: ProgressionPoint = payload[0]?.payload;
   if (!data) return null;
+  const loc = tr || ((pt: string) => pt);
 
   return (
     <div className="bg-[#0a101f]/95 border border-[#223354] rounded-2xl p-3.5 shadow-2xl backdrop-blur-md text-white text-xs min-w-[220px]">
       <div className="flex items-center justify-between border-b border-slate-800 pb-2 mb-2.5">
         <div className="flex items-center gap-1.5 font-bold text-slate-200">
           <Calendar className="w-3.5 h-3.5 text-sky-400" />
-          <span>Sessão {data.sessionIndex} · {label}</span>
+          <span>{loc('Sessão', 'Session', 'Sesión')} {data.sessionIndex} · {label}</span>
         </div>
         {data.isSimulated && (
           <span className="text-[9px] bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded font-mono">
-            Simulação
+            {loc('Simulação', 'Simulation', 'Simulación')}
           </span>
         )}
       </div>
@@ -112,7 +119,7 @@ const CustomLoadRpeTooltip = ({ active, payload, label }: any) => {
         <div className="flex items-center justify-between">
           <span className="text-slate-400 flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-sky-400" />
-            Carga Máxima:
+            {loc('Carga Máxima:', 'Max Load:', 'Carga Máxima:')}
           </span>
           <span className="font-mono font-bold text-sky-300 text-sm">
             {data.maxWeight} kg
@@ -122,7 +129,7 @@ const CustomLoadRpeTooltip = ({ active, payload, label }: any) => {
         <div className="flex items-center justify-between">
           <span className="text-slate-400 flex items-center gap-1.5">
             <span className="w-2.5 h-0.5 bg-slate-400" />
-            Carga Média:
+            {loc('Carga Média:', 'Avg Load:', 'Carga Media:')}
           </span>
           <span className="font-mono font-medium text-slate-300">
             {data.avgWeight} kg
@@ -132,7 +139,7 @@ const CustomLoadRpeTooltip = ({ active, payload, label }: any) => {
         <div className="flex items-center justify-between">
           <span className="text-slate-400 flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-cyan-400" />
-            1RM Estimado:
+            {loc('1RM Estimado:', 'Estimated 1RM:', '1RM Estimado:')}
           </span>
           <span className="font-mono font-bold text-cyan-300 text-sm">
             ~{data.estimated1RM} kg
@@ -140,8 +147,8 @@ const CustomLoadRpeTooltip = ({ active, payload, label }: any) => {
         </div>
 
         <div className="border-t border-slate-800/80 pt-2 flex items-center justify-between text-[11px] text-slate-400">
-          <span>{data.setsCount} séries · média {data.avgReps} reps</span>
-          <span className="font-mono text-purple-300">{data.totalVolume.toLocaleString('pt-BR')} kg vol</span>
+          <span>{data.setsCount} {loc('séries · média', 'sets · avg', 'series · media')} {data.avgReps} reps</span>
+          <span className="font-mono text-purple-300">{data.totalVolume.toLocaleString(dateLocale)} kg vol</span>
         </div>
       </div>
     </div>
@@ -155,7 +162,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
   initialExerciseName,
   userId,
 }) => {
-  const { t } = useI18n();
+  const { t, tr, dateLocale } = useI18n();
   // Collect all available exercises from database
   const allExercises = useMemo(() => {
     const list: Exercise[] = [];
@@ -231,13 +238,17 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
   // Demo / Simulation mode toggle for previewing overload curves
   const [isDemoMode, setIsDemoMode] = useState<boolean>(false);
 
-  // Reseta aba e modo simulação ao reabrir o modal (Bug #39)
+  // Reseta aba e modo simulação ao reabrir o modal e fecha no Escape
   useEffect(() => {
-    if (isOpen) {
-      setChartView('load_rpe');
-      setIsDemoMode(false);
-    }
-  }, [isOpen]);
+    if (!isOpen) return;
+    setChartView('load_rpe');
+    setIsDemoMode(false);
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   // Extract real historical trend data for the selected exercise across all sessions chronologically (oldest to newest)
   const realChartData = useMemo(() => {
@@ -365,7 +376,11 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
         maxSessionVolume: 0,
         avgVolumePerSession: 0,
         diagnosticType: 'neutral' as 'effective' | 'pushing' | 'efficiency' | 'plateau' | 'neutral',
-        diagnosticMessage: 'Registre mais sessões para gerar diagnósticos biomecânicos automáticos de sobrecarga.',
+        diagnosticMessage: tr(
+          'Registre mais sessões para gerar diagnósticos biomecânicos automáticos de sobrecarga.',
+          'Log more sessions to generate automatic progressive overload diagnostics.',
+          'Registra más sesiones para generar diagnósticos automáticos de sobrecarga progresiva.'
+        ),
         nextSessionSuggestion: null,
       };
     }
@@ -407,21 +422,41 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
 
     // Diagnostic of Overload (Carga e Repetições)
     let diagnosticType: 'effective' | 'pushing' | 'efficiency' | 'plateau' | 'neutral' = 'neutral';
-    let diagnosticMessage = 'Registre sessões subsequentes para comparar a taxa de evolução.';
+    let diagnosticMessage = tr(
+      'Registre sessões subsequentes para comparar a taxa de evolução.',
+      'Log subsequent sessions to compare your progression rate.',
+      'Registra sesiones posteriores para comparar tu tasa de progreso.'
+    );
 
     if (chartData.length >= 2) {
       if (isPlateaued) {
         diagnosticType = 'plateau';
-        diagnosticMessage = 'Carga estável nas últimas 3 sessões sem ganho de repetições. Considere deload, variação de cadência ou aumento sutil de repetições.';
+        diagnosticMessage = tr(
+          'Carga estável nas últimas 3 sessões sem ganho de repetições. Considere deload, variação de cadência ou aumento sutil de repetições.',
+          'Load has stayed flat for the last 3 sessions without rep gains. Consider a deload, tempo variation, or adding reps.',
+          'La carga se ha mantenido estable en las últimas 3 sesiones sin ganar repeticiones. Considera una descarga, variar el tempo o sumar reps.'
+        );
       } else if (weightDelta > 0) {
         diagnosticType = 'effective';
-        diagnosticMessage = `Sobrecarga Progressiva Efetiva: Ganho de +${weightDelta}kg em relação à primeira sessão. Excelente ganho de força e adaptação muscular!`;
+        diagnosticMessage = tr(
+          `Sobrecarga Progressiva Efetiva: Ganho de +${weightDelta}kg em relação à primeira sessão. Excelente ganho de força e adaptação muscular!`,
+          `Effective Progressive Overload: +${weightDelta}kg gain compared to the first session. Great strength and hypertrophy adaptation!`,
+          `Sobrecarga Progresiva Efectiva: Ganancia de +${weightDelta}kg respecto a la primera sesión. ¡Excelente ganancia de fuerza y adaptación!`
+        );
       } else if (weightDelta === 0) {
         diagnosticType = 'efficiency';
-        diagnosticMessage = 'Carga mantida com consolidação técnica. Busque adicionar repetições extras antes de aumentar o peso.';
+        diagnosticMessage = tr(
+          'Carga mantida com consolidação técnica. Busque adicionar repetições extras antes de aumentar o peso.',
+          'Load maintained with solid technique consolidation. Aim to add extra reps before increasing weight.',
+          'Carga mantenida con consolidación técnica. Busca añadir repeticiones extra antes de subir el peso.'
+        );
       } else {
         diagnosticType = 'neutral';
-        diagnosticMessage = 'Variação normal de intensidade de treino.';
+        diagnosticMessage = tr(
+          'Variação normal de intensidade de treino.',
+          'Normal training intensity fluctuation.',
+          'Variación normal de la intensidad de entrenamiento.'
+        );
       }
     }
 
@@ -430,12 +465,25 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
     if (lastPoint) {
       const curW = lastPoint.maxWeight;
       if (curW <= 0) {
-        nextSessionSuggestion = `Peso corporal: buscar +1 a 2 repetições com técnica controlada`;
+        nextSessionSuggestion = tr(
+          'Peso corporal: buscar +1 a 2 repetições com técnica controlada',
+          'Bodyweight: aim for +1 to 2 reps with controlled form',
+          'Peso corporal: buscar +1 a 2 repeticiones con técnica controlada'
+        );
       } else if (isPlateaued) {
-        nextSessionSuggestion = `Manter ${curW}kg e buscar +1 repetição com técnica estrita antes de elevar a carga`;
+        nextSessionSuggestion = tr(
+          `Manter ${curW}kg e buscar +1 repetição com técnica estrita antes de elevar a carga`,
+          `Hold ${curW}kg and aim for +1 strict rep before increasing load`,
+          `Mantener ${curW}kg y buscar +1 repetición estricta antes de subir la carga`
+        );
       } else {
         const nextW = Math.max(curW + 0.5, Math.round(curW * 1.025 * 2) / 2);
-        nextSessionSuggestion = `Carga sugerida: ~${nextW}kg (+${Math.round((nextW - curW) * 10) / 10}kg) mantendo repetições completas`;
+        const deltaW = Math.round((nextW - curW) * 10) / 10;
+        nextSessionSuggestion = tr(
+          `Carga sugerida: ~${nextW}kg (+${deltaW}kg) mantendo repetições completas`,
+          `Suggested load: ~${nextW}kg (+${deltaW}kg) keeping full target reps`,
+          `Carga sugerida: ~${nextW}kg (+${deltaW}kg) manteniendo las repeticiones`
+        );
       }
     }
 
@@ -454,13 +502,21 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
       diagnosticMessage,
       nextSessionSuggestion,
     };
-  }, [chartData]);
+  }, [chartData, tr]);
 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md animate-fadeIn">
-      <div className="bg-[#0f172a] border border-[#223354] rounded-3xl w-full max-w-3xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden relative">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md animate-fadeIn"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="bg-[#0f172a] border border-[#223354] rounded-3xl w-full max-w-3xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden relative"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Ambient Glow */}
         <div className="absolute top-0 right-0 w-80 h-80 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
         <div className="absolute bottom-0 left-0 w-80 h-80 bg-sky-500/10 rounded-full blur-3xl pointer-events-none" />
@@ -518,7 +574,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
               >
                 {/* Prioritize exercises with recorded data */}
                 {exercisesWithData.length > 0 && (
-                  <optgroup label="Exercícios com Histórico Gravado">
+                  <optgroup label={tr('Exercícios com Histórico Gravado', 'Exercises with Logged History', 'Ejercicios con Historial Registrado')}>
                     {exercisesWithData.map((name) => (
                       <option key={name} value={name}>
                         ★ {name}
@@ -526,7 +582,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                     ))}
                   </optgroup>
                 )}
-                <optgroup label="Todos os Exercícios do Banco">
+                <optgroup label={tr('Todos os Exercícios do Banco', 'All Database Exercises', 'Todos los Ejercicios del Catálogo')}>
                   {allExercises
                     .filter((ex) => !exercisesWithDataKeys.has(ex.name.trim().toLowerCase()))
                     .map((ex) => (
@@ -547,10 +603,10 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                   ? 'bg-amber-500 text-slate-950 font-black shadow-md'
                   : 'bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700'
               }`}
-              title="Alternar entre dados reais registrados e demonstração de 6 semanas de sobrecarga progressiva"
+              title={tr('Alternar entre dados reais registrados e demonstração de 6 semanas', 'Switch between logged data and a 6-week progressive overload demo', 'Alternar entre datos reales y una demostración de 6 semanas')}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>{isDemoMode ? 'Ver Dados Reais' : 'Simular 6 Semanas'}</span>
+              <span>{isDemoMode ? tr('Ver Dados Reais', 'View Real Data', 'Ver Datos Reales') : tr('Simular 6 Semanas', 'Simulate 6 Weeks', 'Simular 6 Semanas')}</span>
             </button>
           </div>
 
@@ -560,7 +616,11 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
               <div className="flex items-center gap-2.5">
                 <Info className="w-5 h-5 text-sky-400 shrink-0" />
                 <span className="text-xs">
-                  Ainda não há sessões salvas para este exercício. Você pode testar o gráfico ativando a demonstração de progressão.
+                  {tr(
+                    'Ainda não há sessões salvas para este exercício. Você pode testar o gráfico ativando a demonstração de progressão.',
+                    'No saved sessions for this exercise yet. You can preview the chart by enabling the progression demo.',
+                    'Aún no hay sesiones guardadas para este ejercicio. Puedes probar el gráfico activando la demostración.'
+                  )}
                 </span>
               </div>
               <button
@@ -568,7 +628,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                 onClick={() => setIsDemoMode(true)}
                 className="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-black shrink-0 transition-colors cursor-pointer"
               >
-                Ativar Demonstração
+                {tr('Ativar Demonstração', 'Enable Demo', 'Activar Demostración')}
               </button>
             </div>
           )}
@@ -623,7 +683,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
             <div className="bg-[#0b1322] border border-slate-800 rounded-2xl p-3">
               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">{t.modals.exerciseAnalyticsTotalVol}</span>
               <span className="text-lg font-black font-mono text-purple-400 block mt-0.5">
-                {kpis.totalVolumeAccumulated > 0 ? `${kpis.totalVolumeAccumulated.toLocaleString('pt-BR')} kg` : '—'}
+                {kpis.totalVolumeAccumulated > 0 ? `${kpis.totalVolumeAccumulated.toLocaleString(dateLocale)} kg` : '—'}
               </span>
               <span className="text-[10px] text-slate-500">{kpis.totalSessionsCount} {t.modals.exerciseAnalyticsSessions}</span>
             </div>
@@ -634,10 +694,13 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
             <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3.5 flex items-start gap-3 text-amber-300">
               <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5 text-amber-400" />
               <div>
-                <strong className="text-xs font-bold block">Alerta de Platô de Sobrecarga</strong>
+                <strong className="text-xs font-bold block">{tr('Alerta de Platô de Sobrecarga', 'Overload Plateau Alert', 'Alerta de Estancamiento')}</strong>
                 <p className="text-[11px] text-amber-200/80 mt-0.5 leading-relaxed">
-                  A carga máxima deste exercício está estável há 3 ou mais sessões consecutivas.
-                  Recomendado: aumentar o tempo de descanso entre séries, variar pegada/inclinação ou aplicar um ciclo de deload para ressensibilizar as fibras musculares.
+                  {tr(
+                    'A carga máxima deste exercício está estável há 3 ou mais sessões consecutivas. Recomendado: aumentar o tempo de descanso entre séries, variar pegada/inclinação ou aplicar um ciclo de deload para ressensibilizar as fibras musculares.',
+                    'Max load for this exercise has stayed flat for 3+ consecutive sessions. Recommended: increase rest intervals, vary grip/angle, or run a deload week.',
+                    'La carga máxima de este ejercicio lleva 3 o más sesiones consecutivas estable. Recomendado: aumentar el descanso, variar agarre/inclinación o aplicar una descarga.'
+                  )}
                 </p>
               </div>
             </div>
@@ -656,7 +719,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                 }`}
               >
                 <TrendingUp className="w-3.5 h-3.5" />
-                <span>Evolução de Carga (kg)</span>
+                <span>{tr('Evolução de Carga (kg)', 'Load Progression (kg)', 'Progresión de Carga (kg)')}</span>
               </button>
 
               <button
@@ -669,7 +732,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                 }`}
               >
                 <Award className="w-3.5 h-3.5" />
-                <span>1RM & Calculadora Preditiva</span>
+                <span>{tr('1RM & Calculadora Preditiva', '1RM & Predictive Calculator', '1RM y Calculadora Predictiva')}</span>
               </button>
 
               <button
@@ -682,12 +745,12 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                 }`}
               >
                 <BarChart3 className="w-3.5 h-3.5" />
-                <span>Volume de Carga (kg)</span>
+                <span>{tr('Volume de Carga (kg)', 'Volume Load (kg)', 'Volumen de Carga (kg)')}</span>
               </button>
             </div>
 
             <span className="text-[10px] font-mono text-slate-400">
-              {chartData.length} {chartData.length === 1 ? 'sessão mapeada' : 'sessões mapeadas'}
+              {chartData.length} {chartData.length === 1 ? tr('sessão mapeada', 'session mapped', 'sesión registrada') : tr('sessões mapeadas', 'sessions mapped', 'sesiones registradas')}
             </span>
           </div>
 
@@ -700,13 +763,13 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                 <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-sky-400 animate-pulse" />
                   <h3 className="text-xs sm:text-sm font-bold text-white uppercase tracking-wider">
-                    Progressão de Carga (kg) por Sessão
+                    {tr('Progressão de Carga (kg) por Sessão', 'Load Progression (kg) per Session', 'Progresión de Carga (kg) por Sesión')}
                   </h3>
                 </div>
 
                 <div className="flex items-center gap-2">
                   <span className="text-[10px] font-mono font-bold bg-sky-500/10 text-sky-300 border border-sky-500/20 px-2 py-0.5 rounded">
-                    Eixo Y: Carga (kg)
+                    {tr('Eixo Y: Carga (kg)', 'Y Axis: Load (kg)', 'Eje Y: Carga (kg)')}
                   </span>
                 </div>
               </div>
@@ -750,15 +813,15 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                         />
 
                         {/* Tooltip com formatação detalhada */}
-                        <Tooltip content={<CustomLoadRpeTooltip />} />
+                        <Tooltip content={<CustomLoadRpeTooltip dateLocale={dateLocale} tr={tr} />} />
 
                         {/* Legenda Customizada */}
                         <Legend 
                           verticalAlign="top" 
                           height={36}
                           formatter={(val) => {
-                            if (val === 'maxWeight') return <span className="text-xs text-sky-300 font-bold">Carga Máxima Real (kg)</span>;
-                            if (val === 'avgWeight') return <span className="text-xs text-slate-400 font-medium">Carga Média (kg)</span>;
+                            if (val === 'maxWeight') return <span className="text-xs text-sky-300 font-bold">{tr('Carga Máxima Real (kg)', 'Actual Max Load (kg)', 'Carga Máxima Real (kg)')}</span>;
+                            if (val === 'avgWeight') return <span className="text-xs text-slate-400 font-medium">{tr('Carga Média (kg)', 'Average Load (kg)', 'Carga Media (kg)')}</span>;
                             return val;
                           }}
                         />
@@ -809,7 +872,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                           kpis.diagnosticType === 'plateau' ? 'text-rose-400' : 'text-slate-400'
                         }`} />
                         <span className="text-xs font-bold text-white">
-                          Diagnóstico Biomecânico de Sobrecarga:
+                          {tr('Diagnóstico Biomecânico de Sobrecarga:', 'Progressive Overload Diagnostic:', 'Diagnóstico de Sobrecarga Progresiva:')}
                         </span>
                       </div>
 
@@ -820,10 +883,10 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                         kpis.diagnosticType === 'plateau' ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30' :
                         'bg-slate-800 text-slate-300'
                       }`}>
-                        {kpis.diagnosticType === 'effective' ? 'Sobrecarga Efetiva' :
-                         kpis.diagnosticType === 'pushing' ? 'Alta Intensidade' :
-                         kpis.diagnosticType === 'efficiency' ? 'Eficiência Neuromuscular' :
-                         kpis.diagnosticType === 'plateau' ? 'Platô Detectado' : 'Estabilidade'}
+                        {kpis.diagnosticType === 'effective' ? tr('Sobrecarga Efetiva', 'Effective Overload', 'Sobrecarga Efectiva') :
+                         kpis.diagnosticType === 'pushing' ? tr('Alta Intensidade', 'High Intensity', 'Alta Intensidad') :
+                         kpis.diagnosticType === 'efficiency' ? tr('Eficiência Neuromuscular', 'Neuromuscular Efficiency', 'Eficiencia Neuromuscular') :
+                         kpis.diagnosticType === 'plateau' ? tr('Platô Detectado', 'Plateau Detected', 'Estancamiento Detectado') : tr('Estabilidade', 'Steady', 'Estabilidad')}
                       </span>
                     </div>
 
@@ -836,7 +899,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                       <div className="pt-2 border-t border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                         <span className="text-slate-400 flex items-center gap-1.5">
                           <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                          <span>Recomendação p/ próxima sessão:</span>
+                          <span>{tr('Recomendação p/ próxima sessão:', 'Next session recommendation:', 'Recomendación p/ próxima sesión:')}</span>
                         </span>
                         <span className="font-mono font-bold text-emerald-300 bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20">
                           {kpis.nextSessionSuggestion}
@@ -848,9 +911,13 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
               ) : (
                 <div className="py-14 text-center text-slate-500 text-xs space-y-2">
                   <Dumbbell className="w-8 h-8 mx-auto opacity-30 text-slate-400" />
-                  <p>Nenhuma sessão concluída ainda com este exercício.</p>
+                  <p>{tr('Nenhuma sessão concluída ainda com este exercício.', 'No completed sessions with this exercise yet.', 'Aún no hay sesiones completadas con este ejercicio.')}</p>
                   <p className="text-[11px] text-slate-600 max-w-sm mx-auto">
-                    Assim que você registrar séries com peso e repetições e finalizar um treino, o gráfico de evolução será preenchido automaticamente!
+                    {tr(
+                      'Assim que você registrar séries com peso e repetições e finalizar um treino, o gráfico de evolução será preenchido automaticamente!',
+                      'Once you log sets with weight and reps and finish a workout, your progression chart will populate automatically!',
+                      'En cuanto registres series con peso y repeticiones y finalices un entreno, el gráfico se llenará automáticamente.'
+                    )}
                   </p>
                   <button
                     type="button"
@@ -858,7 +925,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                     className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 font-bold transition-all cursor-pointer"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
-                    <span>Ver Demonstração de Progressão</span>
+                    <span>{tr('Ver Demonstração de Progressão', 'View Progression Demo', 'Ver Demostración de Progresión')}</span>
                   </button>
                 </div>
               )}
@@ -871,6 +938,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
           {/* ============================================================== */}
           {chartView === 'estimated_1rm' && (() => {
             const savedGoalNum = parseDecimalNumber(savedGoal);
+            const safeSavedGoal = Number.isFinite(savedGoalNum) && savedGoalNum > 0 ? savedGoalNum : 0;
             const latestPt = chartData[chartData.length - 1];
             const baseW = latestPt?.bestSetWeight || latestPt?.maxWeight || kpis.prWeight || 0;
             const baseR = latestPt?.bestSetReps || latestPt?.avgReps || 0;
@@ -884,7 +952,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                   <div className="flex items-center gap-2">
                     <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse" />
                     <h3 className="text-xs sm:text-sm font-bold text-white uppercase tracking-wider">
-                      Evolução do 1RM Estimado & Calculadora Preditiva
+                      {tr('Evolução do 1RM Estimado & Calculadora Preditiva', 'Estimated 1RM Progression & Predictive Calculator', 'Evolución del 1RM Estimado y Calculadora Predictiva')}
                     </h3>
                   </div>
                   <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
@@ -897,7 +965,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                           : 'text-slate-400 hover:text-white'
                       }`}
                     >
-                      Fórmula Epley (~{epley1RM}kg)
+                      {tr('Fórmula Epley', 'Epley Formula', 'Fórmula Epley')} (~{epley1RM}kg)
                     </button>
                     <button
                       type="button"
@@ -908,7 +976,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                           : 'text-slate-400 hover:text-white'
                       }`}
                     >
-                      Fórmula Brzycki (~{brzycki1RM}kg)
+                      {tr('Fórmula Brzycki', 'Brzycki Formula', 'Fórmula Brzycki')} (~{brzycki1RM}kg)
                     </button>
                   </div>
                 </div>
@@ -932,16 +1000,16 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                             tickLine={false}
                             domain={[
                               (dataMin: number) => Math.max(0, Math.floor(dataMin - 5)),
-                              (dataMax: number) => Math.ceil(Math.max(dataMax, savedGoalNum, kpis.pr1RM) + 12),
+                              (dataMax: number) => Math.ceil(Math.max(dataMax, safeSavedGoal, kpis.pr1RM) + 12),
                             ]}
                           />
-                          <Tooltip content={<CustomLoadRpeTooltip />} />
+                          <Tooltip content={<CustomLoadRpeTooltip dateLocale={dateLocale} tr={tr} />} />
                           <Legend 
                             verticalAlign="top" 
                             height={36}
                             formatter={(val) => {
-                              if (val === 'estimated1RM') return <span className="text-xs text-cyan-300 font-bold">1RM Estimado (kg)</span>;
-                              if (val === 'maxWeight') return <span className="text-xs text-emerald-300 font-bold">Carga Real Levantada (kg)</span>;
+                              if (val === 'estimated1RM') return <span className="text-xs text-cyan-300 font-bold">{tr('1RM Estimado (kg)', 'Estimated 1RM (kg)', '1RM Estimado (kg)')}</span>;
+                              if (val === 'maxWeight') return <span className="text-xs text-emerald-300 font-bold">{tr('Carga Real Levantada (kg)', 'Actual Load Lifted (kg)', 'Carga Real Levantada (kg)')}</span>;
                               return val;
                             }}
                           />
@@ -952,21 +1020,21 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                               strokeDasharray="4 4" 
                               strokeWidth={1.5}
                               label={{ 
-                                value: `Recorde 1RM: ${kpis.pr1RM}kg`, 
+                                value: `${tr('Recorde 1RM', '1RM PR', 'Récord 1RM')}: ${kpis.pr1RM}kg`, 
                                 fill: '#f59e0b', 
                                 fontSize: 10, 
                                 position: 'top' 
                               }} 
                             />
                           )}
-                          {savedGoalNum > 0 && (
+                          {safeSavedGoal > 0 && (
                             <ReferenceLine 
-                              y={savedGoalNum} 
+                              y={safeSavedGoal} 
                               stroke="#10b981" 
                               strokeDasharray="3 3" 
                               strokeWidth={2}
                               label={{ 
-                                value: `Meta Próx. Mês: ${savedGoalNum}kg`, 
+                                value: `${tr('Meta Próx. Mês', 'Next Month Goal', 'Meta Próx. Mes')}: ${safeSavedGoal}kg`, 
                                 fill: '#10b981', 
                                 fontSize: 10, 
                                 position: 'insideBottomRight' 
@@ -999,7 +1067,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                         <Calculator className="w-4 h-4 text-cyan-400 shrink-0" />
                         <div>
                           <span className="text-[10px] text-slate-400 uppercase font-bold block">
-                            1RM Preditivo ({formula1RM === 'epley' ? 'Epley' : 'Brzycki'})
+                            {tr('1RM Preditivo', 'Predictive 1RM', '1RM Predictivo')} ({formula1RM === 'epley' ? 'Epley' : 'Brzycki'})
                           </span>
                           <span className="font-mono font-black text-sm text-white">
                             ~{activePred1RM} kg <span className="text-[11px] text-slate-400">({baseW}kg × {baseR} reps)</span>
@@ -1011,13 +1079,13 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                         <Target className="w-4 h-4 text-emerald-400 shrink-0" />
                         <div>
                           <span className="text-[10px] text-slate-400 uppercase font-bold block">
-                            Meta de 1RM (Próximo Mês)
+                            {tr('Meta de 1RM (Próximo Mês)', '1RM Goal (Next Month)', 'Meta de 1RM (Próximo Mes)')}
                           </span>
                           <span className="font-mono font-black text-sm text-emerald-400">
-                            {savedGoalNum > 0
-                              ? `${savedGoalNum} kg`
+                            {safeSavedGoal > 0
+                              ? `${safeSavedGoal} kg`
                               : activePred1RM > 0
-                              ? `Sugerida: ${Math.round(activePred1RM * 1.05 * 2) / 2} kg (+5%)`
+                              ? `${tr('Sugerida', 'Suggested', 'Sugerida')}: ${Math.round(activePred1RM * 1.05 * 2) / 2} kg (+5%)`
                               : '—'}
                           </span>
                         </div>
@@ -1036,8 +1104,8 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                           className="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 disabled:cursor-not-allowed text-emerald-300 border border-emerald-500/30 font-bold text-xs cursor-pointer transition-colors"
                         >
                           {activePred1RM > 0
-                            ? `Definir Meta +5% (${Math.round(activePred1RM * 1.05 * 2) / 2}kg)`
-                            : 'Registre carga para meta'}
+                            ? `${tr('Definir Meta +5%', 'Set +5% Goal', 'Definir Meta +5%')} (${Math.round(activePred1RM * 1.05 * 2) / 2}kg)`
+                            : tr('Registre carga para meta', 'Log load to set goal', 'Registra carga para meta')}
                         </button>
                       </div>
                     </div>
@@ -1045,7 +1113,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                 ) : (
                   <div className="py-14 text-center text-slate-500 text-xs">
                     <Dumbbell className="w-8 h-8 mx-auto mb-2 opacity-30 text-slate-400" />
-                    <p>Nenhuma sessão concluída ainda com este exercício.</p>
+                    <p>{tr('Nenhuma sessão concluída ainda com este exercício.', 'No completed sessions with this exercise yet.', 'Aún no hay sesiones completadas con este ejercicio.')}</p>
                   </div>
                 )}
               </div>
@@ -1061,11 +1129,11 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                 <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
                   <h3 className="text-xs sm:text-sm font-bold text-white uppercase tracking-wider">
-                    Volume de Carga Total ao Longo das Sessões (kg movimentados)
+                    {tr('Volume de Carga Total ao Longo das Sessões (kg movimentados)', 'Total Volume Load Across Sessions (kg moved)', 'Volumen de Carga Total por Sesión (kg movidos)')}
                   </h3>
                 </div>
                 <span className="text-[10px] font-mono text-emerald-400 font-bold">
-                  Volume Load = Séries × Reps × Peso
+                  {tr('Volume Load = Séries × Reps × Peso', 'Volume Load = Sets × Reps × Weight', 'Volumen = Series × Reps × Peso')}
                 </span>
               </div>
 
@@ -1087,11 +1155,11 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                         tickLine={false}
                         domain={[0, 'auto']}
                       />
-                      <Tooltip content={<CustomLoadRpeTooltip />} />
+                      <Tooltip content={<CustomLoadRpeTooltip dateLocale={dateLocale} tr={tr} />} />
                       <Legend 
                         verticalAlign="top" 
                         height={36}
-                        formatter={() => <span className="text-xs text-emerald-300 font-bold">Volume Total por Sessão (kg)</span>}
+                        formatter={() => <span className="text-xs text-emerald-300 font-bold">{tr('Volume Total por Sessão (kg)', 'Total Volume per Session (kg)', 'Volumen Total por Sesión (kg)')}</span>}
                       />
                       <Bar 
                         dataKey="totalVolume" 
@@ -1104,7 +1172,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
               ) : (
                 <div className="py-14 text-center text-slate-500 text-xs">
                   <Dumbbell className="w-8 h-8 mx-auto mb-2 opacity-30 text-slate-400" />
-                  <p>Nenhuma sessão concluída ainda com este exercício.</p>
+                  <p>{tr('Nenhuma sessão concluída ainda com este exercício.', 'No completed sessions with this exercise yet.', 'Aún no hay sesiones completadas con este ejercicio.')}</p>
                 </div>
               )}
             </div>

@@ -68,7 +68,7 @@ export function getExerciseHistoricalPR(
           if (w > 0 && r > 0) {
             const current1RM = estimate1RM(w, r);
 
-            if (w > maxWeight) {
+            if (w > maxWeight || (w === maxWeight && r > maxWeightReps)) {
               maxWeight = w;
               maxWeightReps = r;
               lastDate = session.date;
@@ -114,7 +114,7 @@ export function getExerciseHistoricalPR(
         const r = parseInt(entry.reps, 10) || 0;
         if (w > 0 && r > 0) {
           const current1RM = estimate1RM(w, r);
-          if (w > maxWeight) {
+          if (w > maxWeight || (w === maxWeight && r > maxWeightReps)) {
             maxWeight = w;
             maxWeightReps = r;
           }

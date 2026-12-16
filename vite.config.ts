@@ -28,8 +28,7 @@ export default defineConfig(() => {
               if (id.includes('recharts') || id.includes('d3-')) return 'vendor-charts';
               if (id.includes('firebase')) return 'vendor-firebase';
               if (id.includes('lucide-react')) return 'vendor-icons';
-              if (id.includes('motion')) return 'vendor-motion';
-              if (id.includes('lottie-react')) return 'vendor-lottie';
+              if (id.includes('framer-motion')) return 'vendor-motion';
               if (id.includes('react-window') || id.includes('react-virtuoso')) return 'vendor-virtual';
               if (
                 id.includes('/node_modules/react/') ||
@@ -60,8 +59,7 @@ export default defineConfig(() => {
         'firebase/auth',
         'firebase/firestore',
         'jspdf',
-        'lottie-react',
-        'motion',
+        'framer-motion',
       ],
     },
     server: {

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   LogIn, 
   UserPlus, 
@@ -11,7 +11,6 @@ import {
   AlertCircle, 
   Target, 
   Award, 
-  Sparkles, 
   Check, 
   Calendar,
   Layers,
@@ -20,13 +19,22 @@ import {
   Fingerprint,
   ScanFace,
   Cloud,
-  ExternalLink
+  ExternalLink,
+  ArrowLeft,
+  ArrowRight
 } from 'lucide-react';
 import { UserProfile, GenderOption, LevelOption, FocusOption, SplitOption } from '../types/workout';
 import { authStorage, calculateDefaultBudget, createDefaultBudgets } from '../utils/auth';
 import { safeStorage, safeJsonParse } from '../utils/storage';
+import {
+  MAX_BACKUP_FILE_BYTES,
+  EncryptedBackupEnvelope,
+  isEncryptedBackupEnvelope,
+  decryptBackupEnvelope,
+} from '../utils/backupCrypto';
 import { auth, loginWithGoogle, fetchUserDataFromFirebase, syncUserProfileToCloud } from '../services/firebase';
 import {
+  extractTimestamp,
   rebuildHistoryLogsFromSessions,
   recalculateWeeklyVolumeFromSessions,
 } from '../services/dataIntegritySync';
@@ -40,6 +48,7 @@ import {
   StoredBiometricCredential,
   BiometricAvailability,
 } from '../utils/biometricAuth';
+import { useI18n } from '../utils/i18n';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -47,6 +56,7 @@ interface AuthModalProps {
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
+  const { tr } = useI18n();
   const [tab, setTab] = useState<'login' | 'register'>(() => {
     return authStorage.hasRegisteredUsers() ? 'login' : 'register';
   });
@@ -59,6 +69,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
   const [enableBiometricOnRegister, setEnableBiometricOnRegister] = useState(false);
   const [isBiometricLoading, setIsBiometricLoading] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
+  const [pendingEncryptedBackup, setPendingEncryptedBackup] = useState<EncryptedBackupEnvelope | null>(null);
+  const [backupDecryptPassword, setBackupDecryptPassword] = useState('');
+  const [isDecryptingBackup, setIsDecryptingBackup] = useState(false);
 
   const [biometricAvailability, setBiometricAvailability] = useState<BiometricAvailability>({
     isWebAuthnSupported: false,
@@ -77,19 +90,38 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
     });
   }, [isOpen]);
 
-  // Register form
+  // Register form (2-step wizard)
+  const [regStep, setRegStep] = useState<1 | 2>(1);
   const [regName, setRegName] = useState('');
   const [regUsername, setRegUsername] = useState('');
-  const [regPassword, setRegPassword] = useState('');
-  const [regPasswordConfirm, setRegPasswordConfirm] = useState('');
   const [regWeight, setRegWeight] = useState('72');
   const [regHeight, setRegHeight] = useState('175');
 
   const [regGender, setRegGender] = useState<GenderOption>('male');
   const [regLevel, setRegLevel] = useState<LevelOption>('beginner');
-  const [regFocus, setRegFocus] = useState<FocusOption>('glutes');
+  const [regFocus, setRegFocus] = useState<FocusOption>('balanced');
   const [regFrequency, setRegFrequency] = useState<number>(4);
-  const [regSplit, setRegSplit] = useState<SplitOption>('fullbody');
+  const [regSplit, setRegSplit] = useState<SplitOption>('upper_lower');
+
+  const savedDeviceProfiles = useMemo(() => {
+    if (!isOpen) return [];
+    return authStorage
+      .getUsers()
+      .filter((u) => !u.isVisitor)
+      .map((u) => {
+        const hasPassword = authStorage.userHasPassword(u.id);
+        const hasBioLock = isBiometricAppLockEnabled(u.id);
+        const isGoogleProfile =
+          Boolean(u.email) && !u.isVisitor && !u.id.startsWith('user_') && !hasPassword;
+        return {
+          user: u,
+          hasPassword,
+          hasBioLock,
+          isGoogleProfile,
+          isProtected: hasPassword || hasBioLock,
+        };
+      });
+  }, [isOpen, tab]);
 
   if (!isOpen) return null;
 
@@ -105,10 +137,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
     const inputEl = e.target;
     const file = inputEl.files?.[0];
     if (!file) return;
+    if (file.size > MAX_BACKUP_FILE_BYTES) {
+      setError(tr('Arquivo de backup muito grande (máximo 5 MB).', 'Backup file too large (max 5 MB).', 'Archivo de respaldo demasiado grande (máx. 5 MB).'));
+      inputEl.value = '';
+      return;
+    }
     const reader = new FileReader();
     reader.onload = (event) => {
       try {
         const parsed = safeJsonParse<Record<string, unknown>>(event.target?.result as string);
+        if (isEncryptedBackupEnvelope(parsed)) {
+          setError(null);
+          setPendingEncryptedBackup(parsed);
+          setBackupDecryptPassword('');
+          return;
+        }
         const res = authStorage.importBackupFile(parsed);
         if (res.error) {
           setError(res.error);
@@ -126,6 +169,29 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
       inputEl.value = '';
     };
     reader.readAsText(file);
+  };
+
+  const handleDecryptAuthBackup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingEncryptedBackup) return;
+    setError(null);
+    setIsDecryptingBackup(true);
+    try {
+      const plainJson = await decryptBackupEnvelope(pendingEncryptedBackup, backupDecryptPassword);
+      const parsed = safeJsonParse<Record<string, unknown>>(plainJson);
+      const res = authStorage.importBackupFile(parsed);
+      if (res.error) {
+        setError(res.error);
+      } else if (res.user) {
+        setPendingEncryptedBackup(null);
+        setBackupDecryptPassword('');
+        onSuccess(res.user);
+      }
+    } catch (err: any) {
+      setError(err?.message || tr('Senha incorreta ou backup inválido.', 'Wrong passphrase or invalid backup.', 'Contraseña incorrecta o respaldo inválido.'));
+    } finally {
+      setIsDecryptingBackup(false);
+    }
   };
 
   const handleGoogleSignIn = async () => {
@@ -146,6 +212,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
       );
 
       if (existing) {
+        const wasVisitor = Boolean(existing.isVisitor);
+        const preLinkLocalTs = extractTimestamp(existing);
         const linked =
           existing.id !== gUser.uid
             ? authStorage.linkGoogleAccount(existing.id, gUser)
@@ -162,15 +230,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
         }
 
         if (remoteExisting?.profile) {
-          const remoteTs = remoteExisting.profile.updatedAt
-            ? new Date(remoteExisting.profile.updatedAt).getTime()
-            : 0;
-          const localTs = linked.updatedAt ? new Date(linked.updatedAt).getTime() : 0;
-          if (remoteTs >= localTs) {
+          const remoteTs = extractTimestamp(remoteExisting.profile);
+          if (wasVisitor || remoteTs >= preLinkLocalTs) {
             const mergedProfile: UserProfile = {
               ...linked,
               ...remoteExisting.profile,
               id: linked.id,
+              email: gUser.email || remoteExisting.profile.email || linked.email,
+              isVisitor: false,
               password: '',
             };
             authStorage.updateUserPreservingPassword(mergedProfile);
@@ -180,7 +247,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
         }
 
         try {
-          await syncUserProfileToCloud(linked);
+          await syncUserProfileToCloud({
+            ...linked,
+            updatedAt: new Date().toISOString(),
+          });
         } catch (syncErr) {
           console.warn('Falha ao enviar perfil ao Firestore durante login Google:', syncErr);
         }
@@ -340,21 +410,44 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
     onSuccess(sanitizedFound);
   };
 
-  const handleRegister = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const validateRegisterStep1 = (): boolean => {
     setError(null);
-
+    if (regName.trim().length < 2) {
+      setError(tr('Informe seu nome (mínimo 2 caracteres).', 'Enter your name (min 2 characters).', 'Ingresa tu nombre (mínimo 2 caracteres).'));
+      return false;
+    }
+    if (regUsername.trim().length < 3) {
+      setError(tr('Escolha um nome de usuário com pelo menos 3 caracteres.', 'Choose a username with at least 3 characters.', 'Elige un nombre de usuario de al menos 3 caracteres.'));
+      return false;
+    }
     const parsedWeight = parseFloat(regWeight.replace(',', '.'));
     const parsedHeight = parseInt(regHeight, 10);
     if (!Number.isFinite(parsedWeight) || parsedWeight < 20 || parsedWeight > 300) {
-      setError('Informe um peso corporal válido entre 20 kg e 300 kg.');
-      return;
+      setError(tr('Informe um peso corporal válido entre 20 kg e 300 kg.', 'Enter a valid body weight between 20 kg and 300 kg.', 'Ingresa un peso corporal válido entre 20 kg y 300 kg.'));
+      return false;
     }
     if (!Number.isFinite(parsedHeight) || parsedHeight < 100 || parsedHeight > 250) {
-      setError('Informe uma altura válida entre 100 cm e 250 cm.');
+      setError(tr('Informe uma altura válida entre 100 cm e 250 cm.', 'Enter a valid height between 100 cm and 250 cm.', 'Ingresa una altura válida entre 100 cm y 250 cm.'));
+      return false;
+    }
+    return true;
+  };
+
+  const handleAdvanceRegStep = () => {
+    if (validateRegisterStep1()) {
+      setRegStep(2);
+    }
+  };
+
+  const handleRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!validateRegisterStep1()) {
+      setRegStep(1);
       return;
     }
 
+    const parsedWeight = parseFloat(regWeight.replace(',', '.'));
+    const parsedHeight = parseInt(regHeight, 10);
     const calculatedBudget = calculateDefaultBudget(regLevel, regGender);
 
     const res = authStorage.register({
@@ -386,41 +479,45 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
     }
   };
 
+  const isIOSStandalone =
+    typeof window !== 'undefined' &&
+    (/iphone|ipad|ipod/i.test(window.navigator.userAgent) ||
+      (/macintosh/i.test(window.navigator.userAgent) && window.navigator.maxTouchPoints > 1)) &&
+    ((window.navigator as unknown as { standalone?: boolean }).standalone === true ||
+      window.matchMedia('(display-mode: standalone)').matches);
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
-      <div className="bg-[#101828] border border-[#1e2c45] rounded-3xl w-full max-w-lg max-h-[92vh] overflow-y-auto p-5 sm:p-7 shadow-2xl relative">
-        {/* Glow */}
-        <div className="absolute top-0 right-0 w-48 h-48 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
-
-        {/* Brand Banner */}
-        <div className="text-center mb-5">
-          <div className="w-11 h-11 mx-auto rounded-2xl bg-gradient-to-tr from-emerald-500 to-teal-400 flex items-center justify-center text-slate-950 shadow-lg shadow-emerald-500/30 mb-2.5">
+      <div className="bg-[#101828] border border-[#1e2c45] rounded-3xl w-full max-w-lg max-h-[92dvh] overflow-y-auto p-5 sm:p-6 shadow-2xl relative">
+        {/* Brand Header */}
+        <div className="text-center mb-4">
+          <div className="w-10 h-10 mx-auto rounded-2xl bg-emerald-500 flex items-center justify-center text-slate-950 mb-2">
             <Dumbbell className="w-5 h-5 stroke-[2.5]" />
           </div>
-          <h2 className="text-lg sm:text-xl font-black text-white tracking-tight">
-            MeuTreino Pro · Hipertrofia Individualizada
+          <h2 className="text-lg sm:text-xl font-extrabold text-white tracking-tight">
+            MeuTreino Pro
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
-            Crie seu perfil e receba metas sob medida para o seu objetivo
+            {tr('Treinos e cargas sob medida para o seu objetivo', 'Workouts and loads tailored to your goal', 'Entrenos y cargas a medida para tu objetivo')}
           </p>
         </div>
 
-        {/* Google One-Click Login & Online Cloud Storage Banner */}
+        {/* Google One-Click Login & Guest Quick Access */}
         <div className="mb-4 space-y-2">
           {typeof window !== 'undefined' && window.self !== window.top && (
             <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-[11px] flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <span className="font-bold text-amber-300 block">Login com Google</span>
-                <span className="text-[10px] text-amber-200/80">Abra em uma nova aba para entrar com sua conta Google.</span>
+                <span className="font-bold text-amber-300 block">{tr('Login com Google', 'Google Sign-In', 'Iniciar sesión con Google')}</span>
+                <span className="text-[10px] text-amber-200/80">{tr('Abra em uma nova aba para entrar com sua conta Google.', 'Open in a new tab to sign in with your Google account.', 'Abre en una nueva pestaña para entrar con tu cuenta de Google.')}</span>
               </div>
               <a
                 href={typeof window !== 'undefined' ? window.location.href : '#'}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="py-1 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[10px] shrink-0 inline-flex items-center gap-1 shadow"
+                className="py-1 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[10px] shrink-0 inline-flex items-center gap-1"
               >
                 <ExternalLink className="w-3 h-3" />
-                <span>Abrir Nova Aba</span>
+                <span>{tr('Abrir Nova Aba', 'Open New Tab', 'Abrir Nueva Pestaña')}</span>
               </a>
             </div>
           )}
@@ -429,7 +526,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
             type="button"
             onClick={handleGoogleSignIn}
             disabled={isGoogleLoading}
-            className="w-full py-3 px-4 rounded-2xl bg-white hover:bg-slate-100 text-slate-900 font-bold text-xs flex items-center justify-center gap-2.5 transition-all cursor-pointer shadow-lg active:scale-[0.98] disabled:opacity-60"
+            className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-bold text-xs flex items-center justify-center gap-2.5 transition-colors cursor-pointer shadow-sm active:scale-[0.98] disabled:opacity-60"
           >
             <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
               <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
@@ -437,57 +534,66 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
               <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
               <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
             </svg>
-            <span>{isGoogleLoading ? 'Conectando ao Google...' : 'Entrar com Conta Google (Salvar na Nuvem)'}</span>
+            <span>
+              {isGoogleLoading
+                ? tr('Conectando ao Google...', 'Connecting to Google...', 'Conectando con Google...')
+                : tr('Continuar com Google', 'Continue with Google', 'Continuar con Google')}
+            </span>
           </button>
-          <div className="flex items-center justify-center gap-1.5 text-[11px] text-emerald-400 font-medium">
-            <Cloud className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
-            <span>Banco de dados online conectado · Salva logins e treinos</span>
-          </div>
-        </div>
 
-        {/* Quick Guest Exploration Button */}
-        <div className="mb-4">
+          {isIOSStandalone && (
+            <p className="text-[11px] text-slate-500 text-center truncate px-1">
+              {tr(
+                'No iPhone instalado, o Google abre no Safari.',
+                'On installed iOS apps, Google sign-in opens Safari.',
+                'En iPhone instalado, Google se abre en Safari.'
+              )}
+            </p>
+          )}
+
           <button
             type="button"
             onClick={handleQuickGuest}
-            className="w-full py-2.5 px-4 rounded-2xl bg-gradient-to-r from-emerald-500/15 via-teal-500/15 to-sky-500/15 hover:from-emerald-500/25 hover:to-teal-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm active:scale-[0.98]"
+            className="w-full min-h-[42px] py-2 px-4 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.98]"
           >
-            <Zap className="w-4 h-4 text-emerald-400 fill-emerald-400" />
-            <span>Continuar como visitante (offline)</span>
+            <Zap className="w-3.5 h-3.5 text-emerald-400" />
+            <span>{tr('Testar sem conta (visitante)', 'Try without an account (guest)', 'Probar sin cuenta (invitado)')}</span>
           </button>
         </div>
 
         {/* Segmented Tab Control */}
-        <div className="grid grid-cols-2 p-1 bg-[#0b1220] rounded-xl border border-slate-800 mb-5">
+        <div className="grid grid-cols-2 p-1 bg-[#0b1220] rounded-xl border border-slate-800 mb-4">
           <button
             type="button"
             onClick={() => {
               setTab('login');
+              setRegStep(1);
               setError(null);
             }}
             className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               tab === 'login'
-                ? 'bg-emerald-500 text-slate-950 shadow-md font-extrabold'
+                ? 'bg-emerald-500 text-slate-950 font-extrabold'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
             <LogIn className="w-3.5 h-3.5" />
-            <span>Entrar</span>
+            <span>{tr('Entrar', 'Sign In', 'Entrar')}</span>
           </button>
           <button
             type="button"
             onClick={() => {
               setTab('register');
+              setRegStep(1);
               setError(null);
             }}
             className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               tab === 'register'
-                ? 'bg-emerald-500 text-slate-950 shadow-md font-extrabold'
+                ? 'bg-emerald-500 text-slate-950 font-extrabold'
                 : 'text-slate-400 hover:text-white'
             }`}
           >
             <UserPlus className="w-3.5 h-3.5" />
-            <span>Criar Perfil</span>
+            <span>{tr('Criar Perfil', 'Create Profile', 'Crear Perfil')}</span>
           </button>
         </div>
 
@@ -510,7 +616,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
                   className="py-1.5 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] flex items-center gap-1.5 transition-all cursor-pointer shadow"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Abrir em Nova Aba</span>
+                  <span>{tr('Abrir em Nova Aba', 'Open in New Tab', 'Abrir en Nueva Pestaña')}</span>
                 </a>
               )}
 
@@ -520,7 +626,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
                 className="py-1.5 px-3 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-[11px] flex items-center gap-1.5 transition-all cursor-pointer"
               >
                 <Zap className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Continuar como Visitante</span>
+                <span>{tr('Continuar como Visitante', 'Continue as Guest', 'Continuar como Invitado')}</span>
               </button>
             </div>
           </div>
@@ -570,17 +676,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
             )}
 
             {/* Perfis Salvos Neste Dispositivo */}
-            {authStorage.getUsers().filter((u) => !u.isVisitor).length > 0 && (
+            {savedDeviceProfiles.length > 0 && (
               <div className="space-y-2">
                 <label className="text-[11px] font-bold text-slate-300 block">
-                  Perfis Salvos Neste Aparelho
+                  {tr('Perfis Salvos Neste Aparelho', 'Saved Profiles on This Device', 'Perfiles Guardados en Este Dispositivo')}
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {authStorage.getUsers().filter((u) => !u.isVisitor).map((u) => {
-                    const hasPassword = authStorage.userHasPassword(u.id);
-                    const hasBioLock = isBiometricAppLockEnabled(u.id);
-                    const isGoogleProfile = isGoogleLinkedProfile(u);
-                    const isProtected = hasPassword || hasBioLock;
+                  {savedDeviceProfiles.map(({ user: u, hasPassword, hasBioLock, isGoogleProfile, isProtected }) => {
                     return (
                       <button
                         key={u.id}
@@ -590,7 +692,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
                           if (hasPassword) {
                             setLoginUsername(u.username);
                             setLoginPassword('');
-                            setError(`O perfil @${u.username} é protegido. Digite sua senha ou use a biometria para entrar.`);
+                            setError(
+                              tr(
+                                `O perfil @${u.username} é protegido. Digite sua senha ou use a biometria para entrar.`,
+                                `Profile @${u.username} is protected. Enter your password or use biometrics to sign in.`,
+                                `El perfil @${u.username} está protegido. Ingresa tu contraseña o usa biometría para entrar.`
+                              )
+                            );
                             return;
                           }
                           if (isGoogleProfile && auth.currentUser?.uid !== u.id) {
@@ -616,10 +724,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
                           </span>
                         </div>
                         {isGoogleProfile && (
-                          <Cloud className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-label="Conta Google" />
+                          <Cloud className="w-3.5 h-3.5 text-sky-400 shrink-0" aria-label="Google" />
                         )}
                         {isProtected && (
-                          <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-label="Perfil protegido" />
+                          <Lock className="w-3.5 h-3.5 text-amber-400 shrink-0" aria-label={tr('Perfil protegido', 'Protected profile', 'Perfil protegido')} />
                         )}
                       </button>
                     );
@@ -630,7 +738,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
 
             <div>
               <label className="text-xs font-semibold text-slate-300 block mb-1">
-                Ou digite seu Nome de Usuário
+                {tr('Ou digite seu Nome de Usuário', 'Or enter your Username', 'O escribe tu Nombre de Usuario')}
               </label>
               <div className="relative flex items-center">
                 <User className="w-4 h-4 text-slate-500 absolute left-3" />
@@ -646,7 +754,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
 
             <div>
               <label className="text-xs font-semibold text-slate-300 block mb-1">
-                Senha (caso possua senha anterior)
+                {tr('Senha (caso possua senha anterior)', 'Password (if your profile has one)', 'Contraseña (si tu perfil tiene una)')}
               </label>
               <div className="relative flex items-center gap-2">
                 <div className="relative flex-1 flex items-center">
@@ -655,7 +763,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
                     type="password"
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}
-                    placeholder="Opcional se perfil sem senha"
+                    placeholder={tr('Opcional se perfil sem senha', 'Optional for passwordless profiles', 'Opcional si el perfil no tiene contraseña')}
                     className="w-full bg-[#0b1220] border border-slate-700/80 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
@@ -665,10 +773,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
                     disabled={isBiometricLoading}
                     onClick={() => handleBiometricQuickLogin()}
                     className="px-3 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 flex items-center gap-1.5 text-xs font-bold transition-all cursor-pointer shrink-0 active:scale-95"
-                    title={`Entrar com ${biometricAvailability.biometricLabel}`}
+                    title={tr(`Entrar com ${biometricAvailability.biometricLabel}`, `Sign in with ${biometricAvailability.biometricLabel}`, `Entrar con ${biometricAvailability.biometricLabel}`)}
                   >
                     <Fingerprint className="w-4 h-4 text-emerald-400" />
-                    <span className="hidden sm:inline">Biometria</span>
+                    <span className="hidden sm:inline">{tr('Biometria', 'Biometrics', 'Biometría')}</span>
                   </button>
                 )}
               </div>
@@ -685,7 +793,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
                 <div className="flex items-center gap-1.5 text-xs text-slate-300">
                   <Fingerprint className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   <span>
-                    Ativar <strong className="text-white">{biometricAvailability.biometricLabel}</strong> neste aparelho para entrar sem senha nas próximas vezes
+                    {tr('Ativar', 'Enable', 'Activar')} <strong className="text-white">{biometricAvailability.biometricLabel}</strong> {tr('neste aparelho para entrar sem senha nas próximas vezes', 'on this device for passwordless sign-in', 'en este dispositivo para entrar sin contraseña')}
                   </span>
                 </div>
               </label>
@@ -697,11 +805,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
                 className="w-full py-3 px-3 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/20 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <LogIn className="w-4 h-4" />
-                <span>Acessar Meu Perfil</span>
+                <span>{tr('Acessar Meu Perfil', 'Access My Profile', 'Acceder a Mi Perfil')}</span>
               </button>
               <label className="w-full py-3 px-3 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 transition-all flex items-center justify-center gap-1.5 cursor-pointer text-center">
                 <Upload className="w-4 h-4 text-sky-400" />
-                <span>Restaurar Cópia Salva</span>
+                <span>{tr('Restaurar Cópia Salva', 'Restore Saved Backup', 'Restaurar Copia Guardada')}</span>
                 <input
                   type="file"
                   accept=".json"
@@ -711,366 +819,367 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
               </label>
             </div>
 
-          </form>
-        ) : (
-          /* Register Tab */
-          <form onSubmit={handleRegister} className="space-y-4">
-            {/* Identification */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
-                <label className="text-[11px] font-semibold text-slate-300 block mb-1">
-                  Nome / Apelido
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={regName}
-                  onChange={(e) => setRegName(e.target.value)}
-                  placeholder="Ex: Carlos ou Camila"
-                  className="w-full bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-
-              <div>
-                <label className="text-[11px] font-semibold text-slate-300 block mb-1">
-                  Nome de Usuário (login)
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={regUsername}
-                  onChange={(e) => setRegUsername(e.target.value.toLowerCase().replace(/\s+/g, ''))}
-                  placeholder="Ex: carlos_fit"
-                  className="w-full bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500 font-mono"
-                />
-              </div>
-            </div>
-
-            {/* Platform Authentication & Cloud Note */}
-            <div className="p-3 rounded-2xl bg-gradient-to-r from-emerald-950/30 via-slate-900 to-sky-950/30 border border-emerald-500/20 text-slate-300 text-xs">
-              <div className="flex items-start gap-2.5">
-                <Sparkles className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <p className="text-[11px] leading-relaxed text-slate-300">
-                  Perfil criado diretamente no aparelho sem senhas frágeis no navegador. Para salvar e sincronizar seus treinos na nuvem, conecte com o <strong className="text-white">Google</strong>.
-                </p>
-              </div>
-            </div>
-
-            {/* 1. SELEÇÃO DE SEXO */}
-            <div className="bg-[#0b1220] p-3 rounded-2xl border border-slate-800">
-              <label className="text-xs font-bold text-slate-300 uppercase tracking-wider block mb-2">
-                1. Sexo Biológico
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setRegGender('male')}
-                  className={`py-2.5 px-3 rounded-xl border text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                    regGender === 'male'
-                      ? 'bg-sky-500/20 text-sky-300 border-sky-500/50 shadow-md'
-                      : 'bg-[#0f172a] text-slate-400 border-slate-800 hover:text-white'
-                  }`}
-                >
-                  <span className="text-base">👨</span>
-                  <span>Masculino</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setRegGender('female')}
-                  className={`py-2.5 px-3 rounded-xl border text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                    regGender === 'female'
-                      ? 'bg-rose-500/20 text-rose-300 border-rose-500/50 shadow-md'
-                      : 'bg-[#0f172a] text-slate-400 border-slate-800 hover:text-white'
-                  }`}
-                >
-                  <span className="text-base">👩</span>
-                  <span>Feminino</span>
-                </button>
-              </div>
-            </div>
-
-            {/* 2. SELEÇÃO DE NÍVEL DE TREINO */}
-            <div className="bg-[#0b1220] p-3 rounded-2xl border border-slate-800">
-              <label className="text-xs font-bold text-slate-300 uppercase tracking-wider block mb-2 flex items-center gap-1.5">
-                <Award className="w-3.5 h-3.5 text-amber-400" />
-                <span>2. Nível de Experiência</span>
-              </label>
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setRegLevel('beginner')}
-                  className={`py-3 px-2 rounded-xl border text-center transition-all cursor-pointer ${
-                    regLevel === 'beginner'
-                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50 shadow-md font-black'
-                      : 'bg-[#0f172a] text-slate-400 border-slate-800 hover:text-white font-bold'
-                  }`}
-                >
-                  <span className="block text-xs">Iniciante</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setRegLevel('intermediate')}
-                  className={`py-3 px-2 rounded-xl border text-center transition-all cursor-pointer ${
-                    regLevel === 'intermediate'
-                      ? 'bg-sky-500/20 text-sky-300 border-sky-500/50 shadow-md font-black'
-                      : 'bg-[#0f172a] text-slate-400 border-slate-800 hover:text-white font-bold'
-                  }`}
-                >
-                  <span className="block text-xs">Intermediário</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setRegLevel('advanced')}
-                  className={`py-3 px-2 rounded-xl border text-center transition-all cursor-pointer ${
-                    regLevel === 'advanced'
-                      ? 'bg-purple-500/20 text-purple-300 border-purple-500/50 shadow-md font-black'
-                      : 'bg-[#0f172a] text-slate-400 border-slate-800 hover:text-white font-bold'
-                  }`}
-                >
-                  <span className="block text-xs">Avançado</span>
-                </button>
-              </div>
-            </div>
-
-            {/* 3. SELEÇÃO DE FOCO DO TREINO */}
-            <div className="bg-[#0b1220] p-3 rounded-2xl border border-slate-800">
-              <label className="text-xs font-bold text-slate-300 uppercase tracking-wider block mb-2 flex items-center gap-1.5">
-                <Target className="w-3.5 h-3.5 text-rose-400" />
-                <span>3. Foco Principal do Treino</span>
-              </label>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setRegFocus('glutes')}
-                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                    regFocus === 'glutes'
-                      ? 'bg-rose-500/20 text-rose-300 border-rose-500/50 shadow-md'
-                      : 'bg-[#0f172a] text-slate-400 border-slate-800 hover:text-white'
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5 text-xs font-bold">
-                    <span>🍑</span>
-                    <span>Glúteos & Pernas</span>
-                  </div>
-                  <span className="text-[10px] text-slate-400 block mt-0.5 leading-tight">
-                    Máxima ênfase em glúteo, posterior e quadríceps
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setRegFocus('strength')}
-                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                    regFocus === 'strength'
-                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/50 shadow-md'
-                      : 'bg-[#0f172a] text-slate-400 border-slate-800 hover:text-white'
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5 text-xs font-bold">
-                    <span>🏋️</span>
-                    <span>Força & Cargas</span>
-                  </div>
-                  <span className="text-[10px] text-slate-400 block mt-0.5 leading-tight">
-                    Grandes compostos para força e densidade
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setRegFocus('v_taper')}
-                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                    regFocus === 'v_taper'
-                      ? 'bg-sky-500/20 text-sky-300 border-sky-500/50 shadow-md'
-                      : 'bg-[#0f172a] text-slate-400 border-slate-800 hover:text-white'
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5 text-xs font-bold">
-                    <span>🔱</span>
-                    <span>Shape em V</span>
-                  </div>
-                  <span className="text-[10px] text-slate-400 block mt-0.5 leading-tight">
-                    Costas largas, ombros e peitoral destacado
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setRegFocus('balanced')}
-                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                    regFocus === 'balanced'
-                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50 shadow-md'
-                      : 'bg-[#0f172a] text-slate-400 border-slate-800 hover:text-white'
-                  }`}
-                >
-                  <div className="flex items-center gap-1.5 text-xs font-bold">
-                    <span>⚖️</span>
-                    <span>Equilíbrio Total</span>
-                  </div>
-                  <span className="text-[10px] text-slate-400 block mt-0.5 leading-tight">
-                    Harmonia e simetria para o corpo inteiro
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            {/* 4. SELEÇÃO DE FREQUÊNCIA SEMANAL */}
-            <div className="bg-[#0b1220] p-3 rounded-2xl border border-slate-800">
-              <label className="text-xs font-bold text-slate-300 uppercase tracking-wider block mb-2 flex items-center justify-between">
-                <span className="flex items-center gap-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-sky-400" />
-                  <span>4. Frequência Semanal</span>
-                </span>
-                <span className="text-[11px] font-mono font-bold text-sky-400">
-                  {regFrequency}x por semana
-                </span>
-              </label>
-              <div className="grid grid-cols-5 gap-1.5">
-                {[2, 3, 4, 5, 6].map((freq) => (
-                  <button
-                    key={freq}
-                    type="button"
-                    onClick={() => {
-                      setRegFrequency(freq);
-                      if (freq === 2) setRegSplit('upper_lower');
-                      else if (freq === 3) setRegSplit('ppl');
-                      else if (freq === 4) setRegSplit('upper_lower');
-                      else if (freq === 5) setRegSplit('abcde');
-                      else setRegSplit('ppl');
-                    }}
-                    className={`py-2 px-1 rounded-xl border text-center transition-all cursor-pointer ${
-                      regFrequency === freq
-                        ? 'bg-sky-500/20 text-sky-300 border-sky-500/50 shadow-md font-black'
-                        : 'bg-[#0f172a] text-slate-400 border-slate-800 hover:text-white'
-                    }`}
-                  >
-                    <span className="block text-xs font-bold">{freq}x</span>
-                    <span className="text-[9px] block text-slate-500 font-normal">dias</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* 5. SELEÇÃO DE DIVISÃO MUSCULAR (SPLIT) */}
-            <div className="bg-[#0b1220] p-3 rounded-2xl border border-slate-800">
-              <label className="text-xs font-bold text-slate-300 uppercase tracking-wider block mb-2 flex items-center justify-between">
-                <span className="flex items-center gap-1.5">
-                  <Layers className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>5. Divisão de Treino</span>
-                </span>
-                <span className="text-[10px] text-emerald-400 font-bold">
-                  {regSplit === 'fullbody'
-                    ? 'Full Body'
-                    : regSplit === 'abcde'
-                    ? 'ABCDE (5 Dias)'
-                    : regSplit === 'upper_lower'
-                    ? 'Upper / Lower'
-                    : regSplit === 'ppl'
-                    ? 'Push Pull Legs'
-                    : regSplit === 'lower'
-                    ? 'Foco Inferiores'
-                    : regSplit === 'upper'
-                    ? 'Foco Superiores'
-                    : 'PPL Clássico'}
-                </span>
-              </label>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                {[
-                  { id: 'fullbody', label: 'Full Body', desc: 'Corpo Todo' },
-                  { id: 'abcde', label: 'ABCDE', desc: '5 Dias' },
-                  { id: 'upper_lower', label: 'Upper / Lower', desc: 'Sup. & Inf.' },
-                  { id: 'ppl', label: 'PPL', desc: 'Push Pull Legs' },
-                ].map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => setRegSplit(s.id as SplitOption)}
-                    className={`p-2 rounded-xl border text-center transition-all cursor-pointer ${
-                      regSplit === s.id
-                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50 shadow-md font-black'
-                        : 'bg-[#0f172a] text-slate-400 border-slate-800 hover:text-white'
-                    }`}
-                  >
-                    <span className="block text-xs font-bold">{s.label}</span>
-                    <span className="text-[9px] block text-slate-500 font-normal">{s.desc}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Dados Corporais */}
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-[11px] font-semibold text-slate-300 block mb-1 flex items-center gap-1.5">
-                  <Scale className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Peso Corporal (kg)</span>
-                </label>
-                <input
-                  type="number"
-                  step="0.5"
-                  min={20}
-                  max={300}
-                  required
-                  value={regWeight}
-                  onChange={(e) => setRegWeight(e.target.value)}
-                  className="w-full bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-center text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-
-              <div>
-                <label className="text-[11px] font-semibold text-slate-300 block mb-1 flex items-center gap-1.5">
-                  <Ruler className="w-3.5 h-3.5 text-sky-400" />
-                  <span>Altura (cm)</span>
-                </label>
-                <input
-                  type="number"
-                  step="1"
-                  min={100}
-                  max={250}
-                  required
-                  value={regHeight}
-                  onChange={(e) => setRegHeight(e.target.value)}
-                  className="w-full bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-center text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
-                />
-              </div>
-            </div>
-
-            {/* Descrição informando que o treino será gerado com base nas respostas */}
-            <div className="p-3 rounded-2xl bg-gradient-to-r from-emerald-950/30 via-slate-900 to-sky-950/30 border border-emerald-500/20 text-slate-300 text-xs">
-              <div className="flex items-start gap-2.5">
-                <Sparkles className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                <p className="text-[11px] leading-relaxed text-slate-300">
-                  Seu treino será gerado baseado no seu <strong className="text-white">sexo</strong>, <strong className="text-white">nível de experiência</strong>, <strong className="text-white">foco</strong>, <strong className="text-white">frequência semanal</strong> e <strong className="text-white">volume alvo</strong>.
-                </p>
-              </div>
-            </div>
-
-            {biometricAvailability.isWebAuthnSupported && (
-              <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#0b1220] border border-slate-800 cursor-pointer hover:border-emerald-500/40 transition-colors">
-                <input
-                  type="checkbox"
-                  checked={enableBiometricOnRegister}
-                  onChange={(e) => setEnableBiometricOnRegister(e.target.checked)}
-                  className="rounded accent-emerald-500 w-4 h-4 cursor-pointer"
-                />
-                <div className="flex items-center gap-1.5 text-xs text-slate-300">
-                  <Fingerprint className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span>
-                    Vincular <strong className="text-white">{biometricAvailability.biometricLabel}</strong> ao criar meu perfil para desbloqueio rápido
-                  </span>
+            {pendingEncryptedBackup && (
+              <div className="p-3.5 rounded-2xl bg-[#0b1220] border border-emerald-500/40 space-y-2.5">
+                <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
+                  <Lock className="w-4 h-4 shrink-0" />
+                  <span>{tr('Backup Criptografado Detectado', 'Encrypted Backup Detected', 'Respaldo Cifrado Detectado')}</span>
                 </div>
-              </label>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="password"
+                    value={backupDecryptPassword}
+                    onChange={(e) => setBackupDecryptPassword(e.target.value)}
+                    placeholder={tr('Digite a senha do backup...', 'Enter backup passphrase...', 'Ingresa la contraseña del respaldo...')}
+                    className="flex-1 bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                  />
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingEncryptedBackup(null);
+                        setBackupDecryptPassword('');
+                      }}
+                      className="px-3 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer"
+                    >
+                      {tr('Cancelar', 'Cancel', 'Cancelar')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isDecryptingBackup || !backupDecryptPassword.trim()}
+                      onClick={(e) => handleDecryptAuthBackup(e as unknown as React.FormEvent)}
+                      className="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-black cursor-pointer"
+                    >
+                      {isDecryptingBackup ? tr('Abrindo...', 'Unlocking...', 'Abriendo...') : tr('Desbloquear', 'Unlock', 'Desbloquear')}
+                    </button>
+                  </div>
+                </div>
+              </div>
             )}
 
-            <button
-              type="submit"
-              className="w-full mt-1 py-3.5 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/25 transition-all flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <UserPlus className="w-4 h-4" />
-              <span>Criar Perfil & Gerar Treinos</span>
-            </button>
+          </form>
+        ) : (
+          /* Register Tab — Fluxo Limpo em 2 Passos */
+          <form onSubmit={handleRegister} className="space-y-4">
+            {/* Indicador de Progresso (Passo 1 de 2 / Passo 2 de 2) */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] font-semibold">
+                <span className="text-slate-300">
+                  {regStep === 1
+                    ? tr('Passo 1 de 2 · Seus dados', 'Step 1 of 2 · Your details', 'Paso 1 de 2 · Tus datos')
+                    : tr('Passo 2 de 2 · Personalizar treino', 'Step 2 of 2 · Customize workout', 'Paso 2 de 2 · Personalizar entreno')}
+                </span>
+                <span className="text-slate-500 font-mono">{regStep}/2</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <div className="h-1 rounded-full bg-emerald-500" />
+                <div className={`h-1 rounded-full transition-colors ${regStep === 2 ? 'bg-emerald-500' : 'bg-slate-800'}`} />
+              </div>
+            </div>
+
+            {regStep === 1 ? (
+              <div className="space-y-3.5 animate-fadeIn">
+                {/* Identificação */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-300 block mb-1">
+                      {tr('Nome', 'Name', 'Nombre')}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={regName}
+                      onChange={(e) => setRegName(e.target.value)}
+                      placeholder={tr('Ex: Carlos ou Camila', 'e.g. Alex or Sam', 'Ej: Carlos o Camila')}
+                      className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold text-slate-300 block mb-1">
+                      {tr('Usuário', 'Username', 'Usuario')}
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={regUsername}
+                      onChange={(e) => setRegUsername(e.target.value.toLowerCase().replace(/\s+/g, ''))}
+                      placeholder="ex: carlos_fit"
+                      className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500 font-mono"
+                    />
+                  </div>
+                </div>
+
+                {/* Sexo Biológico */}
+                <div>
+                  <label className="text-xs font-semibold text-slate-300 block mb-1.5">
+                    {tr('Sexo Biológico', 'Biological Sex', 'Sexo Biológico')}
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setRegGender('male')}
+                      className={`min-h-[42px] py-2 px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                        regGender === 'male'
+                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/50'
+                          : 'bg-[#0b1220] text-slate-400 border-slate-800 hover:text-white'
+                      }`}
+                    >
+                      {tr('Masculino', 'Male', 'Masculino')}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setRegGender('female')}
+                      className={`min-h-[42px] py-2 px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                        regGender === 'female'
+                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/50'
+                          : 'bg-[#0b1220] text-slate-400 border-slate-800 hover:text-white'
+                      }`}
+                    >
+                      {tr('Feminino', 'Female', 'Femenino')}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Peso & Altura */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="text-xs font-semibold text-slate-300 block mb-1 flex items-center gap-1.5">
+                      <Scale className="w-3.5 h-3.5 text-slate-400" />
+                      <span>{tr('Peso (kg)', 'Weight (kg)', 'Peso (kg)')}</span>
+                    </label>
+                    <input
+                      type="number"
+                      step="0.1"
+                      min={20}
+                      max={300}
+                      required
+                      value={regWeight}
+                      onChange={(e) => setRegWeight(e.target.value)}
+                      className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-center text-sm font-mono font-bold text-white focus:outline-none focus:border-emerald-500 tabular-nums"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-semibold text-slate-300 block mb-1 flex items-center gap-1.5">
+                      <Ruler className="w-3.5 h-3.5 text-slate-400" />
+                      <span>{tr('Altura (cm)', 'Height (cm)', 'Altura (cm)')}</span>
+                    </label>
+                    <input
+                      type="number"
+                      step="1"
+                      min={100}
+                      max={250}
+                      required
+                      value={regHeight}
+                      onChange={(e) => setRegHeight(e.target.value)}
+                      className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-center text-sm font-mono font-bold text-white focus:outline-none focus:border-emerald-500 tabular-nums"
+                    />
+                  </div>
+                </div>
+
+                {/* Ações do Passo 1 */}
+                <div className="pt-1 space-y-2">
+                  <button
+                    type="button"
+                    onClick={handleAdvanceRegStep}
+                    className="w-full min-h-[44px] py-2.5 px-4 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
+                  >
+                    <span>{tr('Próximo: Personalizar treino', 'Next: Customize workout', 'Siguiente: Personalizar entreno')}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="submit"
+                    className="w-full min-h-[40px] py-2 px-4 rounded-xl font-semibold text-xs text-slate-300 hover:text-white bg-slate-800/70 hover:bg-slate-800 transition-colors cursor-pointer"
+                  >
+                    {tr('Criar agora com treino padrão recomendado', 'Create now with recommended defaults', 'Crear ahora con plan recomendado')}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3.5 animate-fadeIn">
+                {/* Nível de Experiência */}
+                <div>
+                  <label className="text-xs font-semibold text-slate-300 block mb-1.5 flex items-center gap-1.5">
+                    <Award className="w-3.5 h-3.5 text-slate-400" />
+                    <span>{tr('Nível de Experiência', 'Experience Level', 'Nivel de Experiencia')}</span>
+                  </label>
+                  <div className="grid grid-cols-3 gap-2">
+                    {[
+                      { id: 'beginner' as LevelOption, label: tr('Iniciante', 'Beginner', 'Principiante') },
+                      { id: 'intermediate' as LevelOption, label: tr('Intermediário', 'Intermediate', 'Intermedio') },
+                      { id: 'advanced' as LevelOption, label: tr('Avançado', 'Advanced', 'Avanzado') },
+                    ].map((lvl) => (
+                      <button
+                        key={lvl.id}
+                        type="button"
+                        onClick={() => setRegLevel(lvl.id)}
+                        className={`min-h-[40px] py-2 px-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                          regLevel === lvl.id
+                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/50'
+                            : 'bg-[#0b1220] text-slate-400 border-slate-800 hover:text-white'
+                        }`}
+                      >
+                        {lvl.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Foco Principal */}
+                <div>
+                  <label className="text-xs font-semibold text-slate-300 block mb-1.5 flex items-center gap-1.5">
+                    <Target className="w-3.5 h-3.5 text-slate-400" />
+                    <span>{tr('Foco Principal', 'Primary Focus', 'Enfoque Principal')}</span>
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      {
+                        id: 'balanced' as FocusOption,
+                        label: tr('Equilíbrio Total', 'Full Balance', 'Equilibrio Total'),
+                        desc: tr('Simetria para o corpo todo', 'Whole-body symmetry', 'Simetría corporal'),
+                      },
+                      {
+                        id: 'glutes' as FocusOption,
+                        label: tr('Glúteos & Pernas', 'Glutes & Legs', 'Glúteos y Piernas'),
+                        desc: tr('Ênfase em inferiores', 'Lower body emphasis', 'Énfasis en piernas'),
+                      },
+                      {
+                        id: 'strength' as FocusOption,
+                        label: tr('Força & Cargas', 'Strength & Loads', 'Fuerza y Cargas'),
+                        desc: tr('Compostos e progressão', 'Compound strength lifts', 'Compuestos y fuerza'),
+                      },
+                      {
+                        id: 'v_taper' as FocusOption,
+                        label: tr('Shape em V', 'V-Taper', 'Forma en V'),
+                        desc: tr('Costas, ombros e peito', 'Back, shoulders & chest', 'Espalda, hombros y pecho'),
+                      },
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setRegFocus(opt.id)}
+                        className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                          regFocus === opt.id
+                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/50'
+                            : 'bg-[#0b1220] text-slate-300 border-slate-800 hover:border-slate-700'
+                        }`}
+                      >
+                        <span className="text-xs font-bold block">{opt.label}</span>
+                        <span className="text-[10.5px] text-slate-400 block mt-0.5 truncate">{opt.desc}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Frequência Semanal */}
+                <div>
+                  <label className="text-xs font-semibold text-slate-300 block mb-1.5 flex items-center justify-between">
+                    <span className="flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-slate-400" />
+                      <span>{tr('Frequência Semanal', 'Weekly Frequency', 'Frecuencia Semanal')}</span>
+                    </span>
+                    <span className="text-xs font-mono font-bold text-emerald-400 tabular-nums">
+                      {regFrequency}x/{tr('sem', 'wk', 'sem')}
+                    </span>
+                  </label>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {[2, 3, 4, 5, 6].map((freq) => (
+                      <button
+                        key={freq}
+                        type="button"
+                        onClick={() => {
+                          setRegFrequency(freq);
+                          if (freq === 2) setRegSplit('upper_lower');
+                          else if (freq === 3) setRegSplit('ppl');
+                          else if (freq === 4) setRegSplit('upper_lower');
+                          else if (freq === 5) setRegSplit('abcde');
+                          else setRegSplit('ppl');
+                        }}
+                        className={`min-h-[38px] py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer tabular-nums ${
+                          regFrequency === freq
+                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/50'
+                            : 'bg-[#0b1220] text-slate-400 border-slate-800 hover:text-white'
+                        }`}
+                      >
+                        {freq}x
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Divisão de Treino */}
+                <div>
+                  <label className="text-xs font-semibold text-slate-300 block mb-1.5 flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 text-slate-400" />
+                    <span>{tr('Divisão de Treino', 'Training Split', 'División de Entreno')}</span>
+                  </label>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                    {[
+                      { id: 'fullbody' as SplitOption, label: 'Full Body' },
+                      { id: 'upper_lower' as SplitOption, label: 'Upper/Lower' },
+                      { id: 'ppl' as SplitOption, label: 'PPL' },
+                      { id: 'abcde' as SplitOption, label: 'ABCDE' },
+                    ].map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => setRegSplit(s.id)}
+                        className={`min-h-[38px] px-2 py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                          regSplit === s.id
+                            ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/50'
+                            : 'bg-[#0b1220] text-slate-400 border-slate-800 hover:text-white'
+                        }`}
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {biometricAvailability.isWebAuthnSupported && (
+                  <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#0b1220] border border-slate-800 cursor-pointer hover:border-slate-700 transition-colors">
+                    <input
+                      type="checkbox"
+                      checked={enableBiometricOnRegister}
+                      onChange={(e) => setEnableBiometricOnRegister(e.target.checked)}
+                      className="rounded accent-emerald-500 w-4 h-4 cursor-pointer"
+                    />
+                    <div className="flex items-center gap-1.5 text-xs text-slate-300">
+                      <Fingerprint className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span>
+                        {tr('Ativar', 'Enable', 'Activar')} <strong className="text-white">{biometricAvailability.biometricLabel}</strong>
+                      </span>
+                    </div>
+                  </label>
+                )}
+
+                {/* Ações do Passo 2 */}
+                <div className="flex items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setError(null);
+                      setRegStep(1);
+                    }}
+                    className="min-h-[44px] px-3.5 py-2.5 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                    <span>{tr('Voltar', 'Back', 'Volver')}</span>
+                  </button>
+
+                  <button
+                    type="submit"
+                    className="flex-1 min-h-[44px] py-2.5 px-4 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    <span>{tr('Criar Perfil & Gerar Treinos', 'Create Profile & Generate', 'Crear Perfil y Generar')}</span>
+                  </button>
+                </div>
+              </div>
+            )}
           </form>
         )}
       </div>

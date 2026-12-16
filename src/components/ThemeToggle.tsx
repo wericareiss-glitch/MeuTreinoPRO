@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Sun, Moon, Monitor, CheckCircle2, Lock, Sparkles, Palette } from 'lucide-react';
 import { useTheme, ACCENT_PALETTES, AccentColor, Theme } from '../utils/theme';
 import { useI18n } from '../utils/i18n';
@@ -31,23 +31,40 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
     setSystemTheme,
   } = useTheme();
   const [justSaved, setJustSaved] = useState(false);
+  const savedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (savedTimerRef.current) {
+        clearTimeout(savedTimerRef.current);
+      }
+    };
+  }, []);
+
+  const flashSaved = useCallback(() => {
+    setJustSaved(true);
+    if (savedTimerRef.current) {
+      clearTimeout(savedTimerRef.current);
+    }
+    savedTimerRef.current = setTimeout(() => {
+      savedTimerRef.current = null;
+      setJustSaved(false);
+    }, 2500);
+  }, []);
 
   const handleForceTheme = (target: Theme) => {
     setTheme(target);
-    setJustSaved(true);
-    setTimeout(() => setJustSaved(false), 2500);
+    flashSaved();
   };
 
   const handleSelectAccent = (targetAccent: AccentColor) => {
     setAccentColor(targetAccent);
-    setJustSaved(true);
-    setTimeout(() => setJustSaved(false), 2500);
+    flashSaved();
   };
 
   const handleToggleForce = () => {
     toggleTheme();
-    setJustSaved(true);
-    setTimeout(() => setJustSaved(false), 2500);
+    flashSaved();
   };
 
   if (variant === 'profile-card') {

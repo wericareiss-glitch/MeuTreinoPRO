@@ -10,7 +10,53 @@ import { authStorage } from './auth';
 const BIOMETRIC_CREDENTIALS_KEY = 'mtp_webauthn_credentials_v1';
 const BIOMETRIC_APP_LOCK_KEY = 'mtp_webauthn_app_lock_v1';
 const BIOMETRIC_SESSION_UNLOCKED_KEY = 'mtp_webauthn_session_unlocked';
+const APP_LOCK_TIMEOUT_KEY = 'mtp_app_lock_timeout_v1';
+const LOCAL_PIN_STORE_KEY = 'mtp_local_pin_v1';
 const BIOMETRIC_EVENT_NAME = 'meutreino:biometric-updated';
+
+export type AutoLockTimeoutMinutes = 0 | 1 | 5 | 15;
+
+interface StoredPinRecord {
+  saltB64: string;
+  hashB64: string;
+  iterations: number;
+  updatedAt: string;
+}
+
+const PIN_PBKDF2_ITERATIONS = 100000;
+const PIN_MAX_ATTEMPTS = 5;
+const PIN_LOCKOUT_MS = 30000;
+const pinAttemptTracker = new Map<string, { fails: number; blockedUntil: number }>();
+
+function constantTimeEquals(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a[i] ^ b[i];
+  }
+  return diff === 0;
+}
+
+async function derivePinHash(pin: string, salt: Uint8Array, iterations: number): Promise<Uint8Array> {
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(pin),
+    { name: 'PBKDF2' },
+    false,
+    ['deriveBits']
+  );
+  const bits = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: salt as BufferSource,
+      iterations,
+      hash: 'SHA-256',
+    },
+    keyMaterial,
+    256
+  );
+  return new Uint8Array(bits);
+}
 
 export interface StoredBiometricCredential {
   credentialId: string; // Base64URL encoded rawId
@@ -255,16 +301,16 @@ export function hasUserBiometricEnabled(userId?: string | null): boolean {
 }
 
 /**
- * Retorna se a exigência de desbloqueio biométrico ao abrir o app está ativa para o usuário
+ * Retorna se a exigência de desbloqueio (biometria ou PIN) ao abrir o app está ativa para o usuário
  */
 export function isBiometricAppLockEnabled(userId: string): boolean {
-  if (!userId || !hasUserBiometricEnabled(userId)) return false;
+  if (!userId || (!hasUserBiometricEnabled(userId) && !hasUserPinConfigured(userId))) return false;
   const map = safeStorage.get<Record<string, boolean>>(BIOMETRIC_APP_LOCK_KEY, {});
   return Boolean(map[userId]);
 }
 
 /**
- * Ativa ou desativa o bloqueio automático por biometria ao abrir o aplicativo
+ * Ativa ou desativa o bloqueio automático ao abrir o aplicativo
  */
 export function setBiometricAppLockEnabled(userId: string, enabled: boolean): void {
   if (!userId) return;
@@ -275,6 +321,139 @@ export function setBiometricAppLockEnabled(userId: string, enabled: boolean): vo
     markBiometricSessionUnlocked(userId, true);
   }
   notifyBiometricChange();
+}
+
+/**
+ * Retorna o tempo de inatividade em segundo plano (em minutos) antes de rebloquear o app
+ */
+export function getAppLockTimeoutMinutes(userId: string): AutoLockTimeoutMinutes {
+  if (!userId) return 5;
+  const map = safeStorage.get<Record<string, number>>(APP_LOCK_TIMEOUT_KEY, {});
+  const val = map[userId];
+  if (val === 0 || val === 1 || val === 5 || val === 15) return val;
+  return 5;
+}
+
+/**
+ * Define o tempo de inatividade em segundo plano (0 = imediato, 1, 5 ou 15 minutos)
+ */
+export function setAppLockTimeoutMinutes(userId: string, minutes: AutoLockTimeoutMinutes): void {
+  if (!userId) return;
+  const map = safeStorage.get<Record<string, number>>(APP_LOCK_TIMEOUT_KEY, {});
+  map[userId] = minutes;
+  safeStorage.set(APP_LOCK_TIMEOUT_KEY, map);
+  notifyBiometricChange();
+}
+
+/**
+ * Verifica se o usuário possui PIN numérico local configurado neste dispositivo
+ */
+export function hasUserPinConfigured(userId: string): boolean {
+  if (!userId) return false;
+  const store = safeStorage.get<Record<string, StoredPinRecord>>(LOCAL_PIN_STORE_KEY, {});
+  const rec = store[userId];
+  return Boolean(rec && rec.saltB64 && rec.hashB64);
+}
+
+/**
+ * Salva um PIN local de 4 a 6 dígitos usando PBKDF2-SHA256 com salt aleatório por usuário
+ */
+export async function setUserPin(
+  userId: string,
+  pin: string
+): Promise<{ success: boolean; error?: string }> {
+  if (!userId) return { success: false, error: 'Usuário inválido.' };
+  if (!/^\d{4,6}$/.test(pin)) {
+    return { success: false, error: 'O PIN deve conter entre 4 e 6 dígitos numéricos.' };
+  }
+  if (typeof crypto === 'undefined' || !crypto.subtle) {
+    return { success: false, error: 'Criptografia do navegador indisponível neste ambiente.' };
+  }
+  try {
+    const salt = new Uint8Array(16);
+    crypto.getRandomValues(salt);
+    const hash = await derivePinHash(pin, salt, PIN_PBKDF2_ITERATIONS);
+    const store = safeStorage.get<Record<string, StoredPinRecord>>(LOCAL_PIN_STORE_KEY, {});
+    store[userId] = {
+      saltB64: bufferToBase64Url(salt),
+      hashB64: bufferToBase64Url(hash),
+      iterations: PIN_PBKDF2_ITERATIONS,
+      updatedAt: new Date().toISOString(),
+    };
+    safeStorage.set(LOCAL_PIN_STORE_KEY, store);
+    pinAttemptTracker.delete(userId);
+    setBiometricAppLockEnabled(userId, true);
+    markBiometricSessionUnlocked(userId, true);
+    notifyBiometricChange();
+    return { success: true };
+  } catch {
+    return { success: false, error: 'Não foi possível salvar o PIN neste dispositivo.' };
+  }
+}
+
+/**
+ * Remove o PIN local do usuário
+ */
+export function removeUserPin(userId: string): void {
+  if (!userId) return;
+  const store = safeStorage.get<Record<string, StoredPinRecord>>(LOCAL_PIN_STORE_KEY, {});
+  delete store[userId];
+  safeStorage.set(LOCAL_PIN_STORE_KEY, store);
+  pinAttemptTracker.delete(userId);
+  if (!hasUserBiometricEnabled(userId)) {
+    const map = safeStorage.get<Record<string, boolean>>(BIOMETRIC_APP_LOCK_KEY, {});
+    delete map[userId];
+    safeStorage.set(BIOMETRIC_APP_LOCK_KEY, map);
+    markBiometricSessionUnlocked(userId, false);
+  }
+  notifyBiometricChange();
+}
+
+/**
+ * Valida o PIN local com comparação em tempo constante e proteção contra força bruta
+ */
+export async function verifyUserPin(
+  userId: string,
+  pin: string
+): Promise<{ valid: boolean; blocked?: boolean; remainingSec?: number }> {
+  if (!userId || !/^\d{4,6}$/.test(pin)) return { valid: false };
+  const now = Date.now();
+  const state = pinAttemptTracker.get(userId);
+  if (state && state.blockedUntil > now) {
+    return {
+      valid: false,
+      blocked: true,
+      remainingSec: Math.max(1, Math.ceil((state.blockedUntil - now) / 1000)),
+    };
+  }
+  const store = safeStorage.get<Record<string, StoredPinRecord>>(LOCAL_PIN_STORE_KEY, {});
+  const rec = store[userId];
+  if (!rec || typeof crypto === 'undefined' || !crypto.subtle) {
+    return { valid: false };
+  }
+  try {
+    const salt = base64UrlToUint8Array(rec.saltB64);
+    const expectedHash = base64UrlToUint8Array(rec.hashB64);
+    const candidateHash = await derivePinHash(pin, salt, rec.iterations || PIN_PBKDF2_ITERATIONS);
+    const isMatch = constantTimeEquals(candidateHash, expectedHash);
+    if (isMatch) {
+      pinAttemptTracker.delete(userId);
+      return { valid: true };
+    }
+    const nextFails = (state?.fails || 0) + 1;
+    if (nextFails >= PIN_MAX_ATTEMPTS) {
+      pinAttemptTracker.set(userId, { fails: 0, blockedUntil: now + PIN_LOCKOUT_MS });
+      return {
+        valid: false,
+        blocked: true,
+        remainingSec: Math.ceil(PIN_LOCKOUT_MS / 1000),
+      };
+    }
+    pinAttemptTracker.set(userId, { fails: nextFails, blockedUntil: 0 });
+    return { valid: false };
+  } catch {
+    return { valid: false };
+  }
 }
 
 // Nonce criptográfico em memória por execução para impedir bypass manual via DevTools sessionStorage
@@ -334,10 +513,12 @@ export function markBiometricSessionUnlocked(userId: string, unlocked: boolean):
 export function removeUserBiometricCredentials(userId: string): void {
   const remaining = getStoredBiometricCredentials().filter((c) => c.userId !== userId);
   safeStorage.set(BIOMETRIC_CREDENTIALS_KEY, remaining);
-  const map = safeStorage.get<Record<string, boolean>>(BIOMETRIC_APP_LOCK_KEY, {});
-  delete map[userId];
-  safeStorage.set(BIOMETRIC_APP_LOCK_KEY, map);
-  markBiometricSessionUnlocked(userId, false);
+  if (!hasUserPinConfigured(userId)) {
+    const map = safeStorage.get<Record<string, boolean>>(BIOMETRIC_APP_LOCK_KEY, {});
+    delete map[userId];
+    safeStorage.set(BIOMETRIC_APP_LOCK_KEY, map);
+    markBiometricSessionUnlocked(userId, false);
+  }
   notifyBiometricChange();
 }
 

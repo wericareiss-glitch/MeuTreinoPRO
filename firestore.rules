@@ -40,7 +40,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'userId', 'username', 'email', 'name', 'weightKg', 'heightM', 'age',
           'bodyFatPercent', 'gender', 'level', 'focus', 'frequency', 'preferredSplit',
-          'exercisesPerMuscle', 'weeklyBudget', 'muscleBudgets', 'periodizationStrategy',
+          'equip', 'exercisesPerMuscle', 'weeklyBudget', 'muscleBudgets', 'periodizationStrategy',
           'nutritionPlan', 'isVisitor', 'createdAt', 'updatedAt', 'serverTimestamp', 'restSeconds'
         ])
         && data.userId == userId
@@ -57,6 +57,7 @@ service cloud.firestore {
         && isOptionalString(data, 'focus', 32)
         && isOptionalNumber(data, 'frequency', 1, 7)
         && isOptionalString(data, 'preferredSplit', 40)
+        && isOptionalString(data, 'equip', 32)
         && isOptionalNumber(data, 'exercisesPerMuscle', 1, 10)
         && isOptionalNumber(data, 'weeklyBudget', 0, 500)
         && isOptionalNumber(data, 'restSeconds', 10, 600)

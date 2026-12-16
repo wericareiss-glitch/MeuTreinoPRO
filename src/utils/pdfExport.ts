@@ -11,6 +11,7 @@ import {
 } from '../types/workout';
 import { MUSCLE_NAMES } from '../data/exerciseDatabase';
 import { calculate1RM } from './storage';
+import { getCurrentLanguage, getDateLocale, pickLang } from './i18n';
 
 export interface PdfExportOptions {
   includeBiomechanicalCues?: boolean;
@@ -65,10 +66,13 @@ export async function exportRoutineToPDF(
   options: PdfExportOptions = {}
 ): Promise<void> {
   const { jsPDF: JsPDFCtor } = await import('jspdf');
+  const lang = getCurrentLanguage();
+  const locale = getDateLocale(lang);
+  const L = (pt: string, en: string, es: string) => pickLang(lang, pt, en, es);
   const {
     includeBiomechanicalCues = true,
     includeBlankLogBoxes = true,
-    athleteName = user?.name || 'Atleta',
+    athleteName = user?.name || L('Atleta', 'Athlete', 'Atleta'),
   } = options;
 
   const doc = new JsPDFCtor({
@@ -90,9 +94,9 @@ export async function exportRoutineToPDF(
     }
   };
 
-  const cleanAthlete = sanitizePdfText(athleteName) || 'Atleta';
+  const cleanAthlete = sanitizePdfText(athleteName) || L('Atleta', 'Athlete', 'Atleta');
   const cleanLetter = sanitizePdfText(routine.letter) || 'A';
-  const cleanRoutineName = sanitizePdfText(routine.name) || `Treino ${cleanLetter}`;
+  const cleanRoutineName = sanitizePdfText(routine.name) || `${L('Treino', 'Workout', 'Entreno')} ${cleanLetter}`;
 
   // Header Banner
   doc.setFillColor(15, 23, 42); // Slate-900
@@ -101,12 +105,20 @@ export async function exportRoutineToPDF(
   doc.setTextColor(16, 185, 129); // Emerald-500
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
-  doc.text('MEUTREINO PRO | FICHA CIENTIFICA DE HIPERTROFIA', margin + 5, y + 7);
+  doc.text(
+    L(
+      'MEUTREINO PRO | FICHA CIENTIFICA DE HIPERTROFIA',
+      'MEUTREINO PRO | SCIENTIFIC HYPERTROPHY WORKOUT SHEET',
+      'MEUTREINO PRO | FICHA CIENTIFICA DE HIPERTROFIA'
+    ),
+    margin + 5,
+    y + 7
+  );
 
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(14);
   doc.text(
-    fitPdfLine(doc, `Treino ${cleanLetter}: ${cleanRoutineName}`, contentWidth - 10),
+    fitPdfLine(doc, `${L('Treino', 'Workout', 'Entreno')} ${cleanLetter}: ${cleanRoutineName}`, contentWidth - 10),
     margin + 5,
     y + 15
   );
@@ -114,11 +126,11 @@ export async function exportRoutineToPDF(
   doc.setTextColor(148, 163, 184); // Slate-400
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
-  const dateStr = new Date().toLocaleDateString('pt-BR');
+  const dateStr = new Date().toLocaleDateString(locale);
   doc.text(
     fitPdfLine(
       doc,
-      `Atleta: ${cleanAthlete} | Series Totais: ${routine.totalSets} | Duracao Est.: ~${routine.estimatedMinutes} min | Data: ____/____/202__ (${dateStr})`,
+      `${L('Atleta', 'Athlete', 'Atleta')}: ${cleanAthlete} | ${L('Series Totais', 'Total Sets', 'Series Totales')}: ${routine.totalSets} | ${L('Duracao Est.', 'Est. Duration', 'Duracion Est.')}: ~${routine.estimatedMinutes} min | ${L('Data', 'Date', 'Fecha')}: ____/____/202__ (${dateStr})`,
       contentWidth - 10
     ),
     margin + 5,
@@ -134,7 +146,7 @@ export async function exportRoutineToPDF(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   const muscleLines: string[] = doc.splitTextToSize(
-    `Musculos Alvo da Sessao: ${musclesText}`,
+    `${L('Musculos Alvo da Sessao', 'Session Target Muscles', 'Musculos Objetivo de la Sesion')}: ${musclesText}`,
     contentWidth - 8
   );
   const muscleBoxHeight = Math.max(9, muscleLines.length * 4.5 + 4);
@@ -157,7 +169,7 @@ export async function exportRoutineToPDF(
     const splitCue: string[] =
       includeBiomechanicalCues && ex.cue
         ? doc.splitTextToSize(
-            sanitizePdfText(`Dica de Execucao: "${ex.cue}"`),
+            sanitizePdfText(`${L('Dica de Execucao', 'Execution Cue', 'Consejo de Ejecucion')}: "${ex.cue}"`),
             contentWidth - 8
           )
         : [];
@@ -166,7 +178,7 @@ export async function exportRoutineToPDF(
     doc.setFontSize(8);
     const targetLines: string[] = doc.splitTextToSize(
       sanitizePdfText(
-        `Foco Anatomico: ${ex.target} | Estabilidade: ${ex.stability} | Perfil: ${ex.profile}`
+        `${L('Foco Anatomico', 'Anatomical Focus', 'Enfoque Anatomico')}: ${ex.target} | ${L('Estabilidade', 'Stability', 'Estabilidad')}: ${ex.stability} | ${L('Perfil', 'Profile', 'Perfil')}: ${ex.profile}`
       ),
       contentWidth - 8
     );
@@ -195,7 +207,7 @@ export async function exportRoutineToPDF(
       doc.setFontSize(8);
       doc.setTextColor(14, 116, 144); // Cyan-700
       const metaRight = sanitizePdfText(
-        `${muscleLabel.toUpperCase()} | ${item.sets} series x ${cleanReps} reps | Descanso: ${item.rest}s`
+        `${muscleLabel.toUpperCase()} | ${item.sets} ${L('series', 'sets', 'series')} x ${cleanReps} reps | ${L('Descanso', 'Rest', 'Descanso')}: ${item.rest}s`
       );
       const metaWidth = Math.min(contentWidth * 0.52, doc.getTextWidth(metaRight));
       const fittedMeta = fitPdfLine(doc, metaRight, contentWidth * 0.52);
@@ -244,7 +256,7 @@ export async function exportRoutineToPDF(
           doc.text(
             fitPdfLine(
               doc,
-              `Serie #${s}:  Carga: _______ kg  x  Reps: _______  |  RPE/RIR: _____  |  ( )W ( )T ( )F ( )D  |  [ ] OK`,
+              `${L('Serie', 'Set', 'Serie')} #${s}:  ${L('Carga', 'Weight', 'Peso')}: _______ kg  x  Reps: _______  |  RPE/RIR: _____  |  ( )W ( )T ( )F ( )D  |  [ ] OK`,
               contentWidth - 10
             ),
             margin + 5,
@@ -272,7 +284,7 @@ export async function exportRoutineToPDF(
           doc.text(
             fitPdfLine(
               doc,
-              `Serie #${s}:  Carga: _______ kg  x  Reps: _______  |  RPE/RIR: _____  |  ( )W ( )T ( )F ( )D  |  [ ] OK`,
+              `${L('Serie', 'Set', 'Serie')} #${s}:  ${L('Carga', 'Weight', 'Peso')}: _______ kg  x  Reps: _______  |  RPE/RIR: _____  |  ( )W ( )T ( )F ( )D  |  [ ] OK`,
               contentWidth - 10
             ),
             margin + 5,
@@ -295,14 +307,18 @@ export async function exportRoutineToPDF(
   doc.text(
     fitPdfLine(
       doc,
-      'Anotacoes do Treino: ________________________________________________________________________________',
+      `${L('Anotacoes do Treino', 'Workout Notes', 'Notas del Entreno')}: ________________________________________________________________________________`,
       contentWidth
     ),
     margin,
     y + 8
   );
   doc.text(
-    'Gerado por MeuTreino Pro - Periodizacao e Biomecanica Baseada em Evidencias.',
+    L(
+      'Gerado por MeuTreino Pro - Periodizacao e Biomecanica Baseada em Evidencias.',
+      'Generated by MeuTreino Pro - Evidence-Based Periodization & Biomechanics.',
+      'Generado por MeuTreino Pro - Periodizacion y Biomecanica Basada en Evidencia.'
+    ),
     margin,
     y + 14
   );
@@ -323,6 +339,9 @@ export async function exportCompletedSessionToPDF(
   athleteName = 'Atleta'
 ): Promise<void> {
   const { jsPDF: JsPDFCtor } = await import('jspdf');
+  const lang = getCurrentLanguage();
+  const locale = getDateLocale(lang);
+  const L = (pt: string, en: string, es: string) => pickLang(lang, pt, en, es);
   const doc = new JsPDFCtor({
     orientation: 'portrait',
     unit: 'mm',
@@ -345,7 +364,7 @@ export async function exportCompletedSessionToPDF(
   const parsedSessionDate = new Date(session.date);
   const validSessionDate = !isNaN(parsedSessionDate.getTime()) ? parsedSessionDate : new Date();
   const formattedDate = sanitizePdfText(
-    validSessionDate.toLocaleDateString('pt-BR', {
+    validSessionDate.toLocaleDateString(locale, {
       day: '2-digit',
       month: 'long',
       year: 'numeric',
@@ -354,8 +373,8 @@ export async function exportCompletedSessionToPDF(
     })
   );
 
-  const cleanAthlete = sanitizePdfText(athleteName) || 'Atleta';
-  const cleanSplitName = sanitizePdfText(session.splitName) || 'Sessao de Treino';
+  const cleanAthlete = sanitizePdfText(athleteName) || L('Atleta', 'Athlete', 'Atleta');
+  const cleanSplitName = sanitizePdfText(session.splitName) || L('Sessao de Treino', 'Workout Session', 'Sesion de Entreno');
 
   // Header Banner
   doc.setFillColor(15, 23, 42);
@@ -364,7 +383,15 @@ export async function exportCompletedSessionToPDF(
   doc.setTextColor(16, 185, 129);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(9);
-  doc.text('MEUTREINO PRO | RELATORIO DE SESSAO CONCLUIDA', margin + 5, y + 7);
+  doc.text(
+    L(
+      'MEUTREINO PRO | RELATORIO DE SESSAO CONCLUIDA',
+      'MEUTREINO PRO | COMPLETED SESSION REPORT',
+      'MEUTREINO PRO | REPORTE DE SESION COMPLETADA'
+    ),
+    margin + 5,
+    y + 7
+  );
 
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(14);
@@ -374,14 +401,15 @@ export async function exportCompletedSessionToPDF(
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(8.5);
   doc.text(
-    fitPdfLine(doc, `Atleta: ${cleanAthlete} | Data: ${formattedDate}`, contentWidth - 10),
+    fitPdfLine(doc, `${L('Atleta', 'Athlete', 'Atleta')}: ${cleanAthlete} | ${L('Data', 'Date', 'Fecha')}: ${formattedDate}`, contentWidth - 10),
     margin + 5,
     y + 22
   );
+  const safeTotalVolKg = Number(session.totalVolumeLoadKg) || 0;
   doc.text(
     fitPdfLine(
       doc,
-      `Tonelagem Total: ${session.totalVolumeLoadKg.toLocaleString('pt-BR')} kg | Series Efetivas: ${session.totalSets} series | Exercicios: ${session.completedExercises.length}`,
+      `${L('Tonelagem Total', 'Total Tonnage', 'Tonelaje Total')}: ${safeTotalVolKg.toLocaleString(locale)} kg | ${L('Series Efetivas', 'Working Sets', 'Series Efectivas')}: ${Number(session.totalSets) || 0} | ${L('Exercicios', 'Exercises', 'Ejercicios')}: ${session.completedExercises.length}`,
       contentWidth - 10
     ),
     margin + 5,
@@ -406,7 +434,11 @@ export async function exportCompletedSessionToPDF(
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(8);
     doc.setTextColor(71, 85, 105);
-    doc.text('Observacoes da Sessao:', margin + 4, y + 4.5);
+    doc.text(
+      L('Observacoes da Sessao:', 'Session Notes:', 'Notas de la Sesion:'),
+      margin + 4,
+      y + 4.5
+    );
     doc.setFont('helvetica', 'italic');
     doc.setTextColor(15, 23, 42);
     doc.text(cleanNotes, margin + 4, y + 9.2);
@@ -446,8 +478,8 @@ export async function exportCompletedSessionToPDF(
       doc.setTextColor(15, 23, 42);
       doc.text(
         continued
-          ? 'GRAFICO DE VOLUME DA SESSAO (CONT.)'
-          : 'GRAFICO DE VOLUME TOTAL DA SESSAO',
+          ? L('GRAFICO DE VOLUME DA SESSAO (CONT.)', 'SESSION VOLUME CHART (CONT.)', 'GRAFICO DE VOLUMEN DE SESION (CONT.)')
+          : L('GRAFICO DE VOLUME TOTAL DA SESSAO', 'TOTAL SESSION VOLUME CHART', 'GRAFICO DE VOLUMEN TOTAL DE SESION'),
         margin + 4,
         y + 6.4
       );
@@ -455,7 +487,7 @@ export async function exportCompletedSessionToPDF(
       doc.setFontSize(8);
       doc.setTextColor(5, 150, 105);
       doc.text(
-        `Volume Total: ${session.totalVolumeLoadKg.toLocaleString('pt-BR')} kg (100%)`,
+        `${L('Volume Total', 'Total Volume', 'Volumen Total')}: ${(Number(session.totalVolumeLoadKg) || 0).toLocaleString(locale)} kg (100%)`,
         pageWidth - margin - 4,
         y + 6.4,
         { align: 'right' }
@@ -501,7 +533,7 @@ export async function exportCompletedSessionToPDF(
       doc.setFontSize(7.5);
       doc.setTextColor(15, 23, 42);
       doc.text(
-        `${item.volumeKg.toLocaleString('pt-BR')} kg (${sharePct}%)`,
+        `${item.volumeKg.toLocaleString(locale)} kg (${sharePct}%)`,
         pageWidth - margin - 4,
         y + 4.8,
         { align: 'right' }
@@ -537,7 +569,7 @@ export async function exportCompletedSessionToPDF(
       doc.setTextColor(14, 116, 144);
       const rightLabel = fitPdfLine(
         doc,
-        `${cleanMuscle} | Volume: ${exVol.toLocaleString('pt-BR')} kg`,
+        `${cleanMuscle} | ${L('Volume', 'Volume', 'Volumen')}: ${exVol.toLocaleString(locale)} kg`,
         contentWidth * 0.45
       );
       const rightW = doc.getTextWidth(rightLabel);
@@ -557,18 +589,20 @@ export async function exportCompletedSessionToPDF(
       doc.setFontSize(8.5);
 
       ex.sets.forEach((s, sIdx) => {
-        const est1RM = calculate1RM(s.weight.toString(), s.reps.toString());
+        const safeW = Number(s?.weight) || 0;
+        const safeR = Number(s?.reps) || 0;
+        const est1RM = calculate1RM(safeW, safeR);
         doc.setDrawColor(226, 232, 240);
         doc.line(margin + 4, setY, pageWidth - margin - 4, setY);
         doc.setTextColor(30, 41, 59);
         doc.text(
-          `Serie #${sIdx + 1}:   ${s.weight} kg  x  ${s.reps} repeticoes`,
+          `${L('Serie', 'Set', 'Serie')} #${sIdx + 1}:   ${safeW} kg  x  ${safeR} ${L('repeticoes', 'reps', 'repeticiones')}`,
           margin + 6,
           setY + 4.2
         );
         doc.setTextColor(100, 116, 139);
         doc.text(
-          `1RM Est.: ~${est1RM || s.weight} kg   |   Vol: ${(s.weight * s.reps).toLocaleString('pt-BR')} kg`,
+          `${L('1RM Est.', 'Est. 1RM', '1RM Est.')}: ~${est1RM || safeW} kg   |   Vol: ${(safeW * safeR).toLocaleString(locale)} kg`,
           pageWidth - margin - 6,
           setY + 4.2,
           { align: 'right' }
@@ -583,7 +617,9 @@ export async function exportCompletedSessionToPDF(
 
       ex.sets.forEach((s, sIdx) => {
         checkPageBreak(7);
-        const est1RM = calculate1RM(s.weight.toString(), s.reps.toString());
+        const safeW = Number(s?.weight) || 0;
+        const safeR = Number(s?.reps) || 0;
+        const est1RM = calculate1RM(safeW, safeR);
         doc.setFillColor(248, 250, 252);
         doc.setDrawColor(226, 232, 240);
         doc.rect(margin, y, contentWidth, 6, 'FD');
@@ -591,13 +627,13 @@ export async function exportCompletedSessionToPDF(
         doc.setFontSize(8.5);
         doc.setTextColor(30, 41, 59);
         doc.text(
-          `Serie #${sIdx + 1}:   ${s.weight} kg  x  ${s.reps} repeticoes`,
+          `${L('Serie', 'Set', 'Serie')} #${sIdx + 1}:   ${safeW} kg  x  ${safeR} ${L('repeticoes', 'reps', 'repeticiones')}`,
           margin + 6,
           y + 4.2
         );
         doc.setTextColor(100, 116, 139);
         doc.text(
-          `1RM Est.: ~${est1RM || s.weight} kg   |   Vol: ${(s.weight * s.reps).toLocaleString('pt-BR')} kg`,
+          `${L('1RM Est.', 'Est. 1RM', '1RM Est.')}: ~${est1RM || safeW} kg   |   Vol: ${(safeW * safeR).toLocaleString(locale)} kg`,
           pageWidth - margin - 6,
           y + 4.2,
           { align: 'right' }
@@ -615,7 +651,11 @@ export async function exportCompletedSessionToPDF(
   doc.setFontSize(8);
   doc.setTextColor(100, 116, 139);
   doc.text(
-    'Relatorio oficial exportado pelo MeuTreino Pro - Historico de Sobrecarga Progressiva.',
+    L(
+      'Relatorio oficial exportado pelo MeuTreino Pro - Historico de Sobrecarga Progressiva.',
+      'Official report exported by MeuTreino Pro - Progressive Overload History.',
+      'Reporte oficial exportado por MeuTreino Pro - Historial de Sobrecarga Progresiva.'
+    ),
     margin,
     y + 6
   );

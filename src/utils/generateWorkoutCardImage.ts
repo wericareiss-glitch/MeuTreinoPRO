@@ -4,6 +4,7 @@
  */
 
 import { WorkoutSessionSummary } from '../types/workout';
+import { getCurrentLanguage, getDateLocale, pickLang } from './i18n';
 
 // Helper to draw rounded rectangle with cross-browser fallback
 function drawRoundedRect(
@@ -80,6 +81,9 @@ export async function generateWorkoutCardImage(
   options: WorkoutCardOptions = {}
 ): Promise<{ blob: Blob; dataUrl: string; file: File }> {
   const format = options.format || 'story';
+  const lang = getCurrentLanguage();
+  const locale = getDateLocale(lang);
+  const L = (pt: string, en: string, es: string) => pickLang(lang, pt, en, es);
   const prsCount = options.prsCount ?? 0;
   const estimatedDuration =
     options.durationMinutes ||
@@ -144,16 +148,19 @@ export async function generateWorkoutCardImage(
   ctx.font = '900 22px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.fillStyle = '#34d399';
   ctx.textAlign = 'left';
-  ctx.fillText('⚡ SELO MEUTREINO PRO', 84, brandY - 1);
+  ctx.fillText(L('⚡ SELO MEUTREINO PRO', '⚡ MEUTREINO PRO SEAL', '⚡ SELLO MEUTREINO PRO'), 84, brandY - 1);
 
   // Date on the right
-  const dateFormatted = new Date(session.date).toLocaleDateString('pt-BR', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const parsedDate = new Date(session.date);
+  const dateFormatted = !Number.isNaN(parsedDate.getTime())
+    ? parsedDate.toLocaleDateString(locale, {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : L('Sessão registrada', 'Logged session', 'Sesión registrada');
   ctx.font = '500 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.fillStyle = '#64748b';
   ctx.textAlign = 'right';
@@ -174,7 +181,7 @@ export async function generateWorkoutCardImage(
   ctx.font = '700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   const maxSplitPillWidth = width - 128;
   const maxSplitTextWidth = maxSplitPillWidth - 36;
-  let splitBadgeText = `DIVISÃO: ${session.splitName || 'Treino'}`;
+  let splitBadgeText = `${L('DIVISÃO', 'SPLIT', 'DIVISIÓN')}: ${session.splitName || L('Treino', 'Workout', 'Entreno')}`;
   if (ctx.measureText(splitBadgeText).width > maxSplitTextWidth) {
     while (splitBadgeText.length > 10 && ctx.measureText(`${splitBadgeText}...`).width > maxSplitTextWidth) {
       splitBadgeText = splitBadgeText.slice(0, -1);
@@ -206,11 +213,11 @@ export async function generateWorkoutCardImage(
   goldGrad.addColorStop(0, '#fef08a');
   goldGrad.addColorStop(1, '#f59e0b');
   ctx.fillStyle = goldGrad;
-  ctx.fillText('🏆 TREINO CONCLUÍDO!', 64, heroY + 80);
+  ctx.fillText(L('🏆 TREINO CONCLUÍDO!', '🏆 WORKOUT COMPLETE!', '🏆 ¡ENTRENO COMPLETADO!'), 64, heroY + 80);
 
   // Athlete name (auto-fit width)
   ctx.fillStyle = '#e2e8f0';
-  drawFittedCanvasText(ctx, `Atleta: ${athleteName}`, 64, heroY + 118, width - 128, '700', 24, 17);
+  drawFittedCanvasText(ctx, `${L('Atleta', 'Athlete', 'Atleta')}: ${athleteName}`, 64, heroY + 118, width - 128, '700', 24, 17);
 
   // 4. Four Big KPI Blocks (Volume Movido, PRs Batidos, Duração do Treino, Séries/Carga)
   const kpiY = heroY + 150;
@@ -227,33 +234,33 @@ export async function generateWorkoutCardImage(
 
   const kpis = [
     {
-      label: 'VOLUME MOVIDO',
-      value: `${session.totalVolumeLoadKg.toLocaleString('pt-BR')} kg`,
-      sub: 'Tonelagem Total',
+      label: L('VOLUME MOVIDO', 'VOLUME MOVED', 'VOLUMEN MOVIDO'),
+      value: `${session.totalVolumeLoadKg.toLocaleString(locale)} kg`,
+      sub: L('Tonelagem Total', 'Total Tonnage', 'Tonelaje Total'),
       accent: '#10b981', // emerald
       bg: 'rgba(16, 185, 129, 0.10)',
       border: 'rgba(16, 185, 129, 0.32)',
     },
     {
-      label: 'PRs BATIDOS',
-      value: prsCount > 0 ? `${prsCount} PR${prsCount > 1 ? 's' : ''} 🔥` : `${session.totalSets} séries`,
-      sub: prsCount > 0 ? 'Recordes Superados' : '100% Concluído',
+      label: L('PRs BATIDOS', 'PRs BROKEN', 'PRs SUPERADOS'),
+      value: prsCount > 0 ? `${prsCount} PR${prsCount > 1 ? 's' : ''} 🔥` : `${session.totalSets} ${L('séries', 'sets', 'series')}`,
+      sub: prsCount > 0 ? L('Recordes Superados', 'Records Broken', 'Récords Superados') : L('100% Concluído', '100% Completed', '100% Completado'),
       accent: '#f59e0b', // gold/amber
       bg: 'rgba(245, 158, 11, 0.10)',
       border: 'rgba(245, 158, 11, 0.35)',
     },
     {
-      label: 'DURAÇÃO',
+      label: L('DURAÇÃO', 'DURATION', 'DURACIÓN'),
       value: `${estimatedDuration} min`,
-      sub: 'Tempo de Sessão',
+      sub: L('Tempo de Sessão', 'Session Time', 'Tiempo de Sesión'),
       accent: '#38bdf8', // sky
       bg: 'rgba(56, 189, 248, 0.10)',
       border: 'rgba(56, 189, 248, 0.32)',
     },
     {
-      label: 'PICO / SÉRIES',
+      label: L('PICO / SÉRIES', 'PEAK / SETS', 'PICO / SERIES'),
       value: maxWeight > 0 ? `${maxWeight} kg` : `${session.totalSets}x`,
-      sub: `${session.totalSets} séries válidas`,
+      sub: `${session.totalSets} ${L('séries válidas', 'working sets', 'series válidas')}`,
       accent: '#c084fc', // purple
       bg: 'rgba(192, 132, 252, 0.10)',
       border: 'rgba(192, 132, 252, 0.30)',
@@ -299,7 +306,7 @@ export async function generateWorkoutCardImage(
     ctx.font = '700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
     ctx.fillStyle = '#c084fc';
     ctx.textAlign = 'left';
-    ctx.fillText('📝 NOTAS DA SESSÃO:', 88, currentY + 28);
+    ctx.fillText(L('📝 NOTAS DA SESSÃO:', '📝 SESSION NOTES:', '📝 NOTAS DE LA SESIÓN:'), 88, currentY + 28);
 
     ctx.font = `italic 500 15px ${FONT_STACK}`;
     ctx.fillStyle = '#e2e8f0';
@@ -312,7 +319,7 @@ export async function generateWorkoutCardImage(
   ctx.font = '800 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.fillStyle = '#cbd5e1';
   ctx.textAlign = 'left';
-  ctx.fillText('📋 PERFORMANCE POR EXERCÍCIO & TOP SETS', 64, currentY);
+  ctx.fillText(L('📋 PERFORMANCE POR EXERCÍCIO & TOP SETS', '📋 EXERCISE PERFORMANCE & TOP SETS', '📋 RENDIMIENTO POR EJERCICIO Y TOP SETS'), 64, currentY);
 
   currentY += 20;
 
@@ -339,7 +346,7 @@ export async function generateWorkoutCardImage(
 
     ctx.font = `500 13px ${FONT_STACK}`;
     ctx.fillStyle = '#94a3b8';
-    ctx.fillText(fitCanvasText(ctx, `${ex.muscleGroup} • ${ex.sets.length} séries`, maxExTextWidth), 86, rowY + 57);
+    ctx.fillText(fitCanvasText(ctx, `${ex.muscleGroup} • ${ex.sets.length} ${L('séries', 'sets', 'series')}`, maxExTextWidth), 86, rowY + 57);
 
     // Find top set (highest weight, tie-breaking by highest reps)
     let topSet = ex.sets[0];
@@ -388,7 +395,11 @@ export async function generateWorkoutCardImage(
     ctx.fillStyle = '#94a3b8';
     ctx.textAlign = 'center';
     ctx.fillText(
-      `+ ${extra} outro(s) exercício(s) concluído(s)`,
+      L(
+        `+ ${extra} outro(s) exercício(s) concluído(s)`,
+        `+ ${extra} more completed exercise(s)`,
+        `+ ${extra} ejercicio(s) completado(s) más`
+      ),
       width / 2,
       currentY + maxExercises * exerciseRowHeight + 16
     );
@@ -406,11 +417,19 @@ export async function generateWorkoutCardImage(
   ctx.textAlign = 'center';
   ctx.font = '900 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.fillStyle = '#34d399';
-  ctx.fillText('⚡ MEUTREINO PRO • ATLETA VERIFICADO', width / 2, footerY - 4);
+  ctx.fillText(L('⚡ MEUTREINO PRO • ATLETA VERIFICADO', '⚡ MEUTREINO PRO • VERIFIED ATHLETE', '⚡ MEUTREINO PRO • ATLETA VERIFICADO'), width / 2, footerY - 4);
 
   ctx.font = '600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.fillStyle = '#64748b';
-  ctx.fillText('Hipertrofia Individualizada • Sobrecarga Progressiva & Ciência', width / 2, footerY + 32);
+  ctx.fillText(
+    L(
+      'Hipertrofia Individualizada • Sobrecarga Progressiva & Ciência',
+      'Individualized Hypertrophy • Progressive Overload & Science',
+      'Hipertrofia Individualizada • Sobrecarga Progresiva y Ciencia'
+    ),
+    width / 2,
+    footerY + 32
+  );
 
   // Return Blob, File and DataURL
   return new Promise((resolve, reject) => {

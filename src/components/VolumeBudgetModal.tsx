@@ -19,6 +19,7 @@ import {
 import { MuscleGroup, FocusOption } from '../types/workout';
 import { MUSCLE_NAMES } from '../data/exerciseDatabase';
 import { BUDGET_PRESETS, ALL_MUSCLE_GROUPS, scaleWeightsToBudget, distributeLeftoverSetsByFocus } from '../utils/auth';
+import { useI18n } from '../utils/i18n';
 
 interface VolumeBudgetModalProps {
   isOpen: boolean;
@@ -37,6 +38,7 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
   onSaveBudgets,
   userFocus = 'balanced',
 }) => {
+  const { t, tr } = useI18n();
   const [targetBudget, setTargetBudget] = useState(initialBudget || 88);
   const [budgetInput, setBudgetInput] = useState(String(initialBudget || 88));
   const [budgets, setBudgets] = useState<Record<MuscleGroup, number>>(() => ({
@@ -62,6 +64,15 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   const showNotice = (msg: string) => {
     if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
     setRedistributeNotice(msg);
@@ -78,16 +89,28 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
 
   // Status color logic
   let statusColor = 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30';
-  let balanceMessage = 'Séries 100% equilibradas e perfeitas!';
+  let balanceMessage = tr(
+    'Séries 100% equilibradas e perfeitas!',
+    'Sets 100% balanced and on target!',
+    '¡Series 100% equilibradas y perfectas!'
+  );
   let barColor = 'bg-emerald-400';
 
   if (diff > 0) {
     statusColor = 'text-sky-400 bg-sky-500/10 border-sky-500/30';
-    balanceMessage = `Abaixo do teto: restam ${diff} séries para distribuir.`;
+    balanceMessage = tr(
+      `Abaixo do teto: restam ${diff} séries para distribuir.`,
+      `Below cap: ${diff} sets left to distribute.`,
+      `Por debajo del límite: quedan ${diff} series por distribuir.`
+    );
     barColor = 'bg-sky-400';
   } else if (diff < 0) {
     statusColor = 'text-rose-400 bg-rose-500/10 border-rose-500/30';
-    balanceMessage = `Alerta de Sobretreino: ${Math.abs(diff)} séries acima do teto!`;
+    balanceMessage = tr(
+      `Alerta de Sobretreino: ${Math.abs(diff)} séries acima do teto!`,
+      `Overtraining Alert: ${Math.abs(diff)} sets above weekly cap!`,
+      `Alerta de Sobreentrenamiento: ¡${Math.abs(diff)} series por encima del límite!`
+    );
     barColor = 'bg-rose-500';
   }
 
@@ -195,8 +218,16 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
   const percentAllocated = Math.min(100, Math.round((totalAllocated / targetBudget) * 100));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-fadeIn">
-      <div className="bg-[#101828] border border-[#1e2c45] rounded-3xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl relative overflow-hidden">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-fadeIn"
+      onClick={onClose}
+    >
+      <div
+        className="bg-[#101828] border border-[#1e2c45] rounded-3xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl relative overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+      >
         {/* Header */}
         <div className="p-5 border-b border-slate-800 flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -205,17 +236,18 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
             </div>
             <div>
               <h3 className="text-base font-bold text-white tracking-tight">
-                Gestão de Séries Semanais
+                {tr('Gestão de Séries Semanais', 'Weekly Volume Budget', 'Gestión de Series Semanales')}
               </h3>
               <p className="text-xs text-slate-400">
-                Metas de Séries & Recuperação Semanal
+                {tr('Metas de Séries & Recuperação Semanal', 'Weekly Set Targets & Recovery', 'Metas de Series y Recuperación Semanal')}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+            aria-label={t.common.close}
           >
             <X className="w-5 h-5" />
           </button>
@@ -227,10 +259,14 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
           <div className="bg-[#0b1220] p-4 rounded-2xl border border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-4">
             <div>
               <span className="text-xs font-bold text-slate-300 uppercase tracking-wider block mb-0.5">
-                Total de Séries na Semana
+                {tr('Total de Séries na Semana', 'Weekly Total Sets Cap', 'Total de Series en la Semana')}
               </span>
               <p className="text-[11px] text-slate-400">
-                Total de séries que você planeja fazer na semana para evoluir sem cansaço excessivo.
+                {tr(
+                  'Total de séries que você planeja fazer na semana para evoluir sem cansaço excessivo.',
+                  'Total weekly working sets planned to progress without excessive fatigue.',
+                  'Total de series semanales planeadas para progresar sin fatiga excesiva.'
+                )}
               </p>
             </div>
 
@@ -482,9 +518,9 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white"
+            className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white cursor-pointer"
           >
-            Cancelar
+            {t.common.cancel}
           </button>
 
           <button
@@ -494,7 +530,7 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
             className="px-6 py-2.5 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 shadow-lg shadow-emerald-500/20 transition-all flex items-center gap-1.5 cursor-pointer"
           >
             <CheckCircle2 className="w-4 h-4" />
-            <span>Salvar Séries</span>
+            <span>{tr('Salvar Séries', 'Save Sets', 'Guardar Series')}</span>
           </button>
         </div>
       </div>
