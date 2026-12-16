@@ -50,6 +50,7 @@ import {
 } from 'recharts';
 import { WorkoutSessionSummary, Exercise } from '../types/workout';
 import { EXERCISE_DATABASE, MUSCLE_NAMES } from '../data/exerciseDatabase';
+import { getStoredCustomExercises } from '../utils/exerciseFilters';
 import { calculate1RM, safeStorage, parseDecimalNumber } from '../utils/storage';
 import { useI18n } from '../utils/i18n';
 
@@ -163,18 +164,22 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
   userId,
 }) => {
   const { t, tr, dateLocale } = useI18n();
-  // Collect all available exercises from database
+  // Collect all available exercises from database + user custom exercises
   const allExercises = useMemo(() => {
     const list: Exercise[] = [];
+    const seen = new Set<string>();
+    const pushUnique = (ex: Exercise) => {
+      const key = (ex.name || '').trim().toLowerCase();
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      list.push(ex);
+    };
+    getStoredCustomExercises(userId).forEach(pushUnique);
     Object.values(EXERCISE_DATABASE).forEach((muscleList) => {
-      muscleList.forEach((ex) => {
-        if (!list.some((item) => item.name === ex.name)) {
-          list.push(ex);
-        }
-      });
+      muscleList.forEach(pushUnique);
     });
     return list;
-  }, []);
+  }, [isOpen, userId]);
 
   // Exercises that have at least one logged session (case-insensitive deduplication)
   const exercisesWithData = useMemo(() => {
@@ -321,12 +326,12 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
   const simulatedData = useMemo((): ProgressionPoint[] => {
     const baseWeight = 60;
     const progressionSteps = [
-      { deltaW: 0, reps: 10, date: '10/10' },
-      { deltaW: 2.5, reps: 10, date: '17/10' },
-      { deltaW: 2.5, reps: 11, date: '24/10' },
-      { deltaW: 5.0, reps: 9, date: '31/10' },
-      { deltaW: 5.0, reps: 10, date: '07/11' },
-      { deltaW: 7.5, reps: 10, date: '14/11' },
+      { deltaW: 0, reps: 10, date: '10/10', iso: '2026-10-10' },
+      { deltaW: 2.5, reps: 10, date: '17/10', iso: '2026-10-17' },
+      { deltaW: 2.5, reps: 11, date: '24/10', iso: '2026-10-24' },
+      { deltaW: 5.0, reps: 9, date: '31/10', iso: '2026-10-31' },
+      { deltaW: 5.0, reps: 10, date: '07/11', iso: '2026-11-07' },
+      { deltaW: 7.5, reps: 10, date: '14/11', iso: '2026-11-14' },
     ];
 
     return progressionSteps.map((step, idx) => {
@@ -337,7 +342,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
       const e1rm = computeFormula1RM(maxWeight, step.reps, formula1RM);
 
       return {
-        sessionDate: `2026-${idx + 10}-01`,
+        sessionDate: step.iso,
         displayDate: step.date,
         sessionIndex: idx + 1,
         maxWeight,
@@ -367,6 +372,11 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
       return {
         prWeight: 0,
         pr1RM: 0,
+        prReps: 0,
+        isBodyweightOnly: false,
+        latestAvgReps: 0,
+        repsDelta: 0,
+        repsGrowthPercent: 0,
         totalSessionsCount: 0,
         growthPercent: 0,
         weightDelta: 0,
@@ -387,36 +397,53 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
 
     let prWeight = 0;
     let pr1RM = 0;
+    let prReps = 0;
     let totalVolAcc = 0;
     let maxVol = 0;
 
     chartData.forEach((d) => {
       if (d.maxWeight > prWeight) prWeight = d.maxWeight;
       if (d.estimated1RM > pr1RM) pr1RM = d.estimated1RM;
+      if (d.bestSetReps > prReps) prReps = d.bestSetReps;
       totalVolAcc += d.totalVolume;
       if (d.totalVolume > maxVol) maxVol = d.totalVolume;
     });
 
+    const isBodyweightOnly = prWeight === 0 && prReps > 0;
     const firstPoint = chartData[0];
     const lastPoint = chartData[chartData.length - 1];
     const weightDelta = Math.round((lastPoint.maxWeight - firstPoint.maxWeight) * 10) / 10;
-    const growthPercent = firstPoint.maxWeight > 0 
-      ? Math.round((weightDelta / firstPoint.maxWeight) * 100) 
+    const growthPercent = firstPoint.maxWeight > 0
+      ? Math.round((weightDelta / firstPoint.maxWeight) * 100)
+      : 0;
+    const repsDelta = lastPoint.bestSetReps - firstPoint.bestSetReps;
+    const repsGrowthPercent = firstPoint.bestSetReps > 0
+      ? Math.round((repsDelta / firstPoint.bestSetReps) * 100)
       : 0;
 
     const recent1RM = lastPoint.estimated1RM || pr1RM;
 
-    // Detect plateau: skip bodyweight (0kg) and check weight + 1RM/reps progression across last 3 sessions
+    // Detect plateau: for weighted exercises check load + 1RM/reps; for bodyweight check reps across last 3 sessions
     let isPlateaued = false;
-    if (chartData.length >= 3 && lastPoint.maxWeight > 0) {
+    if (chartData.length >= 3) {
       const last3 = chartData.slice(-3);
-      if (
-        last3[2].maxWeight <= last3[1].maxWeight &&
-        last3[1].maxWeight <= last3[0].maxWeight &&
-        last3[2].estimated1RM <= last3[0].estimated1RM &&
-        last3[2].avgReps <= last3[0].avgReps
-      ) {
-        isPlateaued = true;
+      if (isBodyweightOnly) {
+        if (
+          last3[2].bestSetReps <= last3[1].bestSetReps &&
+          last3[1].bestSetReps <= last3[0].bestSetReps &&
+          last3[2].avgReps <= last3[0].avgReps
+        ) {
+          isPlateaued = true;
+        }
+      } else if (lastPoint.maxWeight > 0) {
+        if (
+          last3[2].maxWeight <= last3[1].maxWeight &&
+          last3[1].maxWeight <= last3[0].maxWeight &&
+          last3[2].estimated1RM <= last3[0].estimated1RM &&
+          last3[2].avgReps <= last3[0].avgReps
+        ) {
+          isPlateaued = true;
+        }
       }
     }
 
@@ -429,7 +456,37 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
     );
 
     if (chartData.length >= 2) {
-      if (isPlateaued) {
+      if (isBodyweightOnly) {
+        if (isPlateaued) {
+          diagnosticType = 'plateau';
+          diagnosticMessage = tr(
+            'Repetições estáveis nas últimas 3 sessões de peso corporal. Experimente cadência mais lenta, pausa isométrica ou sobrecarga externa leve.',
+            'Bodyweight reps have stayed flat for the last 3 sessions. Try slower tempo, isometric pauses, or light added load.',
+            'Las repeticiones de peso corporal se mantuvieron estables en las últimas 3 sesiones. Prueba un tempo más lento o una carga ligera.'
+          );
+        } else if (repsDelta > 0) {
+          diagnosticType = 'effective';
+          diagnosticMessage = tr(
+            `Sobrecarga Progressiva em Peso Corporal: +${repsDelta} reps na melhor série em relação à primeira sessão. Ótima evolução de resistência e força relativa!`,
+            `Bodyweight Progressive Overload: +${repsDelta} reps on your best set compared to the first session. Great relative strength progression!`,
+            `Sobrecarga Progresiva en Peso Corporal: +${repsDelta} reps en tu mejor serie respecto a la primera sesión. ¡Excelente progreso!`
+          );
+        } else if (repsDelta === 0) {
+          diagnosticType = 'efficiency';
+          diagnosticMessage = tr(
+            'Repetições mantidas com controle técnico. Busque adicionar +1 ou 2 repetições limpas na próxima sessão.',
+            'Reps maintained with solid form. Aim to add +1 or 2 clean reps in your next session.',
+            'Repeticiones mantenidas con buen control. Busca sumar +1 o 2 repeticiones limpias en la próxima sesión.'
+          );
+        } else {
+          diagnosticType = 'neutral';
+          diagnosticMessage = tr(
+            'Variação normal de repetições entre sessões.',
+            'Normal rep fluctuation between sessions.',
+            'Variación normal de repeticiones entre sesiones.'
+          );
+        }
+      } else if (isPlateaued) {
         diagnosticType = 'plateau';
         diagnosticMessage = tr(
           'Carga estável nas últimas 3 sessões sem ganho de repetições. Considere deload, variação de cadência ou aumento sutil de repetições.',
@@ -466,9 +523,9 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
       const curW = lastPoint.maxWeight;
       if (curW <= 0) {
         nextSessionSuggestion = tr(
-          'Peso corporal: buscar +1 a 2 repetições com técnica controlada',
-          'Bodyweight: aim for +1 to 2 reps with controlled form',
-          'Peso corporal: buscar +1 a 2 repeticiones con técnica controlada'
+          `Peso corporal: buscar ${Math.max(1, lastPoint.bestSetReps + 1)}–${lastPoint.bestSetReps + 2} repetições com técnica controlada`,
+          `Bodyweight: aim for ${Math.max(1, lastPoint.bestSetReps + 1)}–${lastPoint.bestSetReps + 2} reps with controlled form`,
+          `Peso corporal: buscar ${Math.max(1, lastPoint.bestSetReps + 1)}–${lastPoint.bestSetReps + 2} repeticiones con técnica controlada`
         );
       } else if (isPlateaued) {
         nextSessionSuggestion = tr(
@@ -490,6 +547,11 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
     return {
       prWeight,
       pr1RM,
+      prReps,
+      isBodyweightOnly,
+      latestAvgReps: lastPoint.avgReps,
+      repsDelta,
+      repsGrowthPercent,
       totalSessionsCount: chartData.length,
       growthPercent,
       weightDelta,
@@ -636,45 +698,81 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
           {/* KPI Stat Cards (Carga, 1RM, Evolução e Volume) */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
             <div className="bg-[#0b1322] border border-slate-800 rounded-2xl p-3">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">{t.modals.exerciseAnalyticsPR}</span>
-              <span className="text-lg font-black font-mono text-sky-400 block mt-0.5">
-                {kpis.prWeight > 0 ? `${kpis.prWeight} kg` : '—'}
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                {kpis.isBodyweightOnly ? tr('PR Reps', 'Rep PR', 'PR Reps') : t.modals.exerciseAnalyticsPR}
               </span>
-              <span className="text-[10px] text-slate-500">{t.modals.exerciseAnalyticsEst1RM}: ~{kpis.pr1RM || 0}kg</span>
+              <span className="text-lg font-black font-mono text-sky-400 block mt-0.5">
+                {kpis.isBodyweightOnly
+                  ? `${kpis.prReps} reps`
+                  : kpis.prWeight > 0
+                  ? `${kpis.prWeight} kg`
+                  : '—'}
+              </span>
+              <span className="text-[10px] text-slate-500">
+                {kpis.isBodyweightOnly
+                  ? tr('Peso corporal', 'Bodyweight', 'Peso corporal')
+                  : `${t.modals.exerciseAnalyticsEst1RM}: ~${kpis.pr1RM || 0}kg`}
+              </span>
             </div>
 
             <div className="bg-[#0b1322] border border-slate-800 rounded-2xl p-3">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">{t.modals.exerciseAnalyticsEst1RM}</span>
+              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                {kpis.isBodyweightOnly ? tr('Média Recente', 'Recent Avg', 'Media Reciente') : t.modals.exerciseAnalyticsEst1RM}
+              </span>
               <div className="flex items-center gap-1.5 mt-0.5">
                 <span className="text-lg font-black font-mono text-amber-400">
-                  {kpis.recent1RM > 0 ? `~${kpis.recent1RM} kg` : '—'}
+                  {kpis.isBodyweightOnly
+                    ? `${kpis.latestAvgReps} reps`
+                    : kpis.recent1RM > 0
+                    ? `~${kpis.recent1RM} kg`
+                    : '—'}
                 </span>
-                {kpis.recent1RM > 0 && (
+                {!kpis.isBodyweightOnly && kpis.recent1RM > 0 && (
                   <span className="text-[9px] px-1.5 py-0.5 rounded font-bold bg-amber-500/20 text-amber-300">
                     {formula1RM === 'epley' ? 'Epley' : 'Brzycki'}
                   </span>
                 )}
               </div>
               <span className="text-[10px] text-slate-500">
-                1RM
+                {kpis.isBodyweightOnly ? tr('por série', 'per set', 'por serie') : '1RM'}
               </span>
             </div>
 
             <div className="bg-[#0b1322] border border-slate-800 rounded-2xl p-3">
               <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Delta</span>
               <div className="flex items-center gap-1 mt-0.5">
-                <span className={`text-lg font-black font-mono ${
-                  kpis.weightDelta > 0 ? 'text-emerald-400' : kpis.weightDelta < 0 ? 'text-rose-400' : 'text-slate-300'
-                }`}>
-                  {kpis.weightDelta > 0 ? `+${kpis.weightDelta} kg` : `${kpis.weightDelta} kg`}
-                </span>
-                {kpis.growthPercent !== 0 && (
-                  <span className={`text-[10px] font-bold flex items-center ${
-                    kpis.growthPercent > 0 ? 'text-emerald-400' : 'text-rose-400'
-                  }`}>
-                    {kpis.growthPercent > 0 ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}
-                    {Math.abs(kpis.growthPercent)}%
-                  </span>
+                {kpis.isBodyweightOnly ? (
+                  <>
+                    <span className={`text-lg font-black font-mono ${
+                      kpis.repsDelta > 0 ? 'text-emerald-400' : kpis.repsDelta < 0 ? 'text-rose-400' : 'text-slate-300'
+                    }`}>
+                      {kpis.repsDelta > 0 ? `+${kpis.repsDelta} reps` : `${kpis.repsDelta} reps`}
+                    </span>
+                    {kpis.repsGrowthPercent !== 0 && (
+                      <span className={`text-[10px] font-bold flex items-center ${
+                        kpis.repsGrowthPercent > 0 ? 'text-emerald-400' : 'text-rose-400'
+                      }`}>
+                        {kpis.repsGrowthPercent > 0 ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}
+                        {Math.abs(kpis.repsGrowthPercent)}%
+                      </span>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <span className={`text-lg font-black font-mono ${
+                      kpis.weightDelta > 0 ? 'text-emerald-400' : kpis.weightDelta < 0 ? 'text-rose-400' : 'text-slate-300'
+                    }`}>
+                      {kpis.weightDelta > 0 ? `+${kpis.weightDelta} kg` : `${kpis.weightDelta} kg`}
+                    </span>
+                    {kpis.growthPercent !== 0 && (
+                      <span className={`text-[10px] font-bold flex items-center ${
+                        kpis.growthPercent > 0 ? 'text-emerald-400' : 'text-rose-400'
+                      }`}>
+                        {kpis.growthPercent > 0 ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}
+                        {Math.abs(kpis.growthPercent)}%
+                      </span>
+                    )}
+                  </>
                 )}
               </div>
               <span className="text-[10px] text-slate-500">{kpis.totalSessionsCount} {t.modals.exerciseAnalyticsSessions}</span>

@@ -10,6 +10,7 @@ import { WorkoutItemRowProps, areWorkoutItemRowEqual } from './types';
 export const MemoizedWorkoutItemRow: React.FC<WorkoutItemRowProps> = React.memo(
   ({
     item,
+    allWorkoutItems,
     index,
     totalItems,
     logs,
@@ -20,6 +21,7 @@ export const MemoizedWorkoutItemRow: React.FC<WorkoutItemRowProps> = React.memo(
     isHoldingDrag,
     isDropTarget,
     hideDragHandle,
+    disableCardSwipeDelete,
     onMoveUp,
     onMoveDown,
     onDeleteExercise,
@@ -41,6 +43,7 @@ export const MemoizedWorkoutItemRow: React.FC<WorkoutItemRowProps> = React.memo(
     return (
       <ExerciseCard
         item={item}
+        allWorkoutItems={allWorkoutItems}
         index={index}
         logs={logs}
         history={history}
@@ -64,6 +67,7 @@ export const MemoizedWorkoutItemRow: React.FC<WorkoutItemRowProps> = React.memo(
         isHoldingDrag={isHoldingDrag}
         isDropTarget={isDropTarget}
         hideDragHandle={hideDragHandle}
+        disableCardSwipeDelete={disableCardSwipeDelete}
         onDragStartCard={onDragStartCard}
         onDragOverCard={onDragOverCard}
         onDropCard={onDropCard}

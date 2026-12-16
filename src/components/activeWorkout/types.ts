@@ -16,6 +16,7 @@ import { areExerciseLogsEqualForCard } from '../ExerciseCard';
 
 export interface WorkoutItemRowProps {
   item: WorkoutItem;
+  allWorkoutItems?: WorkoutItem[];
   index: number;
   totalItems: number;
   logs: WorkoutLogs;
@@ -26,6 +27,7 @@ export interface WorkoutItemRowProps {
   isHoldingDrag: boolean;
   isDropTarget: boolean;
   hideDragHandle?: boolean;
+  disableCardSwipeDelete?: boolean;
   onMoveUp: (index: number) => void;
   onMoveDown: (index: number) => void;
   onDeleteExercise: (index: number) => void;
@@ -54,8 +56,21 @@ export function areWorkoutItemRowEqual(prev: WorkoutItemRowProps, next: WorkoutI
     prev.isHoldingDrag !== next.isHoldingDrag ||
     prev.isDropTarget !== next.isDropTarget ||
     prev.hideDragHandle !== next.hideDragHandle ||
+    prev.disableCardSwipeDelete !== next.disableCardSwipeDelete ||
     prev.sessions !== next.sessions
   ) {
+    return false;
+  }
+
+  const prevDup = Boolean(
+    prev.allWorkoutItems &&
+      prev.allWorkoutItems.filter((it) => it.exercise.id === prev.item.exercise.id).length > 1
+  );
+  const nextDup = Boolean(
+    next.allWorkoutItems &&
+      next.allWorkoutItems.filter((it) => it.exercise.id === next.item.exercise.id).length > 1
+  );
+  if (prevDup !== nextDup) {
     return false;
   }
 

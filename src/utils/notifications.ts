@@ -182,20 +182,21 @@ export function saveReminderConfig(
     );
   }
   if (options?.syncToSw !== false) {
-    syncHabitsToServiceWorker(normalized);
+    syncHabitsToServiceWorker(normalized, userId);
   }
 }
 
 /**
  * Lê slots já notificados pelo Service Worker em background para evitar disparos duplicados
  */
-async function readSwNotifiedSlots(todayStr: string): Promise<string[]> {
+async function readSwNotifiedSlots(todayStr: string, userId?: string): Promise<string[]> {
   if (typeof window === 'undefined' || !('caches' in window)) return [];
   try {
     const cache = await caches.open(HABIT_REMINDERS_CACHE_NAME);
     const res = await cache.match('/__meutreino_habit_schedule__');
     if (!res) return [];
     const data = await res.json();
+    if (userId && data?.userId && data.userId !== userId) return [];
     if (!Array.isArray(data?.notifiedSlots)) return [];
     return data.notifiedSlots.filter((s: unknown): s is string => typeof s === 'string' && s.startsWith(todayStr));
   } catch {
@@ -307,7 +308,7 @@ export async function checkAndTriggerScheduledNotification(
   const localSlots = Array.isArray(config.notifiedSlots)
     ? config.notifiedSlots.filter((slot) => slot.startsWith(todayStr))
     : [];
-  const swSlots = await readSwNotifiedSlots(todayStr);
+  const swSlots = await readSwNotifiedSlots(todayStr, userId);
   const notifiedSlots = Array.from(new Set([...localSlots, ...swSlots]));
   if (notifiedSlots.length > localSlots.length) {
     config.notifiedSlots = notifiedSlots;
@@ -535,15 +536,29 @@ export interface HabitAnalysisResult {
  * Analisa o histórico de sessões para detectar os horários e dias habituais de treino
  */
 export function analyzeWorkoutHabits(sessions: WorkoutSessionSummary[]): HabitAnalysisResult {
-  if (!sessions || sessions.length < 2) {
+  const lang = getCurrentLanguage();
+  const validSessions = (sessions || []).filter((s) => {
+    if (!s?.date) return false;
+    const d = new Date(s.date);
+    return !Number.isNaN(d.getTime());
+  });
+
+  if (validSessions.length < 2) {
+    const insufficientText =
+      lang === 'en'
+        ? 'Not enough data. Complete at least 2 workouts to auto-detect your habitual training times.'
+        : lang === 'es'
+        ? 'Datos insuficientes. Completa al menos 2 entrenamientos para detectar automáticamente tus horarios habituales.'
+        : 'Dados insuficientes. Conclua pelo menos 2 treinos para detecção automática dos seus horários habituais.';
+
     return {
       hasEnoughData: false,
       habitualTimes: ['18:00'],
       habitualDays: [1, 3, 5],
       primaryTime: '18:00',
-      sampleSize: sessions?.length || 0,
+      sampleSize: validSessions.length,
       confidencePercentage: 0,
-      summaryText: 'Dados insuficientes. Conclua pelo menos 2 treinos para detecção automática dos seus horários habituais.',
+      summaryText: insufficientText,
       recommendedReminderConfig: {
         ...DEFAULT_REMINDER_CONFIG,
         time: '18:00',
@@ -557,10 +572,8 @@ export function analyzeWorkoutHabits(sessions: WorkoutSessionSummary[]): HabitAn
   const hourBuckets: Record<string, number> = {};
   const dayCounts: Record<number, number> = { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
 
-  sessions.forEach((s) => {
+  validSessions.forEach((s) => {
     const d = new Date(s.date);
-    if (isNaN(d.getTime())) return;
-
     const day = d.getDay();
     dayCounts[day] = (dayCounts[day] || 0) + 1;
 
@@ -583,24 +596,37 @@ export function analyzeWorkoutHabits(sessions: WorkoutSessionSummary[]): HabitAn
 
   const habitualDays = activeDays.length > 0 ? activeDays.slice(0, 5).sort() : [1, 3, 5];
   const primaryCount = sortedTimes.length > 0 ? sortedTimes[0][1] : 0;
-  const confidencePercentage = Math.min(98, Math.round((primaryCount / sessions.length) * 100) + 20);
+  const confidencePercentage = Math.min(98, Math.round((primaryCount / validSessions.length) * 100) + 20);
 
-  const lang = getCurrentLanguage();
   const dayNames = DAY_NAMES_BY_LANG[lang] || DAY_NAMES_BY_LANG.pt;
   const dayLabels = habitualDays.map((d) => dayNames[d]).join(', ');
   const summaryText =
     lang === 'en'
-      ? `Based on ${sessions.length} analyzed workouts, you usually train at ${primaryTime} (${dayLabels}).`
+      ? `Based on ${validSessions.length} analyzed workouts, you usually train at ${primaryTime} (${dayLabels}).`
       : lang === 'es'
-      ? `Según ${sessions.length} entrenamientos analizados, sueles entrenar a las ${primaryTime} (${dayLabels}).`
-      : `Com base em ${sessions.length} treinos analisados, você costuma treinar às ${primaryTime} (${dayLabels}).`;
+      ? `Según ${validSessions.length} entrenamientos analizados, sueles entrenar a las ${primaryTime} (${dayLabels}).`
+      : `Com base em ${validSessions.length} treinos analisados, você costuma treinar às ${primaryTime} (${dayLabels}).`;
+
+  const recommendedTitle =
+    lang === 'en'
+      ? 'Habitual workout time ⚡'
+      : lang === 'es'
+      ? 'Hora habitual de entreno ⚡'
+      : 'Hora do treino habitual ⚡';
+
+  const recommendedMessage =
+    lang === 'en'
+      ? `We detected your usual workout time (${primaryTime})! Let's hit progressive overload today 💪`
+      : lang === 'es'
+      ? `¡Detectamos tu horario habitual de entreno (${primaryTime})! Vamos por la sobrecarga progresiva hoy 💪`
+      : `Detectamos seu horário habitual de treino (${primaryTime})! Vamos buscar a sobrecarga progressiva hoje 💪`;
 
   return {
     hasEnoughData: true,
     habitualTimes: topTimes,
     habitualDays,
     primaryTime,
-    sampleSize: sessions.length,
+    sampleSize: validSessions.length,
     confidencePercentage,
     summaryText,
     recommendedReminderConfig: {
@@ -608,8 +634,8 @@ export function analyzeWorkoutHabits(sessions: WorkoutSessionSummary[]): HabitAn
       time: primaryTime,
       times: topTimes,
       days: habitualDays,
-      customTitle: 'Hora do treino habitual ⚡',
-      customMessage: `Detectamos seu horário habitual de treino (${primaryTime})! Vamos buscar a sobrecarga progressiva hoje 💪`,
+      customTitle: recommendedTitle,
+      customMessage: recommendedMessage,
       notifiedSlots: [],
     },
   };
@@ -618,14 +644,14 @@ export function analyzeWorkoutHabits(sessions: WorkoutSessionSummary[]): HabitAn
 /**
  * Envia configuração de lembretes habituais diretamente para o Service Worker nativo
  */
-export function syncHabitsToServiceWorker(config: DailyReminderConfig): void {
+export function syncHabitsToServiceWorker(config: DailyReminderConfig, userId?: string): void {
   if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
     navigator.serviceWorker.ready
       .then(async (reg) => {
         if (reg.active) {
           reg.active.postMessage({
             type: 'SYNC_HABIT_SCHEDULE',
-            payload: config,
+            payload: userId ? { ...config, userId } : config,
           });
         }
 
@@ -654,6 +680,39 @@ export function syncHabitsToServiceWorker(config: DailyReminderConfig): void {
       .catch((err) => {
         console.warn('[SW] Erro ao sincronizar horários habituais com Service Worker:', err);
       });
+  }
+}
+
+/**
+ * Remove o agendamento de lembretes em segundo plano do Service Worker (usado em logout/troca/exclusão de perfil)
+ */
+export function clearServiceWorkerHabitSchedule(): void {
+  if (typeof window !== 'undefined' && 'caches' in window) {
+    caches
+      .open(HABIT_REMINDERS_CACHE_NAME)
+      .then((cache) => cache.delete('/__meutreino_habit_schedule__'))
+      .catch(() => {});
+  }
+  if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.ready
+      .then(async (reg) => {
+        if (reg.active) {
+          reg.active.postMessage({ type: 'CLEAR_HABIT_SCHEDULE' });
+        }
+        const periodicSync = (reg as ServiceWorkerRegistration & {
+          periodicSync?: {
+            unregister: (tag: string) => Promise<void>;
+          };
+        }).periodicSync;
+        if (periodicSync) {
+          try {
+            await periodicSync.unregister('meutreino-habit-reminder');
+          } catch {
+            // Ignora restrições do SO
+          }
+        }
+      })
+      .catch(() => {});
   }
 }
 

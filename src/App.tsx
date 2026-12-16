@@ -17,12 +17,17 @@ import {
   WorkoutItem,
   WorkoutLogs,
   WorkoutSessionSummary,
-  BodyMeasurement
+  BodyMeasurement,
+  MuscleGroup,
+  GenderOption,
+  LevelOption,
+  FocusOption,
+  EquipmentRequirement
 } from './types/workout';
 import { ToastNotification, ToastOptions } from './types/toast';
 import { MUSCLE_NAMES } from './data/exerciseDatabase';
 import { safeStorage, safeJsonParse } from './utils/storage';
-import { authStorage } from './utils/auth';
+import { authStorage, ALL_MUSCLE_GROUPS, createDefaultBudgets } from './utils/auth';
 import { markBiometricSessionUnlocked } from './utils/biometricAuth';
 import {
   MAX_BACKUP_FILE_BYTES,
@@ -314,21 +319,24 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
 
   // Export and Share Helpers
   const buildExportText = () => {
-    if (!workoutItems.length) return 'Nenhum treino gerado.';
+    if (!workoutItems.length) {
+      return tr('Nenhum treino gerado.', 'No workout generated.', 'Ningún entrenamiento generado.');
+    }
     const lines = [
-      `⚡ *MeuTreino Pro — Hipertrofia Individualizada*`,
-      `Atleta: ${currentUser?.name || 'Atleta'} | Divisão: ${split.toUpperCase()}`,
+      `⚡ *MeuTreino Pro — ${tr('Hipertrofia Individualizada', 'Individualized Hypertrophy', 'Hipertrofia Individualizada')}*`,
+      `${tr('Atleta', 'Athlete', 'Atleta')}: ${currentUser?.name || tr('Atleta', 'Athlete', 'Atleta')} | ${tr('Divisão', 'Split', 'División')}: ${split.toUpperCase()}`,
       '',
     ];
 
     if (workoutNotes.trim()) {
-      lines.push(`📝 Observações: ${workoutNotes.trim()}`);
+      lines.push(`📝 ${tr('Observações', 'Notes', 'Notas')}: ${workoutNotes.trim()}`);
       lines.push('');
     }
 
     workoutItems.forEach((item, idx) => {
-      lines.push(`${idx + 1}. *${item.exercise.name}* (${MUSCLE_NAMES[item.muscleKey]})`);
-      lines.push(`• Séries: ${item.sets} x ${item.reps} | Descanso: ${item.rest}s`);
+      const muscleLabel = t.muscles?.[item.muscleKey] || MUSCLE_NAMES[item.muscleKey] || item.muscleKey;
+      lines.push(`${idx + 1}. *${item.exercise.name}* (${muscleLabel})`);
+      lines.push(`• ${tr('Séries', 'Sets', 'Series')}: ${item.sets} x ${item.reps} | ${tr('Descanso', 'Rest', 'Descanso')}: ${item.rest}s`);
       
       const loggedSets: string[] = [];
       for (let s = 1; s <= item.sets; s++) {
@@ -338,10 +346,10 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
         }
       }
       if (loggedSets.length > 0) {
-        lines.push(`• Registrado: ${loggedSets.join(' | ')}`);
+        lines.push(`• ${tr('Registrado', 'Logged', 'Registrado')}: ${loggedSets.join(' | ')}`);
       }
 
-      lines.push(`• Perfil: ${item.exercise.profile} | Alvo: ${item.exercise.target}`);
+      lines.push(`• ${tr('Perfil', 'Profile', 'Perfil')}: ${item.exercise.profile} | ${tr('Alvo', 'Target', 'Objetivo')}: ${item.exercise.target}`);
       lines.push('');
     });
 
@@ -463,14 +471,28 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
 
         const nowIso = new Date().toISOString();
 
-        // Limpa tombstones antigos para evitar que dados restaurados sejam removidos no sync
-        safeStorage.remove(`alex_u_${uid}_deleted_tombstones`);
-
         const isPlainObject = (v: unknown): v is Record<string, any> =>
           Boolean(v && typeof v === 'object' && !Array.isArray(v));
         const clampNum = (val: unknown, min: number, max: number, fallback: number): number => {
           const n = Number(val);
           return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+        };
+
+        const VALID_GENDERS: GenderOption[] = ['male', 'female'];
+        const VALID_LEVELS: LevelOption[] = ['beginner', 'intermediate', 'advanced'];
+        const VALID_FOCUSES: FocusOption[] = ['glutes', 'strength', 'v_taper', 'balanced'];
+        const VALID_SPLITS: SplitOption[] = ['fullbody', 'upper_lower', 'ppl', 'abcde', 'upper', 'lower', 'push', 'pull', 'legs'];
+        const VALID_EQUIPS: EquipmentRequirement[] = ['full_gym', 'cables_free', 'dumbbells_only'];
+
+        // Captura IDs locais anteriores para reconciliar tombstones corretamente (evita ressurreição na nuvem)
+        const prevRoutineIds = safeStorage.get<any[]>(`alex_u_${uid}_routines`, []).map((r) => r?.id).filter(Boolean) as string[];
+        const prevSessionIds = safeStorage.get<any[]>(`alex_u_${uid}_sessions`, []).map((s) => s?.id).filter(Boolean) as string[];
+        const prevMeasurementIds = safeStorage.get<any[]>(`alex_u_${uid}_measurements`, []).map((m) => m?.id).filter(Boolean) as string[];
+        const existingTombstonesRaw = safeStorage.get<Record<string, Record<string, string>>>(`alex_u_${uid}_deleted_tombstones`, {});
+        const nextTombstones: { routines: Record<string, string>; sessions: Record<string, string>; measurements: Record<string, string> } = {
+          routines: isPlainObject(existingTombstonesRaw?.routines) ? { ...existingTombstonesRaw.routines } : {},
+          sessions: isPlainObject(existingTombstonesRaw?.sessions) ? { ...existingTombstonesRaw.sessions } : {},
+          measurements: isPlainObject(existingTombstonesRaw?.measurements) ? { ...existingTombstonesRaw.measurements } : {},
         };
 
         if (isPlainObject(parsed.user)) {
@@ -479,9 +501,32 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
             Number.isFinite(rawHeight) && rawHeight > 0 && rawHeight <= 3
               ? Math.round(rawHeight * 100)
               : parsed.user.heightM;
+          const safeGender: GenderOption = VALID_GENDERS.includes(parsed.user.gender)
+            ? parsed.user.gender
+            : currentUser.gender;
+          const safeLevel: LevelOption = VALID_LEVELS.includes(parsed.user.level)
+            ? parsed.user.level
+            : currentUser.level;
+          const safeFocus: FocusOption = VALID_FOCUSES.includes(parsed.user.focus)
+            ? parsed.user.focus
+            : currentUser.focus;
+          const safeSplit: SplitOption = VALID_SPLITS.includes(parsed.user.preferredSplit)
+            ? parsed.user.preferredSplit
+            : currentUser.preferredSplit;
+          const safeWeeklyBudget = Math.round(clampNum(parsed.user.weeklyBudget, 20, 300, currentUser.weeklyBudget || 90));
+          const safeMuscleBudgets = (() => {
+            const base = createDefaultBudgets(safeWeeklyBudget, safeFocus);
+            if (isPlainObject(parsed.user.muscleBudgets)) {
+              ALL_MUSCLE_GROUPS.forEach((m) => {
+                if (parsed.user.muscleBudgets[m] !== undefined) {
+                  base[m] = Math.round(clampNum(parsed.user.muscleBudgets[m], 0, 60, base[m]));
+                }
+              });
+            }
+            return base;
+          })();
           const restoredUser: UserProfile = {
             ...currentUser,
-            ...parsed.user,
             name:
               typeof parsed.user.name === 'string' && parsed.user.name.trim()
                 ? parsed.user.name.trim().slice(0, 80)
@@ -498,8 +543,13 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
               String(parsed.user.bodyFatPercent).trim() !== ''
                 ? clampNum(parsed.user.bodyFatPercent, 2, 70, 15)
                 : currentUser.bodyFatPercent,
+            gender: safeGender,
+            level: safeLevel,
+            focus: safeFocus,
+            preferredSplit: safeSplit,
             frequency: Math.round(clampNum(parsed.user.frequency, 1, 7, currentUser.frequency || 4)),
-            weeklyBudget: Math.round(clampNum(parsed.user.weeklyBudget, 20, 300, currentUser.weeklyBudget || 90)),
+            weeklyBudget: safeWeeklyBudget,
+            muscleBudgets: safeMuscleBudgets,
             exercisesPerMuscle: (parsed.user.exercisesPerMuscle === 2 ? 2 : 1) as 1 | 2,
             // Preserva identidade e estado de autenticação da conta ativa (nunca rebaixa conta Google para visitante)
             id: uid,
@@ -512,12 +562,14 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
           authStorage.updateUserPreservingPassword(restoredUser);
         }
         if (isPlainObject(parsed.settings)) {
-          if (typeof parsed.settings.split === 'string') safeStorage.set(`alex_u_${uid}_split`, parsed.settings.split);
-          if (typeof parsed.settings.strategy === 'string') safeStorage.set(`alex_u_${uid}_strategy`, parsed.settings.strategy);
-          if (typeof parsed.settings.level === 'string') safeStorage.set(`alex_u_${uid}_level`, parsed.settings.level);
-          if (typeof parsed.settings.equip === 'string') safeStorage.set(`alex_u_${uid}_equip`, parsed.settings.equip);
+          if (VALID_SPLITS.includes(parsed.settings.split)) safeStorage.set(`alex_u_${uid}_split`, parsed.settings.split);
+          if (typeof parsed.settings.strategy === 'string' && parsed.settings.strategy.trim()) {
+            safeStorage.set(`alex_u_${uid}_strategy`, parsed.settings.strategy);
+          }
+          if (VALID_LEVELS.includes(parsed.settings.level)) safeStorage.set(`alex_u_${uid}_level`, parsed.settings.level);
+          if (VALID_EQUIPS.includes(parsed.settings.equip)) safeStorage.set(`alex_u_${uid}_equip`, parsed.settings.equip);
           if (typeof parsed.settings.restSeconds === 'number' && parsed.settings.restSeconds > 0) {
-            safeStorage.set(`alex_u_${uid}_rest_seconds`, clampNum(parsed.settings.restSeconds, 15, 600, 60));
+            safeStorage.set(`alex_u_${uid}_rest_seconds`, Math.round(clampNum(parsed.settings.restSeconds, 15, 600, 60)));
           }
           if (typeof parsed.settings.weeklyBudget === 'number' && parsed.settings.weeklyBudget > 0) {
             safeStorage.set(`alex_u_${uid}_weekly_budget`, Math.round(clampNum(parsed.settings.weeklyBudget, 20, 300, 90)));
@@ -525,7 +577,7 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
           if (typeof parsed.settings.exercisesPerMuscle === 'number' && parsed.settings.exercisesPerMuscle > 0) {
             safeStorage.set(`alex_u_${uid}_ex_per_muscle`, parsed.settings.exercisesPerMuscle === 2 ? 2 : 1);
           }
-          if (typeof parsed.settings.periodizationStrategy === 'string') {
+          if (typeof parsed.settings.periodizationStrategy === 'string' && parsed.settings.periodizationStrategy.trim()) {
             safeStorage.set(`alex_u_${uid}_periodization_strategy`, parsed.settings.periodizationStrategy);
           }
         }
@@ -535,9 +587,46 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
           );
           safeStorage.set(`alex_u_${uid}_custom_exercises`, validCustom);
         }
-        if (isPlainObject(parsed.currentLogs)) {
-          safeStorage.set(`alex_u_${uid}_current_logs`, parsed.currentLogs);
+
+        const sanitizeWorkoutLogsMap = (raw: unknown): WorkoutLogs | null => {
+          if (!isPlainObject(raw)) return null;
+          const clean: WorkoutLogs = {};
+          for (const [k, v] of Object.entries(raw)) {
+            if (!isPlainObject(v)) continue;
+            const w = v.weight !== undefined && v.weight !== null ? String(v.weight).slice(0, 20) : '';
+            const r = v.reps !== undefined && v.reps !== null ? String(v.reps).slice(0, 20) : '';
+            const ts = typeof v.timestamp === 'number' && Number.isFinite(v.timestamp) ? v.timestamp : undefined;
+            clean[k] = {
+              weight: w,
+              reps: r,
+              done: Boolean(v.done),
+              ...(ts !== undefined ? { timestamp: ts } : {}),
+            };
+          }
+          return clean;
+        };
+
+        const sanitizeWeeklyVolumeMap = (raw: unknown): Record<MuscleGroup, number> | null => {
+          if (!isPlainObject(raw)) return null;
+          const validSet = new Set<string>(ALL_MUSCLE_GROUPS);
+          const clean: Record<string, number> = {};
+          let hasAnyValid = false;
+          for (const [k, v] of Object.entries(raw)) {
+            if (!validSet.has(k)) continue;
+            const n = Number(v);
+            if (Number.isFinite(n) && n >= 0) {
+              clean[k] = Math.min(200, Math.round(n));
+              hasAnyValid = true;
+            }
+          }
+          return hasAnyValid || Object.keys(raw).length === 0 ? (clean as Record<MuscleGroup, number>) : null;
+        };
+
+        const cleanCurrentLogs = sanitizeWorkoutLogsMap(parsed.currentLogs);
+        if (cleanCurrentLogs) {
+          safeStorage.set(`alex_u_${uid}_current_logs`, cleanCurrentLogs);
         }
+
         let restoredRoutines: any[] = [];
         if (Array.isArray(parsed.routines)) {
           restoredRoutines = parsed.routines
@@ -547,7 +636,13 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
           if (restoredRoutines.length > 0) {
             safeStorage.set(`alex_u_${uid}_has_init_routines`, true);
           }
+          const restoredRoutineIds = new Set(restoredRoutines.map((r) => r.id));
+          restoredRoutineIds.forEach((id) => { delete nextTombstones.routines[id]; });
+          prevRoutineIds.forEach((id) => {
+            if (!restoredRoutineIds.has(id)) nextTombstones.routines[id] = nowIso;
+          });
         }
+
         let stampedSessions: WorkoutSessionSummary[] = [];
         if (Array.isArray(parsed.sessions)) {
           stampedSessions = parsed.sessions
@@ -559,19 +654,29 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
               return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
             });
           safeStorage.set(`alex_u_${uid}_sessions`, stampedSessions);
+          const restoredSessionIds = new Set(stampedSessions.map((s) => s.id));
+          restoredSessionIds.forEach((id) => { delete nextTombstones.sessions[id]; });
+          prevSessionIds.forEach((id) => {
+            if (!restoredSessionIds.has(id)) nextTombstones.sessions[id] = nowIso;
+          });
         }
-        if (isPlainObject(parsed.historyLogs)) {
-          safeStorage.set(`alex_u_${uid}_history_logs`, parsed.historyLogs);
+
+        const cleanHistoryLogs = sanitizeWorkoutLogsMap(parsed.historyLogs);
+        if (cleanHistoryLogs && (Object.keys(cleanHistoryLogs).length > 0 || stampedSessions.length === 0)) {
+          safeStorage.set(`alex_u_${uid}_history_logs`, cleanHistoryLogs);
         } else if (stampedSessions.length > 0) {
-          const rebuiltHistory = rebuildHistoryLogsFromSessions(stampedSessions, restoredRoutines);
+          const rebuiltHistory = rebuildHistoryLogsFromSessions(stampedSessions, restoredRoutines, uid);
           safeStorage.set(`alex_u_${uid}_history_logs`, rebuiltHistory);
         }
-        if (isPlainObject(parsed.weeklyVolume)) {
-          safeStorage.set(`alex_u_${uid}_weekly_volume`, parsed.weeklyVolume);
+
+        const cleanWeeklyVolume = sanitizeWeeklyVolumeMap(parsed.weeklyVolume);
+        if (cleanWeeklyVolume && (Object.keys(cleanWeeklyVolume).length > 0 || stampedSessions.length === 0)) {
+          safeStorage.set(`alex_u_${uid}_weekly_volume`, cleanWeeklyVolume);
         } else if (stampedSessions.length > 0) {
           const rebuiltWeekly = recalculateWeeklyVolumeFromSessions(stampedSessions);
           safeStorage.set(`alex_u_${uid}_weekly_volume`, rebuiltWeekly);
         }
+
         if (Array.isArray(parsed.measurements)) {
           const stampedMeasurements = parsed.measurements
             .filter((m: unknown) => isPlainObject(m) && typeof m.id === 'string')
@@ -582,7 +687,15 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
               return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
             });
           safeStorage.set(`alex_u_${uid}_measurements`, stampedMeasurements);
+          const restoredMeasurementIds = new Set(stampedMeasurements.map((m: any) => m.id));
+          restoredMeasurementIds.forEach((id) => { delete nextTombstones.measurements[id]; });
+          prevMeasurementIds.forEach((id) => {
+            if (!restoredMeasurementIds.has(id)) nextTombstones.measurements[id] = nowIso;
+          });
         }
+
+        safeStorage.set(`alex_u_${uid}_deleted_tombstones`, nextTombstones);
+
         const validWorkoutItems = Array.isArray(parsed.workoutItems)
           ? parsed.workoutItems.filter((it: unknown) => isPlainObject(it) && isPlainObject(it.exercise))
           : null;
@@ -618,6 +731,10 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
         } else {
           safeStorage.remove(`alex_u_${uid}_active_routine_id`);
           safeStorage.remove(`alex_u_${uid}_active_routine_started_at`);
+          if (!validWorkoutItems || validWorkoutItems.length === 0) {
+            safeStorage.set(`alex_u_${uid}_workout`, []);
+            if (!cleanCurrentLogs) safeStorage.set(`alex_u_${uid}_current_logs`, {});
+          }
         }
 
         await safeStorage.flush();
@@ -1051,6 +1168,8 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
             isOpen={isAddExerciseOpen}
             onClose={() => setIsAddExerciseOpen(false)}
             onAddExercise={handleAddCustomExercise}
+            periodizationStrategy={activeRoutine?.periodizationStrategy || periodizationStrategy}
+            defaultRestSeconds={restSeconds}
           />
         )}
 

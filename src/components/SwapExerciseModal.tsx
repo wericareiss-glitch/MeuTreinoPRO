@@ -8,6 +8,7 @@ import { X, Check, Plus, Dumbbell, Sparkles, Search } from 'lucide-react';
 import { Exercise, EquipmentRequirement, MuscleGroup } from '../types/workout';
 import { EXERCISE_DATABASE, MUSCLE_NAMES } from '../data/exerciseDatabase';
 import { getStoredCustomExercises, saveCustomExercise } from '../utils/exerciseFilters';
+import { useAuth } from '../contexts/AuthContext';
 import { useI18n } from '../utils/i18n';
 
 interface SwapExerciseModalProps {
@@ -30,9 +31,12 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
   onSelectExercise,
 }) => {
   const { t, tr } = useI18n();
+  const { currentUser } = useAuth();
+  const activeUserId = currentUser?.id || null;
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [customName, setCustomName] = useState('');
+  const [customError, setCustomError] = useState<string | null>(null);
   const [customProfile, setCustomProfile] = useState<'Alongamento' | 'Encurtamento' | 'Tensão Contínua'>('Alongamento');
   const [customEquip, setCustomEquip] = useState<'full_gym' | 'cables_free' | 'dumbbells_only'>('full_gym');
   const [customCategory, setCustomCategory] = useState<'compound' | 'isolation'>('compound');
@@ -42,6 +46,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
     setIsCreatingNew(false);
     setSearchQuery('');
     setCustomName('');
+    setCustomError(null);
     setCustomCategory('compound');
   }, [isOpen, targetItemIndex, muscleKey]);
 
@@ -59,7 +64,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
 
   const muscleList = useMemo(() => {
     const dbList = EXERCISE_DATABASE[muscleKey as keyof typeof EXERCISE_DATABASE] || [];
-    const customList = getStoredCustomExercises().filter((ex) => ex.muscleKey === muscleKey);
+    const customList = getStoredCustomExercises(activeUserId).filter((ex) => ex.muscleKey === muscleKey);
     const seen = new Set<string>();
     const combined: Exercise[] = [];
     for (const ex of [...customList, ...dbList]) {
@@ -71,7 +76,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
       }
     }
     return combined;
-  }, [muscleKey, isOpen]);
+  }, [muscleKey, isOpen, activeUserId]);
 
   if (!isOpen || targetItemIndex === null) return null;
 
@@ -104,8 +109,23 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
 
   const handleCreateAndSelectCustomExercise = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customName.trim()) return;
+    const trimmedName = customName.trim();
+    if (!trimmedName) return;
 
+    const normalizedName = trimmedName.toLowerCase();
+    const duplicate = muscleList.find((ex) => (ex.name || '').trim().toLowerCase() === normalizedName);
+    if (duplicate) {
+      setCustomError(
+        tr(
+          `Já existe um exercício chamado "${duplicate.name}" neste grupamento. Selecione-o na lista abaixo.`,
+          `An exercise named "${duplicate.name}" already exists in this muscle group. Select it from the list below.`,
+          `Ya existe un ejercicio llamado "${duplicate.name}" en este grupo muscular. Selecciónalo en la lista.`
+        )
+      );
+      return;
+    }
+
+    setCustomError(null);
     const equipList: EquipmentRequirement[] =
       customEquip === 'dumbbells_only'
         ? ['full_gym', 'cables_free', 'dumbbells_only']
@@ -115,22 +135,31 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
 
     const newEx: Exercise = {
       id: `custom_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-      name: customName.trim(),
+      name: trimmedName,
       muscleKey: muscleKey as MuscleGroup,
       target: muscleName,
-      bio: 'Exercício personalizado adicionado pelo atleta.',
-      cue: 'Mantenha cadência controlada e amplitude completa com segurança.',
+      bio: tr(
+        'Exercício personalizado adicionado pelo atleta.',
+        'Custom exercise added by the athlete.',
+        'Ejercicio personalizado añadido por el atleta.'
+      ),
+      cue: tr(
+        'Mantenha cadência controlada e amplitude completa com segurança.',
+        'Maintain controlled tempo and full range of motion safely.',
+        'Mantén una cadencia controlada y un rango de movimiento completo con seguridad.'
+      ),
       profile: customProfile,
       stability: customCategory === 'compound' ? 'Média' : 'Alta',
       equip: equipList,
       category: customCategory,
     };
 
-    saveCustomExercise(newEx);
+    saveCustomExercise(newEx, activeUserId);
 
     onSelectExercise(targetItemIndex, newEx);
     setIsCreatingNew(false);
     setCustomName('');
+    setCustomError(null);
     onClose();
   };
 
@@ -214,10 +243,18 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                   required
                   placeholder={tr('Ex: Supino Inclinado com Halteres (Banco 30°)', 'E.g. Incline Dumbbell Press (30° Bench)', 'Ej: Press Inclinado con Mancuernas (Banco 30°)')}
                   value={customName}
-                  onChange={(e) => setCustomName(e.target.value)}
+                  onChange={(e) => {
+                    setCustomName(e.target.value);
+                    if (customError) setCustomError(null);
+                  }}
                   className="w-full bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-emerald-500"
                   autoFocus
                 />
+                {customError && (
+                  <p className="text-[11px] text-amber-300 font-semibold mt-1.5">
+                    {customError}
+                  </p>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -294,52 +331,87 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
 
           {/* Lista de Exercícios Existentes */}
           <div className="space-y-2">
-            {displayList.map((exercise) => {
-              const isSelected = exercise.id === currentExerciseId;
-
-              return (
-                <div
-                  key={exercise.id}
-                  onClick={() => {
-                    onSelectExercise(targetItemIndex, exercise);
-                    onClose();
-                  }}
-                  className={`p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
-                    isSelected
-                      ? 'bg-sky-500/10 border-sky-500/40 ring-1 ring-sky-500/30'
-                      : 'bg-[#0d1424] border-slate-800/80 hover:border-slate-700 hover:bg-[#111a2f]'
-                  }`}
-                >
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
-                      <span className="text-[9px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-1.5 py-0.2 rounded border border-emerald-500/20">
-                        {exercise.profile}
-                      </span>
-                      <span className="text-[9px] font-semibold text-sky-300 bg-sky-500/10 px-1.5 py-0.2 rounded border border-sky-500/20">
-                        {exercise.category === 'compound'
-                          ? tr('Composto', 'Compound', 'Compuesto')
-                          : exercise.category === 'isolation'
-                          ? tr('Isolador', 'Isolation', 'Aislamiento')
-                          : exercise.category || tr('Exercício', 'Exercise', 'Ejercicio')}
-                      </span>
-                      <span className="text-[9px] text-slate-400 truncate">
-                        • {exercise.target}
-                      </span>
-                    </div>
-
-                    <h4 className="text-xs sm:text-sm font-bold text-white truncate">
-                      {exercise.name}
-                    </h4>
-                  </div>
-
-                  {isSelected && (
-                    <div className="p-1 rounded-full bg-sky-500 text-slate-950 shrink-0">
-                      <Check className="w-3.5 h-3.5 stroke-[3]" />
-                    </div>
+            {displayList.length === 0 ? (
+              <div className="py-8 px-4 rounded-2xl bg-[#0b1220] border border-slate-800/80 text-center space-y-2.5">
+                <Dumbbell className="w-7 h-7 mx-auto text-slate-600" />
+                <p className="text-xs font-semibold text-slate-300">
+                  {tr(
+                    `Nenhum exercício encontrado para "${searchQuery.trim()}".`,
+                    `No exercises found for "${searchQuery.trim()}".`,
+                    `No se encontraron ejercicios para "${searchQuery.trim()}".`
                   )}
+                </p>
+                <div className="flex items-center justify-center gap-2">
+                  {searchQuery.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold cursor-pointer"
+                    >
+                      {tr('Limpar busca', 'Clear search', 'Limpiar búsqueda')}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCustomName(searchQuery.trim());
+                      setCustomError(null);
+                      setIsCreatingNew(true);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-bold cursor-pointer"
+                  >
+                    {tr('Criar exercício', 'Create exercise', 'Crear ejercicio')}
+                  </button>
                 </div>
-              );
-            })}
+              </div>
+            ) : (
+              displayList.map((exercise) => {
+                const isSelected = exercise.id === currentExerciseId;
+
+                return (
+                  <div
+                    key={exercise.id}
+                    onClick={() => {
+                      onSelectExercise(targetItemIndex, exercise);
+                      onClose();
+                    }}
+                    className={`p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                      isSelected
+                        ? 'bg-sky-500/10 border-sky-500/40 ring-1 ring-sky-500/30'
+                        : 'bg-[#0d1424] border-slate-800/80 hover:border-slate-700 hover:bg-[#111a2f]'
+                    }`}
+                  >
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
+                        <span className="text-[9px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-1.5 py-0.2 rounded border border-emerald-500/20">
+                          {exercise.profile}
+                        </span>
+                        <span className="text-[9px] font-semibold text-sky-300 bg-sky-500/10 px-1.5 py-0.2 rounded border border-sky-500/20">
+                          {exercise.category === 'compound'
+                            ? tr('Composto', 'Compound', 'Compuesto')
+                            : exercise.category === 'isolation'
+                            ? tr('Isolador', 'Isolation', 'Aislamiento')
+                            : exercise.category || tr('Exercício', 'Exercise', 'Ejercicio')}
+                        </span>
+                        <span className="text-[9px] text-slate-400 truncate">
+                          • {exercise.target}
+                        </span>
+                      </div>
+
+                      <h4 className="text-xs sm:text-sm font-bold text-white truncate">
+                        {exercise.name}
+                      </h4>
+                    </div>
+
+                    {isSelected && (
+                      <div className="p-1 rounded-full bg-sky-500 text-slate-950 shrink-0">
+                        <Check className="w-3.5 h-3.5 stroke-[3]" />
+                      </div>
+                    )}
+                  </div>
+                );
+              })
+            )}
           </div>
         </div>
       </div>

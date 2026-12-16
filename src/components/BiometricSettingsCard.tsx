@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Fingerprint,
   ScanFace,
@@ -50,10 +50,11 @@ export const BiometricSettingsCard: React.FC<BiometricSettingsCardProps> = ({
   onLockAppNow,
 }) => {
   const { tr, dateLocale } = useI18n();
+  const isMountedRef = useRef(true);
   const [availability, setAvailability] = useState<BiometricAvailability>({
     isWebAuthnSupported: false,
     isPlatformAuthenticatorAvailable: false,
-    biometricLabel: 'Face ID / Impressão Digital',
+    biometricLabel: tr('Face ID / Impressão Digital', 'Face ID / Fingerprint', 'Face ID / Huella Digital'),
   });
   const [credentials, setCredentials] = useState<StoredBiometricCredential[]>(() =>
     getUserBiometricCredentials(user.id)
@@ -79,14 +80,14 @@ export const BiometricSettingsCard: React.FC<BiometricSettingsCardProps> = ({
   }, [user.id]);
 
   useEffect(() => {
-    let mounted = true;
+    isMountedRef.current = true;
     checkBiometricAvailability().then((res) => {
-      if (mounted) setAvailability(res);
+      if (isMountedRef.current) setAvailability(res);
     });
     refreshState();
     const unsubscribe = onBiometricChange(refreshState);
     return () => {
-      mounted = false;
+      isMountedRef.current = false;
       unsubscribe();
     };
   }, [refreshState]);
@@ -98,6 +99,7 @@ export const BiometricSettingsCard: React.FC<BiometricSettingsCardProps> = ({
     setIsBusy(true);
     setStatusMsg(null);
     const res = await registerBiometricCredential(user);
+    if (!isMountedRef.current) return;
     setIsBusy(false);
 
     if (!res.success) {
@@ -123,6 +125,7 @@ export const BiometricSettingsCard: React.FC<BiometricSettingsCardProps> = ({
     setIsBusy(true);
     setStatusMsg(null);
     const res = await authenticateWithBiometrics({ userId: user.id });
+    if (!isMountedRef.current) return;
     setIsBusy(false);
 
     if (!res.success) {
@@ -168,6 +171,7 @@ export const BiometricSettingsCard: React.FC<BiometricSettingsCardProps> = ({
     }
     setIsBusy(true);
     const res = await setUserPin(user.id, pinDraft);
+    if (!isMountedRef.current) return;
     setIsBusy(false);
     if (!res.success) {
       setStatusMsg({

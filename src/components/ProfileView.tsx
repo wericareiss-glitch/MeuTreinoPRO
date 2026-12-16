@@ -324,7 +324,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   {t.profile.bodyMetricsTitle}
                 </h2>
                 <p className="text-xs text-slate-400 truncate mt-0.5">
-                  {weightKg}kg · {heightCm}cm · {t.bmiLabel} {imcStr} ({bmiCat.label})
+                  {user.weightKg}kg · {savedHeightCm}cm · {t.bmiLabel} {savedImcStr} ({savedBmiCat.label})
                 </p>
               </div>
             </div>

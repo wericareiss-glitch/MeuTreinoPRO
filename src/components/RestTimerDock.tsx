@@ -55,12 +55,32 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
   const [iosKeepAliveEnabled, setIosKeepAliveEnabled] = useState(() =>
     soundManager.getIOSKeepAliveEnabled()
   );
+  const [pocketAlertFeedback, setPocketAlertFeedback] = useState<'granted' | 'denied' | 'unsupported' | null>(null);
+  const pocketFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const finishFlashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (pocketFeedbackTimerRef.current) {
+        clearTimeout(pocketFeedbackTimerRef.current);
+      }
+    };
+  }, []);
 
   const restLabel = language === 'en' ? 'Rest' : 'Descanso';
   const resetLabel = language === 'en' ? 'Reset' : 'Reiniciar';
   const pocketAlertLabel =
-    language === 'en' ? 'Pocket Alert' : language === 'es' ? 'Alerta en Bolsillo' : 'Alerta no Bolso';
+    pocketAlertFeedback === 'granted'
+      ? tr('Alerta Ativo ✓', 'Alert Active ✓', 'Alerta Activa ✓')
+      : pocketAlertFeedback === 'denied'
+      ? tr('Permissão Negada', 'Permission Denied', 'Permiso Denegado')
+      : pocketAlertFeedback === 'unsupported'
+      ? tr('Indisponível', 'Unavailable', 'No Disponible')
+      : language === 'en'
+      ? 'Pocket Alert'
+      : language === 'es'
+      ? 'Alerta en Bolsillo'
+      : 'Alerta no Bolso';
   const lockscreenLabel =
     language === 'en'
       ? 'Lock Screen & Smartwatch Controls Active'
@@ -95,6 +115,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
       setIsRunning(true);
       setHasStartedEver(true);
       setIsPip(true);
+      setMediaPositionSyncTick((prev) => prev + 1);
       soundManager.startBackgroundKeepAlive();
       wakeLockManager.request('rest_timer').catch(() => {});
     }
@@ -179,6 +200,8 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
     );
   }, [activeExerciseName, language, t.active.restCompleteToast, t.active.restNextExercise]);
 
+  const [mediaPositionSyncTick, setMediaPositionSyncTick] = useState(0);
+
   const handleAdjust = useCallback((delta: number) => {
     if (delta < 0 && timeLeftRef.current <= 0) {
       return;
@@ -186,6 +209,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
     const next = Math.max(0, timeLeftRef.current + delta);
     timeLeftRef.current = next;
     setTimeLeft(next);
+    setMediaPositionSyncTick((v) => v + 1);
 
     if (next === 0) {
       endTimeRef.current = null;
@@ -296,7 +320,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
 
   // ============================================================================
   // MediaSession API: Controles na Tela de Bloqueio (Android / iOS) & Smartwatches
-  // Exibe o tempo restante e permite -15s, +15s, Pausar/Retomar e Pular Descanso
+  // Atualiza metadados apenas em mudanças de estado/exercício (sem recriar a cada segundo)
   // ============================================================================
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') {
@@ -311,7 +335,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
 
     try {
       navigator.mediaSession.metadata = new MediaMetadata({
-        title: `⏱️ ${restLabel}: ${formattedTime}`,
+        title: `⏱️ ${restLabel}`,
         artist: activeExerciseName
           ? `${tr('Exercício', 'Exercise', 'Ejercicio')}: ${activeExerciseName}`
           : tr('MeuTreino Pro • Recuperação', 'MeuTreino Pro • Recovery', 'MeuTreino Pro • Recuperación'),
@@ -321,21 +345,32 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
           { src: '/pwa-512x512.png', sizes: '512x512', type: 'image/png' },
         ],
       });
-
       navigator.mediaSession.playbackState = isRunning ? 'playing' : 'paused';
-
-      if ('setPositionState' in navigator.mediaSession && totalTime > 0) {
-        const elapsed = Math.min(totalTime, Math.max(0, totalTime - timeLeft));
-        navigator.mediaSession.setPositionState({
-          duration: Math.max(1, totalTime),
-          playbackRate: 1,
-          position: elapsed,
-        });
-      }
     } catch {
       // Safe fallback if browser restricts MediaSession metadata updates
     }
-  }, [hasStartedEver, isRunning, formattedTime, activeExerciseName, totalTime, timeLeft, restLabel, tr]);
+  }, [hasStartedEver, isRunning, activeExerciseName, restLabel, tr]);
+
+  // Sincroniza a barra de progresso do MediaSession somente ao iniciar/pausar/ajustar/trocar duração
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
+      return;
+    }
+    if (!hasStartedEver && !isRunning) return;
+    if (!('setPositionState' in navigator.mediaSession) || totalTime <= 0) return;
+
+    try {
+      const duration = Math.max(1, totalTime);
+      const elapsed = Math.min(duration, Math.max(0, duration - timeLeftRef.current));
+      navigator.mediaSession.setPositionState({
+        duration,
+        playbackRate: isRunning ? 1 : 0,
+        position: elapsed,
+      });
+    } catch {
+      // Some browsers reject playbackRate: 0 on older implementations; fallback silently
+    }
+  }, [hasStartedEver, isRunning, totalTime, mediaPositionSyncTick]);
 
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
@@ -401,6 +436,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
     lastBeepSecRef.current = null;
     endTimeRef.current = Date.now() + secs * 1000;
     setIsRunning(true);
+    setMediaPositionSyncTick((prev) => prev + 1);
   };
 
   const handleReset = () => {
@@ -410,6 +446,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
     lastBeepSecRef.current = null;
     timeLeftRef.current = totalTime;
     setTimeLeft(totalTime);
+    setMediaPositionSyncTick((prev) => prev + 1);
   };
 
   const isMediaSessionSupported = typeof navigator !== 'undefined' && 'mediaSession' in navigator;
@@ -685,13 +722,34 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
 
               <button
                 type="button"
-                onClick={() => {
-                  requestNotificationPermission().catch(() => {});
+                onClick={async () => {
+                  let nextStatus: 'granted' | 'denied' | 'unsupported' = 'unsupported';
+                  if (typeof window !== 'undefined' && 'Notification' in window) {
+                    try {
+                      const granted = await requestNotificationPermission();
+                      nextStatus = granted ? 'granted' : 'denied';
+                    } catch {
+                      nextStatus = 'denied';
+                    }
+                  }
+                  setPocketAlertFeedback(nextStatus);
+                  if (pocketFeedbackTimerRef.current) {
+                    clearTimeout(pocketFeedbackTimerRef.current);
+                  }
+                  pocketFeedbackTimerRef.current = setTimeout(() => {
+                    setPocketAlertFeedback(null);
+                  }, 3000);
                 }}
-                className="px-2 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1 text-[11px] font-medium cursor-pointer"
+                className={`px-2 py-1 rounded-lg border flex items-center gap-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                  pocketAlertFeedback === 'granted'
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                    : pocketAlertFeedback === 'denied'
+                    ? 'bg-rose-500/15 text-rose-300 border-rose-500/40'
+                    : 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border-amber-500/30'
+                }`}
                 title={pocketAlertLabel}
               >
-                <Bell className="w-3 h-3 text-amber-400" />
+                <Bell className={`w-3 h-3 ${pocketAlertFeedback === 'granted' ? 'text-emerald-400' : pocketAlertFeedback === 'denied' ? 'text-rose-400' : 'text-amber-400'}`} />
                 <span>{pocketAlertLabel}</span>
               </button>
             </div>

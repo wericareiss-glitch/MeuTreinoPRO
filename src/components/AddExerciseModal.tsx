@@ -5,24 +5,42 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { X, Plus, Search } from 'lucide-react';
-import { EquipmentRequirement, Exercise, MuscleGroup, WorkoutItem } from '../types/workout';
+import { EquipmentRequirement, Exercise, MuscleGroup, PeriodizationStrategy, WorkoutItem } from '../types/workout';
 import { EXERCISE_DATABASE, MUSCLE_NAMES } from '../data/exerciseDatabase';
 import { ALL_MUSCLE_GROUPS } from '../utils/auth';
 import { getStoredCustomExercises, saveCustomExercise } from '../utils/exerciseFilters';
 import { useI18n } from '../utils/i18n';
+import { useAuth } from '../contexts/AuthContext';
 
 interface AddExerciseModalProps {
   isOpen: boolean;
   onClose: () => void;
   onAddExercise: (item: WorkoutItem) => void;
+  periodizationStrategy?: PeriodizationStrategy;
+  defaultRestSeconds?: number;
 }
 
 export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
   isOpen,
   onClose,
   onAddExercise,
+  periodizationStrategy = 'hypertrophy',
+  defaultRestSeconds = 90,
 }) => {
   const { t, tr } = useI18n();
+  const { currentUser } = useAuth();
+  const activeUserId = currentUser?.id;
+  const resolvedDefaultReps =
+    periodizationStrategy === 'strength'
+      ? '3 a 5'
+      : periodizationStrategy === 'metabolic'
+      ? '15 a 20'
+      : '8 a 12';
+  const resolvedDefaultRest =
+    typeof defaultRestSeconds === 'number' && Number.isFinite(defaultRestSeconds)
+      ? Math.min(600, Math.max(10, Math.round(defaultRestSeconds)))
+      : 90;
+
   const [selectedMuscle, setSelectedMuscle] = useState<MuscleGroup | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isCustomMode, setIsCustomMode] = useState(false);
@@ -32,8 +50,8 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
   const [customMuscle, setCustomMuscle] = useState<MuscleGroup>('chest');
   const [customCategory, setCustomCategory] = useState('Halter');
   const [customSets, setCustomSets] = useState('3');
-  const [customReps, setCustomReps] = useState('8 a 10');
-  const [customRest, setCustomRest] = useState('90');
+  const [customReps, setCustomReps] = useState(resolvedDefaultReps);
+  const [customRest, setCustomRest] = useState(String(resolvedDefaultRest));
 
   useEffect(() => {
     if (isOpen) {
@@ -44,10 +62,10 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
       setCustomMuscle('chest');
       setCustomCategory('Halter');
       setCustomSets('3');
-      setCustomReps('8 a 10');
-      setCustomRest('90');
+      setCustomReps(resolvedDefaultReps);
+      setCustomRest(String(resolvedDefaultRest));
     }
-  }, [isOpen]);
+  }, [isOpen, resolvedDefaultReps, resolvedDefaultRest]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -68,12 +86,12 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
       seenIds.add(ex.id);
       list.push(ex);
     };
-    getStoredCustomExercises().forEach(pushUnique);
+    getStoredCustomExercises(activeUserId).forEach(pushUnique);
     ALL_MUSCLE_GROUPS.forEach((m) => {
       (EXERCISE_DATABASE[m] || []).forEach(pushUnique);
     });
     return list;
-  }, [isOpen]);
+  }, [isOpen, activeUserId]);
 
   if (!isOpen) return null;
 
@@ -98,8 +116,8 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
       muscleKey: ex.muscleKey,
       exercise: ex,
       sets: 3,
-      reps: '8 a 10',
-      rest: 90,
+      reps: resolvedDefaultReps,
+      rest: resolvedDefaultRest,
       tagRole: 'Personalizado',
     };
     onAddExercise(newItem);
@@ -138,19 +156,19 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
         'Mantén una postura controlada y respeta una cadencia excéntrica de 3 segundos.'
       ),
     };
-    saveCustomExercise(customEx);
+    saveCustomExercise(customEx, activeUserId);
 
     const parsedSets = parseInt(customSets, 10);
     const parsedRest = parseInt(customRest, 10);
     const safeSets = Number.isFinite(parsedSets) ? Math.min(20, Math.max(1, parsedSets)) : 3;
-    const safeRest = Number.isFinite(parsedRest) ? Math.min(600, Math.max(10, parsedRest)) : 90;
+    const safeRest = Number.isFinite(parsedRest) ? Math.min(600, Math.max(10, parsedRest)) : resolvedDefaultRest;
 
     const newItem: WorkoutItem = {
       id: `${customMuscle}_${customEx.id}_${Date.now()}_${uid}`,
       muscleKey: customMuscle,
       exercise: customEx,
       sets: safeSets,
-      reps: customReps.trim() || '8 a 10',
+      reps: customReps.trim() || resolvedDefaultReps,
       rest: safeRest,
       tagRole: 'Atleta Custom',
     };

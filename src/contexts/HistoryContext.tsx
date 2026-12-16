@@ -72,7 +72,8 @@ export const HistoryProvider: React.FC<{
 
   const [weeklyCompletedSets, setWeeklyCompletedSets] = useState<Record<MuscleGroup, number>>(() => {
     if (!uid) return {} as Record<MuscleGroup, number>;
-    return safeStorage.get(`alex_u_${uid}_weekly_volume`, {} as Record<MuscleGroup, number>);
+    const initialSessions = safeStorage.get<WorkoutSessionSummary[]>(`alex_u_${uid}_sessions`, []);
+    return recomputeWeeklyVolumeFromSessions(initialSessions);
   });
 
   const [measurements, setMeasurements] = useState<BodyMeasurement[]>(() => {
@@ -126,7 +127,8 @@ export const HistoryProvider: React.FC<{
     }
     const nextSessions = safeStorage.get<WorkoutSessionSummary[]>(`alex_u_${uid}_sessions`, []);
     const nextHistory = safeStorage.get<WorkoutLogs>(`alex_u_${uid}_history_logs`, {});
-    const nextWeekly = safeStorage.get<Record<MuscleGroup, number>>(`alex_u_${uid}_weekly_volume`, {} as Record<MuscleGroup, number>);
+    const nextWeekly = recomputeWeeklyVolumeFromSessions(nextSessions);
+    safeStorage.set(`alex_u_${uid}_weekly_volume`, nextWeekly);
     const nextMeasurements = sortMeasurementsDesc(safeStorage.get<BodyMeasurement[]>(`alex_u_${uid}_measurements`, []));
 
     sessionsRef.current = nextSessions;
@@ -154,10 +156,13 @@ export const HistoryProvider: React.FC<{
           measurementsRef.current = sortedM;
           setMeasurements(sortedM);
         }
+        const effectiveSessions = detail.sessions || sessionsRef.current;
         const nextHistory = safeStorage.get<WorkoutLogs>(`alex_u_${uid}_history_logs`, {});
+        const recomputedWeekly = recomputeWeeklyVolumeFromSessions(effectiveSessions);
+        safeStorage.set(`alex_u_${uid}_weekly_volume`, recomputedWeekly);
         historyRef.current = nextHistory;
         setHistory(nextHistory);
-        setWeeklyCompletedSets(safeStorage.get(`alex_u_${uid}_weekly_volume`, {} as Record<MuscleGroup, number>));
+        setWeeklyCompletedSets(recomputedWeekly);
       }
     };
     window.addEventListener('meutreino:remote-sync-applied', handleRemoteSync);
@@ -165,13 +170,15 @@ export const HistoryProvider: React.FC<{
     const handleIdbHydrated = () => {
       const nextSessions = safeStorage.get<WorkoutSessionSummary[]>(`alex_u_${uid}_sessions`, []);
       const nextHistory = safeStorage.get<WorkoutLogs>(`alex_u_${uid}_history_logs`, {});
+      const nextWeekly = recomputeWeeklyVolumeFromSessions(nextSessions);
+      safeStorage.set(`alex_u_${uid}_weekly_volume`, nextWeekly);
       const nextMeasurements = sortMeasurementsDesc(safeStorage.get<BodyMeasurement[]>(`alex_u_${uid}_measurements`, []));
       sessionsRef.current = nextSessions;
       historyRef.current = nextHistory;
       measurementsRef.current = nextMeasurements;
       setSessions(nextSessions);
       setHistory(nextHistory);
-      setWeeklyCompletedSets(safeStorage.get(`alex_u_${uid}_weekly_volume`, {} as Record<MuscleGroup, number>));
+      setWeeklyCompletedSets(nextWeekly);
       setMeasurements(nextMeasurements);
     };
     window.addEventListener('meutreino:idb-hydrated', handleIdbHydrated);
@@ -321,7 +328,7 @@ export const HistoryProvider: React.FC<{
     safeStorage.set(`alex_u_${uid}_weekly_volume`, nextWeekly);
 
     const userRoutines = safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${uid}_routines`, []);
-    const rebuiltHistory = rebuildHistoryLogsFromSessions(nextSessions, userRoutines);
+    const rebuiltHistory = rebuildHistoryLogsFromSessions(nextSessions, userRoutines, uid);
     historyRef.current = rebuiltHistory;
     setHistory(rebuiltHistory);
     safeStorage.set(`alex_u_${uid}_history_logs`, rebuiltHistory);

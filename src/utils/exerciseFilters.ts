@@ -105,11 +105,12 @@ export function filterExercisesCatalog(params: {
   muscle: MuscleGroup | 'all';
   equipment: EquipmentFilterOption;
   searchQuery: string;
+  userId?: string | null;
 }): Exercise[] {
-  const { muscle, equipment, searchQuery } = params;
+  const { muscle, equipment, searchQuery, userId } = params;
   const query = searchQuery.trim().toLowerCase();
 
-  const customExercises = getStoredCustomExercises().filter(
+  const customExercises = getStoredCustomExercises(userId).filter(
     (ex) => muscle === 'all' || ex.muscleKey === muscle
   );
 

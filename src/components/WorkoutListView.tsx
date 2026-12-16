@@ -59,7 +59,7 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
   setPeriodizationStrategy,
   onOpenVolumeBudget,
 }) => {
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
   const listRef = useRef<List<CarouselItemData>>(null);
   const outerListRef = useRef<HTMLDivElement>(null);
   const carouselContainerRef = useRef<HTMLDivElement>(null);
@@ -82,6 +82,7 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
   const [currentVisibleIdx, setCurrentVisibleIdx] = useState<number>(0);
   const currentIdxRef = useRef<number>(0);
   const programmaticScrollLockUntilRef = useRef<number>(0);
+  const userSelectedAllTabRef = useRef<boolean>(false);
   const [selectedRoutineTab, setSelectedRoutineTab] = useState<string>(() => {
     if (activeRoutineId && routines.some((r) => r.id === activeRoutineId)) {
       return activeRoutineId;
@@ -236,10 +237,11 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
       if (selectedRoutineTab !== 'all') setSelectedRoutineTab('all');
       return;
     }
-    if (
-      selectedRoutineTab !== 'all' &&
-      !filteredEntries.some((e) => e.routine.id === selectedRoutineTab)
-    ) {
+    const shouldAutoFocusRoutine =
+      (selectedRoutineTab === 'all' && !userSelectedAllTabRef.current) ||
+      (selectedRoutineTab !== 'all' &&
+        !filteredEntries.some((e) => e.routine.id === selectedRoutineTab));
+    if (shouldAutoFocusRoutine) {
       const nextId =
         activeRoutineId && filteredEntries.some((e) => e.routine.id === activeRoutineId)
           ? activeRoutineId
@@ -782,6 +784,7 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
                     role="tab"
                     aria-selected={isSelected}
                     onClick={() => {
+                      userSelectedAllTabRef.current = false;
                       setSelectedRoutineTab(routine.id);
                       soundManager.vibrate(10);
                     }}
@@ -805,7 +808,7 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
                       {routine.letter}
                     </span>
                     <span className="max-w-[130px] truncate">
-                      {cleanSubtitle || `Treino ${routine.letter}`}
+                      {cleanSubtitle || tr(`Treino ${routine.letter}`, `Workout ${routine.letter}`, `Entreno ${routine.letter}`)}
                     </span>
                     {isActiveRoutine && (
                       <span
@@ -813,7 +816,7 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
                           isSelected ? 'text-slate-950/75' : 'text-amber-400/90'
                         }`}
                       >
-                        · Ativo
+                        · {tr('Ativo', 'Active', 'Activo')}
                       </span>
                     )}
                   </button>
@@ -825,6 +828,7 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
                 role="tab"
                 aria-selected={selectedRoutineTab === 'all'}
                 onClick={() => {
+                  userSelectedAllTabRef.current = true;
                   setSelectedRoutineTab('all');
                   soundManager.vibrate(10);
                 }}

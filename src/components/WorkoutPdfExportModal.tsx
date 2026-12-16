@@ -305,26 +305,27 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                 )}
 
                 {/* Gráfico de Volume Total da Sessão na Folha A4 */}
-                {session.completedExercises.length > 0 && (
+                {(session.completedExercises || []).length > 0 && (
                   <div className="border border-slate-300 rounded-xl p-3.5 bg-slate-100/80 space-y-2.5">
                     <div className="flex items-center justify-between border-b border-slate-300 pb-1.5">
                       <span className="text-[11px] font-black uppercase tracking-wider text-slate-900">
                         📊 {tr('Gráfico de Volume Total da Sessão (Tonelagem por Exercício)', 'Session Total Volume Chart (Tonnage per Exercise)', 'Gráfico de Volumen Total de la Sesión (Tonelaje por Ejercicio)')}
                       </span>
                       <span className="text-xs font-mono font-black text-emerald-700">
-                        Total: {session.totalVolumeLoadKg.toLocaleString(dateLocale)} kg (100%)
+                        Total: {(session.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} kg (100%)
                       </span>
                     </div>
 
                     <div className="space-y-1.5">
                       {(() => {
-                        const vols = session.completedExercises.map((ex) =>
-                          ex.sets.reduce((acc, s) => acc + (s.weight || 0) * (s.reps || 0), 0)
+                        const completedList = session.completedExercises || [];
+                        const vols = completedList.map((ex) =>
+                          (ex.sets || []).reduce((acc, s) => acc + (Number(s?.weight) || 0) * (Number(s?.reps) || 0), 0)
                         );
                         const maxVol = Math.max(...vols, 1);
-                        const totalVol = Math.max(session.totalVolumeLoadKg, 1);
+                        const totalVol = Math.max(session.totalVolumeLoadKg || 0, 1);
 
-                        return session.completedExercises.map((ex, i) => {
+                        return completedList.map((ex, i) => {
                           const exVol = vols[i];
                           const widthPct = Math.max(4, Math.round((exVol / maxVol) * 100));
                           const sharePct = Math.round((exVol / totalVol) * 100);
@@ -352,9 +353,10 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                   </div>
                 )}
 
-                {session.completedExercises.map((ex, idx) => {
-                  const exVol = ex.sets.reduce(
-                    (acc, s) => acc + (s.weight || 0) * (s.reps || 0),
+                {(session.completedExercises || []).map((ex, idx) => {
+                  const exSets = ex.sets || [];
+                  const exVol = exSets.reduce(
+                    (acc, s) => acc + (Number(s?.weight) || 0) * (Number(s?.reps) || 0),
                     0
                   );
                   return (
@@ -377,7 +379,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                       </div>
 
                       <div className="space-y-1">
-                        {ex.sets.map((s, sIdx) => {
+                        {exSets.map((s, sIdx) => {
                           const safeW = Number(s?.weight) || 0;
                           const safeR = Number(s?.reps) || 0;
                           const est1RM = calculate1RM(safeW, safeR);

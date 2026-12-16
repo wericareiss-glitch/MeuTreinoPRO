@@ -59,6 +59,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
   });
 
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error' | 'info' | 'loading'; message: string } | null>(null);
+  const [confirmRestore, setConfirmRestore] = useState(false);
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [firebaseAuthUser, setFirebaseAuthUser] = useState<FirebaseUser | null>(() => auth.currentUser);
 
@@ -109,6 +110,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
     setLastSyncTime(safeStorage.get<string | null>(`firebase_last_sync_${user.id}`, null));
     setIntegrityReport(safeStorage.get<IntegrityReport | null>(`firebase_last_integrity_report_${user.id}`, null));
     setFeedback(null);
+    setConfirmRestore(false);
 
     const handleSyncApplied = (ev: Event) => {
       const detail = (ev as CustomEvent)?.detail;
@@ -316,8 +318,13 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
           return;
         }
 
-        // Limpa tombstones locais para que dados restaurados da nuvem não sejam excluídos no próximo sync
+        // Limpa tombstones locais e qualquer treino em andamento órfão para alinhar com a nuvem
         safeStorage.remove(`alex_u_${user.id}_deleted_tombstones`);
+        safeStorage.remove(`alex_u_${user.id}_active_routine_id`);
+        safeStorage.remove(`alex_u_${user.id}_active_routine_started_at`);
+        safeStorage.remove(`alex_u_${user.id}_workout`);
+        safeStorage.remove(`alex_u_${user.id}_current_logs`);
+        safeStorage.remove(`alex_u_${user.id}_workout_notes`);
 
         let restoredProfile: UserProfile | undefined = undefined;
         if (remoteData.profile) {
@@ -334,7 +341,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
         safeStorage.set(`alex_u_${user.id}_sessions`, restoredSessions);
         safeStorage.set(
           `alex_u_${user.id}_history_logs`,
-          rebuildHistoryLogsFromSessions(restoredSessions, restoredRoutines)
+          rebuildHistoryLogsFromSessions(restoredSessions, restoredRoutines, user.id)
         );
         safeStorage.set(
           `alex_u_${user.id}_weekly_volume`,
@@ -352,6 +359,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
               detail: {
                 userId: user.id,
                 hasLocalUpdates: true,
+                clearActiveWorkout: true,
                 profileUpdated: hasProfile,
                 ...(restoredProfile ? { profile: restoredProfile } : {}),
                 routines: restoredRoutines,
@@ -533,7 +541,13 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
 
           <button
             type="button"
-            onClick={handleRestoreFromCloud}
+            onClick={() => {
+              if (!isCloudConnected) {
+                handleRestoreFromCloud();
+                return;
+              }
+              setConfirmRestore(true);
+            }}
             disabled={isRestoring || !isOnline}
             className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 disabled:opacity-50 transition-all cursor-pointer"
             title={tr('Restaurar dados salvos na nuvem para este aparelho', 'Restore cloud-saved data to this device', 'Restaurar datos guardados en la nube a este dispositivo')}
@@ -542,6 +556,38 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
             <span>{isRestoring ? tr('Baixando...', 'Downloading...', 'Descargando...') : tr('Restaurar da Nuvem', 'Restore from Cloud', 'Restaurar desde la Nube')}</span>
           </button>
         </div>
+
+        {confirmRestore && (
+          <div className="p-3 rounded-xl bg-amber-950/35 border border-amber-500/40 space-y-2.5 animate-fadeIn">
+            <p className="text-xs text-amber-200 leading-relaxed">
+              {tr(
+                'Atenção: restaurar da nuvem substituirá seus treinos, histórico e medidas locais pela cópia da nuvem e encerrará qualquer treino em andamento neste aparelho. Para unir alterações sem perder nada, use "Sincronizar e Verificar Dados".',
+                'Warning: restoring from the cloud will replace your local routines, history, and measurements with the cloud copy and close any active workout on this device. To merge changes without losing anything, use "Sync & Verify Data".',
+                'Atención: restaurar desde la nube reemplazará tus rutinas, historial y medidas locales por la copia en la nube y cerrará cualquier entreno en curso en este dispositivo. Para unir cambios sin perder nada, usa "Sincronizar y Verificar Datos".'
+              )}
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmRestore(false)}
+                className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer"
+              >
+                {tr('Cancelar', 'Cancel', 'Cancelar')}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmRestore(false);
+                  handleRestoreFromCloud();
+                }}
+                disabled={isRestoring || !isOnline}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                {tr('Confirmar Restauração', 'Confirm Restore', 'Confirmar Restauración')}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Botão de Expansão do Relatório de Sincronização */}

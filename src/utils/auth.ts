@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { UserProfile, MuscleGroup, GenderOption, LevelOption, FocusOption } from '../types/workout';
+import { UserProfile, MuscleGroup, GenderOption, LevelOption, FocusOption, SplitOption } from '../types/workout';
 import { safeStorage } from './storage';
 
 const USERS_KEY = 'alex_all_users';
@@ -807,7 +807,7 @@ export const authStorage = {
       // Ignore storage access errors
     }
 
-    // Remove credenciais biométricas vinculadas ao usuário excluído
+    // Remove credenciais biométricas, PIN local, tentativas e timeout de bloqueio vinculados ao usuário excluído
     const bioCreds = safeStorage.get<any[]>('mtp_webauthn_credentials_v1', []);
     if (Array.isArray(bioCreds) && bioCreds.length > 0) {
       safeStorage.set(
@@ -819,6 +819,21 @@ export const authStorage = {
     if (bioLockMap && typeof bioLockMap === 'object' && userId in bioLockMap) {
       delete bioLockMap[userId];
       safeStorage.set('mtp_webauthn_app_lock_v1', bioLockMap);
+    }
+    const localPinMap = safeStorage.get<Record<string, unknown>>('mtp_local_pin_v1', {});
+    if (localPinMap && typeof localPinMap === 'object' && userId in localPinMap) {
+      delete localPinMap[userId];
+      safeStorage.set('mtp_local_pin_v1', localPinMap);
+    }
+    const lockTimeoutMap = safeStorage.get<Record<string, number>>('mtp_app_lock_timeout_v1', {});
+    if (lockTimeoutMap && typeof lockTimeoutMap === 'object' && userId in lockTimeoutMap) {
+      delete lockTimeoutMap[userId];
+      safeStorage.set('mtp_app_lock_timeout_v1', lockTimeoutMap);
+    }
+    const pinAttemptsMap = safeStorage.get<Record<string, unknown>>('mtp_pin_attempts_v1', {});
+    if (pinAttemptsMap && typeof pinAttemptsMap === 'object' && userId in pinAttemptsMap) {
+      delete pinAttemptsMap[userId];
+      safeStorage.set('mtp_pin_attempts_v1', pinAttemptsMap);
     }
 
     // Security fix: NEVER auto-login into another user's profile after deletion
@@ -924,10 +939,23 @@ export const authStorage = {
         const n = Number(v);
         return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
       };
-      const clampedWeeklyBudget = Math.round(clampNum(rawUser.weeklyBudget, 30, 300, 88));
+      const VALID_GENDERS: GenderOption[] = ['male', 'female'];
+      const VALID_LEVELS: LevelOption[] = ['beginner', 'intermediate', 'advanced'];
+      const VALID_FOCUSES: FocusOption[] = ['glutes', 'strength', 'v_taper', 'balanced'];
+      const VALID_SPLITS = new Set<SplitOption>(['fullbody', 'upper_lower', 'ppl', 'abcde', 'upper', 'lower', 'push', 'pull', 'legs']);
+      const VALID_EQUIPS = new Set(['full_gym', 'cables_free', 'dumbbells_only']);
+      const isPlainObj = (v: unknown): v is Record<string, any> =>
+        Boolean(v && typeof v === 'object' && !Array.isArray(v));
+
+      const safeGender: GenderOption = VALID_GENDERS.includes(rawUser.gender) ? rawUser.gender : 'male';
+      const safeLevel: LevelOption = VALID_LEVELS.includes(rawUser.level) ? rawUser.level : 'intermediate';
+      const safeFocus: FocusOption = VALID_FOCUSES.includes(rawUser.focus) ? rawUser.focus : 'balanced';
+      const safePreferredSplit: SplitOption = VALID_SPLITS.has(rawUser.preferredSplit) ? rawUser.preferredSplit : 'upper_lower';
+
+      const clampedWeeklyBudget = Math.round(clampNum(rawUser.weeklyBudget, 20, 300, 88));
       const sanitizedMuscleBudgets = (() => {
-        const base = createDefaultBudgets(clampedWeeklyBudget, rawUser.focus || 'balanced');
-        if (rawUser.muscleBudgets && typeof rawUser.muscleBudgets === 'object') {
+        const base = createDefaultBudgets(clampedWeeklyBudget, safeFocus);
+        if (isPlainObj(rawUser.muscleBudgets)) {
           ALL_MUSCLE_GROUPS.forEach((m) => {
             if (rawUser.muscleBudgets[m] !== undefined) {
               base[m] = Math.round(clampNum(rawUser.muscleBudgets[m], 0, 60, base[m]));
@@ -944,10 +972,11 @@ export const authStorage = {
           : rawUser.heightM;
 
       const importedUser: UserProfile = {
-        ...rawUser,
         id: safeId,
         name: cleanName,
         username: cleanUsername,
+        email: typeof rawUser.email === 'string' ? rawUser.email.trim().slice(0, 120) : undefined,
+        isVisitor: Boolean(rawUser.isVisitor),
         password: rawUser.password ? hashPassword(String(rawUser.password)) : '',
         weightKg: clampNum(rawUser.weightKg, 20, 300, 75),
         heightM: clampNum(normalizedHeightInput, 100, 250, 175),
@@ -961,10 +990,15 @@ export const authStorage = {
           String(rawUser.bodyFatPercent).trim() !== ''
             ? clampNum(rawUser.bodyFatPercent, 2, 70, 15)
             : undefined,
+        gender: safeGender,
+        level: safeLevel,
+        focus: safeFocus,
+        preferredSplit: safePreferredSplit,
         frequency: Math.round(clampNum(rawUser.frequency, 1, 7, 4)),
         exercisesPerMuscle: (rawUser.exercisesPerMuscle === 2 ? 2 : 1) as 1 | 2,
         weeklyBudget: clampedWeeklyBudget,
         muscleBudgets: sanitizedMuscleBudgets,
+        createdAt: typeof rawUser.createdAt === 'string' ? rawUser.createdAt : nowIso,
         updatedAt: nowIso,
       };
 
@@ -1020,72 +1054,148 @@ export const authStorage = {
       const uid = importedUser.id;
       this.setActiveUserId(uid);
 
-      // Limpa tombstones antigos para evitar que itens restaurados sejam removidos no próximo sync
-      safeStorage.remove(`alex_u_${uid}_deleted_tombstones`);
+      // Reconcilia tombstones: limpa tombstones de itens restaurados e marca removidos se a coleção foi explicitamente restaurada
+      const prevRoutineIds = safeStorage.get<any[]>(`alex_u_${uid}_routines`, []).map((r) => r?.id).filter(Boolean) as string[];
+      const prevSessionIds = safeStorage.get<any[]>(`alex_u_${uid}_sessions`, []).map((s) => s?.id).filter(Boolean) as string[];
+      const prevMeasurementIds = safeStorage.get<any[]>(`alex_u_${uid}_measurements`, []).map((m) => m?.id).filter(Boolean) as string[];
+      const existingTombstonesRaw = safeStorage.get<Record<string, Record<string, string>>>(`alex_u_${uid}_deleted_tombstones`, {});
+      const nextTombstones = {
+        routines: isPlainObj(existingTombstonesRaw?.routines) ? { ...existingTombstonesRaw.routines } : {},
+        sessions: isPlainObj(existingTombstonesRaw?.sessions) ? { ...existingTombstonesRaw.sessions } : {},
+        measurements: isPlainObj(existingTombstonesRaw?.measurements) ? { ...existingTombstonesRaw.measurements } : {},
+      };
 
-      if (sanitizedBackup.settings && typeof sanitizedBackup.settings === 'object') {
-        if (sanitizedBackup.settings.split) safeStorage.set(`alex_u_${uid}_split`, sanitizedBackup.settings.split);
-        if (sanitizedBackup.settings.strategy) safeStorage.set(`alex_u_${uid}_strategy`, sanitizedBackup.settings.strategy);
-        if (sanitizedBackup.settings.level) safeStorage.set(`alex_u_${uid}_level`, sanitizedBackup.settings.level);
-        if (sanitizedBackup.settings.equip) safeStorage.set(`alex_u_${uid}_equip`, sanitizedBackup.settings.equip);
-        if (sanitizedBackup.settings.weeklyBudget) safeStorage.set(`alex_u_${uid}_weekly_budget`, sanitizedBackup.settings.weeklyBudget);
+      if (isPlainObj(sanitizedBackup.settings)) {
+        if (VALID_SPLITS.has(sanitizedBackup.settings.split)) safeStorage.set(`alex_u_${uid}_split`, sanitizedBackup.settings.split);
+        if (typeof sanitizedBackup.settings.strategy === 'string' && sanitizedBackup.settings.strategy.trim()) {
+          safeStorage.set(`alex_u_${uid}_strategy`, sanitizedBackup.settings.strategy);
+        }
+        if (VALID_LEVELS.includes(sanitizedBackup.settings.level)) safeStorage.set(`alex_u_${uid}_level`, sanitizedBackup.settings.level);
+        if (VALID_EQUIPS.has(sanitizedBackup.settings.equip)) safeStorage.set(`alex_u_${uid}_equip`, sanitizedBackup.settings.equip);
+        if (typeof sanitizedBackup.settings.weeklyBudget === 'number' && sanitizedBackup.settings.weeklyBudget > 0) {
+          safeStorage.set(`alex_u_${uid}_weekly_budget`, Math.round(clampNum(sanitizedBackup.settings.weeklyBudget, 20, 300, 90)));
+        }
         if (typeof sanitizedBackup.settings.exercisesPerMuscle === 'number' && sanitizedBackup.settings.exercisesPerMuscle > 0) {
           safeStorage.set(`alex_u_${uid}_ex_per_muscle`, sanitizedBackup.settings.exercisesPerMuscle === 2 ? 2 : 1);
         }
         if (typeof sanitizedBackup.settings.restSeconds === 'number' && sanitizedBackup.settings.restSeconds > 0) {
-          safeStorage.set(`alex_u_${uid}_rest_seconds`, sanitizedBackup.settings.restSeconds);
+          safeStorage.set(`alex_u_${uid}_rest_seconds`, Math.round(clampNum(sanitizedBackup.settings.restSeconds, 15, 600, 60)));
         }
-        if (sanitizedBackup.settings.periodizationStrategy) {
+        if (typeof sanitizedBackup.settings.periodizationStrategy === 'string' && sanitizedBackup.settings.periodizationStrategy.trim()) {
           safeStorage.set(`alex_u_${uid}_periodization_strategy`, sanitizedBackup.settings.periodizationStrategy);
         }
       }
 
       if (Array.isArray(sanitizedBackup.customExercises)) {
-        safeStorage.set(`alex_u_${uid}_custom_exercises`, sanitizedBackup.customExercises);
+        const validCustom = sanitizedBackup.customExercises.filter(
+          (ex: unknown) => isPlainObj(ex) && typeof ex.id === 'string' && typeof ex.name === 'string'
+        );
+        safeStorage.set(`alex_u_${uid}_custom_exercises`, validCustom);
       }
+
       let restoredRoutines: any[] = [];
       if (Array.isArray(sanitizedBackup.routines)) {
-        restoredRoutines = sanitizedBackup.routines.map((r: any) =>
-          r && typeof r === 'object' ? { ...r, updatedAt: nowIso } : r
-        );
+        restoredRoutines = sanitizedBackup.routines
+          .filter((r: unknown) => isPlainObj(r) && typeof r.id === 'string' && Array.isArray(r.items))
+          .map((r: any) => ({ ...r, updatedAt: nowIso }));
         safeStorage.set(`alex_u_${uid}_routines`, restoredRoutines);
         if (restoredRoutines.length > 0) {
           safeStorage.set(`alex_u_${uid}_has_init_routines`, true);
         }
+        const restoredRoutineIds = new Set(restoredRoutines.map((r) => r.id));
+        restoredRoutineIds.forEach((id) => { delete nextTombstones.routines[id]; });
+        prevRoutineIds.forEach((id) => {
+          if (!restoredRoutineIds.has(id)) nextTombstones.routines[id] = nowIso;
+        });
       }
+
       if (Array.isArray(sanitizedBackup.measurements)) {
         const stampedMeasurements = sanitizedBackup.measurements
-          .map((m: any) => (m && typeof m === 'object' ? { ...m, updatedAt: nowIso } : m))
+          .filter((m: unknown) => isPlainObj(m) && typeof m.id === 'string')
+          .map((m: any) => ({ ...m, updatedAt: nowIso }))
           .sort((a: any, b: any) => {
             const ta = new Date(a?.date || 0).getTime();
             const tb = new Date(b?.date || 0).getTime();
             return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
           });
         safeStorage.set(`alex_u_${uid}_measurements`, stampedMeasurements);
+        const restoredMeasurementIds = new Set<string>(stampedMeasurements.map((m: any) => String(m.id)));
+        restoredMeasurementIds.forEach((id) => { delete nextTombstones.measurements[id]; });
+        prevMeasurementIds.forEach((id) => {
+          if (!restoredMeasurementIds.has(id)) nextTombstones.measurements[id] = nowIso;
+        });
       }
-      if (Array.isArray(sanitizedBackup.workoutItems)) safeStorage.set(`alex_u_${uid}_workout`, sanitizedBackup.workoutItems);
-      if (sanitizedBackup.currentLogs && typeof sanitizedBackup.currentLogs === 'object') {
-        safeStorage.set(`alex_u_${uid}_current_logs`, sanitizedBackup.currentLogs);
+
+      const sanitizeLogsObj = (raw: unknown): Record<string, { weight: string; reps: string; done: boolean; timestamp?: number }> | null => {
+        if (!isPlainObj(raw)) return null;
+        const clean: Record<string, { weight: string; reps: string; done: boolean; timestamp?: number }> = {};
+        for (const [k, v] of Object.entries(raw)) {
+          if (!isPlainObj(v)) continue;
+          const ts = typeof v.timestamp === 'number' && Number.isFinite(v.timestamp) ? v.timestamp : undefined;
+          clean[k] = {
+            weight: v.weight !== undefined && v.weight !== null ? String(v.weight).slice(0, 20) : '',
+            reps: v.reps !== undefined && v.reps !== null ? String(v.reps).slice(0, 20) : '',
+            done: Boolean(v.done),
+            ...(ts !== undefined ? { timestamp: ts } : {}),
+          };
+        }
+        return clean;
+      };
+
+      const validWorkoutItems = Array.isArray(sanitizedBackup.workoutItems)
+        ? sanitizedBackup.workoutItems.filter((it: unknown) => isPlainObj(it) && isPlainObj(it.exercise))
+        : null;
+      if (validWorkoutItems) safeStorage.set(`alex_u_${uid}_workout`, validWorkoutItems);
+
+      const cleanCurrentLogs = sanitizeLogsObj(sanitizedBackup.currentLogs);
+      if (cleanCurrentLogs) {
+        safeStorage.set(`alex_u_${uid}_current_logs`, cleanCurrentLogs);
       }
-      if (sanitizedBackup.historyLogs && typeof sanitizedBackup.historyLogs === 'object') {
-        safeStorage.set(`alex_u_${uid}_history_logs`, sanitizedBackup.historyLogs);
+
+      const cleanHistoryLogs = sanitizeLogsObj(sanitizedBackup.historyLogs);
+      if (cleanHistoryLogs) {
+        safeStorage.set(`alex_u_${uid}_history_logs`, cleanHistoryLogs);
       }
+
       if (Array.isArray(sanitizedBackup.sessions)) {
         const stampedSessions = sanitizedBackup.sessions
-          .map((s: any) => (s && typeof s === 'object' ? { ...s, updatedAt: nowIso } : s))
+          .filter((s: unknown) => isPlainObj(s) && typeof s.id === 'string')
+          .map((s: any) => ({ ...s, updatedAt: nowIso }))
           .sort((a: any, b: any) => {
             const ta = new Date(a?.date || 0).getTime();
             const tb = new Date(b?.date || 0).getTime();
             return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
           });
         safeStorage.set(`alex_u_${uid}_sessions`, stampedSessions);
+        const restoredSessionIds = new Set<string>(stampedSessions.map((s: any) => String(s.id)));
+        restoredSessionIds.forEach((id) => { delete nextTombstones.sessions[id]; });
+        prevSessionIds.forEach((id) => {
+          if (!restoredSessionIds.has(id)) nextTombstones.sessions[id] = nowIso;
+        });
+        if (!cleanHistoryLogs && stampedSessions.length === 0) {
+          safeStorage.set(`alex_u_${uid}_history_logs`, {});
+        }
       }
-      if (sanitizedBackup.weeklyVolume && typeof sanitizedBackup.weeklyVolume === 'object') {
-        safeStorage.set(`alex_u_${uid}_weekly_volume`, sanitizedBackup.weeklyVolume);
+
+      if (isPlainObj(sanitizedBackup.weeklyVolume)) {
+        const validMuscles = new Set<string>(ALL_MUSCLE_GROUPS);
+        const cleanWeekly: Record<string, number> = {};
+        for (const [k, v] of Object.entries(sanitizedBackup.weeklyVolume)) {
+          if (!validMuscles.has(k)) continue;
+          const n = Number(v);
+          if (Number.isFinite(n) && n >= 0) {
+            cleanWeekly[k] = Math.min(200, Math.round(n));
+          }
+        }
+        safeStorage.set(`alex_u_${uid}_weekly_volume`, cleanWeekly);
       }
+
+      safeStorage.set(`alex_u_${uid}_deleted_tombstones`, nextTombstones);
+
       if (typeof sanitizedBackup.workoutNotes === 'string') {
         safeStorage.set(`alex_u_${uid}_workout_notes`, sanitizedBackup.workoutNotes);
       }
+
       if (typeof sanitizedBackup.activeRoutineId === 'string' && sanitizedBackup.activeRoutineId.trim()) {
         safeStorage.set(`alex_u_${uid}_active_routine_id`, sanitizedBackup.activeRoutineId);
         const startedAt =
@@ -1094,11 +1204,11 @@ export const authStorage = {
             : Date.now();
         safeStorage.set(`alex_u_${uid}_active_routine_started_at`, startedAt);
       } else if (
-        Array.isArray(sanitizedBackup.workoutItems) &&
-        sanitizedBackup.workoutItems.length > 0 &&
+        validWorkoutItems &&
+        validWorkoutItems.length > 0 &&
         restoredRoutines.length > 0
       ) {
-        const itemExIds = new Set(sanitizedBackup.workoutItems.map((it: any) => it?.exercise?.id).filter(Boolean));
+        const itemExIds = new Set(validWorkoutItems.map((it: any) => it?.exercise?.id).filter(Boolean));
         const matchedRoutine =
           restoredRoutines.find((r: any) =>
             Array.isArray(r?.items) && r.items.some((it: any) => itemExIds.has(it?.exercise?.id))
@@ -1106,6 +1216,14 @@ export const authStorage = {
         if (matchedRoutine?.id) {
           safeStorage.set(`alex_u_${uid}_active_routine_id`, matchedRoutine.id);
           safeStorage.set(`alex_u_${uid}_active_routine_started_at`, Date.now());
+        }
+      } else {
+        // Evita treino ativo órfão quando o backup restaurado não possui treino em andamento
+        safeStorage.remove(`alex_u_${uid}_active_routine_id`);
+        safeStorage.remove(`alex_u_${uid}_active_routine_started_at`);
+        if (!validWorkoutItems || validWorkoutItems.length === 0) {
+          safeStorage.set(`alex_u_${uid}_workout`, []);
+          if (!cleanCurrentLogs) safeStorage.set(`alex_u_${uid}_current_logs`, {});
         }
       }
 
@@ -1228,7 +1346,7 @@ export const authStorage = {
       // Ignore storage access errors
     }
 
-    // Migra credenciais biométricas e preferência de bloqueio para o novo ID
+    // Migra credenciais biométricas, PIN local, timeout e preferência de bloqueio para o novo ID
     const bioCreds = safeStorage.get<any[]>('mtp_webauthn_credentials_v1', []);
     if (Array.isArray(bioCreds) && bioCreds.some((c) => c && c.userId === oldUserId)) {
       safeStorage.set(
@@ -1243,6 +1361,27 @@ export const authStorage = {
       }
       delete bioLockMap[oldUserId];
       safeStorage.set('mtp_webauthn_app_lock_v1', bioLockMap);
+    }
+    const localPinMap = safeStorage.get<Record<string, unknown>>('mtp_local_pin_v1', {});
+    if (localPinMap && typeof localPinMap === 'object' && oldUserId in localPinMap) {
+      if (!preserveExistingTarget || !(newUserId in localPinMap)) {
+        localPinMap[newUserId] = localPinMap[oldUserId];
+      }
+      delete localPinMap[oldUserId];
+      safeStorage.set('mtp_local_pin_v1', localPinMap);
+    }
+    const lockTimeoutMap = safeStorage.get<Record<string, number>>('mtp_app_lock_timeout_v1', {});
+    if (lockTimeoutMap && typeof lockTimeoutMap === 'object' && oldUserId in lockTimeoutMap) {
+      if (!preserveExistingTarget || !(newUserId in lockTimeoutMap)) {
+        lockTimeoutMap[newUserId] = lockTimeoutMap[oldUserId];
+      }
+      delete lockTimeoutMap[oldUserId];
+      safeStorage.set('mtp_app_lock_timeout_v1', lockTimeoutMap);
+    }
+    const pinAttemptsMap = safeStorage.get<Record<string, unknown>>('mtp_pin_attempts_v1', {});
+    if (pinAttemptsMap && typeof pinAttemptsMap === 'object' && oldUserId in pinAttemptsMap) {
+      delete pinAttemptsMap[oldUserId];
+      safeStorage.set('mtp_pin_attempts_v1', pinAttemptsMap);
     }
   },
 

@@ -4,6 +4,7 @@
  */
 
 import { MuscleGroup, LevelOption } from '../types/workout';
+import { getCurrentLanguage, Language, pickLang } from './i18n';
 
 export interface VolumeLandmarks {
   mv: number;     // Volume de Manutenção (séries/semana)
@@ -95,56 +96,79 @@ export function getVolumeLandmarks(muscle: MuscleGroup, level: LevelOption = 'in
   return muscleTable[level] || muscleTable.intermediate;
 }
 
-export function evaluateVolumeZone(currentSets: number, landmarks: VolumeLandmarks): VolumeZoneResult {
+export function evaluateVolumeZone(
+  currentSets: number,
+  landmarks: VolumeLandmarks,
+  lang: Language = getCurrentLanguage()
+): VolumeZoneResult {
+  const L = (pt: string, en: string, es: string) => pickLang(lang, pt, en, es);
   const percentOfMrv = Math.round((currentSets / Math.max(1, landmarks.mrv)) * 100);
 
   if (currentSets < landmarks.mev) {
+    const missing = landmarks.mev - currentSets;
     return {
       zone: 'sub_mev',
-      label: 'Sub-Estímulo (< MEV)',
-      badge: 'Manutenção / Abaixo do MEV',
+      label: L('Sub-Estímulo (< MEV)', 'Under-Stimulated (< MEV)', 'Sub-Estímulo (< MEV)'),
+      badge: L('Manutenção / Abaixo do MEV', 'Maintenance / Below MEV', 'Mantenimiento / Bajo MEV'),
       color: 'text-sky-400',
       bgColor: 'bg-sky-500/15',
       borderColor: 'border-sky-500/30',
       percentOfMrv,
-      recommendation: `Faltam ${landmarks.mev - currentSets} séries para atingir o Volume Mínimo Efetivo (${landmarks.mev}s). Adicione séries para sinalizar hipertrofia.`,
+      recommendation: L(
+        `Faltam ${missing} séries para atingir o Volume Mínimo Efetivo (${landmarks.mev}s). Adicione séries para sinalizar hipertrofia.`,
+        `${missing} more sets needed to reach Minimum Effective Volume (${landmarks.mev}s). Add sets to trigger hypertrophy.`,
+        `Faltan ${missing} series para alcanzar el Volumen Mínimo Efectivo (${landmarks.mev}s). Añade series para estimular hipertrofia.`
+      ),
     };
   }
 
   if (currentSets <= landmarks.mavMax) {
     return {
       zone: 'mev_mav',
-      label: 'Faixa Ótima (MEV - MAV)',
-      badge: 'Volume Adaptativo Ótimo',
+      label: L('Faixa Ótima (MEV - MAV)', 'Optimal Range (MEV - MAV)', 'Rango Óptimo (MEV - MAV)'),
+      badge: L('Volume Adaptativo Ótimo', 'Optimal Adaptive Volume', 'Volumen Adaptativo Óptimo'),
       color: 'text-emerald-400',
       bgColor: 'bg-emerald-500/15',
       borderColor: 'border-emerald-500/30',
       percentOfMrv,
-      recommendation: `Volume ideal (${currentSets}s). Excelente equilíbrio entre síntese proteica e capacidade recuperativa.`,
+      recommendation: L(
+        `Volume ideal (${currentSets}s). Excelente equilíbrio entre síntese proteica e capacidade recuperativa.`,
+        `Ideal volume (${currentSets}s). Great balance between muscle growth stimulus and recovery.`,
+        `Volumen ideal (${currentSets}s). Excelente equilibrio entre síntesis proteica y recuperación.`
+      ),
     };
   }
 
   if (currentSets <= landmarks.mrv) {
     return {
       zone: 'mav_mrv',
-      label: 'Volume Máximo (MAV - MRV)',
-      badge: 'Perto do Limite Recuperável',
+      label: L('Volume Máximo (MAV - MRV)', 'High Volume (MAV - MRV)', 'Volumen Máximo (MAV - MRV)'),
+      badge: L('Perto do Limite Recuperável', 'Near Recoverable Limit', 'Cerca del Límite Recuperable'),
       color: 'text-amber-400',
       bgColor: 'bg-amber-500/15',
       borderColor: 'border-amber-500/30',
       percentOfMrv,
-      recommendation: `Próximo ao teto recuperável (${landmarks.mrv}s). Monitore dores articulares e percepção de fadiga.`,
+      recommendation: L(
+        `Próximo ao teto recuperável (${landmarks.mrv}s). Monitore dores articulares e percepção de fadiga.`,
+        `Close to your maximum recoverable ceiling (${landmarks.mrv}s). Monitor joint comfort and fatigue.`,
+        `Cerca del techo recuperable (${landmarks.mrv}s). Monitorea molestias articulares y fatiga.`
+      ),
     };
   }
 
+  const excess = currentSets - landmarks.mrv;
   return {
     zone: 'over_mrv',
-    label: 'Sobretreino (> MRV)',
-    badge: 'Alerta de Overtraining',
+    label: L('Sobretreino (> MRV)', 'Overreaching (> MRV)', 'Sobreentrenamiento (> MRV)'),
+    badge: L('Alerta de Overtraining', 'Overtraining Alert', 'Alerta de Sobreentrenamiento'),
     color: 'text-rose-400',
     bgColor: 'bg-rose-500/15',
     borderColor: 'border-rose-500/40',
     percentOfMrv,
-    recommendation: `Excedeu o MRV em ${currentSets - landmarks.mrv} séries! Risco de regressão adaptativa e fadiga central. Reduza o volume.`,
+    recommendation: L(
+      `Excedeu o MRV em ${excess} séries! Risco de regressão adaptativa e fadiga central. Reduza o volume.`,
+      `Exceeded MRV by ${excess} sets! Risk of fatigue and stagnation. Consider reducing volume.`,
+      `¡Excedió el MRV en ${excess} series! Riesgo de regresión adaptativa y fatiga central. Reduce el volumen.`
+    ),
   };
 }

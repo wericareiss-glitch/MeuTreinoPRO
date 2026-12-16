@@ -22,11 +22,12 @@ export interface ActiveExerciseNavProps {
 
 export function getExerciseCompletionStats(
   item: WorkoutItem,
-  logs: WorkoutLogs
+  logs: WorkoutLogs,
+  workoutItems?: WorkoutItem[]
 ): { doneSets: number; totalSets: number; isComplete: boolean } {
   let doneSets = 0;
   for (let s = 1; s <= item.sets; s++) {
-    if (getWorkoutSetLog(logs, item, s)?.done) {
+    if (getWorkoutSetLog(logs, item, s, workoutItems)?.done) {
       doneSets++;
     }
   }
@@ -45,12 +46,12 @@ export function findNextIncompleteExerciseIndex(
   if (workoutItems.length === 0) return -1;
 
   for (let i = fromIndex + 1; i < workoutItems.length; i++) {
-    if (!getExerciseCompletionStats(workoutItems[i], logs).isComplete) {
+    if (!getExerciseCompletionStats(workoutItems[i], logs, workoutItems).isComplete) {
       return i;
     }
   }
   for (let i = 0; i < fromIndex; i++) {
-    if (!getExerciseCompletionStats(workoutItems[i], logs).isComplete) {
+    if (!getExerciseCompletionStats(workoutItems[i], logs, workoutItems).isComplete) {
       return i;
     }
   }
@@ -62,7 +63,7 @@ export function findFirstIncompleteExerciseIndex(
   logs: WorkoutLogs
 ): number {
   const idx = workoutItems.findIndex(
-    (item) => !getExerciseCompletionStats(item, logs).isComplete
+    (item) => !getExerciseCompletionStats(item, logs, workoutItems).isComplete
   );
   return idx >= 0 ? idx : 0;
 }
@@ -155,7 +156,7 @@ export const ActiveExerciseNav: React.FC<ActiveExerciseNavProps> = ({
         className="flex items-center gap-1.5 overflow-x-auto theme-scrollbar pb-0.5 scroll-smooth"
       >
         {workoutItems.map((item, idx) => {
-          const { doneSets, totalSets, isComplete } = getExerciseCompletionStats(item, logs);
+          const { doneSets, totalSets, isComplete } = getExerciseCompletionStats(item, logs, workoutItems);
           const isActive = idx === safeFocused;
 
           return (
@@ -233,7 +234,7 @@ export const FocusExercisePager: React.FC<FocusExercisePagerProps> = ({
   const hasNext = focusedIndex < workoutItems.length - 1;
   const prevItem = hasPrev ? workoutItems[focusedIndex - 1] : null;
   const nextItem = hasNext ? workoutItems[focusedIndex + 1] : null;
-  const nextDone = nextItem ? getExerciseCompletionStats(nextItem, logs).isComplete : false;
+  const nextDone = nextItem ? getExerciseCompletionStats(nextItem, logs, workoutItems).isComplete : false;
   const startLabel =
     language === 'en' ? 'Start of workout' : language === 'es' ? 'Inicio del entrenamiento' : 'Início do treino';
   const endLabel =

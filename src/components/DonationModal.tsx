@@ -41,50 +41,69 @@ interface DonationPreset {
   desc: string;
 }
 
-const PRESETS: DonationPreset[] = [
-  {
-    value: 5,
-    label: 'R$ 5,00',
-    badge: 'Café Expresso',
-    icon: <Coffee className="w-4 h-4 text-amber-400" />,
-    desc: 'Um incentivo para manter o app sempre evoluindo!',
-  },
-  {
-    value: 10,
-    label: 'R$ 10,00',
-    badge: 'Energia',
-    icon: <Zap className="w-4 h-4 text-emerald-400" />,
-    desc: 'Ajuda a manter seus treinos salvos e disponíveis.',
-  },
-  {
-    value: 20,
-    label: 'R$ 20,00',
-    badge: 'Whey Protein',
-    icon: <Flame className="w-4 h-4 text-orange-400" />,
-    desc: 'Apoio para manter o aplicativo rápido e estável.',
-  },
-  {
-    value: 50,
-    label: 'R$ 50,00',
-    badge: 'Apoiador Pro',
-    icon: <Award className="w-4 h-4 text-rose-400" />,
-    desc: 'Financia novas ferramentas de treino.',
-  },
-  {
-    value: 100,
-    label: 'R$ 100,00',
-    badge: 'Patrocinador',
-    icon: <Crown className="w-4 h-4 text-yellow-400" />,
-    desc: 'Incentivo máximo para a evolução do app.',
-  },
-];
-
 export const DonationModal: React.FC<DonationModalProps> = ({ 
   isOpen, 
   onClose,
   onShowToast 
 }) => {
   const { t, tr } = useI18n();
+  const presets: DonationPreset[] = [
+    {
+      value: 5,
+      label: 'R$ 5,00',
+      badge: tr('Café Expresso', 'Espresso', 'Café Expreso'),
+      icon: <Coffee className="w-4 h-4 text-amber-400" />,
+      desc: tr(
+        'Um incentivo para manter o app sempre evoluindo!',
+        'A quick boost to keep the app evolving!',
+        '¡Un impulso para que la app siga evolucionando!'
+      ),
+    },
+    {
+      value: 10,
+      label: 'R$ 10,00',
+      badge: tr('Energia', 'Energy', 'Energía'),
+      icon: <Zap className="w-4 h-4 text-emerald-400" />,
+      desc: tr(
+        'Ajuda a manter seus treinos salvos e disponíveis.',
+        'Helps keep your workouts saved and available.',
+        'Ayuda a mantener tus entrenamientos guardados y disponibles.'
+      ),
+    },
+    {
+      value: 20,
+      label: 'R$ 20,00',
+      badge: 'Whey Protein',
+      icon: <Flame className="w-4 h-4 text-orange-400" />,
+      desc: tr(
+        'Apoio para manter o aplicativo rápido e estável.',
+        'Supports keeping the app fast and stable.',
+        'Apoyo para mantener la app rápida y estable.'
+      ),
+    },
+    {
+      value: 50,
+      label: 'R$ 50,00',
+      badge: tr('Apoiador Pro', 'Pro Supporter', 'Apoyador Pro'),
+      icon: <Award className="w-4 h-4 text-rose-400" />,
+      desc: tr(
+        'Financia novas ferramentas de treino.',
+        'Funds new training tools and features.',
+        'Financia nuevas herramientas de entrenamiento.'
+      ),
+    },
+    {
+      value: 100,
+      label: 'R$ 100,00',
+      badge: tr('Patrocinador', 'Sponsor', 'Patrocinador'),
+      icon: <Crown className="w-4 h-4 text-yellow-400" />,
+      desc: tr(
+        'Incentivo máximo para a evolução do app.',
+        'Maximum support for the evolution of the app.',
+        'Máximo impulso para la evolución de la app.'
+      ),
+    },
+  ];
   const [selectedPreset, setSelectedPreset] = useState<number | null>(20);
   const [customValue, setCustomValue] = useState<string>('20,00');
   const [qrCodeDataUrl, setQrCodeDataUrl] = useState<string>('');
@@ -316,7 +335,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
             type="button"
             onClick={onClose}
             className="w-9 h-9 rounded-xl bg-transparent hover:bg-black/5 dark:hover:bg-white/10 text-theme-muted hover:text-theme-heading flex items-center justify-center transition-colors cursor-pointer"
-            aria-label="Fechar"
+            aria-label={t.common.close}
           >
             <X className="w-5 h-5" />
           </button>
@@ -339,7 +358,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
               {tr('Escolha uma sugestão de valor:', 'Choose a suggested amount:', 'Elige un monto sugerido:')}
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-              {PRESETS.map((preset) => {
+              {presets.map((preset) => {
                 const isSelected = selectedPreset === preset.value;
                 return (
                   <button
@@ -369,7 +388,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
           {/* 2. Campo de Valor Livre */}
           <div className="space-y-1.5">
             <label className="text-[11px] font-bold text-theme-muted uppercase tracking-wider block">
-              Ou digite outro valor livre:
+              {tr('Ou digite outro valor livre:', 'Or enter a custom amount:', 'O ingresa otro monto libre:')}
             </label>
             <div className="flex items-center gap-2">
               <div className="relative flex-1">
@@ -412,10 +431,10 @@ export const DonationModal: React.FC<DonationModalProps> = ({
             <div className="flex items-center justify-between w-full">
               <span className="text-xs font-extrabold text-theme-heading flex items-center gap-1.5">
                 <QrCode className="w-4 h-4 text-emerald-400" />
-                <span>QR Code Automático</span>
+                <span>{tr('QR Code Automático', 'Automatic QR Code', 'Código QR Automático')}</span>
               </span>
               <span className="text-xs font-mono font-black px-2 py-0.5 rounded-lg bg-pink-500/20 text-pink-300 border border-pink-500/30">
-                {numericAmount > 0 ? `R$ ${numericAmount.toFixed(2).replace('.', ',')}` : 'Valor Livre'}
+                {numericAmount > 0 ? `R$ ${numericAmount.toFixed(2).replace('.', ',')}` : tr('Valor Livre', 'Custom Amount', 'Monto Libre')}
               </span>
             </div>
 
@@ -424,18 +443,22 @@ export const DonationModal: React.FC<DonationModalProps> = ({
               <div className="p-2.5 bg-white rounded-2xl shadow-md border-2 border-slate-200">
                 <img 
                   src={qrCodeDataUrl} 
-                  alt="QR Code PIX para Doação"
+                  alt={tr('QR Code PIX para Doação', 'PIX Donation QR Code', 'Código QR PIX para Donación')}
                   className="w-44 h-44 object-contain rounded-lg"
                 />
               </div>
             ) : (
               <div className="w-44 h-44 rounded-2xl bg-slate-800 flex items-center justify-center text-xs text-slate-400">
-                Gerando QR Code...
+                {tr('Gerando QR Code...', 'Generating QR Code...', 'Generando Código QR...')}
               </div>
             )}
 
             <p className="text-[11px] text-theme-muted max-w-xs">
-              Aponte a câmera do aplicativo do seu banco para ler o QR Code com o valor já configurado.
+              {tr(
+                'Aponte a câmera do aplicativo do seu banco para ler o QR Code com o valor já configurado.',
+                'Point your banking app camera to scan the QR Code with the amount pre-filled.',
+                'Apunta la cámara de la app de tu banco para escanear el QR con el monto ya configurado.'
+              )}
             </p>
 
             {/* Botão Copiar PIX Copia e Cola */}
@@ -467,7 +490,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold text-theme-muted uppercase tracking-wider flex items-center gap-1.5">
                 <Lock className="w-3.5 h-3.5 text-pink-400" />
-                <span>Chave PIX (Protegida)</span>
+                <span>{tr('Chave PIX (Protegida)', 'PIX Key (Protected)', 'Clave PIX (Protegida)')}</span>
               </span>
 
               <button
@@ -478,12 +501,12 @@ export const DonationModal: React.FC<DonationModalProps> = ({
                 {isKeyRevealed ? (
                   <>
                     <EyeOff className="w-3 h-3" />
-                    <span>Ocultar</span>
+                    <span>{tr('Ocultar', 'Hide', 'Ocultar')}</span>
                   </>
                 ) : (
                   <>
                     <Eye className="w-3 h-3" />
-                    <span>Revelar</span>
+                    <span>{tr('Revelar', 'Reveal', 'Revelar')}</span>
                   </>
                 )}
               </button>
@@ -502,12 +525,12 @@ export const DonationModal: React.FC<DonationModalProps> = ({
                 {copiedKey ? (
                   <>
                     <Check className="w-3 h-3 text-emerald-400" />
-                    <span>Copiada</span>
+                    <span>{tr('Copiada', 'Copied', 'Copiada')}</span>
                   </>
                 ) : (
                   <>
                     <Copy className="w-3 h-3" />
-                    <span>Copiar Chave</span>
+                    <span>{tr('Copiar Chave', 'Copy Key', 'Copiar Clave')}</span>
                   </>
                 )}
               </button>
@@ -515,7 +538,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
 
             <div className="flex items-center gap-1.5 text-[10px] text-theme-muted pt-0.5">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span>Destinatário: {getMaskedCreatorName()}</span>
+              <span>{tr('Destinatário:', 'Recipient:', 'Destinatario:')} {getMaskedCreatorName()}</span>
             </div>
           </div>
         </div>

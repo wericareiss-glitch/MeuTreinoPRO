@@ -37,7 +37,7 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
   cardioSessions = [],
   weeklyFrequencyGoal = 4,
 }) => {
-  const { t, dateLocale } = useI18n();
+  const { t, tr, dateLocale } = useI18n();
   const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
   const [todayKey, setTodayKey] = useState<string>(() => toLocalDateKey(new Date()));
 
@@ -207,7 +207,7 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
           <div>
             <h3 className="text-xs sm:text-sm font-black text-white flex items-center gap-1.5">
               <span>{t.calendar.title}</span>
-              <span className="text-[10px] font-bold text-slate-400 font-mono">(5 sem.)</span>
+              <span className="text-[10px] font-bold text-slate-400 font-mono">{tr('(5 sem.)', '(5 wks)', '(5 sem.)')}</span>
             </h3>
             <span className="text-[11px] text-slate-400">
               {t.calendar.subtitle}
@@ -322,7 +322,7 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
                     <div>
                       <span className="font-bold text-white">{w.splitName || t.calendar.legendStrength}</span>
                       <span className="text-[10px] text-slate-400 block font-mono">
-                        {w.totalSets} {t.calendar.setsCountLabel} · {w.totalVolumeLoadKg.toLocaleString(dateLocale)} {t.calendar.kgLifted}
+                        {w.totalSets || 0} {t.calendar.setsCountLabel} · {(w.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} {t.calendar.kgLifted}
                       </span>
                     </div>
                   </div>

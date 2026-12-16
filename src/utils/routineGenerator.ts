@@ -875,58 +875,97 @@ export function generateQuickWorkoutRoutine(
 
   const compoundRest = restSeconds === 60 ? 90 : Math.max(30, restSeconds);
   const accessoryRest = Math.max(30, Math.round(restSeconds * 0.75));
-  const rawItems: WorkoutItem[] = [
-    // 1. Joelho Dominante
+  const muscleBudgets = user.muscleBudgets;
+  const hasAnyPositiveBudget = Boolean(
+    muscleBudgets && Object.values(muscleBudgets).some((v) => typeof v === 'number' && v > 0)
+  );
+  const isMuscleAllowed = (mKey: MuscleGroup): boolean => {
+    if (!muscleBudgets || !hasAnyPositiveBudget) return true;
+    return (muscleBudgets[mKey] ?? 1) > 0;
+  };
+
+  interface QuickSlotDef {
+    slotId: string;
+    muscleKey: MuscleGroup;
+    preferredProfile?: string;
+    reps: string;
+    rest: number;
+    tagRole: string;
+  }
+
+  const baseSlots: QuickSlotDef[] = [
     {
-      id: `quick_knee_${Date.now()}`,
+      slotId: 'knee',
       muscleKey: 'quadriceps',
-      exercise: getFilteredExercise('quadriceps', 'Alongamento'),
-      sets: 3,
+      preferredProfile: 'Alongamento',
       reps: mainReps,
       rest: compoundRest,
       tagRole: 'Joelho Dominante',
     },
-    // 2. Dobradiça de Quadril (Hinge)
     {
-      id: `quick_hinge_${Date.now()}`,
+      slotId: 'hinge',
       muscleKey: 'hamstrings',
-      exercise: getFilteredExercise('hamstrings', 'Alongamento'),
-      sets: 3,
+      preferredProfile: 'Alongamento',
       reps: mainReps,
       rest: compoundRest,
       tagRole: 'Dobradiça de Quadril (Hinge)',
     },
-    // 3. Empurrar (Peitoral)
     {
-      id: `quick_push_${Date.now()}`,
+      slotId: 'push',
       muscleKey: 'chest',
-      exercise: getFilteredExercise('chest'),
-      sets: 3,
       reps: mainReps,
       rest: compoundRest,
       tagRole: 'Empurrar',
     },
-    // 4. Puxar (Dorsal)
     {
-      id: `quick_pull_${Date.now()}`,
+      slotId: 'pull',
       muscleKey: 'back',
-      exercise: getFilteredExercise('back'),
-      sets: 3,
       reps: mainReps,
       rest: compoundRest,
       tagRole: 'Puxar',
     },
-    // 5. Deltoide Lateral ou Glúteo (baseado no foco)
     {
-      id: `quick_iso_${Date.now()}`,
+      slotId: 'iso',
       muscleKey: userFocus === 'glutes' ? 'glutes' : 'shoulders',
-      exercise: getFilteredExercise(userFocus === 'glutes' ? 'glutes' : 'shoulders'),
-      sets: 3,
       reps: accessoryReps,
       rest: accessoryRest,
       tagRole: 'Acessório / Detalhe',
     },
   ];
+
+  const selectedSlots: QuickSlotDef[] = baseSlots.filter((s) => isMuscleAllowed(s.muscleKey));
+
+  // Se o usuário excluiu músculos (orçamento = 0), substitui por músculos ativos com maior orçamento disponível
+  if (muscleBudgets && hasAnyPositiveBudget && selectedSlots.length < 5) {
+    const usedMuscles = new Set<MuscleGroup>(selectedSlots.map((s) => s.muscleKey));
+    const replacementMuscles = (Object.entries(muscleBudgets) as [MuscleGroup, number][])
+      .filter(([mKey, budget]) => budget > 0 && !usedMuscles.has(mKey) && (EXERCISE_DATABASE[mKey]?.length || 0) > 0)
+      .sort((a, b) => b[1] - a[1]);
+
+    for (const [mKey] of replacementMuscles) {
+      if (selectedSlots.length >= 5) break;
+      usedMuscles.add(mKey);
+      selectedSlots.push({
+        slotId: `alt_${mKey}`,
+        muscleKey: mKey,
+        reps: accessoryReps,
+        rest: accessoryRest,
+        tagRole: 'Prioridade Ativa',
+      });
+    }
+  }
+
+  const effectiveSlots = selectedSlots.length > 0 ? selectedSlots : baseSlots;
+  const baseTs = Date.now();
+  const rawItems: WorkoutItem[] = effectiveSlots.map((slot, idx) => ({
+    id: `quick_${slot.slotId}_${baseTs}_${idx}`,
+    muscleKey: slot.muscleKey,
+    exercise: getFilteredExercise(slot.muscleKey, slot.preferredProfile),
+    sets: 3,
+    reps: slot.reps,
+    rest: slot.rest,
+    tagRole: slot.tagRole,
+  }));
 
   // Ordena os itens do treino rápido com base no foco e contiguidade anatômica
   const items = sortWorkoutItemsByFocusAndAnatomy(rawItems, userFocus);

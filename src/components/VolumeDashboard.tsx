@@ -158,7 +158,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
       const muscleTarget = muscleBudgets?.[muscle] ?? 8;
       const isActive = activeWorkoutMuscles.includes(muscle);
       const landmarks = getVolumeLandmarks(muscle, userLevel);
-      const zone = evaluateVolumeZone(sets, landmarks);
+      const zone = evaluateVolumeZone(sets, landmarks, language);
       const translatedFullName = t.muscles[muscle] || MUSCLE_NAMES[muscle];
       const shortAxisName =
         translatedFullName.length > 10
@@ -281,7 +281,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
             <div className="bg-[#0f172a] p-2.5 rounded-xl border border-slate-800 text-center">
               <div className="flex items-center justify-center gap-1 text-[10px] text-slate-400 font-semibold mb-0.5">
                 <Zap className="w-3 h-3 text-emerald-400" />
-                <span>{language === 'en' ? 'Trained' : 'Estimulados'}</span>
+                <span>{tr('Estimulados', 'Trained', 'Entrenados')}</span>
               </div>
               <div className="text-sm sm:text-base font-black font-mono text-emerald-400">
                 {musclesWithProgress} <span className="text-[10px] font-normal text-slate-500">/ {activeMusclesCount || ALL_MUSCLES.length}</span>
@@ -595,9 +595,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                         ? 'Sobreentreno'
                         : 'Sobretreino'
                       : zone.zone === 'mev_mav'
-                      ? language === 'en'
-                        ? 'Optimal'
-                        : 'Ótimo'
+                      ? tr('Ótimo', 'Optimal', 'Óptimo')
                       : zone.zone === 'mav_mrv'
                       ? language === 'en'
                         ? 'Peak'

@@ -45,30 +45,44 @@ interface ProfilePushNotificationManagerProps {
   sessions?: WorkoutSessionSummary[];
 }
 
-const PRESET_MESSAGES = [
-  {
-    label: '⚡ Hora do treino',
-    title: 'Hora do treino ⚡',
-    message: 'Hora do treino! Seu corpo precisa do estímulo de hipertrofia hoje 💪',
-  },
-  {
-    label: '🏆 Bater PR hoje',
-    title: 'Dia de Bater Recorde 🏆',
-    message: 'Foco total nas séries principais! Vamos buscar +1 repetição ou carga hoje 🔥',
-  },
-  {
-    label: '🎯 Meta Semanal',
-    title: 'Mantenha o Microciclo 🎯',
-    message: 'Não fure seu treino de hoje! A consistência constrói o físico definitivo 🏋️‍♂️',
-  },
-];
-
 export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationManagerProps> = ({
   userId,
   userName,
   sessions,
 }) => {
-  const { t, tr } = useI18n();
+  const { t, tr, language } = useI18n();
+  const presetMessages = useMemo(
+    () => [
+      {
+        label: tr('⚡ Hora do treino', '⚡ Workout time', '⚡ Hora de entrenar'),
+        title: tr('Hora do treino ⚡', 'Workout time ⚡', 'Hora de entrenar ⚡'),
+        message: tr(
+          'Hora do treino! Seu corpo precisa do estímulo de hipertrofia hoje 💪',
+          'Workout time! Your body needs its hypertrophy stimulus today 💪',
+          '¡Hora de entrenar! Tu cuerpo necesita su estímulo de hipertrofia hoy 💪'
+        ),
+      },
+      {
+        label: tr('🏆 Bater PR hoje', '🏆 Hit a PR today', '🏆 Romper PR hoy'),
+        title: tr('Dia de Bater Recorde 🏆', 'PR Day 🏆', 'Día de Récord 🏆'),
+        message: tr(
+          'Foco total nas séries principais! Vamos buscar +1 repetição ou carga hoje 🔥',
+          'Full focus on your working sets! Let’s chase +1 rep or more load today 🔥',
+          '¡Enfoque total en tus series principales! Vamos por +1 repetición o más carga hoy 🔥'
+        ),
+      },
+      {
+        label: tr('🎯 Meta Semanal', '🎯 Weekly Goal', '🎯 Meta Semanal'),
+        title: tr('Mantenha o Microciclo 🎯', 'Stay on Your Microcycle 🎯', 'Mantén tu Microciclo 🎯'),
+        message: tr(
+          'Não fure seu treino de hoje! A consistência constrói o físico definitivo 🏋️‍♂️',
+          "Don't skip today's workout! Consistency builds the physique you want 🏋️‍♂️",
+          '¡No faltes a tu entreno de hoy! La constancia construye tu mejor físico 🏋️‍♂️'
+        ),
+      },
+    ],
+    [tr]
+  );
   const [config, setConfig] = useState<DailyReminderConfig>(() => getReminderConfig(userId));
   const [permStatus, setPermStatus] = useState<NotificationPermission>(() =>
     getNotificationPermissionStatus()
@@ -166,7 +180,14 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
         setQuickTimerSecondsLeft(null);
         const ok = await checkAndTriggerQuickReminder(userId);
         if (ok) {
-          showFeedback('success', `Notificação "${target.title}" disparada no horário agendado!`);
+          showFeedback(
+            'success',
+            tr(
+              `Notificação "${target.title}" disparada no horário agendado!`,
+              `Notification "${target.title}" triggered on schedule!`,
+              `¡Notificación "${target.title}" enviada a la hora programada!`
+            )
+          );
         }
       } else {
         setQuickTimerSecondsLeft(remaining);
@@ -216,8 +237,8 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
     };
   }, [userId]);
 
-  const nextReminderInfo = useMemo(() => getNextScheduledReminderInfo(config), [config]);
-  const habitAnalysis = useMemo(() => analyzeWorkoutHabits(sessions || []), [sessions]);
+  const nextReminderInfo = useMemo(() => getNextScheduledReminderInfo(config), [config, language]);
+  const habitAnalysis = useMemo(() => analyzeWorkoutHabits(sessions || []), [sessions, language]);
 
   const updateAndSave = (next: DailyReminderConfig) => {
     if (textSaveDebounceRef.current) {
@@ -248,7 +269,14 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
       const granted = await requestNotificationPermission();
       setPermStatus(getNotificationPermissionStatus());
       if (!granted) {
-        showFeedback('error', 'Autorize as notificações para ativar o agendamento baseado nos seus hábitos.');
+        showFeedback(
+          'error',
+          tr(
+            'Autorize as notificações para ativar o agendamento baseado nos seus hábitos.',
+            'Allow notifications to enable habit-based scheduling.',
+            'Autoriza las notificaciones para activar la programación basada en tus hábitos.'
+          )
+        );
         return;
       }
     }
@@ -261,13 +289,24 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
     updateAndSave(nextConfig);
     showFeedback(
       'success',
-      `Lembretes sincronizados com seus horários habituais (${habitAnalysis.primaryTime})!`
+      tr(
+        `Lembretes sincronizados com seus horários habituais (${habitAnalysis.primaryTime})!`,
+        `Reminders synced to your usual training time (${habitAnalysis.primaryTime})!`,
+        `¡Recordatorios sincronizados con tu horario habitual (${habitAnalysis.primaryTime})!`
+      )
     );
   };
 
   const handleRequestPermission = async () => {
     if (!supported) {
-      showFeedback('error', 'Este navegador não suporta envio de lembretes.');
+      showFeedback(
+        'error',
+        tr(
+          'Este navegador não suporta envio de lembretes.',
+          'This browser does not support notifications.',
+          'Este navegador no soporta el envío de recordatorios.'
+        )
+      );
       return;
     }
     const granted = await requestNotificationPermission();
@@ -277,19 +316,38 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
     if (granted) {
       showFeedback(
         'success',
-        'Lembretes ativados com sucesso! Você já pode agendar seus alertas de treino.'
+        tr(
+          'Lembretes ativados com sucesso! Você já pode agendar seus alertas de treino.',
+          'Reminders enabled! You can now schedule your workout alerts.',
+          '¡Recordatorios activados! Ya puedes programar tus alertas de entreno.'
+        )
       );
       await sendAppNotification(
-        'Lembretes Ativados ⚡',
-        `Perfeito, ${userName}! Os avisos de treino do MeuTreino Pro estão prontos.`
+        tr('Lembretes Ativados ⚡', 'Reminders Enabled ⚡', 'Recordatorios Activados ⚡'),
+        tr(
+          `Perfeito, ${userName}! Os avisos de treino do MeuTreino Pro estão prontos.`,
+          `All set, ${userName}! Your MeuTreino Pro workout alerts are ready.`,
+          `¡Perfecto, ${userName}! Tus avisos de entreno en MeuTreino Pro están listos.`
+        )
       );
     } else if (updatedPerm === 'denied') {
       showFeedback(
         'error',
-        'Permissão negada no navegador. Clique no ícone de cadeado na barra de endereço para permitir Notificações.'
+        tr(
+          'Permissão negada no navegador. Clique no ícone de cadeado na barra de endereço para permitir Notificações.',
+          'Permission denied in browser. Click the lock icon in the address bar to allow Notifications.',
+          'Permiso denegado en el navegador. Toca el ícono de candado en la barra de dirección para permitir Notificaciones.'
+        )
       );
     } else {
-      showFeedback('warning', 'A solicitação de permissão foi fechada sem confirmação.');
+      showFeedback(
+        'warning',
+        tr(
+          'A solicitação de permissão foi fechada sem confirmação.',
+          'Permission prompt was closed without confirmation.',
+          'La solicitud de permiso se cerró sin confirmación.'
+        )
+      );
     }
   };
 
@@ -301,7 +359,11 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
         if (!granted) {
           showFeedback(
             'error',
-            'Para ativar o agendamento automático, autorize a permissão de notificações do navegador.'
+            tr(
+              'Para ativar o agendamento automático, autorize a permissão de notificações do navegador.',
+              'To enable automatic scheduling, allow browser notification permissions.',
+              'Para activar la programación automática, autoriza los permisos de notificación del navegador.'
+            )
           );
           return;
         }
@@ -315,7 +377,11 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
       updateAndSave(next);
       showFeedback(
         'success',
-        `Agendamento diário ativado para ${configuredTimes.join(', ')}!`
+        tr(
+          `Agendamento diário ativado para ${configuredTimes.join(', ')}!`,
+          `Daily schedule enabled for ${configuredTimes.join(', ')}!`,
+          `¡Programación diaria activada para ${configuredTimes.join(', ')}!`
+        )
       );
     } else {
       const next: DailyReminderConfig = {
@@ -323,7 +389,10 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
         enabled: false,
       };
       updateAndSave(next);
-      showFeedback('warning', 'Lembretes automáticos pausados.');
+      showFeedback(
+        'warning',
+        tr('Lembretes automáticos pausados.', 'Automatic reminders paused.', 'Recordatorios automáticos pausados.')
+      );
     }
   };
 
@@ -336,7 +405,14 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
       time: nextTimes[0],
       times: nextTimes,
     });
-    showFeedback('success', `Horário ${target} adicionado à agenda de lembretes.`);
+    showFeedback(
+      'success',
+      tr(
+        `Horário ${target} adicionado à agenda de lembretes.`,
+        `Time ${target} added to your reminder schedule.`,
+        `Horario ${target} añadido a tu agenda de recordatorios.`
+      )
+    );
   };
 
   const handleDraftTimeChange = (idx: number, newVal: string) => {
@@ -400,7 +476,11 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
       if (!granted) {
         showFeedback(
           'error',
-          'Permissão necessária para disparar a notificação de teste.'
+          tr(
+            'Permissão necessária para disparar a notificação de teste.',
+            'Permission is required to send the test notification.',
+            'Se requiere permiso para enviar la notificación de prueba.'
+          )
         );
         return;
       }
@@ -409,17 +489,35 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
     const title =
       config.customTitle && config.customTitle.trim()
         ? config.customTitle.trim()
-        : 'Hora do treino ⚡';
+        : tr('Hora do treino ⚡', 'Workout time ⚡', 'Hora de entrenar ⚡');
     const body =
       config.customMessage && config.customMessage.trim()
         ? config.customMessage.trim()
-        : `Hora do treino, ${userName}! Seus lembretes estão funcionando perfeitamente 💪`;
+        : tr(
+            `Hora do treino, ${userName}! Seus lembretes estão funcionando perfeitamente 💪`,
+            `Workout time, ${userName}! Your reminders are working great 💪`,
+            `¡Hora de entrenar, ${userName}! Tus recordatorios funcionan perfectamente 💪`
+          );
 
     const ok = await sendAppNotification(title, body, 'meutreino-profile-test');
     if (ok) {
-      showFeedback('success', `Alerta de teste "${title}" enviado para o seu aparelho!`);
+      showFeedback(
+        'success',
+        tr(
+          `Alerta de teste "${title}" enviado para o seu aparelho!`,
+          `Test alert "${title}" sent to your device!`,
+          `¡Alerta de prueba "${title}" enviada a tu dispositivo!`
+        )
+      );
     } else {
-      showFeedback('error', 'Não foi possível enviar o alerta. Verifique se as notificações estão permitidas.');
+      showFeedback(
+        'error',
+        tr(
+          'Não foi possível enviar o alerta. Verifique se as notificações estão permitidas.',
+          'Could not send alert. Check that notifications are allowed.',
+          'No se pudo enviar la alerta. Verifica que las notificaciones estén permitidas.'
+        )
+      );
     }
   };
 
@@ -430,7 +528,11 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
       if (!granted) {
         showFeedback(
           'error',
-          'Autorize as notificações primeiro para agendar o disparo programado.'
+          tr(
+            'Autorize as notificações primeiro para agendar o disparo programado.',
+            'Allow notifications first to schedule a countdown alert.',
+            'Autoriza primero las notificaciones para programar el aviso.'
+          )
         );
         return;
       }
@@ -438,16 +540,24 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
     const title =
       config.customTitle && config.customTitle.trim()
         ? config.customTitle.trim()
-        : 'Hora do treino ⚡';
+        : tr('Hora do treino ⚡', 'Workout time ⚡', 'Hora de entrenar ⚡');
     const body =
       config.customMessage && config.customMessage.trim()
         ? config.customMessage.trim()
-        : `Hora do treino, ${userName}! Lembrete agendado disparado com sucesso 💪`;
+        : tr(
+            `Hora do treino, ${userName}! Lembrete agendado disparado com sucesso 💪`,
+            `Workout time, ${userName}! Scheduled reminder triggered successfully 💪`,
+            `¡Hora de entrenar, ${userName}! Recordatorio programado enviado con éxito 💪`
+          );
     setQuickReminderTarget(userId, Date.now() + seconds * 1000, title, body);
     setQuickTimerSecondsLeft(seconds);
     showFeedback(
       'success',
-      `Lembrete "${title}" agendado para disparar em ${label}!`
+      tr(
+        `Lembrete "${title}" agendado para disparar em ${label}!`,
+        `Reminder "${title}" scheduled to fire in ${label}!`,
+        `¡Recordatorio "${title}" programado para dispararse en ${label}!`
+      )
     );
   };
 
@@ -684,7 +794,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
           {/* Modelos rápidos */}
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-[10px] text-slate-500">{tr('Modelos:', 'Templates:', 'Plantillas:')}</span>
-            {PRESET_MESSAGES.map((preset) => (
+            {presetMessages.map((preset) => (
               <button
                 key={preset.label}
                 type="button"

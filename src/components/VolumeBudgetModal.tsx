@@ -114,6 +114,22 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
     barColor = 'bg-rose-500';
   }
 
+  const getMuscleLabel = (m: MuscleGroup) => t.muscles?.[m] || MUSCLE_NAMES[m] || m;
+  const getFocusLabel = (key: string) => {
+    if (key === 'v_taper') return tr('Shape em V (Estética Clássica)', 'V-Taper (Classic Aesthetics)', 'Forma en V (Estética Clásica)');
+    if (key === 'glutes') return tr('Foco em Glúteos & Inferiores', 'Glutes & Lower Body Focus', 'Enfoque en Glúteos e Inferiores');
+    if (key === 'strength') return tr('Força & Densidade (Powerbuilding)', 'Strength & Density (Powerbuilding)', 'Fuerza y Densidad (Powerbuilding)');
+    if (key === 'balanced') return tr('Equilíbrio Total (Simetria)', 'Total Balance (Symmetry)', 'Equilibrio Total (Simetría)');
+    return BUDGET_PRESETS[key]?.name || key;
+  };
+  const getFocusDesc = (key: string) => {
+    if (key === 'v_taper') return tr('Ênfase em dorsais largos, deltóides laterais e peitoral superior.', 'Emphasis on wide lats, lateral delts and upper chest.', 'Énfasis en dorsales anchos, deltoides laterales y pecho superior.');
+    if (key === 'glutes') return tr('Prioridade máxima para glúteos, posteriores e quadríceps.', 'Top priority for glutes, hamstrings and quadriceps.', 'Máxima prioridad para glúteos, isquios y cuádriceps.');
+    if (key === 'strength') return tr('Distribuição focada nos grandes levantamentos compostos.', 'Distribution focused on big compound lifts.', 'Distribución enfocada en grandes levantamientos compuestos.');
+    if (key === 'balanced') return tr('Volume harmônico entre membros superiores e inferiores.', 'Balanced volume between upper and lower body.', 'Volumen armónico entre tren superior e inferior.');
+    return BUDGET_PRESETS[key]?.desc || '';
+  };
+
   const handleAdjustMuscle = (m: MuscleGroup, delta: number) => {
     setLastEditedTarget('muscles');
     setBudgets((prev) => ({
@@ -124,16 +140,29 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
 
   const handleToggleExcludeMuscle = (m: MuscleGroup) => {
     const current = budgets[m] || 0;
+    const mName = getMuscleLabel(m);
     if (current > 0) {
       if (activeMusclesCount <= 1) {
-        showNotice('Mantenha pelo menos 1 grupo muscular ativo na rotina.');
+        showNotice(
+          tr(
+            'Mantenha pelo menos 1 grupo muscular ativo na rotina.',
+            'Keep at least 1 active muscle group in your routine.',
+            'Mantén al menos 1 grupo muscular activo en la rutina.'
+          )
+        );
         return;
       }
       const updated = distributeLeftoverSetsByFocus(budgets, targetBudget, userFocus, m);
-      const focusName = BUDGET_PRESETS[userFocus]?.name || userFocus;
+      const focusName = getFocusLabel(userFocus);
       setLastEditedTarget('budget');
       setBudgets(updated);
-      showNotice(`Séries de ${MUSCLE_NAMES[m]} (${current}s) redistribuídas nos músculos ativos com foco em "${focusName}"!`);
+      showNotice(
+        tr(
+          `Séries de ${mName} (${current}s) redistribuídas nos músculos ativos com foco em "${focusName}"!`,
+          `${mName} sets (${current}s) redistributed across active muscles with "${focusName}" focus!`,
+          `¡Series de ${mName} (${current}s) redistribuidas en los músculos activos con enfoque "${focusName}"!`
+        )
+      );
       return;
     }
     const activeCount = ALL_MUSCLE_GROUPS.filter((group) => (budgets[group] || 0) > 0).length + 1;
@@ -142,19 +171,37 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
     const rebalanced = scaleWeightsToBudget(nextDraft, targetBudget);
     setLastEditedTarget('budget');
     setBudgets(rebalanced);
-    showNotice(`${MUSCLE_NAMES[m]} reativado e volume reequilibrado para ${targetBudget} séries.`);
+    showNotice(
+      tr(
+        `${mName} reativado e volume reequilibrado para ${targetBudget} séries.`,
+        `${mName} re-enabled and volume rebalanced to ${targetBudget} sets.`,
+        `${mName} reactivado y volumen reequilibrado a ${targetBudget} series.`
+      )
+    );
   };
 
   const handleRedistributeLeftover = () => {
     if (activeMusclesCount === 0) {
-      showNotice('Inclua ao menos 1 grupo muscular antes de distribuir séries.');
+      showNotice(
+        tr(
+          'Inclua ao menos 1 grupo muscular antes de distribuir séries.',
+          'Include at least 1 muscle group before distributing sets.',
+          'Incluye al menos 1 grupo muscular antes de distribuir series.'
+        )
+      );
       return;
     }
     const updated = distributeLeftoverSetsByFocus(budgets, targetBudget, userFocus);
-    const focusName = BUDGET_PRESETS[userFocus]?.name || userFocus;
+    const focusName = getFocusLabel(userFocus);
     setLastEditedTarget('budget');
     setBudgets(updated);
-    showNotice(`${Math.abs(diff)} séries ajustadas automaticamente com foco em "${focusName}"!`);
+    showNotice(
+      tr(
+        `${Math.abs(diff)} séries ajustadas automaticamente com foco em "${focusName}"!`,
+        `${Math.abs(diff)} sets automatically adjusted with "${focusName}" focus!`,
+        `¡${Math.abs(diff)} series ajustadas automáticamente con enfoque "${focusName}"!`
+      )
+    );
   };
 
   const handleApplyPreset = (presetKey: string) => {
@@ -165,23 +212,41 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
     setBudgets(scaled);
   };
 
-  const commitBudgetInput = (raw: string): number => {
+  const commitBudgetInput = (raw: string, rescaleMuscles = false): number => {
     const parsed = parseInt(raw, 10);
     const clamped = Number.isFinite(parsed) ? Math.min(300, Math.max(30, parsed)) : targetBudget;
     setTargetBudget(clamped);
     setBudgetInput(String(clamped));
+    if (rescaleMuscles && activeMusclesCount > 0) {
+      setBudgets((prev) => {
+        const currentSum = Object.values(prev).reduce((a, b) => a + b, 0);
+        return currentSum !== clamped ? scaleWeightsToBudget(prev, clamped) : prev;
+      });
+    }
     return clamped;
   };
 
   const handleFitToBudgetCap = () => {
     if (activeMusclesCount === 0) {
-      showNotice('Inclua ao menos 1 grupo muscular antes de ajustar séries.');
+      showNotice(
+        tr(
+          'Inclua ao menos 1 grupo muscular antes de ajustar séries.',
+          'Include at least 1 muscle group before adjusting sets.',
+          'Incluye al menos 1 grupo muscular antes de ajustar series.'
+        )
+      );
       return;
     }
     const scaled = scaleWeightsToBudget(budgets, targetBudget);
     setLastEditedTarget('budget');
     setBudgets(scaled);
-    showNotice(`Séries reajustadas proporcionalmente para respeitar o teto de ${targetBudget} séries!`);
+    showNotice(
+      tr(
+        `Séries reajustadas proporcionalmente para respeitar o teto de ${targetBudget} séries!`,
+        `Sets scaled proportionally to match the ${targetBudget}-set cap!`,
+        `¡Series reajustadas proporcionalmente al límite de ${targetBudget} series!`
+      )
+    );
   };
 
   const handleRaiseCapToAllocated = () => {
@@ -192,26 +257,47 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
       setBudgets((prev) => scaleWeightsToBudget(prev, clamped));
     }
     setLastEditedTarget('budget');
-    showNotice(`Teto semanal atualizado para ${clamped} séries.`);
+    showNotice(
+      tr(
+        `Teto semanal atualizado para ${clamped} séries.`,
+        `Weekly cap updated to ${clamped} sets.`,
+        `Límite semanal actualizado a ${clamped} series.`
+      )
+    );
   };
 
   const handleSave = () => {
     if (totalAllocated <= 0 || activeMusclesCount === 0) {
-      showNotice('Distribua séries em pelo menos 1 grupo muscular antes de salvar.');
-      return;
-    }
-    const finalBudget = commitBudgetInput(budgetInput);
-    if (totalAllocated > finalBudget) {
       showNotice(
-        `Excesso de ${totalAllocated - finalBudget} séries acima do teto (${finalBudget}s). Ajuste ao teto ou eleve o teto antes de salvar.`
+        tr(
+          'Distribua séries em pelo menos 1 grupo muscular antes de salvar.',
+          'Allocate sets to at least 1 muscle group before saving.',
+          'Distribuye series en al menos 1 grupo muscular antes de guardar.'
+        )
       );
       return;
     }
-    const finalBudgets =
-      lastEditedTarget === 'budget' && totalAllocated !== finalBudget
-        ? scaleWeightsToBudget(budgets, finalBudget)
-        : budgets;
-    onSaveBudgets(finalBudget, finalBudgets);
+    const finalBudget = commitBudgetInput(budgetInput, false);
+    if (lastEditedTarget === 'budget' && totalAllocated !== finalBudget) {
+      // Se o usuário editou diretamente o campo numérico do teto semanal e clicou em Salvar,
+      // reescala proporcionalmente (tanto para reduzir quanto para aumentar) com feedback visível.
+      const scaledBudgets = scaleWeightsToBudget(budgets, finalBudget);
+      setBudgets(scaledBudgets);
+      onSaveBudgets(finalBudget, scaledBudgets);
+      onClose();
+      return;
+    }
+    if (totalAllocated > finalBudget) {
+      showNotice(
+        tr(
+          `Excesso de ${totalAllocated - finalBudget} séries acima do teto (${finalBudget}s). Ajuste ao teto ou eleve o teto antes de salvar.`,
+          `${totalAllocated - finalBudget} sets over the cap (${finalBudget}s). Fit to cap or raise the cap before saving.`,
+          `Exceso de ${totalAllocated - finalBudget} series sobre el límite (${finalBudget}s). Ajusta al límite o aumenta el límite antes de guardar.`
+        )
+      );
+      return;
+    }
+    onSaveBudgets(finalBudget, budgets);
     onClose();
   };
 
@@ -306,7 +392,13 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
                     setTargetBudget(parsed);
                   }
                 }}
-                onBlur={() => commitBudgetInput(budgetInput)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    commitBudgetInput(budgetInput, true);
+                  }
+                }}
+                onBlur={() => commitBudgetInput(budgetInput, true)}
                 className="w-16 bg-[#131d31] border border-slate-700 rounded-xl px-2 py-1 text-center font-mono font-black text-amber-400 text-sm focus:outline-none focus:border-amber-400"
               />
             </div>
@@ -321,7 +413,13 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
                 ) : (
                   <AlertTriangle className="w-4 h-4" />
                 )}
-                <span>Balanço: {totalAllocated} / {targetBudget} séries</span>
+                <span>
+                  {tr(
+                    `Balanço: ${totalAllocated} / ${targetBudget} séries`,
+                    `Balance: ${totalAllocated} / ${targetBudget} sets`,
+                    `Balance: ${totalAllocated} / ${targetBudget} series`
+                  )}
+                </span>
               </span>
               <span className="text-xs font-mono font-bold">{percentAllocated}%</span>
             </div>
@@ -338,7 +436,11 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
             {diff > 0 && (
               <div className="mt-2.5 pt-2 border-t border-sky-500/20 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] text-sky-200">
-                  Restam <strong>{diff} séries</strong>. Deseja redistribuir pelo seu foco ({BUDGET_PRESETS[userFocus]?.name || userFocus})?
+                  {tr(
+                    `Restam ${diff} séries. Deseja redistribuir pelo seu foco (${getFocusLabel(userFocus)})?`,
+                    `${diff} sets remaining. Redistribute by your focus (${getFocusLabel(userFocus)})?`,
+                    `Quedan ${diff} series. ¿Redistribuir según tu enfoque (${getFocusLabel(userFocus)})?`
+                  )}
                 </span>
                 <button
                   type="button"
@@ -346,7 +448,7 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
                   className="px-2.5 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm active:scale-95"
                 >
                   <Sparkles className="w-3.5 h-3.5 text-sky-300" />
-                  <span>Distribuir Sobras por Foco</span>
+                  <span>{tr('Distribuir Sobras por Foco', 'Distribute Leftover by Focus', 'Distribuir Sobrantes por Enfoque')}</span>
                 </button>
               </div>
             )}
@@ -354,7 +456,11 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
             {diff < 0 && (
               <div className="mt-2.5 pt-2 border-t border-rose-500/25 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] text-rose-200">
-                  Você excedeu o teto em <strong>{Math.abs(diff)} séries</strong>. Escolha como ajustar:
+                  {tr(
+                    `Você excedeu o teto em ${Math.abs(diff)} séries. Escolha como ajustar:`,
+                    `You exceeded the cap by ${Math.abs(diff)} sets. Choose how to adjust:`,
+                    `Excediste el límite en ${Math.abs(diff)} series. Elige cómo ajustar:`
+                  )}
                 </span>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
@@ -362,14 +468,18 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
                     onClick={handleFitToBudgetCap}
                     className="px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-500/40 text-xs font-bold transition-all cursor-pointer active:scale-95"
                   >
-                    Ajustar ao Teto ({targetBudget}s)
+                    {tr(`Ajustar ao Teto (${targetBudget}s)`, `Fit to Cap (${targetBudget}s)`, `Ajustar al Límite (${targetBudget}s)`)}
                   </button>
                   <button
                     type="button"
                     onClick={handleRaiseCapToAllocated}
                     className="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 text-xs font-bold transition-all cursor-pointer active:scale-95"
                   >
-                    Elevar Teto para {Math.min(300, totalAllocated)}s
+                    {tr(
+                      `Elevar Teto para ${Math.min(300, totalAllocated)}s`,
+                      `Raise Cap to ${Math.min(300, totalAllocated)}s`,
+                      `Subir Límite a ${Math.min(300, totalAllocated)}s`
+                    )}
                   </button>
                 </div>
               </div>
@@ -388,7 +498,7 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
           <div>
             <div className="flex items-center gap-1.5 text-xs font-bold text-slate-300 uppercase tracking-wider mb-2.5">
               <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              <span>Modelos Prontos de Treino</span>
+              <span>{tr('Modelos Prontos de Treino', 'Training Volume Presets', 'Modelos Listos de Volumen')}</span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {Object.keys(BUDGET_PRESETS).map((key) => {
@@ -402,10 +512,10 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
                   >
                     <div className="flex items-center gap-1.5 font-bold text-xs text-white group-hover:text-amber-300 transition-colors">
                       <span>{preset.icon}</span>
-                      <span>{preset.name}</span>
+                      <span>{getFocusLabel(key)}</span>
                     </div>
                     <p className="text-[10px] text-slate-400 mt-1 line-clamp-1">
-                      {preset.desc}
+                      {getFocusDesc(key)}
                     </p>
                   </button>
                 );
@@ -418,13 +528,21 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
             <div className="flex items-center justify-between text-xs font-bold text-slate-300 uppercase tracking-wider mb-2.5 flex-wrap gap-2">
               <div className="flex items-center gap-1.5">
                 <Layers className="w-3.5 h-3.5 text-sky-400" />
-                <span>Distribuição por Grupo Muscular (11 Grupamentos)</span>
+                <span>
+                  {tr(
+                    'Distribuição por Grupo Muscular (11 Grupamentos)',
+                    'Distribution by Muscle Group (11 Groups)',
+                    'Distribución por Grupo Muscular (11 Grupos)'
+                  )}
+                </span>
               </div>
               <div className="flex items-center gap-2 text-[10px] font-mono">
-                <span className="text-emerald-400 font-bold">{activeMusclesCount} ativos</span>
+                <span className="text-emerald-400 font-bold">
+                  {activeMusclesCount} {tr('ativos', 'active', 'activos')}
+                </span>
                 {excludedMusclesCount > 0 && (
                   <span className="text-rose-400 font-bold bg-rose-500/10 px-2 py-0.5 rounded border border-rose-500/30">
-                    {excludedMusclesCount} excluídos
+                    {excludedMusclesCount} {tr('excluídos', 'excluded', 'excluidos')}
                   </span>
                 )}
               </div>
@@ -434,6 +552,7 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
               {ALL_MUSCLE_GROUPS.map((m) => {
                 const val = budgets[m] || 0;
                 const isExcluded = val === 0;
+                const mName = getMuscleLabel(m);
 
                 return (
                   <div
@@ -447,16 +566,22 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
                     <div className="truncate flex-1 min-w-0">
                       <div className="flex items-center gap-1.5">
                         <span className={`text-xs font-semibold truncate block ${isExcluded ? 'text-slate-400 line-through' : 'text-white'}`}>
-                          {MUSCLE_NAMES[m]}
+                          {mName}
                         </span>
                         {isExcluded && (
                           <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40">
-                            Excluído
+                            {tr('Excluído', 'Excluded', 'Excluido')}
                           </span>
                         )}
                       </div>
                       <span className="text-[10px] text-slate-500 font-mono block">
-                        {isExcluded ? 'Não entrará nos treinos' : `~${Math.round((val / (totalAllocated || 1)) * 100)}% do volume total`}
+                        {isExcluded
+                          ? tr('Não entrará nos treinos', 'Excluded from workouts', 'No se incluirá en los entrenos')
+                          : tr(
+                              `~${Math.round((val / (totalAllocated || 1)) * 100)}% do volume total`,
+                              `~${Math.round((val / (totalAllocated || 1)) * 100)}% of total volume`,
+                              `~${Math.round((val / (totalAllocated || 1)) * 100)}% del volumen total`
+                            )}
                       </span>
                     </div>
 
@@ -466,10 +591,10 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
                           type="button"
                           onClick={() => handleToggleExcludeMuscle(m)}
                           className="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer"
-                          title="Restaurar músculo na rotina"
+                          title={tr('Restaurar músculo na rotina', 'Restore muscle to routine', 'Restaurar músculo en la rutina')}
                         >
                           <RotateCcw className="w-3 h-3" />
-                          <span>Incluir</span>
+                          <span>{tr('Incluir', 'Include', 'Incluir')}</span>
                         </button>
                       ) : (
                         <>
@@ -477,7 +602,7 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
                             type="button"
                             onClick={() => handleAdjustMuscle(m, -1)}
                             className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center font-bold text-sm transition-colors cursor-pointer"
-                            title="Diminuir 1 série"
+                            title={tr('Diminuir 1 série', 'Decrease 1 set', 'Reducir 1 serie')}
                           >
                             <Minus className="w-3 h-3" />
                           </button>
@@ -490,7 +615,7 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
                             type="button"
                             onClick={() => handleAdjustMuscle(m, 1)}
                             className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center font-bold text-sm transition-colors cursor-pointer"
-                            title="Aumentar 1 série"
+                            title={tr('Aumentar 1 série', 'Increase 1 set', 'Aumentar 1 serie')}
                           >
                             <Plus className="w-3 h-3" />
                           </button>
@@ -499,7 +624,7 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
                             type="button"
                             onClick={() => handleToggleExcludeMuscle(m)}
                             className="w-7 h-7 rounded-lg bg-slate-900 hover:bg-rose-950/60 text-slate-500 hover:text-rose-400 border border-slate-800 hover:border-rose-500/40 flex items-center justify-center transition-colors cursor-pointer ml-0.5"
-                            title="Excluir músculo dos treinos (0 séries)"
+                            title={tr('Excluir músculo dos treinos (0 séries)', 'Exclude muscle from workouts (0 sets)', 'Excluir músculo de los entrenos (0 series)')}
                           >
                             <Trash2 className="w-3 h-3" />
                           </button>

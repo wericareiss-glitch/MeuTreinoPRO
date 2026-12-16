@@ -158,13 +158,19 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                           {sess.splitName}
                         </span>
                         <span className="text-xs text-slate-400 font-mono">
-                          {new Date(sess.date).toLocaleDateString(dateLocale, {
-                            day: '2-digit',
-                            month: 'short',
-                            year: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
+                          {(() => {
+                            const d = new Date(sess.date);
+                            if (Number.isNaN(d.getTime())) {
+                              return tr('Data indisponível', 'Date unavailable', 'Fecha no disponible');
+                            }
+                            return d.toLocaleDateString(dateLocale, {
+                              day: '2-digit',
+                              month: 'short',
+                              year: 'numeric',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            });
+                          })()}
                         </span>
                       </div>
 

@@ -12,6 +12,7 @@ import {
 
 export interface ExerciseCardProps {
   item: WorkoutItem;
+  allWorkoutItems?: WorkoutItem[];
   index: number;
   logs: WorkoutLogs;
   history: WorkoutLogs;
@@ -35,6 +36,7 @@ export interface ExerciseCardProps {
   isHoldingDrag?: boolean;
   isDropTarget?: boolean;
   hideDragHandle?: boolean;
+  disableCardSwipeDelete?: boolean;
   onDragStartCard?: (index: number, e: React.DragEvent<HTMLDivElement>) => void;
   onDragOverCard?: (index: number, e: React.DragEvent<HTMLDivElement>) => void;
   onDropCard?: (index: number, e: React.DragEvent<HTMLDivElement>) => void;

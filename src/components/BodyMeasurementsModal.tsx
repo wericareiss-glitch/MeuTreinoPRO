@@ -84,6 +84,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [comparePhotoAngle, setComparePhotoAngle] = useState<'front' | 'back' | 'side'>('front');
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [privacyMode, setPrivacyMode] = useState(false);
   const [isBackgroundShieldActive, setIsBackgroundShieldActive] = useState(false);
   const wasOpenRef = React.useRef(false);
@@ -108,6 +109,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
     setPhotoBack(undefined);
     setPhotoSide(undefined);
     setPhotoError(null);
+    setFormError(null);
     setSaveSuccess(false);
   }, []);
 
@@ -283,29 +285,67 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
     reader.readAsDataURL(file);
   };
 
-  const parseOptionalCm = (raw: string): number | undefined => {
-    if (!raw.trim()) return undefined;
-    const parsed = parseFloat(raw.replace(',', '.'));
-    if (!Number.isFinite(parsed) || parsed <= 0) return undefined;
-    return Math.min(250, Math.max(10, Math.round(parsed * 10) / 10));
+  const validateOptionalCm = (
+    raw: string,
+    label: string,
+    maxCm = 250
+  ): { ok: true; value: number | undefined } | { ok: false; error: string } => {
+    const trimmed = raw.trim();
+    if (!trimmed) return { ok: true, value: undefined };
+    const parsed = parseFloat(trimmed.replace(',', '.'));
+    if (!Number.isFinite(parsed) || parsed < 10 || parsed > maxCm) {
+      return {
+        ok: false,
+        error: tr(
+          `${label} deve estar entre 10 e ${maxCm} cm.`,
+          `${label} must be between 10 and ${maxCm} cm.`,
+          `${label} debe estar entre 10 y ${maxCm} cm.`
+        ),
+      };
+    }
+    return { ok: true, value: Math.round(parsed * 10) / 10 };
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
     const parsedWeight = parseFloat(weightKg.replace(',', '.'));
     if (!Number.isFinite(parsedWeight) || parsedWeight < 20 || parsedWeight > 300) {
+      setFormError(
+        tr(
+          'Informe um peso válido entre 20 kg e 300 kg.',
+          'Please enter a valid weight between 20 kg and 300 kg.',
+          'Ingresa un peso válido entre 20 kg y 300 kg.'
+        )
+      );
       return;
     }
+
+    const waistRes = validateOptionalCm(waistCm, tr('Cintura', 'Waist', 'Cintura'), 250);
+    const chestRes = validateOptionalCm(chestCm, tr('Tórax', 'Chest', 'Pecho'), 250);
+    const armsRes = validateOptionalCm(armsCm, tr('Braço', 'Arm', 'Brazo'), 150);
+    const thighsRes = validateOptionalCm(thighsCm, tr('Coxa', 'Thigh', 'Muslo'), 200);
+    const calvesRes = validateOptionalCm(calvesCm, tr('Panturrilha', 'Calf', 'Pantorrilla'), 150);
+    const hipsRes = validateOptionalCm(hipsCm, tr('Quadril', 'Hips', 'Cadera'), 250);
+
+    const firstInvalid = [waistRes, chestRes, armsRes, thighsRes, calvesRes, hipsRes].find(
+      (res): res is { ok: false; error: string } => !res.ok
+    );
+    if (firstInvalid) {
+      setFormError(firstInvalid.error);
+      return;
+    }
+
     const newEntry: BodyMeasurement = {
       id: `measure_${Date.now()}`,
       date: date || getLocalDateInputValue(),
       weightKg: Math.round(parsedWeight * 10) / 10,
-      waistCm: parseOptionalCm(waistCm),
-      chestCm: parseOptionalCm(chestCm),
-      armsCm: parseOptionalCm(armsCm),
-      thighsCm: parseOptionalCm(thighsCm),
-      calvesCm: parseOptionalCm(calvesCm),
-      hipsCm: parseOptionalCm(hipsCm),
+      waistCm: waistRes.ok ? waistRes.value : undefined,
+      chestCm: chestRes.ok ? chestRes.value : undefined,
+      armsCm: armsRes.ok ? armsRes.value : undefined,
+      thighsCm: thighsRes.ok ? thighsRes.value : undefined,
+      calvesCm: calvesRes.ok ? calvesRes.value : undefined,
+      hipsCm: hipsRes.ok ? hipsRes.value : undefined,
       photoFront,
       photoBack,
       photoSide,
@@ -508,7 +548,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                       type="number"
                       step="0.1"
                       min="10"
-                      max="250"
+                      max="150"
                       placeholder="Ex: 38.5"
                       value={armsCm}
                       onChange={(e) => setArmsCm(e.target.value)}
@@ -547,7 +587,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                       type="number"
                       step="0.1"
                       min="10"
-                      max="250"
+                      max="200"
                       placeholder="Ex: 61"
                       value={thighsCm}
                       onChange={(e) => setThighsCm(e.target.value)}
@@ -573,7 +613,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                       type="number"
                       step="0.1"
                       min="10"
-                      max="250"
+                      max="150"
                       placeholder="Ex: 39"
                       value={calvesCm}
                       onChange={(e) => setCalvesCm(e.target.value)}
@@ -690,6 +730,13 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                   className="w-full bg-[#0a101d] border border-slate-700 rounded-xl p-2.5 text-xs text-white resize-none"
                 />
               </div>
+
+              {formError && (
+                <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs font-semibold flex items-center gap-2 animate-fadeIn">
+                  <X className="w-4 h-4 text-rose-400 shrink-0" />
+                  <span>{formError}</span>
+                </div>
+              )}
 
               <div className="flex items-center justify-end gap-2 pt-2">
                 {saveSuccess && (

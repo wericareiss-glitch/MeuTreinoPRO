@@ -45,6 +45,9 @@ import {
   registerBiometricCredential,
   markBiometricSessionUnlocked,
   isBiometricAppLockEnabled,
+  hasUserBiometricEnabled,
+  hasUserPinConfigured,
+  verifyUserPin,
   StoredBiometricCredential,
   BiometricAvailability,
 } from '../utils/biometricAuth';
@@ -72,22 +75,41 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
   const [pendingEncryptedBackup, setPendingEncryptedBackup] = useState<EncryptedBackupEnvelope | null>(null);
   const [backupDecryptPassword, setBackupDecryptPassword] = useState('');
   const [isDecryptingBackup, setIsDecryptingBackup] = useState(false);
+  const [pendingPinUser, setPendingPinUser] = useState<UserProfile | null>(null);
+  const [pinLoginInput, setPinLoginInput] = useState('');
+  const [isVerifyingPin, setIsVerifyingPin] = useState(false);
 
   const [biometricAvailability, setBiometricAvailability] = useState<BiometricAvailability>({
     isWebAuthnSupported: false,
     isPlatformAuthenticatorAvailable: false,
-    biometricLabel: 'Face ID / Impressão Digital',
+    biometricLabel: tr('Face ID / Impressão Digital', 'Face ID / Fingerprint', 'Face ID / Huella Digital'),
   });
   const [savedCredentials, setSavedCredentials] = useState<StoredBiometricCredential[]>(() =>
     getStoredBiometricCredentials()
   );
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      setError(null);
+      setLoginPassword('');
+      setRegStep(1);
+      setPendingEncryptedBackup(null);
+      setBackupDecryptPassword('');
+      setPendingPinUser(null);
+      setPinLoginInput('');
+      return;
+    }
+    let mounted = true;
+    setError(null);
+    setPendingPinUser(null);
+    setPinLoginInput('');
     setSavedCredentials(getStoredBiometricCredentials());
     checkBiometricAvailability().then((res) => {
-      setBiometricAvailability(res);
+      if (mounted) setBiometricAvailability(res);
     });
+    return () => {
+      mounted = false;
+    };
   }, [isOpen]);
 
   // Register form (2-step wizard)
@@ -156,16 +178,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
         if (res.error) {
           setError(res.error);
         } else if (res.user) {
+          markBiometricSessionUnlocked(res.user.id, true);
           onSuccess(res.user);
         }
       } catch {
-        setError('Arquivo de backup inválido ou corrompido.');
+        setError(tr('Arquivo de backup inválido ou corrompido.', 'Invalid or corrupted backup file.', 'Archivo de respaldo inválido o dañado.'));
       } finally {
         inputEl.value = '';
       }
     };
     reader.onerror = () => {
-      setError('Não foi possível ler o arquivo de backup.');
+      setError(tr('Não foi possível ler o arquivo de backup.', 'Could not read the backup file.', 'No se pudo leer el archivo de respaldo.'));
       inputEl.value = '';
     };
     reader.readAsText(file);
@@ -185,6 +208,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
       } else if (res.user) {
         setPendingEncryptedBackup(null);
         setBackupDecryptPassword('');
+        markBiometricSessionUnlocked(res.user.id, true);
         onSuccess(res.user);
       }
     } catch (err: any) {
@@ -201,7 +225,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
       const res = await loginWithGoogle();
 
       if (res.error || !res.user) {
-        setError(res.error || 'Não foi possível entrar com o Google agora.');
+        setError(res.error || tr('Não foi possível entrar com o Google agora.', 'Could not sign in with Google right now.', 'No se pudo iniciar sesión con Google ahora.'));
         return;
       }
 
@@ -286,7 +310,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
         const restoredSessions = remoteData.sessions || [];
         if (restoredSessions.length > 0) {
           safeStorage.set(`alex_u_${normalizedProfile.id}_sessions`, restoredSessions);
-          const rebuiltHistory = rebuildHistoryLogsFromSessions(restoredSessions, restoredRoutines);
+          const rebuiltHistory = rebuildHistoryLogsFromSessions(restoredSessions, restoredRoutines, normalizedProfile.id);
           safeStorage.set(`alex_u_${normalizedProfile.id}_history_logs`, rebuiltHistory);
           const rebuiltWeeklyVol = recalculateWeeklyVolumeFromSessions(restoredSessions);
           safeStorage.set(`alex_u_${normalizedProfile.id}_weekly_volume`, rebuiltWeeklyVol);
@@ -335,14 +359,27 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
       onSuccess(newUser);
     } catch (err) {
       console.error('Erro inesperado no login com Google:', err);
-      setError('Não foi possível concluir o login com Google agora. Tente novamente.');
+      setError(tr('Não foi possível concluir o login com Google agora. Tente novamente.', 'Could not complete Google sign-in right now. Please try again.', 'No se pudo completar el inicio de sesión con Google ahora. Inténtalo de nuevo.'));
     } finally {
       setIsGoogleLoading(false);
     }
   };
 
-  const handleBiometricQuickLogin = async (targetUserId?: string) => {
+  const handleBiometricQuickLogin = async (targetUserId?: string, fallbackProfile?: UserProfile) => {
     setError(null);
+    const hasBio = targetUserId ? hasUserBiometricEnabled(targetUserId) : savedCredentials.length > 0;
+    const hasPin = targetUserId ? hasUserPinConfigured(targetUserId) : false;
+
+    if (targetUserId && !hasBio && hasPin) {
+      const targetUser =
+        fallbackProfile || authStorage.getUsers().find((u) => u.id === targetUserId) || null;
+      if (targetUser) {
+        setPendingPinUser(targetUser);
+        setPinLoginInput('');
+        return;
+      }
+    }
+
     setIsBiometricLoading(true);
     const res = await authenticateWithBiometrics({
       userId: targetUserId,
@@ -351,12 +388,57 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
     setIsBiometricLoading(false);
 
     if (!res.success || !res.user) {
-      setError(res.error || 'Não foi possível validar sua biometria.');
+      if (targetUserId && hasPin) {
+        const targetUser =
+          fallbackProfile || authStorage.getUsers().find((u) => u.id === targetUserId) || null;
+        if (targetUser) {
+          setPendingPinUser(targetUser);
+          setPinLoginInput('');
+        }
+      }
+      setError(res.error || tr('Não foi possível validar sua biometria.', 'Could not verify your biometrics.', 'No se pudo verificar tu biometría.'));
       return;
     }
 
+    setPendingPinUser(null);
+    setPinLoginInput('');
     markBiometricSessionUnlocked(res.user.id, true);
     onSuccess(res.user);
+  };
+
+  const handlePinProfileUnlock = async () => {
+    if (!pendingPinUser) return;
+    setError(null);
+    if (!/^\d{4,6}$/.test(pinLoginInput)) {
+      setError(tr('Digite seu PIN de 4 a 6 dígitos.', 'Enter your 4 to 6 digit PIN.', 'Ingresa tu PIN de 4 a 6 dígitos.'));
+      return;
+    }
+    setIsVerifyingPin(true);
+    const res = await verifyUserPin(pendingPinUser.id, pinLoginInput);
+    setIsVerifyingPin(false);
+
+    if (res.valid) {
+      const unlockedUser = pendingPinUser;
+      setPendingPinUser(null);
+      setPinLoginInput('');
+      authStorage.setActiveUserId(unlockedUser.id);
+      markBiometricSessionUnlocked(unlockedUser.id, true);
+      onSuccess(unlockedUser);
+      return;
+    }
+
+    setPinLoginInput('');
+    if (res.blocked && res.remainingSec) {
+      setError(
+        tr(
+          `Muitas tentativas incorretas. Aguarde ${res.remainingSec}s para tentar novamente.`,
+          `Too many failed attempts. Wait ${res.remainingSec}s to try again.`,
+          `Demasiados intentos fallidos. Espera ${res.remainingSec}s para intentarlo de nuevo.`
+        )
+      );
+    } else {
+      setError(tr('PIN incorreto. Tente novamente.', 'Incorrect PIN. Please try again.', 'PIN incorrecto. Inténtalo de nuevo.'));
+    }
   };
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -364,13 +446,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
     setError(null);
     const cleanUsername = loginUsername.trim().toLowerCase();
     if (!cleanUsername) {
-      setError('Informe seu nome de usuário.');
+      setError(tr('Informe seu nome de usuário.', 'Enter your username.', 'Ingresa tu nombre de usuario.'));
       return;
     }
     const allUsers = (authStorage as any)._getRawUsers() as UserProfile[];
     const found = allUsers.find((u) => u.username.toLowerCase() === cleanUsername);
     if (!found) {
-      setError('Usuário não encontrado neste aparelho.');
+      setError(tr('Usuário não encontrado neste aparelho.', 'User not found on this device.', 'Usuario no encontrado en este dispositivo.'));
       return;
     }
 
@@ -397,9 +479,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
       return;
     }
 
-    // Perfil local sem senha no navegador: respeita bloqueio biométrico se ativo
+    // Perfil local sem senha no navegador: respeita bloqueio biométrico ou PIN se ativo
     if (isBiometricAppLockEnabled(found.id)) {
-      await handleBiometricQuickLogin(found.id);
+      await handleBiometricQuickLogin(found.id, sanitizedFound);
       return;
     }
 
@@ -439,8 +521,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
     }
   };
 
-  const handleRegister = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const executeRegister = async () => {
     if (!validateRegisterStep1()) {
       setRegStep(1);
       return;
@@ -477,6 +558,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
       }
       onSuccess(res.user);
     }
+  };
+
+  const handleRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (regStep === 1) {
+      handleAdvanceRegStep();
+      return;
+    }
+    await executeRegister();
   };
 
   const isIOSStandalone =
@@ -645,10 +735,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
                     </div>
                     <div>
                       <span className="text-xs font-extrabold text-white block">
-                        Acesso Rápido sem Senha
+                        {tr('Acesso Rápido sem Senha', 'Passwordless Quick Access', 'Acceso Rápido sin Contraseña')}
                       </span>
                       <span className="text-[10px] text-emerald-300/90 block">
-                        Desbloqueie com {biometricAvailability.biometricLabel}
+                        {tr(`Desbloqueie com ${biometricAvailability.biometricLabel}`, `Unlock with ${biometricAvailability.biometricLabel}`, `Desbloquea con ${biometricAvailability.biometricLabel}`)}
                       </span>
                     </div>
                   </div>
@@ -666,8 +756,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
                       <ScanFace className="w-4 h-4" />
                       <span>
                         {isBiometricLoading
-                          ? 'Verificando Biometria...'
-                          : `Entrar como ${cred.userDisplayName || cred.username} (${biometricAvailability.biometricLabel})`}
+                          ? tr('Verificando Biometria...', 'Verifying Biometrics...', 'Verificando Biometría...')
+                          : tr(
+                              `Entrar como ${cred.userDisplayName || cred.username} (${biometricAvailability.biometricLabel})`,
+                              `Sign in as ${cred.userDisplayName || cred.username} (${biometricAvailability.biometricLabel})`,
+                              `Entrar como ${cred.userDisplayName || cred.username} (${biometricAvailability.biometricLabel})`
+                            )}
                       </span>
                     </button>
                   ))}
@@ -706,7 +800,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
                             return;
                           }
                           if (hasBioLock) {
-                            handleBiometricQuickLogin(u.id);
+                            handleBiometricQuickLogin(u.id, u);
                             return;
                           }
                           authStorage.setActiveUserId(u.id);
@@ -732,6 +826,63 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
                       </button>
                     );
                   })}
+                </div>
+              </div>
+            )}
+
+            {pendingPinUser && (
+              <div className="p-3.5 rounded-2xl bg-[#0b1220] border border-amber-500/40 space-y-2.5 animate-fadeIn">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
+                    <Lock className="w-4 h-4 shrink-0" />
+                    <span>
+                      {tr(
+                        `Desbloquear @${pendingPinUser.username} com PIN`,
+                        `Unlock @${pendingPinUser.username} with PIN`,
+                        `Desbloquear @${pendingPinUser.username} con PIN`
+                      )}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPendingPinUser(null);
+                      setPinLoginInput('');
+                      setError(null);
+                    }}
+                    className="text-[11px] font-semibold text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    {tr('Cancelar', 'Cancel', 'Cancelar')}
+                  </button>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    maxLength={6}
+                    value={pinLoginInput}
+                    onChange={(e) => setPinLoginInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handlePinProfileUnlock();
+                      }
+                    }}
+                    placeholder={tr('PIN de 4 a 6 dígitos', '4 to 6 digit PIN', 'PIN de 4 a 6 dígitos')}
+                    className="flex-1 bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-center font-mono tracking-[0.25em] text-sm font-bold text-white focus:outline-none focus:border-emerald-500"
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    disabled={isVerifyingPin || pinLoginInput.length < 4}
+                    onClick={handlePinProfileUnlock}
+                    className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-black cursor-pointer shrink-0"
+                  >
+                    {isVerifyingPin
+                      ? tr('Verificando...', 'Verifying...', 'Verificando...')
+                      : tr('Entrar com PIN', 'Sign in with PIN', 'Entrar con PIN')}
+                  </button>
                 </div>
               </div>
             )}
@@ -830,6 +981,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
                     type="password"
                     value={backupDecryptPassword}
                     onChange={(e) => setBackupDecryptPassword(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (!isDecryptingBackup && backupDecryptPassword.trim()) {
+                          handleDecryptAuthBackup(e as unknown as React.FormEvent);
+                        }
+                      }
+                    }}
                     placeholder={tr('Digite a senha do backup...', 'Enter backup passphrase...', 'Ingresa la contraseña del respaldo...')}
                     className="flex-1 bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
                   />
@@ -982,8 +1141,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
                 {/* Ações do Passo 1 */}
                 <div className="pt-1 space-y-2">
                   <button
-                    type="button"
-                    onClick={handleAdvanceRegStep}
+                    type="submit"
                     className="w-full min-h-[44px] py-2.5 px-4 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
                   >
                     <span>{tr('Próximo: Personalizar treino', 'Next: Customize workout', 'Siguiente: Personalizar entreno')}</span>
@@ -991,7 +1149,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
                   </button>
 
                   <button
-                    type="submit"
+                    type="button"
+                    onClick={executeRegister}
                     className="w-full min-h-[40px] py-2 px-4 rounded-xl font-semibold text-xs text-slate-300 hover:text-white bg-slate-800/70 hover:bg-slate-800 transition-colors cursor-pointer"
                   >
                     {tr('Criar agora com treino padrão recomendado', 'Create now with recommended defaults', 'Crear ahora con plan recomendado')}

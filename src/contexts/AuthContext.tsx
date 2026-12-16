@@ -19,6 +19,9 @@ import {
   checkAndTriggerScheduledNotification,
   checkAndTriggerQuickReminder,
   getQuickReminderTarget,
+  getReminderConfig,
+  syncHabitsToServiceWorker,
+  clearServiceWorkerHabitSchedule,
 } from '../utils/notifications';
 import {
   isBiometricAppLockEnabled,
@@ -209,6 +212,12 @@ export const AuthProvider: React.FC<{
     setCurrentUser(user);
     setIsAuthOpen(false);
     authStorage.setActiveUserId(user.id);
+    const userReminderCfg = getReminderConfig(user.id);
+    if (userReminderCfg.enabled) {
+      syncHabitsToServiceWorker(userReminderCfg, user.id);
+    } else {
+      clearServiceWorkerHabitSchedule();
+    }
     const lang = getCurrentLanguage();
     onShowToast(
       pickLang(
@@ -225,6 +234,7 @@ export const AuthProvider: React.FC<{
     if (prevUid) {
       markBiometricSessionUnlocked(prevUid, false);
     }
+    clearServiceWorkerHabitSchedule();
     lastSyncedUidRef.current = null;
     authStorage.logout();
     logoutFirebase().catch(() => {});
@@ -240,6 +250,7 @@ export const AuthProvider: React.FC<{
       markBiometricSessionUnlocked(prevUid, false);
     }
     markBiometricSessionUnlocked(userId, false);
+    clearServiceWorkerHabitSchedule();
     lastSyncedUidRef.current = null;
 
     const shouldDeleteCloud = Boolean(auth.currentUser && auth.currentUser.uid === userId);
@@ -273,6 +284,7 @@ export const AuthProvider: React.FC<{
     if (prevUid) {
       markBiometricSessionUnlocked(prevUid, false);
     }
+    clearServiceWorkerHabitSchedule();
     lastSyncedUidRef.current = null;
     authStorage.logout();
     logoutFirebase().catch(() => {});

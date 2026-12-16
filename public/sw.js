@@ -376,6 +376,17 @@ self.addEventListener('message', (event) => {
     return;
   }
 
+  // Limpeza de lembretes em segundo plano ao encerrar sessão ou trocar de perfil
+  if (type === 'CLEAR_HABIT_SCHEDULE') {
+    event.waitUntil(
+      caches
+        .open(HABIT_REMINDERS_CACHE_NAME)
+        .then((cache) => cache.delete('/__meutreino_habit_schedule__'))
+        .catch(() => {})
+    );
+    return;
+  }
+
   // Sincronização de configuração de lembretes habituais enviada pelo cliente
   if (type === 'SYNC_HABIT_SCHEDULE' && event.data.payload && typeof event.data.payload === 'object') {
     const schedulePayload = event.data.payload;
@@ -383,7 +394,7 @@ self.addEventListener('message', (event) => {
       caches
         .open(HABIT_REMINDERS_CACHE_NAME)
         .then(async (cache) => {
-          // Mescla notifiedSlots já disparados pelo SW em background para evitar notificações duplicadas
+          // Mescla notifiedSlots já disparados pelo SW em background somente para o mesmo usuário
           let mergedSlots = Array.isArray(schedulePayload.notifiedSlots)
             ? [...schedulePayload.notifiedSlots]
             : [];
@@ -391,7 +402,11 @@ self.addEventListener('message', (event) => {
             const existingRes = await cache.match('/__meutreino_habit_schedule__');
             if (existingRes) {
               const existing = await existingRes.json();
-              if (Array.isArray(existing?.notifiedSlots)) {
+              const isSameUser =
+                !schedulePayload.userId ||
+                !existing?.userId ||
+                existing.userId === schedulePayload.userId;
+              if (isSameUser && Array.isArray(existing?.notifiedSlots)) {
                 const now = new Date();
                 const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
                   now.getDate()

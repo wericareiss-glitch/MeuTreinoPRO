@@ -26,7 +26,35 @@ interface StoredPinRecord {
 const PIN_PBKDF2_ITERATIONS = 100000;
 const PIN_MAX_ATTEMPTS = 5;
 const PIN_LOCKOUT_MS = 30000;
-const pinAttemptTracker = new Map<string, { fails: number; blockedUntil: number }>();
+const PIN_ATTEMPTS_KEY = 'mtp_pin_attempts_v1';
+
+interface PinAttemptState {
+  fails: number;
+  blockedUntil: number;
+}
+
+function getPinAttemptMap(): Record<string, PinAttemptState> {
+  const raw = safeStorage.get<Record<string, PinAttemptState>>(PIN_ATTEMPTS_KEY, {});
+  return raw && typeof raw === 'object' ? raw : {};
+}
+
+function getPinAttemptState(userId: string): PinAttemptState | undefined {
+  return getPinAttemptMap()[userId];
+}
+
+function setPinAttemptState(userId: string, state: PinAttemptState): void {
+  const map = getPinAttemptMap();
+  map[userId] = state;
+  safeStorage.set(PIN_ATTEMPTS_KEY, map);
+}
+
+function clearPinAttemptState(userId: string): void {
+  const map = getPinAttemptMap();
+  if (userId in map) {
+    delete map[userId];
+    safeStorage.set(PIN_ATTEMPTS_KEY, map);
+  }
+}
 
 function constantTimeEquals(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
@@ -381,7 +409,7 @@ export async function setUserPin(
       updatedAt: new Date().toISOString(),
     };
     safeStorage.set(LOCAL_PIN_STORE_KEY, store);
-    pinAttemptTracker.delete(userId);
+    clearPinAttemptState(userId);
     setBiometricAppLockEnabled(userId, true);
     markBiometricSessionUnlocked(userId, true);
     notifyBiometricChange();
@@ -399,7 +427,7 @@ export function removeUserPin(userId: string): void {
   const store = safeStorage.get<Record<string, StoredPinRecord>>(LOCAL_PIN_STORE_KEY, {});
   delete store[userId];
   safeStorage.set(LOCAL_PIN_STORE_KEY, store);
-  pinAttemptTracker.delete(userId);
+  clearPinAttemptState(userId);
   if (!hasUserBiometricEnabled(userId)) {
     const map = safeStorage.get<Record<string, boolean>>(BIOMETRIC_APP_LOCK_KEY, {});
     delete map[userId];
@@ -410,7 +438,7 @@ export function removeUserPin(userId: string): void {
 }
 
 /**
- * Valida o PIN local com comparação em tempo constante e proteção contra força bruta
+ * Valida o PIN local com comparação em tempo constante e proteção contra força bruta persistente
  */
 export async function verifyUserPin(
   userId: string,
@@ -418,7 +446,7 @@ export async function verifyUserPin(
 ): Promise<{ valid: boolean; blocked?: boolean; remainingSec?: number }> {
   if (!userId || !/^\d{4,6}$/.test(pin)) return { valid: false };
   const now = Date.now();
-  const state = pinAttemptTracker.get(userId);
+  const state = getPinAttemptState(userId);
   if (state && state.blockedUntil > now) {
     return {
       valid: false,
@@ -437,19 +465,19 @@ export async function verifyUserPin(
     const candidateHash = await derivePinHash(pin, salt, rec.iterations || PIN_PBKDF2_ITERATIONS);
     const isMatch = constantTimeEquals(candidateHash, expectedHash);
     if (isMatch) {
-      pinAttemptTracker.delete(userId);
+      clearPinAttemptState(userId);
       return { valid: true };
     }
     const nextFails = (state?.fails || 0) + 1;
     if (nextFails >= PIN_MAX_ATTEMPTS) {
-      pinAttemptTracker.set(userId, { fails: 0, blockedUntil: now + PIN_LOCKOUT_MS });
+      setPinAttemptState(userId, { fails: 0, blockedUntil: now + PIN_LOCKOUT_MS });
       return {
         valid: false,
         blocked: true,
         remainingSec: Math.ceil(PIN_LOCKOUT_MS / 1000),
       };
     }
-    pinAttemptTracker.set(userId, { fails: nextFails, blockedUntil: 0 });
+    setPinAttemptState(userId, { fails: nextFails, blockedUntil: 0 });
     return { valid: false };
   } catch {
     return { valid: false };

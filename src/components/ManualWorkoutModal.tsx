@@ -37,6 +37,7 @@ import {
   saveCustomExercise,
 } from '../utils/exerciseFilters';
 import { useI18n } from '../utils/i18n';
+import { useAuth } from '../contexts/AuthContext';
 
 interface ManualWorkoutModalProps {
   isOpen: boolean;
@@ -70,6 +71,8 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
   existingLetters = [],
 }) => {
   const { t, tr } = useI18n();
+  const { currentUser } = useAuth();
+  const activeUserId = currentUser?.id;
   const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
   const usedLetters = new Set(existingLetters.map((l) => l.trim().toUpperCase()));
   const nextLetter =
@@ -160,6 +163,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
     muscle: selectedMuscle,
     equipment: selectedEquipment,
     searchQuery,
+    userId: activeUserId,
   });
 
   const handleReorderItems = (fromIdx: number, toIdx: number) => {
@@ -326,11 +330,19 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
       equip: equipList,
       profile: 'Personalizado',
       stability: 'Média',
-      target: MUSCLE_NAMES[customMuscle] || customMuscle,
-      bio: 'Exercício personalizado adicionado pelo atleta.',
-      cue: 'Execução controlada com foco no grupamento alvo.',
+      target: t.muscles?.[customMuscle] || MUSCLE_NAMES[customMuscle] || customMuscle,
+      bio: tr(
+        'Exercício personalizado adicionado pelo atleta.',
+        'Custom exercise added by the athlete.',
+        'Ejercicio personalizado añadido por el atleta.'
+      ),
+      cue: tr(
+        'Execução controlada com foco no grupamento alvo.',
+        'Controlled execution focusing on the target muscle group.',
+        'Ejecución controlada enfocada en el grupo muscular objetivo.'
+      ),
     };
-    saveCustomExercise(newEx);
+    saveCustomExercise(newEx, activeUserId);
 
     if (swappingIdx !== null && items[swappingIdx]) {
       const prevItem = items[swappingIdx];
@@ -427,8 +439,11 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
 
     const muscleGroups = Array.from(new Set(sanitizedItems.map((it) => it.muscleKey)));
     const totalSets = sanitizedItems.reduce((acc, curr) => acc + curr.sets, 0);
-    const avgRest = sanitizedItems.length > 0 ? sanitizedItems.reduce((acc, curr) => acc + curr.rest, 0) / sanitizedItems.length : 60;
-    const estimatedMinutes = Math.max(20, Math.round((totalSets * (45 + avgRest)) / 60));
+    const totalDurationSeconds = sanitizedItems.reduce(
+      (acc, curr) => acc + curr.sets * (45 + curr.rest),
+      0
+    );
+    const estimatedMinutes = Math.max(20, Math.round(totalDurationSeconds / 60));
 
     const nowIso = new Date().toISOString();
     const routine: GeneratedWorkoutRoutine = {
@@ -808,21 +823,25 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                         <div className="pt-2 border-t border-sky-500/30 space-y-2 animate-fadeIn">
                           <div className="flex items-center justify-between gap-2 text-[11px] text-sky-300 font-bold">
                             <span>
-                              🔄 Escolha um substituto rápido de {MUSCLE_NAMES[item.muscleKey] || item.muscleKey} (ou use o catálogo abaixo):
+                              🔄 {tr(
+                                `Escolha um substituto rápido de ${t.muscles?.[item.muscleKey] || MUSCLE_NAMES[item.muscleKey] || item.muscleKey} (ou use o catálogo abaixo):`,
+                                `Pick a quick ${t.muscles?.[item.muscleKey] || MUSCLE_NAMES[item.muscleKey] || item.muscleKey} swap (or use the catalog below):`,
+                                `Elige un sustituto rápido de ${t.muscles?.[item.muscleKey] || MUSCLE_NAMES[item.muscleKey] || item.muscleKey} (o usa el catálogo abajo):`
+                              )}
                             </span>
                             <button
                               type="button"
                               onClick={() => setSwappingIdx(null)}
                               className="text-slate-400 hover:text-white text-[10px] underline cursor-pointer"
                             >
-                              Fechar
+                              {tr('Fechar', 'Close', 'Cerrar')}
                             </button>
                           </div>
                           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
                             {(() => {
                               const seen = new Set<string>();
                               const combined: Exercise[] = [];
-                              const customSameMuscle = getStoredCustomExercises().filter(
+                              const customSameMuscle = getStoredCustomExercises(activeUserId).filter(
                                 (ex) => ex.muscleKey === item.muscleKey
                               );
                               for (const c of [...customSameMuscle, ...(EXERCISE_DATABASE[item.muscleKey] || [])]) {
@@ -869,7 +888,11 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                 <div className="flex items-center gap-2 text-sky-200 font-bold min-w-0">
                   <RefreshCw className="w-3.5 h-3.5 text-sky-400 animate-spin shrink-0" />
                   <span className="truncate">
-                    Substituindo #{swappingIdx + 1} ({items[swappingIdx].exercise.name}) — toque em qualquer exercício abaixo:
+                    {tr(
+                      `Substituindo #${swappingIdx + 1} (${items[swappingIdx].exercise.name}) — toque em qualquer exercício abaixo:`,
+                      `Replacing #${swappingIdx + 1} (${items[swappingIdx].exercise.name}) — tap any exercise below:`,
+                      `Sustituyendo #${swappingIdx + 1} (${items[swappingIdx].exercise.name}) — toca cualquier ejercicio abajo:`
+                    )}
                   </span>
                 </div>
                 <button
@@ -877,7 +900,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                   onClick={() => setSwappingIdx(null)}
                   className="px-2 py-0.5 rounded bg-slate-900 text-slate-300 hover:text-white text-[10px] font-bold shrink-0 cursor-pointer"
                 >
-                  Cancelar Troca
+                  {tr('Cancelar Troca', 'Cancel Swap', 'Cancelar Cambio')}
                 </button>
               </div>
             )}

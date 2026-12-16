@@ -132,6 +132,8 @@ export interface WorkoutSessionSummary {
   id: string;
   date: string;
   splitName: string;
+  routineId?: string;
+  durationMinutes?: number;
   totalSets: number;
   totalVolumeLoadKg: number;
   notes?: string;

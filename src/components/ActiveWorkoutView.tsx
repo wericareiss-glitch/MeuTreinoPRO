@@ -13,6 +13,7 @@ import { generateJointWarmupRoutine } from '../utils/jointMobilityEngine';
 import { safeStorage, parseDecimalNumber } from '../utils/storage';
 import { authStorage } from '../utils/auth';
 import { soundManager } from '../utils/audio';
+import { useI18n } from '../utils/i18n';
 import {
   getWorkoutSetLog,
   getLegacySetLogKey,
@@ -65,6 +66,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   onDiscardSession,
   onBackToList,
 }) => {
+  const { language } = useI18n();
   const [isMobilityOpen, setIsMobilityOpen] = useState(false);
   const [holdingIdx, setHoldingIdx] = useState<number | null>(null);
   const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
@@ -83,6 +85,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   const exerciseNavRef = useRef<HTMLDivElement | null>(null);
   const autoAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevItemsLengthRef = useRef<number>(workoutItems.length);
+  const prevItemIdsRef = useRef<string[]>(workoutItems.map((it) => it.id));
 
   // Refs para evitar closures obsoletas dentro de MemoizedWorkoutItemRow
   const latestLogsRef = useRef(logs);
@@ -134,11 +137,15 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   useEffect(() => {
     setFocusedExerciseIdx(findFirstIncompleteExerciseIndex(latestItemsRef.current, latestLogsRef.current));
     prevItemsLengthRef.current = latestItemsRef.current.length;
+    prevItemIdsRef.current = latestItemsRef.current.map((it) => it.id);
   }, [routine.id]);
 
   useEffect(() => {
     const prevLen = prevItemsLengthRef.current;
+    const prevIds = prevItemIdsRef.current;
+    const currentIds = workoutItems.map((it) => it.id);
     prevItemsLengthRef.current = workoutItems.length;
+    prevItemIdsRef.current = currentIds;
 
     if (workoutItems.length === 0) {
       setFocusedExerciseIdx(0);
@@ -146,13 +153,15 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     }
 
     if (workoutItems.length > prevLen) {
-      // Novo exercício adicionado manualmente: focar no novo item
-      setFocusedExerciseIdx(workoutItems.length - 1);
+      // Foca exatamente no exercício adicionado ou restaurado via Desfazer (evita saltar para o final)
+      const prevIdSet = new Set(prevIds);
+      const insertedIdx = workoutItems.findIndex((it) => !prevIdSet.has(it.id));
+      setFocusedExerciseIdx(insertedIdx >= 0 ? insertedIdx : workoutItems.length - 1);
       return;
     }
 
     setFocusedExerciseIdx((curr) => Math.max(0, Math.min(curr, workoutItems.length - 1)));
-  }, [workoutItems.length]);
+  }, [workoutItems]);
 
   const handleChangeViewMode = useCallback((mode: ActiveWorkoutViewMode) => {
     setViewMode(mode);
@@ -479,8 +488,8 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
 
   // Rotina de aquecimento articular dinâmica
   const mobilityRoutine = useMemo(() => {
-    return generateJointWarmupRoutine(workoutItems, routine.name);
-  }, [workoutItems, routine.name]);
+    return generateJointWarmupRoutine(workoutItems, routine.name, language);
+  }, [workoutItems, routine.name, language]);
 
   // Debounced auto-save para as anotações do treino
   const [localNotes, setLocalNotes] = useState(workoutNotes);
@@ -767,6 +776,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
             <MemoizedWorkoutItemRow
               key={focusedItem.id}
               item={focusedItem}
+              allWorkoutItems={workoutItems}
               index={safeIdx}
               totalItems={workoutItems.length}
               logs={logs}
@@ -777,6 +787,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
               isHoldingDrag={holdingIdx === safeIdx}
               isDropTarget={dropTargetIdx === safeIdx && draggingIdx !== safeIdx}
               hideDragHandle={true}
+              disableCardSwipeDelete={true}
               onMoveUp={handleMoveUpWithFocus}
               onMoveDown={handleMoveDownWithFocus}
               onDeleteExercise={onDeleteExercise}
@@ -810,6 +821,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
             <MemoizedWorkoutItemRow
               key={item.id}
               item={item}
+              allWorkoutItems={workoutItems}
               index={index}
               totalItems={workoutItems.length}
               logs={logs}

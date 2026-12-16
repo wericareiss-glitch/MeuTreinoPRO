@@ -202,7 +202,8 @@ export function extractEventDateTimestamp(item: any): number {
  */
 function resolveExerciseIdForHistory(
   ex: { exerciseId?: string; name: string },
-  routines: GeneratedWorkoutRoutine[] = []
+  routines: GeneratedWorkoutRoutine[] = [],
+  userId?: string | null
 ): string {
   if (ex.exerciseId) return ex.exerciseId;
   const normalizedName = ex.name.trim().toLowerCase();
@@ -215,7 +216,7 @@ function resolveExerciseIdForHistory(
     }
   }
 
-  for (const customEx of getStoredCustomExercises()) {
+  for (const customEx of getStoredCustomExercises(userId)) {
     if (customEx.name.trim().toLowerCase() === normalizedName && customEx.id) {
       return customEx.id;
     }
@@ -237,7 +238,8 @@ function resolveExerciseIdForHistory(
  */
 export function rebuildHistoryLogsFromSessions(
   sessions: WorkoutSessionSummary[],
-  routines: GeneratedWorkoutRoutine[] = []
+  routines: GeneratedWorkoutRoutine[] = [],
+  userId?: string | null
 ): WorkoutLogs {
   const history: WorkoutLogs = {};
 
@@ -250,7 +252,7 @@ export function rebuildHistoryLogsFromSessions(
     const sessionEventTs = extractEventDateTimestamp(session);
     for (const ex of session.completedExercises) {
       if (!ex.sets || !Array.isArray(ex.sets)) continue;
-      const resolvedId = resolveExerciseIdForHistory(ex, routines);
+      const resolvedId = resolveExerciseIdForHistory(ex, routines, userId);
       ex.sets.forEach((set, sIdx) => {
         const key = `${resolvedId}_${sIdx + 1}`;
         history[key] = {
@@ -575,7 +577,7 @@ async function runVerifyAndMergeDatabase(
 
     if (sessionsPulled > 0 || sessionsUpdatedFromRemote > 0 || mergedSessions.length !== localSessions.length) {
       safeStorage.set(`alex_u_${userId}_sessions`, mergedSessions);
-      const rebuiltHistory = rebuildHistoryLogsFromSessions(mergedSessions, [...localRoutines, ...remoteRoutines.filter((r) => !r.deleted)]);
+      const rebuiltHistory = rebuildHistoryLogsFromSessions(mergedSessions, [...localRoutines, ...remoteRoutines.filter((r) => !r.deleted)], userId);
       safeStorage.set(`alex_u_${userId}_history_logs`, rebuiltHistory);
 
       const newWeeklyVol = recalculateWeeklyVolumeFromSessions(mergedSessions);

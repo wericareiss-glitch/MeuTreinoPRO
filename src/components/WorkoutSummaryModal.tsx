@@ -24,7 +24,8 @@ import {
   Pencil,
   Plus,
   Trash2,
-  Save
+  Save,
+  AlertTriangle
 } from 'lucide-react';
 import { MuscleGroup, WorkoutSessionSummary } from '../types/workout';
 import { generateWorkoutCardImage } from '../utils/generateWorkoutCardImage';
@@ -141,7 +142,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
   const [cardFormat, setCardFormat] = useState<'story' | 'post'>('story');
   const [cardImage, setCardImage] = useState<{ blob: Blob; dataUrl: string; file: File } | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
-  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
+  const [shareFeedback, setShareFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [isPdfPreviewOpen, setIsPdfPreviewOpen] = useState(false);
   const [selectedExerciseName, setSelectedExerciseName] = useState<string>('');
   const [isEditing, setIsEditing] = useState<boolean>(Boolean(initialEditMode && onUpdateSession));
@@ -169,16 +170,19 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
     }
   }, []);
 
-  const showShareFeedback = useCallback((message: string, durationMs = 3000) => {
-    setShareFeedback(message);
-    if (shareFeedbackTimerRef.current !== null) {
-      window.clearTimeout(shareFeedbackTimerRef.current);
-    }
-    shareFeedbackTimerRef.current = window.setTimeout(() => {
-      shareFeedbackTimerRef.current = null;
-      setShareFeedback(null);
-    }, durationMs);
-  }, []);
+  const showShareFeedback = useCallback(
+    (message: string, durationMs = 3000, type: 'success' | 'error' = 'success') => {
+      setShareFeedback({ type, text: message });
+      if (shareFeedbackTimerRef.current !== null) {
+        window.clearTimeout(shareFeedbackTimerRef.current);
+      }
+      shareFeedbackTimerRef.current = window.setTimeout(() => {
+        shareFeedbackTimerRef.current = null;
+        setShareFeedback(null);
+      }, durationMs);
+    },
+    []
+  );
 
   const triggerCopied = useCallback(() => {
     setCopied(true);
@@ -730,10 +734,18 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
           triggerCopied();
         })
         .catch(() => {
-          showShareFeedback(tr('Não foi possível copiar automaticamente. Tente compartilhar pelo WhatsApp.', 'Could not copy automatically. Try sharing via WhatsApp.', 'No se pudo copiar automáticamente. Intenta compartir por WhatsApp.'), 3500);
+          showShareFeedback(
+            tr('Não foi possível copiar automaticamente. Tente compartilhar pelo WhatsApp.', 'Could not copy automatically. Try sharing via WhatsApp.', 'No se pudo copiar automáticamente. Intenta compartir por WhatsApp.'),
+            3500,
+            'error'
+          );
         });
     } else {
-      showShareFeedback(tr('Área de transferência indisponível neste navegador.', 'Clipboard unavailable in this browser.', 'Portapapeles no disponible en este navegador.'), 3500);
+      showShareFeedback(
+        tr('Área de transferência indisponível neste navegador.', 'Clipboard unavailable in this browser.', 'Portapapeles no disponible en este navegador.'),
+        3500,
+        'error'
+      );
     }
   };
 
@@ -909,13 +921,17 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                       className="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer active:scale-95 transition-all"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      <span>Série</span>
+                      <span>{tr('Série', 'Set', 'Serie')}</span>
                     </button>
                   </div>
 
                   {ex.sets.length === 0 ? (
                     <p className="text-[11px] text-slate-500 italic py-1">
-                      Nenhuma série restante (este exercício será removido ao salvar).
+                      {tr(
+                        'Nenhuma série restante (este exercício será removido ao salvar).',
+                        'No sets remaining (this exercise will be removed when saving).',
+                        'No quedan series (este ejercicio se eliminará al guardar).'
+                      )}
                     </p>
                   ) : (
                     <div className="space-y-2">
@@ -929,7 +945,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                           </span>
                           <div>
                             <label className="text-[9px] font-bold uppercase text-slate-500 block mb-0.5">
-                              Carga (kg)
+                              {tr('Carga (kg)', 'Load (kg)', 'Carga (kg)')}
                             </label>
                             <input
                               type="number"
@@ -940,7 +956,11 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                               onChange={(e) =>
                                 handleUpdateDraftSet(exIdx, sIdx, 'weight', e.target.value)
                               }
-                              aria-label={`Carga da série ${sIdx + 1} de ${ex.name}`}
+                              aria-label={tr(
+                                `Carga da série ${sIdx + 1} de ${ex.name}`,
+                                `Weight for set ${sIdx + 1} of ${ex.name}`,
+                                `Carga de la serie ${sIdx + 1} de ${ex.name}`
+                              )}
                               className="w-full bg-[#0f172a] border border-slate-700 focus:border-emerald-500 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-white focus:outline-none"
                             />
                           </div>
@@ -957,7 +977,11 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                               onChange={(e) =>
                                 handleUpdateDraftSet(exIdx, sIdx, 'reps', e.target.value)
                               }
-                              aria-label={`Repetições da série ${sIdx + 1} de ${ex.name}`}
+                              aria-label={tr(
+                                `Repetições da série ${sIdx + 1} de ${ex.name}`,
+                                `Reps for set ${sIdx + 1} of ${ex.name}`,
+                                `Repeticiones de la serie ${sIdx + 1} de ${ex.name}`
+                              )}
                               className="w-full bg-[#0f172a] border border-slate-700 focus:border-sky-500 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-white focus:outline-none"
                             />
                           </div>
@@ -967,10 +991,18 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                             disabled={totalDraftSets <= 1}
                             title={
                               totalDraftSets <= 1
-                                ? 'A sessão precisa de pelo menos 1 série'
-                                : 'Remover esta série'
+                                ? tr(
+                                    'A sessão precisa de pelo menos 1 série',
+                                    'Session needs at least 1 set',
+                                    'La sesión necesita al menos 1 serie'
+                                  )
+                                : tr('Remover esta série', 'Remove this set', 'Eliminar esta serie')
                             }
-                            aria-label={`Remover série ${sIdx + 1} de ${ex.name}`}
+                            aria-label={tr(
+                              `Remover série ${sIdx + 1} de ${ex.name}`,
+                              `Remove set ${sIdx + 1} of ${ex.name}`,
+                              `Eliminar serie ${sIdx + 1} de ${ex.name}`
+                            )}
                             className="p-2 rounded-lg text-rose-400 hover:bg-rose-500/15 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer self-end"
                           >
                             <Trash2 className="w-4 h-4" />
@@ -1330,9 +1362,19 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
 
         {/* Share Feedback Toast Banner */}
         {shareFeedback && (
-          <div className="mx-4 mb-2 p-2.5 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-semibold flex items-center justify-center gap-1.5 animate-fadeIn">
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-            <span>{shareFeedback}</span>
+          <div
+            className={`mx-4 mb-2 p-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 animate-fadeIn ${
+              shareFeedback.type === 'error'
+                ? 'bg-rose-500/20 border-rose-500/40 text-rose-300'
+                : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+            }`}
+          >
+            {shareFeedback.type === 'error' ? (
+              <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            )}
+            <span>{shareFeedback.text}</span>
           </div>
         )}
 
@@ -1358,12 +1400,12 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
           </div>
         ) : (
           <div className="p-4 sm:p-5 border-t border-slate-800 bg-[#0d1424] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2 flex-1">
+            <div className="flex flex-wrap items-center gap-2 flex-1">
               <button
                 type="button"
                 onClick={handleShare}
                 disabled={isGenerating}
-                className="flex-1 py-3 px-4 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 shadow-lg shadow-emerald-500/25 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full sm:w-auto sm:flex-1 min-w-[180px] py-3 px-4 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 shadow-lg shadow-emerald-500/25 transition-all flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Share2 className="w-4 h-4 stroke-[2.5]" />
                 <span>{tr('Compartilhar Treino + Imagem', 'Share Workout + Image', 'Compartir Entreno + Imagen')}</span>
@@ -1398,7 +1440,11 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                     showShareFeedback(tr('Relatório em PDF baixado com sucesso!', 'PDF report downloaded successfully!', '¡Informe PDF descargado con éxito!'));
                   } catch (err) {
                     console.error('Erro ao exportar PDF da sessão:', err);
-                    showShareFeedback(tr('Não foi possível gerar o PDF agora.', 'Could not generate PDF right now.', 'No se pudo generar el PDF ahora.'));
+                    showShareFeedback(
+                      tr('Não foi possível gerar o PDF agora.', 'Could not generate PDF right now.', 'No se pudo generar el PDF ahora.'),
+                      3500,
+                      'error'
+                    );
                   }
                 }}
                 className="py-3 px-3 rounded-xl font-bold text-xs bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer shadow-sm"

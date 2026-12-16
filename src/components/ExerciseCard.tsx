@@ -68,8 +68,21 @@ export function areExerciseCardPropsEqual(
     prev.isHoldingDrag !== next.isHoldingDrag ||
     prev.isDropTarget !== next.isDropTarget ||
     prev.hideDragHandle !== next.hideDragHandle ||
+    prev.disableCardSwipeDelete !== next.disableCardSwipeDelete ||
     prev.sessions !== next.sessions
   ) {
+    return false;
+  }
+
+  const prevDup = Boolean(
+    prev.allWorkoutItems &&
+      prev.allWorkoutItems.filter((it) => it.exercise.id === prev.item.exercise.id).length > 1
+  );
+  const nextDup = Boolean(
+    next.allWorkoutItems &&
+      next.allWorkoutItems.filter((it) => it.exercise.id === next.item.exercise.id).length > 1
+  );
+  if (prevDup !== nextDup) {
     return false;
   }
 
@@ -100,6 +113,7 @@ export function areExerciseCardPropsEqual(
 
 export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
   item,
+  allWorkoutItems,
   index,
   logs,
   history,
@@ -123,6 +137,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
   isHoldingDrag = false,
   isDropTarget = false,
   hideDragHandle = false,
+  disableCardSwipeDelete = false,
   onDragStartCard,
   onDragOverCard,
   onDropCard,
@@ -182,7 +197,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
     const initial: Record<string, LocalSetLog> = {};
     for (let s = 1; s <= item.sets; s++) {
       const k = getWorkoutSetLogKey(item, s);
-      const log = getWorkoutSetLog(logs, item, s);
+      const log = getWorkoutSetLog(logs, item, s, allWorkoutItems);
       initial[k] = {
         weight: log?.weight || '',
         reps: log?.reps || '',
@@ -216,7 +231,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
       let changed = Object.keys(prev).length !== item.sets;
       for (let s = 1; s <= item.sets; s++) {
         const k = getWorkoutSetLogKey(item, s);
-        const ext = getWorkoutSetLog(logs, item, s);
+        const ext = getWorkoutSetLog(logs, item, s, allWorkoutItems);
         const expectedWeight = ext?.weight || '';
         const expectedReps = ext?.reps || '';
         next[k] = {
@@ -233,7 +248,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
       }
       return changed ? next : prev;
     });
-  }, [logs, item, autoSaveStatus]);
+  }, [logs, item, allWorkoutItems, autoSaveStatus]);
 
   const persistMultipleLogsToStorageDirectly = useCallback(
     (
@@ -388,7 +403,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
     (targetSetNum: number, sourceSetNum: number) => {
       const sourceKey = getWorkoutSetLogKey(item, sourceSetNum);
       const targetKey = getWorkoutSetLogKey(item, targetSetNum);
-      const src = localLogs[sourceKey] || getWorkoutSetLog(logs, item, sourceSetNum);
+      const src = localLogs[sourceKey] || getWorkoutSetLog(logs, item, sourceSetNum, allWorkoutItems);
       if (!src || !src.weight) return;
 
       if (debounceTimerRef.current) {
@@ -418,12 +433,12 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
       setAutoSaveStatus('idle');
       soundManager.vibrate(30);
     },
-    [item, localLogs, logs, onUpdateLog, persistMultipleLogsToStorageDirectly]
+    [allWorkoutItems, item, localLogs, logs, onUpdateLog, persistMultipleLogsToStorageDirectly]
   );
 
   const handleReplicateFirstSetToAll = useCallback(() => {
     const firstKey = getWorkoutSetLogKey(item, 1);
-    const first = localLogs[firstKey] || getWorkoutSetLog(logs, item, 1);
+    const first = localLogs[firstKey] || getWorkoutSetLog(logs, item, 1, allWorkoutItems);
     if (!first || !first.weight) return;
 
     if (debounceTimerRef.current) {
@@ -439,7 +454,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
 
     for (let s = 2; s <= item.sets; s++) {
       const k = getWorkoutSetLogKey(item, s);
-      const existingSet = getWorkoutSetLog(logs, item, s);
+      const existingSet = getWorkoutSetLog(logs, item, s, allWorkoutItems);
       if (!existingSet?.done) {
         onUpdateLog(k, 'weight', first.weight);
         const patch: Partial<{ weight: string; reps: string }> = { weight: first.weight };
@@ -463,7 +478,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
     }
     setAutoSaveStatus('idle');
     soundManager.vibrate([40, 30, 40]);
-  }, [item, localLogs, logs, onUpdateLog, persistMultipleLogsToStorageDirectly]);
+  }, [allWorkoutItems, item, localLogs, logs, onUpdateLog, persistMultipleLogsToStorageDirectly]);
 
   const handleAdjustRest = useCallback(
     (delta: number) => {
@@ -475,20 +490,22 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
   );
 
   const firstSetKey = getWorkoutSetLogKey(item, 1);
-  const firstSetWeight = localLogs[firstSetKey]?.weight || getWorkoutSetLog(logs, item, 1)?.weight || '60';
+  const firstSetWeight =
+    localLogs[firstSetKey]?.weight || getWorkoutSetLog(logs, item, 1, allWorkoutItems)?.weight || '60';
 
   const targetMaxReps = useMemo(() => {
-    const nums = item.reps.match(/\d+/g)?.map(Number) || [10];
-    return Math.max(...nums);
+    const repsText = typeof item.reps === 'string' ? item.reps : '';
+    const nums = repsText.match(/\d+/g)?.map(Number) || [10];
+    return nums.length > 0 ? Math.max(...nums) : 10;
   }, [item.reps]);
 
   const completedSetsForEx = useMemo(() => {
     let count = 0;
     for (let s = 1; s <= item.sets; s++) {
-      if (getWorkoutSetLog(logs, item, s)?.done) count++;
+      if (getWorkoutSetLog(logs, item, s, allWorkoutItems)?.done) count++;
     }
     return count;
-  }, [logs, item]);
+  }, [logs, item, allWorkoutItems]);
 
   const isAllSetsDone = completedSetsForEx === item.sets && item.sets > 0;
 
@@ -508,7 +525,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
 
       for (let s = 1; s <= item.sets; s++) {
         const k = getWorkoutSetLogKey(item, s);
-        const existingSet = getWorkoutSetLog(logs, item, s);
+        const existingSet = getWorkoutSetLog(logs, item, s, allWorkoutItems);
         if (!existingSet?.done) {
           onUpdateLog(k, 'weight', weightStr);
           storageBatch[k] = { ...(storageBatch[k] || {}), weight: weightStr };
@@ -527,7 +544,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
       }
       setAutoSaveStatus('idle');
     },
-    [item, localLogs, logs, onUpdateLog, persistMultipleLogsToStorageDirectly]
+    [allWorkoutItems, item, localLogs, logs, onUpdateLog, persistMultipleLogsToStorageDirectly]
   );
 
   const handleToggleExpandSet = useCallback((logKey: string, expanded: boolean) => {
@@ -561,7 +578,8 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
 
       const matchNum = logKey.match(/(?:__|_)(\d+)$/);
       const parsedSetNum = matchNum ? parseInt(matchNum[1], 10) : 0;
-      const existingSetLog = parsedSetNum > 0 ? getWorkoutSetLog(logs, item, parsedSetNum) : logs[logKey];
+      const existingSetLog =
+        parsedSetNum > 0 ? getWorkoutSetLog(logs, item, parsedSetNum, allWorkoutItems) : logs[logKey];
       const willBeDone = !existingSetLog?.done;
 
       onUpdateLog(logKey, 'weight', finalWeight);
@@ -593,7 +611,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
       onToggleSet(logKey, item.rest);
       setExpandedSets((prev) => ({ ...prev, [logKey]: false }));
     },
-    [ex.name, historicalPR, item, localLogs, logs, onToggleSet, onUpdateLog, persistMultipleLogsToStorageDirectly]
+    [allWorkoutItems, ex.name, historicalPR, item, localLogs, logs, onToggleSet, onUpdateLog, persistMultipleLogsToStorageDirectly]
   );
 
   // Exclusão individual de uma série com reorganização sequencial consistente no estado global
@@ -661,6 +679,9 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
   }, [index, isExiting, onDeleteExercise]);
 
   const handleCardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (disableCardSwipeDelete || !onDeleteExercise) {
+      return;
+    }
     const target = e.target as HTMLElement;
     if (target.closest('input, button, select, a, [data-set-row], .drag-handle-touch, .set-table-container, .set-row')) {
       return;
@@ -744,21 +765,23 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
       }`}
     >
       {/* Camada vermelha revelada suavemente ao arrastar o card para a esquerda */}
-      <div
-        className="absolute inset-y-0 right-0 w-36 bg-gradient-to-l from-rose-600 via-rose-600 to-rose-700/95 flex items-center justify-center gap-2 text-white btn-solid-white-text font-black text-xs px-3 select-none cursor-pointer z-0 rounded-r-2xl transition-all"
-        onClick={requestCardDeleteConfirmation}
-      >
-        <Trash2
-          className={`w-5 h-5 stroke-[2.5] transition-transform duration-200 ${
-            cardSwipeOffset <= -85 ? 'scale-125 text-white animate-bounce' : 'scale-100 text-rose-200'
-          }`}
-        />
-        <span className={cardSwipeOffset <= -85 ? 'font-black uppercase tracking-wider text-[11px]' : 'font-bold text-[11px]'}>
-          {cardSwipeOffset <= -85
-            ? tr('Solte p/ Excluir', 'Release to Delete', 'Suelta p/ Eliminar')
-            : t.common.delete}
-        </span>
-      </div>
+      {!disableCardSwipeDelete && onDeleteExercise && (
+        <div
+          className="absolute inset-y-0 right-0 w-36 bg-gradient-to-l from-rose-600 via-rose-600 to-rose-700/95 flex items-center justify-center gap-2 text-white btn-solid-white-text font-black text-xs px-3 select-none cursor-pointer z-0 rounded-r-2xl transition-all"
+          onClick={requestCardDeleteConfirmation}
+        >
+          <Trash2
+            className={`w-5 h-5 stroke-[2.5] transition-transform duration-200 ${
+              cardSwipeOffset <= -85 ? 'scale-125 text-white animate-bounce' : 'scale-100 text-rose-200'
+            }`}
+          />
+          <span className={cardSwipeOffset <= -85 ? 'font-black uppercase tracking-wider text-[11px]' : 'font-bold text-[11px]'}>
+            {cardSwipeOffset <= -85
+              ? tr('Solte p/ Excluir', 'Release to Delete', 'Suelta p/ Eliminar')
+              : t.common.delete}
+          </span>
+        </div>
+      )}
 
       {/* Card do Exercício com translação de swipe suave */}
       <div
@@ -940,7 +963,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
                   const setNum = sIdx + 1;
                   const logKey = getWorkoutSetLogKey(item, setNum);
                   const historyKey = getLegacySetLogKey(ex.id, setNum);
-                  const setLog = getWorkoutSetLog(logs, item, setNum) || { weight: '', reps: '', done: false };
+                  const setLog = getWorkoutSetLog(logs, item, setNum, allWorkoutItems) || { weight: '', reps: '', done: false };
                   const localLog = localLogs[logKey] || {
                     weight: setLog.weight || '',
                     reps: setLog.reps || '',
@@ -979,7 +1002,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
                   const prevSetKey = sIdx > 0 ? getWorkoutSetLogKey(item, setNum - 1) : '';
                   const prevSessionSet =
                     sIdx > 0
-                      ? localLogs[prevSetKey] || getWorkoutSetLog(logs, item, setNum - 1)
+                      ? localLogs[prevSetKey] || getWorkoutSetLog(logs, item, setNum - 1, allWorkoutItems)
                       : null;
 
                   return (

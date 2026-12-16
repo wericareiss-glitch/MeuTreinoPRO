@@ -11,7 +11,7 @@ import {
 } from '../types/workout';
 import { MUSCLE_NAMES } from '../data/exerciseDatabase';
 import { calculate1RM } from './storage';
-import { getCurrentLanguage, getDateLocale, pickLang } from './i18n';
+import { getCurrentLanguage, getDateLocale, getTranslations, pickLang } from './i18n';
 
 export interface PdfExportOptions {
   includeBiomechanicalCues?: boolean;
@@ -68,6 +68,7 @@ export async function exportRoutineToPDF(
   const { jsPDF: JsPDFCtor } = await import('jspdf');
   const lang = getCurrentLanguage();
   const locale = getDateLocale(lang);
+  const trMuscles = getTranslations(lang).muscles;
   const L = (pt: string, en: string, es: string) => pickLang(lang, pt, en, es);
   const {
     includeBiomechanicalCues = true,
@@ -141,7 +142,7 @@ export async function exportRoutineToPDF(
 
   // Muscle Groups Summary Bar (wrapped safely across lines if long)
   const musclesText = sanitizePdfText(
-    routine.muscleGroups.map((m) => MUSCLE_NAMES[m] || m).join(' | ')
+    routine.muscleGroups.map((m) => trMuscles[m] || MUSCLE_NAMES[m] || m).join(' | ')
   );
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
@@ -160,7 +161,7 @@ export async function exportRoutineToPDF(
   // Exercises Table / Cards
   routine.items.forEach((item, idx) => {
     const ex = item.exercise;
-    const muscleLabel = sanitizePdfText(MUSCLE_NAMES[item.muscleKey] || item.muscleKey);
+    const muscleLabel = sanitizePdfText(trMuscles[item.muscleKey] || MUSCLE_NAMES[item.muscleKey] || item.muscleKey);
     const cleanExName = sanitizePdfText(ex.name);
     const cleanReps = sanitizePdfText(item.reps);
 
