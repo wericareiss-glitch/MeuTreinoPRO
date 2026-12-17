@@ -10,12 +10,14 @@ export default defineConfig(() => {
   return {
     plugins: [react(), tailwindcss()],
     resolve: {
-      dedupe: ['react', 'react-dom', 'react-is'],
+      dedupe: ['react', 'react-dom'],
       alias: {
         '@': path.resolve(__dirname, '.'),
         'react': path.resolve(__dirname, 'node_modules/react'),
         'react-dom': path.resolve(__dirname, 'node_modules/react-dom'),
-        'react-is': path.resolve(__dirname, 'node_modules/react-is'),
+        'html2canvas': path.resolve(__dirname, 'src/utils/emptyModule.ts'),
+        'canvg': path.resolve(__dirname, 'src/utils/emptyModule.ts'),
+        'dompurify': path.resolve(__dirname, 'src/utils/emptyModule.ts'),
       },
     },
     build: {
@@ -36,8 +38,7 @@ export default defineConfig(() => {
               if (
                 id.includes('/react/') ||
                 id.includes('/react-dom/') ||
-                id.includes('/scheduler/') ||
-                id.includes('/react-is/')
+                id.includes('/scheduler/')
               ) {
                 return 'vendor-react';
               }

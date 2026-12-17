@@ -52,6 +52,10 @@ import {
   readDirtySyncQueue,
   clearAllDirtySyncQueue,
 } from '../utils/syncQueue';
+import {
+  getLocalOnlyPhotosPref,
+  preserveLocalMeasurementPhotos,
+} from '../utils/measurementPhotos';
 
 export {
   extractEventDateTimestamp,
@@ -711,7 +715,12 @@ async function runVerifyAndMergeDatabase(
       } else {
         const localTs = extractTimestamp(localItem);
         if (remoteTs > localTs) {
-          measurementsMap.set(key, { ...rM, id: key });
+          const mergedMeasurement = preserveLocalMeasurementPhotos(
+            { ...rM, id: key },
+            localItem,
+            getLocalOnlyPhotosPref(userId)
+          );
+          measurementsMap.set(key, mergedMeasurement);
           measurementsUpdatedFromRemote++;
           hasLocalChangesMade = true;
         } else if (localTs > remoteTs) {

@@ -407,7 +407,6 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
     handleSelectPeriodizationStrategy,
     handleGenerateWeeklyRoutines,
     handleGenerateQuickWorkout,
-    handleShareRoutine,
     handleSaveManualRoutine,
     handleDuplicateRoutine,
     handleDeleteRoutine,

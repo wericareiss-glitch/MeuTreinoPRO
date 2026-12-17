@@ -23,9 +23,12 @@ import {
 } from '../types/workout';
 import { useI18n } from '../utils/i18n';
 import { safeStorage } from '../utils/storage';
-import { ReminderSettingsPanel } from './home/ReminderSettingsPanel';
+import { computeWeeklyConditioningStats } from '../utils/conditioningFilter';
 import { RecentSessionsList } from './home/RecentSessionsList';
 
+const ReminderSettingsPanel = React.lazy(() =>
+  import('./home/ReminderSettingsPanel').then((m) => ({ default: m.ReminderSettingsPanel }))
+);
 const VolumeDashboard = React.lazy(() =>
   import('./VolumeDashboard').then((m) => ({ default: m.VolumeDashboard }))
 );
@@ -389,6 +392,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
     return `${stats.totalTonnage.toLocaleString()}kg`;
   }, [stats.totalTonnage]);
 
+  const weeklyConditioning = useMemo(
+    () => computeWeeklyConditioningStats(sessions),
+    [sessions]
+  );
+
   return (
     <div className="space-y-4 sm:space-y-5 animate-fadeIn pb-[max(6.5rem,calc(5rem+env(safe-area-inset-bottom)))] sm:pb-16 w-full max-w-full min-w-0 touch-pan-y">
       {/* 1. Card Principal "Treino de Hoje" + Ações Rápidas */}
@@ -491,23 +499,25 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
       </section>
 
-      {/* Painel Expansível de Lembretes (sob demanda) */}
+      {/* Painel Expansível de Lembretes (carregado sob demanda) */}
       {showReminderSettings && (
-        <ReminderSettingsPanel
-          reminderConfig={reminderConfig}
-          configuredTimes={configuredTimes}
-          nextReminderInfo={nextReminderInfo}
-          permStatus={permStatus}
-          testNotifSuccess={testNotifSuccess}
-          onToggleReminder={handleToggleReminder}
-          onUpdatePrimaryTime={handleUpdatePrimaryTime}
-          onAddReminderTime={handleAddReminderTime}
-          onRemoveReminderTime={handleRemoveReminderTime}
-          onToggleDay={handleToggleDay}
-          onUpdateCustomMessage={handleUpdateCustomMessage}
-          onSendTestNotification={handleSendTestNotification}
-          onClose={() => setShowReminderSettings(false)}
-        />
+        <React.Suspense fallback={null}>
+          <ReminderSettingsPanel
+            reminderConfig={reminderConfig}
+            configuredTimes={configuredTimes}
+            nextReminderInfo={nextReminderInfo}
+            permStatus={permStatus}
+            testNotifSuccess={testNotifSuccess}
+            onToggleReminder={handleToggleReminder}
+            onUpdatePrimaryTime={handleUpdatePrimaryTime}
+            onAddReminderTime={handleAddReminderTime}
+            onRemoveReminderTime={handleRemoveReminderTime}
+            onToggleDay={handleToggleDay}
+            onUpdateCustomMessage={handleUpdateCustomMessage}
+            onSendTestNotification={handleSendTestNotification}
+            onClose={() => setShowReminderSettings(false)}
+          />
+        </React.Suspense>
       )}
 
       {/* 2. Painel Unificado de Métricas + Microciclo Semanal (enxuto para telas menores) */}
@@ -581,6 +591,21 @@ export const HomeView: React.FC<HomeViewProps> = ({
               style={{ width: `${microcycle.percentage}%` }}
             />
           </div>
+
+          {weeklyConditioning.sessionsCount > 0 && (
+            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 pt-1">
+              <span className="truncate">
+                {tr('Cardio & HIIT na semana', 'Weekly Cardio & HIIT', 'Cardio y HIIT semanal')}
+              </span>
+              <span className="font-mono font-semibold text-amber-300 tabular-nums whitespace-nowrap">
+                {weeklyConditioning.sessionsCount}{' '}
+                {weeklyConditioning.sessionsCount === 1
+                  ? tr('sessão', 'session', 'sesión')
+                  : tr('sessões', 'sessions', 'sesiones')}{' '}
+                · {weeklyConditioning.totalMinutes} min
+              </span>
+            </div>
+          )}
         </div>
       </section>
 

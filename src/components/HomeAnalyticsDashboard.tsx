@@ -23,6 +23,7 @@ import {
 import { NativeLineChart, NativeBarChart } from './common/NativeCharts';
 import { WorkoutSessionSummary } from '../types/workout';
 import { calculate1RM } from '../utils/storage';
+import { isConditioningExercise } from '../utils/conditioningFilter';
 import { useI18n } from '../utils/i18n';
 import { useTheme } from '../utils/theme';
 
@@ -54,6 +55,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
     const map = new Map<string, { displayName: string; count: number; lastDate: string }>();
     sessions.forEach((s) => {
       (s.completedExercises || []).forEach((ex) => {
+        if (isConditioningExercise(ex)) return;
         const cleanName = ex.name?.trim();
         if (cleanName && Array.isArray(ex.sets) && ex.sets.length > 0) {
           const normKey = cleanName.toLowerCase();
@@ -136,7 +138,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
 
     sortedSessions.forEach((sess) => {
       const matches = (sess.completedExercises || []).filter(
-        (ex) => (ex.name || '').trim().toLowerCase() === targetNorm && Array.isArray(ex.sets) && ex.sets.length > 0
+        (ex) => !isConditioningExercise(ex) && (ex.name || '').trim().toLowerCase() === targetNorm && Array.isArray(ex.sets) && ex.sets.length > 0
       );
 
       if (matches.length > 0) {
@@ -204,7 +206,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
 
       // Agrega todas as ocorrências do exercício na sessão
       const matches = (sess.completedExercises || []).filter(
-        (ex) => (ex.name || '').trim().toLowerCase() === targetNorm && Array.isArray(ex.sets) && ex.sets.length > 0
+        (ex) => !isConditioningExercise(ex) && (ex.name || '').trim().toLowerCase() === targetNorm && Array.isArray(ex.sets) && ex.sets.length > 0
       );
 
       if (matches.length > 0) {

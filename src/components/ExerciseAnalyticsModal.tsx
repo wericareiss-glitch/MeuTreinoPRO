@@ -35,6 +35,7 @@ import { WorkoutSessionSummary, Exercise } from '../types/workout';
 import { EXERCISE_DATABASE, MUSCLE_NAMES } from '../data/exerciseDatabase';
 import { getStoredCustomExercises } from '../utils/exerciseFilters';
 import { calculate1RM, safeStorage, parseDecimalNumber } from '../utils/storage';
+import { isConditioningExercise } from '../utils/conditioningFilter';
 import { useI18n } from '../utils/i18n';
 import { useTheme } from '../utils/theme';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
@@ -169,6 +170,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
     const map = new Map<string, string>();
     sessions.forEach((s) => {
       (s.completedExercises || []).forEach((e) => {
+        if (isConditioningExercise(e)) return;
         const trimmed = (e.name || '').trim();
         const key = trimmed.toLowerCase();
         if (key && !map.has(key)) {
@@ -250,7 +252,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
     const targetKey = selectedExerciseName.trim().toLowerCase();
     chronological.forEach((session) => {
       const matchedExercises = (session.completedExercises || []).filter(
-        (e) => (e.name || '').trim().toLowerCase() === targetKey && Array.isArray(e.sets) && e.sets.length > 0
+        (e) => !isConditioningExercise(e) && (e.name || '').trim().toLowerCase() === targetKey && Array.isArray(e.sets) && e.sets.length > 0
       );
       if (matchedExercises.length > 0) {
         const allSets = matchedExercises.flatMap((m) => m.sets);

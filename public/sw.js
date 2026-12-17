@@ -6,7 +6,7 @@
  */
 
 // Identificador único da versão do Service Worker e dos Caches
-const SW_VERSION = 'meutreino-sw-v6.6';
+const SW_VERSION = 'meutreino-sw-v6.7';
 const ASSETS_CACHE_NAME = `${SW_VERSION}-assets`;
 const APP_SHELL_CACHE_NAME = `${SW_VERSION}-shell`;
 const RUNTIME_CACHE_NAME = `${SW_VERSION}-runtime`;

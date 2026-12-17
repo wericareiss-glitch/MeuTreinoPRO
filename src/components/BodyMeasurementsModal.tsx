@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { 
   X, 
   Camera, 
@@ -21,12 +21,22 @@ import {
   ArrowRightLeft,
   Lock,
   Eye,
-  EyeOff
+  EyeOff,
+  HardDrive,
+  Smartphone
 } from 'lucide-react';
 import { BodyMeasurement, UserProfile } from '../types/workout';
 import { useI18n } from '../utils/i18n';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
 import { BeforeAfterPhotoSlider } from './BeforeAfterPhotoSlider';
+import {
+  LOCAL_PHOTO_SOFT_BUDGET_BYTES,
+  compressProgressPhotoCanvas,
+  estimateMeasurementsPhotoBytes,
+  formatPhotoByteSize,
+  getLocalOnlyPhotosPref,
+  setLocalOnlyPhotosPref,
+} from '../utils/measurementPhotos';
 
 interface BodyMeasurementsModalProps {
   isOpen: boolean;
@@ -90,10 +100,30 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [privacyMode, setPrivacyMode] = useState(false);
+  const [localOnlyPhotos, setLocalOnlyPhotos] = useState<boolean>(() =>
+    getLocalOnlyPhotosPref(user?.id)
+  );
   const [isBackgroundShieldActive, setIsBackgroundShieldActive] = useState(false);
   const wasOpenRef = React.useRef(false);
   const isMountedRef = React.useRef(true);
   const saveTimerRef = React.useRef<number | null>(null);
+
+  const photoStorage = useMemo(
+    () => estimateMeasurementsPhotoBytes(measurements),
+    [measurements]
+  );
+  const photoStoragePercent = Math.min(
+    100,
+    Math.round((photoStorage.totalBytes / LOCAL_PHOTO_SOFT_BUDGET_BYTES) * 100)
+  );
+
+  const handleToggleLocalOnlyPhotos = () => {
+    setLocalOnlyPhotos((prev) => {
+      const next = !prev;
+      setLocalOnlyPhotosPref(user?.id, next);
+      return next;
+    });
+  };
 
   // Comparison selector
   const [compareIdA, setCompareIdA] = useState<string>(() => measurements[measurements.length - 1]?.id || '');
@@ -132,11 +162,12 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
     if (justOpened) {
       const defaultWeight = measurements[0]?.weightKg || user?.weightKg || 75;
       resetFormFields(defaultWeight);
+      setLocalOnlyPhotos(getLocalOnlyPhotosPref(user?.id));
       setActiveSubTab('new');
       setConfirmDeleteId(null);
       setComparePhotoAngle('front');
     }
-  }, [isOpen, measurements, user?.weightKg, resetFormFields]);
+  }, [isOpen, measurements, user?.id, user?.weightKg, resetFormFields]);
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -255,23 +286,10 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
       img.onload = () => {
         if (!isMountedRef.current) return;
         try {
-          const canvas = document.createElement('canvas');
-          const MAX_DIM = 640;
-          const largestSide = Math.max(img.width, img.height);
-          const scaleSize = largestSide > MAX_DIM ? MAX_DIM / largestSide : 1;
-          const width = img.width * scaleSize;
-          const height = img.height * scaleSize;
-
-          canvas.width = Math.max(1, Math.round(width));
-          canvas.height = Math.max(1, Math.round(height));
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            const compressed = canvas.toDataURL('image/jpeg', 0.72);
-            if (slot === 'front') setPhotoFront(compressed);
-            if (slot === 'back') setPhotoBack(compressed);
-            if (slot === 'side') setPhotoSide(compressed);
-          }
+          const { dataUrl } = compressProgressPhotoCanvas(img, 640, 0.72);
+          if (slot === 'front') setPhotoFront(dataUrl);
+          if (slot === 'back') setPhotoBack(dataUrl);
+          if (slot === 'side') setPhotoSide(dataUrl);
         } catch {
           if (isMountedRef.current) {
             setPhotoError(
@@ -473,6 +491,73 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
             }`}
           >
             {t.modals.measurementsCompareTab}
+          </button>
+        </div>
+
+        {/* Photo Storage Gauge & Local-Only Sync Toggle */}
+        <div className="px-4 sm:px-6 py-2.5 bg-[#0a101d] border-b border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
+            <HardDrive className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-slate-400 font-semibold truncate">
+                  {tr('Fotos locais (WebP)', 'Local photos (WebP)', 'Fotos locales (WebP)')}
+                  {photoStorage.photoCount > 0 ? ` · ${photoStorage.photoCount}` : ''}
+                </span>
+                <span
+                  className={`font-mono font-bold shrink-0 ${
+                    photoStoragePercent >= 90
+                      ? 'text-rose-400'
+                      : photoStoragePercent >= 70
+                        ? 'text-amber-400'
+                        : 'text-slate-300'
+                  }`}
+                >
+                  {formatPhotoByteSize(photoStorage.totalBytes)} / {formatPhotoByteSize(LOCAL_PHOTO_SOFT_BUDGET_BYTES)}
+                </span>
+              </div>
+              <div className="h-1 w-full bg-slate-800 rounded-full overflow-hidden mt-1">
+                <div
+                  className={`h-full transition-all duration-300 ${
+                    photoStoragePercent >= 90
+                      ? 'bg-rose-500'
+                      : photoStoragePercent >= 70
+                        ? 'bg-amber-400'
+                        : 'bg-teal-400'
+                  }`}
+                  style={{ width: `${Math.max(photoStorage.totalBytes > 0 ? 4 : 0, photoStoragePercent)}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={localOnlyPhotos}
+            onClick={handleToggleLocalOnlyPhotos}
+            title={tr(
+              'Quando ativado, peso e medidas sincronizam na nuvem, mas as fotos ficam salvas apenas neste aparelho.',
+              'When enabled, weight and measurements sync to the cloud while photos stay only on this device.',
+              'Cuando está activado, peso y medidas se sincronizan en la nube, pero las fotos quedan solo en este dispositivo.'
+            )}
+            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-2 transition-colors cursor-pointer shrink-0 ${
+              localOnlyPhotos
+                ? 'bg-teal-500/15 border-teal-500/40 text-teal-300'
+                : 'bg-[#0f172a] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+            }`}
+          >
+            <Smartphone className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">
+              {tr('Manter fotos só neste aparelho', 'Keep photos device-only', 'Fotos solo en este dispositivo')}
+            </span>
+            <span
+              className={`w-7 h-4 rounded-full p-0.5 flex items-center transition-colors shrink-0 ${
+                localOnlyPhotos ? 'bg-teal-400 justify-end' : 'bg-slate-700 justify-start'
+              }`}
+            >
+              <span className="w-3 h-3 rounded-full bg-slate-950 block" />
+            </span>
           </button>
         </div>
 

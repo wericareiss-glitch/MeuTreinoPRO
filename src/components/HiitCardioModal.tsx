@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
   Play,
@@ -16,6 +16,7 @@ import {
   Plus,
   Volume2,
   VolumeX,
+  AlertTriangle,
 } from 'lucide-react';
 import { WorkoutSessionSummary } from '../types/workout';
 import { useI18n } from '../utils/i18n';
@@ -36,6 +37,7 @@ export interface HiitCardioModalProps {
 }
 
 const PREP_SECONDS = 5;
+const AMRAP_PRESETS = [8, 10, 12, 15, 20] as const;
 
 function formatClock(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
@@ -73,36 +75,70 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
   const [elapsedTotalSec, setElapsedTotalSec] = useState(0);
   const [amrapCompletedRounds, setAmrapCompletedRounds] = useState(0);
   const [isMuted, setIsMuted] = useState(() => soundManager.getMuted());
+  const [confirmExitOpen, setConfirmExitOpen] = useState(false);
 
-  // Wall-clock refs so background throttling on mobile never drifts
+  // Wall-clock and live-state refs so the tick loop never restarts on phase/round transitions
   const lastTickAtRef = useRef<number>(0);
   const phaseEndAtRef = useRef<number>(0);
   const lastCountdownBeepRef = useRef<number>(-1);
-  const startedAtRef = useRef<number | null>(null);
+  const stateRef = useRef({
+    phase,
+    protocol,
+    currentRound,
+    totalRounds,
+    workSeconds,
+    restSeconds,
+    emomIntervalSec,
+    amrapMinutes,
+  });
+  stateRef.current = {
+    phase,
+    protocol,
+    currentRound,
+    totalRounds,
+    workSeconds,
+    restSeconds,
+    emomIntervalSec,
+    amrapMinutes,
+  };
 
   const cardioActivities = useMemo(
-    () =>
-      [
-        { id: 'esteira' as const, label: tr('Esteira', 'Treadmill', 'Cinta') },
-        { id: 'bike' as const, label: tr('Bike', 'Bike', 'Bici') },
-        { id: 'escada' as const, label: tr('Escada', 'Stair Climber', 'Escalera') },
-        { id: 'eliptico' as const, label: tr('Elíptico', 'Elliptical', 'Elíptica') },
-        { id: 'corrida' as const, label: tr('Corrida', 'Run', 'Carrera') },
-        { id: 'corda' as const, label: tr('Corda / Remo', 'Jump Rope / Row', 'Cuerda / Remo') },
-      ],
+    () => [
+      { id: 'esteira' as const, label: tr('Esteira', 'Treadmill', 'Cinta') },
+      { id: 'bike' as const, label: tr('Bike', 'Bike', 'Bici') },
+      { id: 'escada' as const, label: tr('Escada', 'Stair Climber', 'Escalera') },
+      { id: 'eliptico' as const, label: tr('Elíptico', 'Elliptical', 'Elíptica') },
+      { id: 'corrida' as const, label: tr('Corrida', 'Run', 'Carrera') },
+      { id: 'corda' as const, label: tr('Corda / Remo', 'Jump Rope / Row', 'Cuerda / Remo') },
+    ],
     [tr]
   );
+
+  const hasUnsavedProgress = phase !== 'idle' && (elapsedTotalSec >= 5 || amrapCompletedRounds > 0 || isRunning);
+
+  const requestClose = useCallback(() => {
+    if (hasUnsavedProgress) {
+      setIsRunning(false);
+      setConfirmExitOpen(true);
+      return;
+    }
+    setConfirmExitOpen(false);
+    onClose();
+  }, [hasUnsavedProgress, onClose]);
 
   // Release WakeLock & audio keepalive on close/unmount
   useEffect(() => {
     if (!isOpen) {
       setIsRunning(false);
+      setConfirmExitOpen(false);
       wakeLockManager.release('hiit_timer').catch(() => {});
       soundManager.stopBackgroundKeepAlive();
       return;
     }
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isRunning) onClose();
+      if (e.key === 'Escape') {
+        requestClose();
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => {
@@ -110,7 +146,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
       wakeLockManager.release('hiit_timer').catch(() => {});
       soundManager.stopBackgroundKeepAlive();
     };
-  }, [isOpen, isRunning, onClose]);
+  }, [isOpen, requestClose]);
 
   useEffect(() => {
     if (isRunning) {
@@ -122,8 +158,9 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
     }
   }, [isRunning]);
 
-  const resetTimer = () => {
+  const resetTimer = useCallback(() => {
     setIsRunning(false);
+    setConfirmExitOpen(false);
     setPhase('idle');
     setCurrentRound(1);
     setElapsedTotalSec(0);
@@ -131,8 +168,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
     setPhaseDurationSec(PREP_SECONDS);
     setPhaseRemainingSec(PREP_SECONDS);
     lastCountdownBeepRef.current = -1;
-    startedAtRef.current = null;
-  };
+  }, []);
 
   const handleSelectProtocol = (next: HiitProtocol) => {
     if (phase !== 'idle') resetTimer();
@@ -149,8 +185,10 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
     }
   };
 
-  const beginPhase = (nextPhase: TimerPhase, durationSec: number, roundNum: number) => {
+  const beginPhase = useCallback((nextPhase: TimerPhase, durationSec: number, roundNum: number) => {
     const now = Date.now();
+    stateRef.current.phase = nextPhase;
+    stateRef.current.currentRound = roundNum;
     setPhase(nextPhase);
     setCurrentRound(roundNum);
     setPhaseDurationSec(durationSec);
@@ -158,15 +196,89 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
     phaseEndAtRef.current = now + durationSec * 1000;
     lastTickAtRef.current = now;
     lastCountdownBeepRef.current = -1;
-  };
+  }, []);
+
+  const advanceToNextInterval = useCallback(() => {
+    const cur = stateRef.current;
+
+    if (cur.protocol === 'cardio') {
+      setIsRunning(false);
+      stateRef.current.phase = 'finished';
+      setPhase('finished');
+      soundManager.playCelebration();
+      return;
+    }
+
+    if (cur.phase === 'prep') {
+      soundManager.playTimerFinish();
+      soundManager.vibrate([80, 40, 120]);
+      if (cur.protocol === 'tabata') {
+        beginPhase('work', cur.workSeconds, 1);
+      } else if (cur.protocol === 'emom') {
+        beginPhase('work', cur.emomIntervalSec, 1);
+      } else if (cur.protocol === 'amrap') {
+        beginPhase('work', cur.amrapMinutes * 60, 1);
+      }
+      return;
+    }
+
+    if (cur.protocol === 'tabata') {
+      if (cur.phase === 'work') {
+        if (cur.currentRound >= cur.totalRounds) {
+          setIsRunning(false);
+          stateRef.current.phase = 'finished';
+          setPhase('finished');
+          soundManager.playCelebration();
+          soundManager.vibrate([120, 60, 120, 60, 240]);
+        } else if (cur.restSeconds > 0) {
+          soundManager.playTone(440, 0.25);
+          soundManager.vibrate([70, 50, 70]);
+          beginPhase('rest', cur.restSeconds, cur.currentRound);
+        } else {
+          soundManager.playTimerFinish();
+          beginPhase('work', cur.workSeconds, cur.currentRound + 1);
+        }
+      } else if (cur.phase === 'rest') {
+        soundManager.playTimerFinish();
+        soundManager.vibrate([80, 40, 120]);
+        beginPhase('work', cur.workSeconds, cur.currentRound + 1);
+      }
+      return;
+    }
+
+    if (cur.protocol === 'emom') {
+      if (cur.currentRound >= cur.totalRounds) {
+        setIsRunning(false);
+        stateRef.current.phase = 'finished';
+        setPhase('finished');
+        soundManager.playCelebration();
+        soundManager.vibrate([120, 60, 120, 60, 240]);
+      } else {
+        soundManager.playTimerFinish();
+        soundManager.vibrate([80, 40, 120]);
+        beginPhase('work', cur.emomIntervalSec, cur.currentRound + 1);
+      }
+      return;
+    }
+
+    if (cur.protocol === 'amrap') {
+      setIsRunning(false);
+      stateRef.current.phase = 'finished';
+      setPhase('finished');
+      soundManager.playCelebration();
+      soundManager.vibrate([120, 60, 120, 60, 240]);
+    }
+  }, [beginPhase]);
 
   const handleStart = () => {
+    setConfirmExitOpen(false);
     const now = Date.now();
     if (phase === 'idle' || phase === 'finished') {
-      startedAtRef.current = now;
       setElapsedTotalSec(0);
       setAmrapCompletedRounds(0);
       if (protocol === 'cardio') {
+        stateRef.current.phase = 'work';
+        stateRef.current.currentRound = 1;
         setPhase('work');
         setCurrentRound(1);
         setPhaseDurationSec(1);
@@ -193,73 +305,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
     soundManager.vibrate(20);
   };
 
-  const advanceToNextInterval = () => {
-    if (protocol === 'cardio') {
-      setIsRunning(false);
-      setPhase('finished');
-      soundManager.playCelebration();
-      return;
-    }
-
-    if (phase === 'prep') {
-      soundManager.playTimerFinish();
-      soundManager.vibrate([80, 40, 120]);
-      if (protocol === 'tabata') {
-        beginPhase('work', workSeconds, 1);
-      } else if (protocol === 'emom') {
-        beginPhase('work', emomIntervalSec, 1);
-      } else if (protocol === 'amrap') {
-        beginPhase('work', amrapMinutes * 60, 1);
-      }
-      return;
-    }
-
-    if (protocol === 'tabata') {
-      if (phase === 'work') {
-        if (currentRound >= totalRounds) {
-          setIsRunning(false);
-          setPhase('finished');
-          soundManager.playCelebration();
-          soundManager.vibrate([120, 60, 120, 60, 240]);
-        } else if (restSeconds > 0) {
-          soundManager.playTone(440, 0.25);
-          soundManager.vibrate([70, 50, 70]);
-          beginPhase('rest', restSeconds, currentRound);
-        } else {
-          soundManager.playTimerFinish();
-          beginPhase('work', workSeconds, currentRound + 1);
-        }
-      } else if (phase === 'rest') {
-        soundManager.playTimerFinish();
-        soundManager.vibrate([80, 40, 120]);
-        beginPhase('work', workSeconds, currentRound + 1);
-      }
-      return;
-    }
-
-    if (protocol === 'emom') {
-      if (currentRound >= totalRounds) {
-        setIsRunning(false);
-        setPhase('finished');
-        soundManager.playCelebration();
-        soundManager.vibrate([120, 60, 120, 60, 240]);
-      } else {
-        soundManager.playTimerFinish();
-        soundManager.vibrate([80, 40, 120]);
-        beginPhase('work', emomIntervalSec, currentRound + 1);
-      }
-      return;
-    }
-
-    if (protocol === 'amrap') {
-      setIsRunning(false);
-      setPhase('finished');
-      soundManager.playCelebration();
-      soundManager.vibrate([120, 60, 120, 60, 240]);
-    }
-  };
-
-  // High-frequency wall-clock tick loop
+  // Stable wall-clock tick loop (only mounts/unmounts when isRunning or isOpen toggles)
   useEffect(() => {
     if (!isRunning || !isOpen) return;
 
@@ -268,11 +314,12 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
       const deltaSec = Math.max(0, (now - lastTickAtRef.current) / 1000);
       lastTickAtRef.current = now;
 
-      if (phase !== 'prep') {
+      const cur = stateRef.current;
+      if (cur.phase !== 'prep') {
         setElapsedTotalSec((prev) => prev + deltaSec);
       }
 
-      if (protocol === 'cardio') {
+      if (cur.protocol === 'cardio') {
         return;
       }
 
@@ -291,8 +338,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
     }, 200);
 
     return () => window.clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isRunning, isOpen, phase, protocol, currentRound, totalRounds, workSeconds, restSeconds, emomIntervalSec, amrapMinutes]);
+  }, [isRunning, isOpen, advanceToNextInterval]);
 
   const handleToggleMute = () => {
     const next = !isMuted;
@@ -302,6 +348,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
 
   const handleFinishAndSave = () => {
     setIsRunning(false);
+    setConfirmExitOpen(false);
     const nowIso = new Date().toISOString();
     const durationMinutes = Math.max(1, Math.round(elapsedTotalSec / 60));
     const parsedDist = parseFloat(distanceKm.replace(',', '.'));
@@ -423,9 +470,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={tr('Cronômetro Cardio & HIIT', 'Cardio & HIIT Timer', 'Cronómetro Cardio y HIIT')}
-      onClick={() => {
-        if (!isRunning) onClose();
-      }}
+      onClick={requestClose}
     >
       <div
         className="w-full sm:max-w-lg max-h-[94vh] flex flex-col bg-[#0c1322] border border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden"
@@ -458,7 +503,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
             </button>
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               aria-label={t.common.close}
               className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer"
             >
@@ -466,6 +511,50 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
             </button>
           </div>
         </div>
+
+        {/* Inline Unsaved Session Exit Guard */}
+        {confirmExitOpen && (
+          <div className="px-5 py-3 bg-amber-950/35 border-b border-amber-500/30 space-y-2.5 shrink-0">
+            <div className="flex items-start gap-2 text-xs text-amber-200">
+              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+              <span>
+                {tr(
+                  'Sessão em andamento pausada. Deseja salvar no histórico ou descartar?',
+                  'Active session paused. Save it to history or discard?',
+                  'Sesión en curso pausada. ¿Guardar en el historial o descartar?'
+                )}
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirmExitOpen(false)}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
+              >
+                {tr('Continuar', 'Keep going', 'Continuar')}
+              </button>
+              {canSave && (
+                <button
+                  type="button"
+                  onClick={handleFinishAndSave}
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer"
+                >
+                  {tr('Salvar e Sair', 'Save & Exit', 'Guardar y Salir')}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  resetTimer();
+                  onClose();
+                }}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 text-xs font-bold cursor-pointer"
+              >
+                {tr('Descartar', 'Discard', 'Descartar')}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Protocol Segmented Tabs */}
         <div className="px-5 pt-3 shrink-0">
@@ -689,23 +778,36 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
               )}
 
               {protocol === 'amrap' && (
-                <div>
-                  <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                    {tr('Duração do AMRAP (minutos)', 'AMRAP Duration (minutes)', 'Duración AMRAP (minutos)')}
-                  </label>
-                  <div className="grid grid-cols-4 gap-2">
-                    {[8, 10, 12, 15, 20].slice(0, 4).map((min) => (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[11px] font-semibold text-slate-400">
+                      {tr('Duração do AMRAP (minutos)', 'AMRAP Duration (minutes)', 'Duración AMRAP (minutos)')}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={60}
+                      value={amrapMinutes}
+                      onChange={(e) =>
+                        setAmrapMinutes(Math.max(1, Math.min(60, Number(e.target.value) || 12)))
+                      }
+                      aria-label={tr('Minutos personalizados', 'Custom minutes', 'Minutos personalizados')}
+                      className="w-20 rounded-xl bg-[#0f172a] border border-slate-700 px-2.5 py-1.5 text-xs font-mono font-bold text-white text-center tabular-nums"
+                    />
+                  </div>
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {AMRAP_PRESETS.map((min) => (
                       <button
                         key={min}
                         type="button"
                         onClick={() => setAmrapMinutes(min)}
-                        className={`min-h-[40px] rounded-xl text-xs font-mono font-bold cursor-pointer border transition-colors ${
+                        className={`min-h-[40px] rounded-xl text-xs font-mono font-bold cursor-pointer border transition-colors whitespace-nowrap ${
                           amrapMinutes === min
                             ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
                             : 'bg-[#0f172a] text-slate-400 border-slate-800 hover:text-white'
                         }`}
                       >
-                        {min} min
+                        {min}m
                       </button>
                     ))}
                   </div>

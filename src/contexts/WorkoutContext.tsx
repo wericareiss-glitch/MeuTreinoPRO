@@ -137,7 +137,6 @@ export interface WorkoutActionsContextType {
   handleSelectPeriodizationStrategy: (phase: PeriodizationStrategy) => void;
   handleGenerateWeeklyRoutines: (forcedSplit?: SplitOption, overrideUser?: UserProfile) => void;
   handleGenerateQuickWorkout: () => void;
-  handleShareRoutine: (routine: GeneratedWorkoutRoutine) => void;
   handleSaveManualRoutine: (routine: GeneratedWorkoutRoutine) => void;
   handleDuplicateRoutine: (routine: GeneratedWorkoutRoutine) => GeneratedWorkoutRoutine;
   handleDeleteRoutine: (routineId: string) => void;
@@ -1615,28 +1614,6 @@ export const WorkoutProvider: React.FC<{
       });
   }, [equip, restSeconds, periodizationStrategy, onShowToast]);
 
-  const handleShareRoutine = useCallback((routine: GeneratedWorkoutRoutine) => {
-    const workoutLabel = trRef.current('Treino', 'Workout', 'Entreno');
-    const setsLabel = trRef.current('séries', 'sets', 'series');
-    const createdBy = trRef.current('Criado no MeuTreino Pro', 'Created with MeuTreino Pro', 'Creado en MeuTreino Pro');
-    const shareText = `🏋️ ${workoutLabel} ${routine.letter} - ${routine.name}\n` +
-      routine.items.map(i => `• ${i.exercise.name}: ${i.sets} ${setsLabel} × ${i.reps} reps`).join('\n') +
-      `\n\n${createdBy}`;
-    if (navigator.share) {
-      navigator.share({ title: routine.name, text: shareText }).catch(() => {});
-    } else if (navigator.clipboard) {
-      navigator.clipboard.writeText(shareText).then(() => {
-        onShowToast(
-          trRef.current(
-            'Treino copiado para a área de transferência!',
-            'Workout copied to clipboard!',
-            '¡Entreno copiado al portapapeles!'
-          )
-        );
-      }).catch(() => {});
-    }
-  }, [onShowToast]);
-
   const handleSaveManualRoutine = useCallback((routine: GeneratedWorkoutRoutine) => {
     const nowIso = new Date().toISOString();
     const baseList = [...routinesRef.current];
@@ -2066,7 +2043,6 @@ export const WorkoutProvider: React.FC<{
       handleSelectPeriodizationStrategy,
       handleGenerateWeeklyRoutines,
       handleGenerateQuickWorkout,
-      handleShareRoutine,
       handleSaveManualRoutine,
       handleDuplicateRoutine,
       handleDeleteRoutine,
@@ -2095,7 +2071,6 @@ export const WorkoutProvider: React.FC<{
       handleSelectPeriodizationStrategy,
       handleGenerateWeeklyRoutines,
       handleGenerateQuickWorkout,
-      handleShareRoutine,
       handleSaveManualRoutine,
       handleDuplicateRoutine,
       handleDeleteRoutine,

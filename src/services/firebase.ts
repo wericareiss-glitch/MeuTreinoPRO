@@ -34,6 +34,7 @@ import { app, auth, resolvedDatabaseId, loginWithGoogle, logoutFirebase } from '
 import { UserProfile, GeneratedWorkoutRoutine, WorkoutSessionSummary, BodyMeasurement } from '../types/workout';
 import { safeStorage } from '../utils/storage';
 import { sanitizeFirestoreDocId } from '../utils/sessionRebuilder';
+import { getLocalOnlyPhotosPref } from '../utils/measurementPhotos';
 
 export { app, auth, loginWithGoogle, logoutFirebase };
 
@@ -59,7 +60,7 @@ export function isOfflineError(err: unknown): boolean {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
   if (!err) return false;
   const msg = err instanceof Error ? err.message : String(err);
-  const code = (err as any)?.code || '';
+  const code = (err as { code?: string } | null)?.code || '';
   return (
     code === 'unavailable' ||
     msg.includes('client is offline') ||
@@ -171,26 +172,28 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
  * para prevenir o erro fatal do Firestore SDK:
  * "FirebaseError: Function setDoc() called with invalid data. Unsupported field value: undefined"
  */
+function isFirestoreSpecialObject(val: object): boolean {
+  if (val instanceof Date) return true;
+  const candidate = val as { _methodName?: unknown; constructor?: { name?: string } };
+  return Boolean(candidate._methodName) || candidate.constructor?.name === 'FieldValue';
+}
+
 export function deepCleanForFirestore<T>(val: T): T {
   if (val === null || val === undefined) {
-    return null as any;
+    return null as unknown as T;
   }
   if (Array.isArray(val)) {
     return val
       .filter((item) => item !== undefined)
-      .map((item) => deepCleanForFirestore(item)) as any;
+      .map((item) => deepCleanForFirestore(item)) as unknown as T;
   }
   if (typeof val === 'object') {
     // Preserva instâncias especiais como Date ou FieldValue (serverTimestamp)
-    if (
-      val instanceof Date ||
-      (val as any)?._methodName ||
-      (val as any)?.constructor?.name === 'FieldValue'
-    ) {
+    if (isFirestoreSpecialObject(val)) {
       return val;
     }
-    const cleaned: Record<string, any> = {};
-    for (const [key, value] of Object.entries(val as Record<string, any>)) {
+    const cleaned: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(val as Record<string, unknown>)) {
       if (value !== undefined) {
         cleaned[key] = deepCleanForFirestore(value);
       }
@@ -293,7 +296,7 @@ export type BatchWriteOp =
   | {
       type: 'set';
       ref: DocumentReference<DocumentData>;
-      data: Record<string, any>;
+      data: Record<string, unknown>;
       merge?: boolean;
       label?: string;
     }
@@ -374,18 +377,18 @@ export async function commitBatchWrites(ops: BatchWriteOp[]): Promise<BatchCommi
   return { succeeded, failed, offline: false };
 }
 
-export function normalizeRemoteProfile(raw: any): UserProfile {
-  const cleaned: Record<string, any> = { ...raw };
+export function normalizeRemoteProfile(raw: Record<string, unknown>): UserProfile {
+  const cleaned: Record<string, unknown> = { ...raw };
   if (cleaned.bodyFatPercent === null) cleaned.bodyFatPercent = undefined;
   if (cleaned.nutritionPlan === null) cleaned.nutritionPlan = undefined;
   if (cleaned.age === null) cleaned.age = undefined;
   if (cleaned.email === null) cleaned.email = undefined;
   if (cleaned.equip === null) cleaned.equip = undefined;
-  return cleaned as UserProfile;
+  return cleaned as unknown as UserProfile;
 }
 
-export function normalizeRemoteMeasurement(raw: any): BodyMeasurement {
-  const cleaned: Record<string, any> = { ...raw };
+export function normalizeRemoteMeasurement(raw: Record<string, unknown>): BodyMeasurement {
+  const cleaned: Record<string, unknown> = { ...raw };
   const optionalFields = [
     'waistCm', 'chestCm', 'armsCm', 'thighsCm', 'calvesCm', 'hipsCm',
     'bodyFatPercent', 'photoFront', 'photoBack', 'photoSide', 'notes',
@@ -393,13 +396,13 @@ export function normalizeRemoteMeasurement(raw: any): BodyMeasurement {
   for (const field of optionalFields) {
     if (cleaned[field] === null) cleaned[field] = undefined;
   }
-  return cleaned as BodyMeasurement;
+  return cleaned as unknown as BodyMeasurement;
 }
 
-function buildAllowedUserProfilePayload(profile: UserProfile, currentUid: string): Record<string, any> {
+function buildAllowedUserProfilePayload(profile: UserProfile, currentUid: string): Record<string, unknown> {
   const safeName = (typeof profile.name === 'string' && profile.name.trim() ? profile.name.trim() : 'Atleta').slice(0, 120);
-  const rawRest = (profile as any).restSeconds;
-  const payload: Record<string, any> = {
+  const rawRest = (profile as UserProfile & { restSeconds?: number }).restSeconds;
+  const payload: Record<string, unknown> = {
     id: currentUid,
     userId: currentUid,
     name: safeName,
@@ -433,7 +436,7 @@ function buildAllowedUserProfilePayload(profile: UserProfile, currentUid: string
   return deepCleanForFirestore(payload);
 }
 
-function buildAllowedRoutinePayload(routine: GeneratedWorkoutRoutine, currentUid: string): Record<string, any> {
+function buildAllowedRoutinePayload(routine: GeneratedWorkoutRoutine, currentUid: string): Record<string, unknown> {
   const r = routine as GeneratedWorkoutRoutine & {
     order?: number;
     splitFocus?: string;
@@ -443,7 +446,7 @@ function buildAllowedRoutinePayload(routine: GeneratedWorkoutRoutine, currentUid
   };
   const safeId = sanitizeFirestoreDocId(r.id, 'routine', r.letter || 'A');
   const safeName = (typeof r.name === 'string' && r.name.trim() ? r.name.trim() : 'Treino').slice(0, 160);
-  const payload: Record<string, any> = {
+  const payload: Record<string, unknown> = {
     id: safeId,
     userId: currentUid,
     letter: trimStringOpt(r.letter, 12),
@@ -470,14 +473,14 @@ function buildAllowedRoutinePayload(routine: GeneratedWorkoutRoutine, currentUid
   return deepCleanForFirestore(payload);
 }
 
-function buildAllowedSessionPayload(session: WorkoutSessionSummary, currentUid: string): Record<string, any> {
+function buildAllowedSessionPayload(session: WorkoutSessionSummary, currentUid: string): Record<string, unknown> {
   const s = session as WorkoutSessionSummary & {
     routineId?: string;
     createdAt?: string;
     durationMinutes?: number;
   };
   const safeId = sanitizeFirestoreDocId(s.id, 'session', s.date);
-  const payload: Record<string, any> = {
+  const payload: Record<string, unknown> = {
     id: safeId,
     userId: currentUid,
     date: trimStringOpt(s.date, 64) || new Date().toISOString(),
@@ -496,10 +499,11 @@ function buildAllowedSessionPayload(session: WorkoutSessionSummary, currentUid: 
   return deepCleanForFirestore(payload);
 }
 
-function buildAllowedMeasurementPayload(measurement: BodyMeasurement, currentUid: string): Record<string, any> {
+function buildAllowedMeasurementPayload(measurement: BodyMeasurement, currentUid: string): Record<string, unknown> {
   const m = measurement as BodyMeasurement & { createdAt?: string };
   const safeId = sanitizeFirestoreDocId(m.id, 'm', m.date);
-  const payload: Record<string, any> = {
+  const localOnlyPhotos = getLocalOnlyPhotosPref(currentUid);
+  const payload: Record<string, unknown> = {
     id: safeId,
     userId: currentUid,
     date: trimStringOpt(m.date, 64) || new Date().toISOString(),
@@ -511,9 +515,9 @@ function buildAllowedMeasurementPayload(measurement: BodyMeasurement, currentUid
     calvesCm: clampNumberOpt(m.calvesCm, 0, 150) ?? null,
     hipsCm: clampNumberOpt(m.hipsCm, 0, 300) ?? null,
     bodyFatPercent: clampNumberOpt(m.bodyFatPercent, 0, 100) ?? null,
-    photoFront: trimStringOpt(m.photoFront, 250000) ?? null,
-    photoBack: trimStringOpt(m.photoBack, 250000) ?? null,
-    photoSide: trimStringOpt(m.photoSide, 250000) ?? null,
+    photoFront: localOnlyPhotos ? undefined : (trimStringOpt(m.photoFront, 250000) ?? null),
+    photoBack: localOnlyPhotos ? undefined : (trimStringOpt(m.photoBack, 250000) ?? null),
+    photoSide: localOnlyPhotos ? undefined : (trimStringOpt(m.photoSide, 250000) ?? null),
     notes: trimStringOpt(m.notes, 2000) ?? null,
     createdAt: trimStringOpt(m.createdAt, 64),
     updatedAt: trimStringOpt(m.updatedAt, 64) || new Date().toISOString(),
@@ -694,12 +698,13 @@ export async function syncRoutinesToCloud(userId: string, routines: GeneratedWor
   }
   if (routines.length === 0) return true;
   const currentUid = auth.currentUser.uid;
-  const ops: BatchWriteOp[] = routines.map((routine, i) =>
-    buildRoutineCloudOp(currentUid, {
+  const ops: BatchWriteOp[] = routines.map((routine, i) => {
+    const routineWithOrder = routine as GeneratedWorkoutRoutine & { order?: number };
+    return buildRoutineCloudOp(currentUid, {
       ...routine,
-      order: typeof (routine as any).order === 'number' ? (routine as any).order : i,
-    } as GeneratedWorkoutRoutine)
-  );
+      order: typeof routineWithOrder.order === 'number' ? routineWithOrder.order : i,
+    } as GeneratedWorkoutRoutine);
+  });
   const res = await commitBatchWrites(ops);
   return !res.offline && res.failed === 0;
 }
@@ -810,7 +815,7 @@ export async function clearAllSessionsFromCloud(userId: string): Promise<boolean
       data: deepCleanForFirestore({
         id: docItem.id,
         userId: currentUid,
-        date: (docItem.data() as any)?.date || nowIso,
+        date: (docItem.data() as { date?: string })?.date || nowIso,
         deleted: true,
         deletedAt: nowIso,
         updatedAt: nowIso,
@@ -945,10 +950,11 @@ export async function syncAllToFirebase(userId: string, userProfile: UserProfile
   const routines = safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${userId}_routines`, []);
   const routineIds = new Set(routines.map((r) => sanitizeFirestoreDocId(r.id, 'routine', r.letter || 'A')));
   routines.forEach((routine, idx) => {
+    const routineWithOrder = routine as GeneratedWorkoutRoutine & { order?: number };
     ops.push(
       buildRoutineCloudOp(currentUid, {
         ...routine,
-        order: typeof (routine as any).order === 'number' ? (routine as any).order : idx,
+        order: typeof routineWithOrder.order === 'number' ? routineWithOrder.order : idx,
       } as GeneratedWorkoutRoutine)
     );
   });
@@ -1035,10 +1041,12 @@ export async function fetchUserDataFromFirebase(userId: string): Promise<{
         routines.push(data);
       }
     });
-    routines.sort((a: any, b: any) => {
-      const aHasOrder = typeof a.order === 'number';
-      const bHasOrder = typeof b.order === 'number';
-      if (aHasOrder && bHasOrder) return a.order - b.order;
+    routines.sort((a, b) => {
+      const aOrder = (a as GeneratedWorkoutRoutine & { order?: number }).order;
+      const bOrder = (b as GeneratedWorkoutRoutine & { order?: number }).order;
+      const aHasOrder = typeof aOrder === 'number';
+      const bHasOrder = typeof bOrder === 'number';
+      if (aHasOrder && bHasOrder) return aOrder - bOrder;
       if (aHasOrder) return -1;
       if (bHasOrder) return 1;
       return String(a.letter || '').localeCompare(String(b.letter || ''));
