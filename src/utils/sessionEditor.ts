@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { MUSCLE_NAMES } from '../data/exerciseDatabase';
+import { MUSCLE_NAMES } from '../data/muscleNames';
 import { MuscleGroup, WorkoutSessionSummary } from '../types/workout';
 
 const MUSCLE_NAME_TO_KEY: Record<string, MuscleGroup> = Object.entries(MUSCLE_NAMES).reduce(

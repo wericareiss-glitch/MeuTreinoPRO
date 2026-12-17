@@ -12,16 +12,19 @@ import {
   db, 
   auth, 
   testConnection, 
-  syncUserProfileToCloud,
-  syncRoutineToCloud,
-  syncSessionToCloud,
-  syncMeasurementToCloud,
-  deleteRoutineFromCloud,
-  deleteSessionFromCloud,
-  deleteMeasurementFromCloud,
   normalizeRemoteProfile,
   normalizeRemoteMeasurement,
   fetchAllSubcollectionDocs,
+  fetchIncrementalSubcollectionDocs,
+  commitBatchWrites,
+  buildProfileCloudOp,
+  buildRoutineCloudOp,
+  buildRoutineTombstoneCloudOp,
+  buildSessionCloudOp,
+  buildSessionTombstoneCloudOp,
+  buildMeasurementCloudOp,
+  buildMeasurementTombstoneCloudOp,
+  BatchWriteOp,
   FIRESTORE_SESSIONS_LIMIT,
   FIRESTORE_ROUTINES_LIMIT,
   FIRESTORE_MEASUREMENTS_LIMIT,
@@ -31,47 +34,32 @@ import {
   WorkoutSessionSummary, 
   GeneratedWorkoutRoutine, 
   BodyMeasurement,
-  WorkoutLogs,
-  MuscleGroup
 } from '../types/workout';
-import { safeStorage, getStartOfCurrentWeekMs } from '../utils/storage';
+import { safeStorage } from '../utils/storage';
 import { authStorage } from '../utils/auth';
-import { EXERCISE_DATABASE } from '../data/exerciseDatabase';
-import { getStoredCustomExercises } from '../utils/exerciseFilters';
-import { resolveExerciseMuscleKey } from '../utils/sessionEditor';
+import {
+  sanitizeFirestoreDocId,
+  extractEventDateTimestamp,
+  rebuildHistoryLogsFromSessions,
+  recalculateWeeklyVolumeFromSessions,
+} from '../utils/sessionRebuilder';
 
-type TombstoneBucket = 'routines' | 'sessions' | 'measurements';
-type TombstoneStore = Record<TombstoneBucket, Record<string, string>>;
+import {
+  getTombstonesKey,
+  readTombstones,
+  recordDeletedTombstone,
+  recordDeletedTombstones,
+  readDirtySyncQueue,
+  clearAllDirtySyncQueue,
+} from '../utils/syncQueue';
 
-function getTombstonesKey(userId: string): string {
-  return `alex_u_${userId}_deleted_tombstones`;
-}
-
-function readTombstones(userId: string): TombstoneStore {
-  const raw = safeStorage.get<Partial<TombstoneStore>>(getTombstonesKey(userId), {});
-  return {
-    routines: raw?.routines && typeof raw.routines === 'object' ? { ...raw.routines } : {},
-    sessions: raw?.sessions && typeof raw.sessions === 'object' ? { ...raw.sessions } : {},
-    measurements: raw?.measurements && typeof raw.measurements === 'object' ? { ...raw.measurements } : {},
-  };
-}
-
-export function recordDeletedTombstone(userId: string, bucket: TombstoneBucket, id: string): void {
-  if (!userId || !id) return;
-  const store = readTombstones(userId);
-  store[bucket][id] = new Date().toISOString();
-  safeStorage.set(getTombstonesKey(userId), store);
-}
-
-export function recordDeletedTombstones(userId: string, bucket: TombstoneBucket, ids: string[]): void {
-  if (!userId || !ids.length) return;
-  const store = readTombstones(userId);
-  const nowIso = new Date().toISOString();
-  ids.forEach((id) => {
-    if (id) store[bucket][id] = nowIso;
-  });
-  safeStorage.set(getTombstonesKey(userId), store);
-}
+export {
+  extractEventDateTimestamp,
+  rebuildHistoryLogsFromSessions,
+  recalculateWeeklyVolumeFromSessions,
+  recordDeletedTombstone,
+  recordDeletedTombstones,
+};
 
 export interface IntegrityReport {
   timestamp: string;
@@ -157,142 +145,32 @@ export function parseTimestampValue(val: unknown): number {
 /**
  * Extrai timestamp de última modificação (para resolução de conflitos / merge entre dispositivos).
  */
-export function extractTimestamp(item: any): number {
+export function extractTimestamp(item: unknown): number {
   if (!item) return 0;
 
   const direct = parseTimestampValue(item);
   if (direct > 0) return direct;
 
-  const updated = parseTimestampValue(item.updatedAt);
+  if (typeof item !== 'object') return 0;
+  const rec = item as Record<string, unknown>;
+
+  const updated = parseTimestampValue(rec.updatedAt);
   if (updated > 0) return updated;
 
-  const eventDate = parseTimestampValue(item.date);
+  const eventDate = parseTimestampValue(rec.date);
   if (eventDate > 0) return eventDate;
 
-  const created = parseTimestampValue(item.createdAt);
+  const created = parseTimestampValue(rec.createdAt);
   if (created > 0) return created;
 
-  const ts = parseTimestampValue(item.timestamp);
+  const ts = parseTimestampValue(rec.timestamp);
   if (ts > 0) return ts;
 
   return 0;
 }
 
-/**
- * Extrai a data real do evento (prioriza `date` sobre `updatedAt`), garantindo que editar
- * treinos ou medidas antigas nunca altere a ordem cronológica, o volume semanal atual nem as cargas mais recentes.
- */
-export function extractEventDateTimestamp(item: any): number {
-  if (!item) return 0;
-
-  const eventDate = parseTimestampValue(item.date);
-  if (eventDate > 0) return eventDate;
-
-  const created = parseTimestampValue(item.createdAt);
-  if (created > 0) return created;
-
-  const ts = parseTimestampValue(item.timestamp);
-  if (ts > 0) return ts;
-
-  return extractTimestamp(item);
-}
-
-/**
- * Resolve o ID canônico de um exercício a partir de exerciseId explícito, rotinas do usuário ou base de exercícios
- */
-function resolveExerciseIdForHistory(
-  ex: { exerciseId?: string; name: string },
-  routines: GeneratedWorkoutRoutine[] = [],
-  userId?: string | null
-): string {
-  if (ex.exerciseId) return ex.exerciseId;
-  const normalizedName = ex.name.trim().toLowerCase();
-
-  for (const routine of routines) {
-    for (const item of routine.items || []) {
-      if (item.exercise?.name?.trim().toLowerCase() === normalizedName && item.exercise?.id) {
-        return item.exercise.id;
-      }
-    }
-  }
-
-  for (const customEx of getStoredCustomExercises(userId)) {
-    if (customEx.name.trim().toLowerCase() === normalizedName && customEx.id) {
-      return customEx.id;
-    }
-  }
-
-  for (const muscleExercises of Object.values(EXERCISE_DATABASE)) {
-    const dbMatch = muscleExercises.find(
-      (entry) => entry.name.trim().toLowerCase() === normalizedName
-    );
-    if (dbMatch) return dbMatch.id;
-  }
-
-  return ex.name;
-}
-
-/**
- * Reconstrói histórico de logs de cargas a partir de uma lista de sessões concluídas,
- * ordenando pela data real da sessão (`date`) para que sessões mais recentes prevaleçam.
- */
-export function rebuildHistoryLogsFromSessions(
-  sessions: WorkoutSessionSummary[],
-  routines: GeneratedWorkoutRoutine[] = [],
-  userId?: string | null
-): WorkoutLogs {
-  const history: WorkoutLogs = {};
-
-  const sorted = [...sessions].sort(
-    (a, b) => extractEventDateTimestamp(a) - extractEventDateTimestamp(b)
-  );
-
-  for (const session of sorted) {
-    if (!session.completedExercises) continue;
-    const sessionEventTs = extractEventDateTimestamp(session);
-    for (const ex of session.completedExercises) {
-      if (!ex.sets || !Array.isArray(ex.sets)) continue;
-      const resolvedId = resolveExerciseIdForHistory(ex, routines, userId);
-      ex.sets.forEach((set, sIdx) => {
-        const key = `${resolvedId}_${sIdx + 1}`;
-        history[key] = {
-          weight: set.weight?.toString() || '0',
-          reps: set.reps?.toString() || '0',
-          done: true,
-          timestamp: sessionEventTs,
-        };
-      });
-    }
-  }
-
-  return history;
-}
-
-/**
- * Recalcula o volume semanal realizado com base na semana calendário atual (segunda-feira 00:00),
- * usando a data real da sessão (`date`) em vez de `updatedAt`.
- */
-export function recalculateWeeklyVolumeFromSessions(sessions: WorkoutSessionSummary[]): Record<MuscleGroup, number> {
-  const weeklyVolume: Record<string, number> = {};
-  const startOfWeekMs = getStartOfCurrentWeekMs();
-
-  for (const session of sessions) {
-    const sTime = extractEventDateTimestamp(session);
-    if (sTime < startOfWeekMs) continue;
-
-    if (session.completedExercises && Array.isArray(session.completedExercises)) {
-      for (const ex of session.completedExercises) {
-        const muscleKey = resolveExerciseMuscleKey(ex);
-        if (muscleKey) {
-          const setsCount = ex.sets?.length || 0;
-          weeklyVolume[muscleKey] = (weeklyVolume[muscleKey] || 0) + setsCount;
-        }
-      }
-    }
-  }
-
-  return weeklyVolume as Record<MuscleGroup, number>;
-}
+// Helpers rebuildHistoryLogsFromSessions, recalculateWeeklyVolumeFromSessions e extractEventDateTimestamp
+// são importados de ../utils/sessionRebuilder e re-exportados acima para evitar dependências circulares.
 
 /**
  * Executa a verificação completa de integridade comparando as chaves salvas no safeStorage com o Firestore.
@@ -317,7 +195,11 @@ async function runVerifyAndMergeDatabase(
   options?: { force?: boolean; silent?: boolean }
 ): Promise<IntegrityReport> {
   const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
-  const localUser = authStorage.getActiveUser() || authStorage.getUsers().find((u) => u.id === userId);
+  const activeUser = authStorage.getActiveUser();
+  const localUser =
+    activeUser && activeUser.id === userId
+      ? activeUser
+      : authStorage.getUsers().find((u) => u.id === userId);
   const currentUid = auth.currentUser?.uid || null;
   const isGuest =
     !userId ||
@@ -393,9 +275,24 @@ async function runVerifyAndMergeDatabase(
     report.details.profile.localFound = !!localUser;
 
     // ========================================================
-    // B. CONSULTAR DADOS E TIMESTAMPS DO FIRESTORE
+    // B. CONSULTAR DADOS E TIMESTAMPS DO FIRESTORE (INCREMENTAL OU COMPLETO)
     // ========================================================
-    let remoteProfile: UserProfile | null = null;
+    const incrementalCursorKey = `firebase_last_incremental_sync_${userId}`;
+    const savedIncrementalCursor = safeStorage.get<string | null>(incrementalCursorKey, null);
+    const savedIncrementalCursorMs = parseTimestampValue(savedIncrementalCursor);
+    const hasInitializedLocalData =
+      localSessions.length > 0 ||
+      localRoutines.length > 0 ||
+      localMeasurements.length > 0 ||
+      safeStorage.get<boolean>(`alex_u_${userId}_has_init_routines`, false);
+    // Usa modo incremental quando não for sync forçado e já existe cursor + cache local populado
+    const canTryIncremental =
+      !options?.force && Boolean(savedIncrementalCursor) && savedIncrementalCursorMs > 0 && hasInitializedLocalData;
+    // Margem de segurança de 60s para relógios levemente dessincronizados entre dispositivos
+    const effectiveSinceIso = canTryIncremental
+      ? new Date(Math.max(0, savedIncrementalCursorMs - 60_000)).toISOString()
+      : null;
+
     const remoteSessions: (WorkoutSessionSummary & { deleted?: boolean; deletedAt?: string })[] = [];
     const remoteRoutines: (GeneratedWorkoutRoutine & { deleted?: boolean; deletedAt?: string; order?: number })[] = [];
     const remoteMeasurements: (BodyMeasurement & { deleted?: boolean; deletedAt?: string })[] = [];
@@ -404,69 +301,117 @@ async function runVerifyAndMergeDatabase(
     let sessionsReadFailed = false;
     let routinesReadFailed = false;
     let measurementsReadFailed = false;
+    let sessionsIncremental = false;
+    let routinesIncremental = false;
+    let measurementsIncremental = false;
     let failedCloudReads = 0;
 
-    try {
-      const userDocRef = doc(db, 'users', currentUid);
-      const userSnap = await getDoc(userDocRef);
-      if (userSnap.exists()) {
-        remoteProfile = normalizeRemoteProfile(userSnap.data());
-        report.details.profile.remoteFound = true;
-      }
-    } catch (err) {
-      profileReadFailed = true;
-      failedCloudReads++;
-      console.warn('Erro ao consultar perfil remoto no Firestore:', err);
-    }
-
-    try {
-      const sessionDocs = await fetchAllSubcollectionDocs(
-        collection(db, 'users', currentUid, 'sessions'),
-        FIRESTORE_SESSIONS_LIMIT
-      );
-      sessionDocs.forEach((docSnap) => {
-        remoteSessions.push(docSnap.data() as WorkoutSessionSummary & { deleted?: boolean; deletedAt?: string });
-      });
-      report.details.sessions.remoteCount = remoteSessions.filter((s) => !s.deleted).length;
-    } catch (err) {
-      sessionsReadFailed = true;
-      failedCloudReads++;
-      console.warn('Erro ao consultar sessões remotas:', err);
-    }
-
-    try {
-      const routineDocs = await fetchAllSubcollectionDocs(
-        collection(db, 'users', currentUid, 'routines'),
-        FIRESTORE_ROUTINES_LIMIT
-      );
-      routineDocs.forEach((docSnap) => {
-        remoteRoutines.push(docSnap.data() as GeneratedWorkoutRoutine & { deleted?: boolean; deletedAt?: string; order?: number });
-      });
-      report.details.routines.remoteCount = remoteRoutines.filter((r) => !r.deleted).length;
-    } catch (err) {
-      routinesReadFailed = true;
-      failedCloudReads++;
-      console.warn('Erro ao consultar rotinas remotas:', err);
-    }
-
-    try {
-      const measurementDocs = await fetchAllSubcollectionDocs(
-        collection(db, 'users', currentUid, 'measurements'),
-        FIRESTORE_MEASUREMENTS_LIMIT
-      );
-      measurementDocs.forEach((docSnap) => {
-        remoteMeasurements.push(
-          normalizeRemoteMeasurement(docSnap.data()) as BodyMeasurement & { deleted?: boolean; deletedAt?: string }
-        );
-      });
-      report.details.measurements.remoteCount = remoteMeasurements.filter((m) => !m.deleted).length;
-    } catch (err) {
-      measurementsReadFailed = true;
-      failedCloudReads++;
-      console.warn('Erro ao consultar medidas remotas:', err);
-    }
+    // Dispara as 4 leituras em paralelo para reduzir drasticamente latência em redes 4G/5G
+    const [remoteProfile] = await Promise.all([
+      (async (): Promise<UserProfile | null> => {
+        try {
+          const userDocRef = doc(db, 'users', currentUid);
+          const userSnap = await getDoc(userDocRef);
+          if (userSnap.exists()) {
+            const normalized = normalizeRemoteProfile(userSnap.data());
+            report.details.profile.remoteFound = true;
+            return normalized;
+          }
+          return null;
+        } catch (err) {
+          profileReadFailed = true;
+          failedCloudReads++;
+          console.warn('Erro ao consultar perfil remoto no Firestore:', err);
+          return null;
+        }
+      })(),
+      (async () => {
+        try {
+          const colRef = collection(db, 'users', currentUid, 'sessions');
+          const incDocs = effectiveSinceIso
+            ? await fetchIncrementalSubcollectionDocs(colRef, effectiveSinceIso, FIRESTORE_SESSIONS_LIMIT)
+            : null;
+          if (incDocs !== null) {
+            sessionsIncremental = true;
+            incDocs.forEach((docSnap) => {
+              remoteSessions.push(docSnap.data() as WorkoutSessionSummary & { deleted?: boolean; deletedAt?: string });
+            });
+          } else {
+            const sessionDocs = await fetchAllSubcollectionDocs(colRef, FIRESTORE_SESSIONS_LIMIT);
+            sessionDocs.forEach((docSnap) => {
+              remoteSessions.push(docSnap.data() as WorkoutSessionSummary & { deleted?: boolean; deletedAt?: string });
+            });
+          }
+          report.details.sessions.remoteCount = remoteSessions.filter((s) => !s.deleted).length;
+        } catch (err) {
+          sessionsReadFailed = true;
+          failedCloudReads++;
+          console.warn('Erro ao consultar sessões remotas:', err);
+        }
+      })(),
+      (async () => {
+        try {
+          const colRef = collection(db, 'users', currentUid, 'routines');
+          const incDocs = effectiveSinceIso
+            ? await fetchIncrementalSubcollectionDocs(colRef, effectiveSinceIso, FIRESTORE_ROUTINES_LIMIT)
+            : null;
+          if (incDocs !== null) {
+            routinesIncremental = true;
+            incDocs.forEach((docSnap) => {
+              remoteRoutines.push(docSnap.data() as GeneratedWorkoutRoutine & { deleted?: boolean; deletedAt?: string; order?: number });
+            });
+          } else {
+            const routineDocs = await fetchAllSubcollectionDocs(colRef, FIRESTORE_ROUTINES_LIMIT);
+            routineDocs.forEach((docSnap) => {
+              remoteRoutines.push(docSnap.data() as GeneratedWorkoutRoutine & { deleted?: boolean; deletedAt?: string; order?: number });
+            });
+          }
+          report.details.routines.remoteCount = remoteRoutines.filter((r) => !r.deleted).length;
+        } catch (err) {
+          routinesReadFailed = true;
+          failedCloudReads++;
+          console.warn('Erro ao consultar rotinas remotas:', err);
+        }
+      })(),
+      (async () => {
+        try {
+          const colRef = collection(db, 'users', currentUid, 'measurements');
+          const incDocs = effectiveSinceIso
+            ? await fetchIncrementalSubcollectionDocs(colRef, effectiveSinceIso, FIRESTORE_MEASUREMENTS_LIMIT)
+            : null;
+          if (incDocs !== null) {
+            measurementsIncremental = true;
+            incDocs.forEach((docSnap) => {
+              remoteMeasurements.push(
+                normalizeRemoteMeasurement(docSnap.data()) as BodyMeasurement & { deleted?: boolean; deletedAt?: string }
+              );
+            });
+          } else {
+            const measurementDocs = await fetchAllSubcollectionDocs(colRef, FIRESTORE_MEASUREMENTS_LIMIT);
+            measurementDocs.forEach((docSnap) => {
+              remoteMeasurements.push(
+                normalizeRemoteMeasurement(docSnap.data()) as BodyMeasurement & { deleted?: boolean; deletedAt?: string }
+              );
+            });
+          }
+          report.details.measurements.remoteCount = remoteMeasurements.filter((m) => !m.deleted).length;
+        } catch (err) {
+          measurementsReadFailed = true;
+          failedCloudReads++;
+          console.warn('Erro ao consultar medidas remotas:', err);
+        }
+      })(),
+    ]);
 
     let hasLocalChangesMade = false;
+    const dirtyQueue = readDirtySyncQueue(userId);
+    const dirtySessionKeys = new Set(dirtyQueue.sessions);
+    const dirtyRoutineKeys = new Set(dirtyQueue.routines);
+    const dirtyMeasurementKeys = new Set(dirtyQueue.measurements);
+    const pendingBatchOps: BatchWriteOp[] = [];
+    const enqueueCloudWrite = (op: BatchWriteOp) => {
+      pendingBatchOps.push(op);
+    };
 
     // ========================================================
     // C. MERGE DE SESSÕES COM TOMBSTONES & DATA REAL DO EVENTO
@@ -477,36 +422,20 @@ async function runVerifyAndMergeDatabase(
     let sessionsUpdatedFromRemote = 0;
 
     for (const lSession of localSessions) {
-      const key = lSession.id || `session_${lSession.date}`;
+      const key = sanitizeFirestoreDocId(lSession.id, 'session', lSession.date);
       sessionsMap.set(key, { ...lSession, id: key });
     }
 
-    let failedCloudWrites = 0;
-
-    const safeCloudWrite = async (fn: () => Promise<boolean>, label: string): Promise<boolean> => {
-      try {
-        const ok = await fn();
-        if (!ok) failedCloudWrites++;
-        return ok;
-      } catch (err) {
-        failedCloudWrites++;
-        console.warn(`Falha parcial ao sincronizar ${label}, continuando demais coleções:`, err);
-        return false;
-      }
-    };
-
     for (const rSession of remoteSessions) {
-      const key = rSession.id || `session_${rSession.date}`;
+      const key = sanitizeFirestoreDocId(rSession.id, 'session', rSession.date);
       const localItem = sessionsMap.get(key);
       const localDeletedAt = parseTimestampValue(tombstones.sessions[key]);
 
       if (rSession.deleted) {
         const remoteDeletedAt = parseTimestampValue(rSession.deletedAt) || parseTimestampValue(rSession.updatedAt) || 0;
         if (localItem && extractTimestamp(localItem) > remoteDeletedAt) {
-          // Item local foi restaurado (ex.: importação de backup) com timestamp mais recente que o tombstone remoto
-          if (await safeCloudWrite(() => syncSessionToCloud(currentUid, { ...localItem, id: key }), `restauração sessão ${key}`)) {
-            sessionsPushed++;
-          }
+          enqueueCloudWrite(buildSessionCloudOp(currentUid, { ...localItem, id: key }));
+          sessionsPushed++;
           continue;
         }
         if (localItem && extractTimestamp(localItem) <= remoteDeletedAt) {
@@ -523,9 +452,8 @@ async function runVerifyAndMergeDatabase(
 
       const remoteTs = extractTimestamp(rSession);
       if (localDeletedAt > 0 && localDeletedAt >= remoteTs) {
-        if (await safeCloudWrite(() => deleteSessionFromCloud(currentUid, key), `exclusão sessão ${key}`)) {
-          sessionsPushed++;
-        }
+        enqueueCloudWrite(buildSessionTombstoneCloudOp(currentUid, key, tombstones.sessions[key]));
+        sessionsPushed++;
         continue;
       }
 
@@ -540,9 +468,8 @@ async function runVerifyAndMergeDatabase(
           sessionsUpdatedFromRemote++;
           hasLocalChangesMade = true;
         } else if (localTs > remoteTs) {
-          if (await safeCloudWrite(() => syncSessionToCloud(currentUid, { ...localItem, id: key }), `sessão ${key}`)) {
-            sessionsPushed++;
-          }
+          enqueueCloudWrite(buildSessionCloudOp(currentUid, { ...localItem, id: key }));
+          sessionsPushed++;
         } else {
           const localSets = localItem.completedExercises?.reduce((acc, ex) => acc + (ex.sets?.length || 0), 0) || 0;
           const remoteSets = rSession.completedExercises?.reduce((acc, ex) => acc + (ex.sets?.length || 0), 0) || 0;
@@ -551,20 +478,32 @@ async function runVerifyAndMergeDatabase(
             sessionsUpdatedFromRemote++;
             hasLocalChangesMade = true;
           } else if (localSets > remoteSets) {
-            if (await safeCloudWrite(() => syncSessionToCloud(currentUid, { ...localItem, id: key }), `sessão ${key}`)) {
-              sessionsPushed++;
-            }
+            enqueueCloudWrite(buildSessionCloudOp(currentUid, { ...localItem, id: key }));
+            sessionsPushed++;
           }
         }
       }
     }
 
     if (!sessionsReadFailed) {
-      const remoteSessionKeys = new Set(remoteSessions.map((s) => s.id || `session_${s.date}`));
+      const remoteSessionKeys = new Set(
+        remoteSessions.map((s) => sanitizeFirestoreDocId(s.id, 'session', s.date))
+      );
       for (const lSession of localSessions) {
-        const key = lSession.id || `session_${lSession.date}`;
+        const key = sanitizeFirestoreDocId(lSession.id, 'session', lSession.date);
         if (!remoteSessionKeys.has(key) && sessionsMap.has(key)) {
-          if (await safeCloudWrite(() => syncSessionToCloud(currentUid, { ...lSession, id: key }), `sessão ${key}`)) {
+          // Em modo incremental, envia itens locais modificados após o cursor OU marcados na fila offline (ex.: treino retroativo)
+          if (!sessionsIncremental || extractTimestamp(lSession) > savedIncrementalCursorMs || dirtySessionKeys.has(key)) {
+            enqueueCloudWrite(buildSessionCloudOp(currentUid, { ...lSession, id: key }));
+            sessionsPushed++;
+          }
+        }
+      }
+      if (sessionsIncremental) {
+        for (const [sId, deletedAt] of Object.entries(tombstones.sessions)) {
+          const key = sanitizeFirestoreDocId(sId, 'session');
+          if (!remoteSessionKeys.has(key) && !sessionsMap.has(key) && parseTimestampValue(deletedAt) > savedIncrementalCursorMs) {
+            enqueueCloudWrite(buildSessionTombstoneCloudOp(currentUid, key, deletedAt));
             sessionsPushed++;
           }
         }
@@ -599,32 +538,27 @@ async function runVerifyAndMergeDatabase(
     let routinesUpdatedFromRemote = 0;
 
     localRoutines.forEach((lRoutine, idx) => {
-      const key = lRoutine.id || `routine_${lRoutine.letter || idx}`;
-      localOrderMap.set(key, typeof (lRoutine as any).order === 'number' ? (lRoutine as any).order : idx);
+      const key = sanitizeFirestoreDocId(lRoutine.id, 'routine', String(lRoutine.letter || idx));
+      localOrderMap.set(key, typeof lRoutine.order === 'number' ? lRoutine.order : idx);
       routinesMap.set(key, { ...lRoutine, id: key });
     });
 
     for (const rRoutine of remoteRoutines) {
-      const key = rRoutine.id || `routine_${rRoutine.letter || 'A'}`;
+      const key = sanitizeFirestoreDocId(rRoutine.id, 'routine', String(rRoutine.letter || 'A'));
       const localItem = routinesMap.get(key);
       const localDeletedAt = parseTimestampValue(tombstones.routines[key]);
 
       if (rRoutine.deleted) {
         const remoteDeletedAt = parseTimestampValue(rRoutine.deletedAt) || parseTimestampValue(rRoutine.updatedAt) || 0;
         if (localItem && extractTimestamp(localItem) > remoteDeletedAt) {
-          if (
-            await safeCloudWrite(
-              () =>
-                syncRoutineToCloud(currentUid, {
-                  ...localItem,
-                  id: key,
-                  order: localOrderMap.get(key),
-                } as GeneratedWorkoutRoutine),
-              `restauração rotina ${key}`
-            )
-          ) {
-            routinesPushed++;
-          }
+          enqueueCloudWrite(
+            buildRoutineCloudOp(currentUid, {
+              ...localItem,
+              id: key,
+              order: localOrderMap.get(key),
+            } as GeneratedWorkoutRoutine)
+          );
+          routinesPushed++;
           continue;
         }
         if (localItem && extractTimestamp(localItem) <= remoteDeletedAt) {
@@ -641,9 +575,8 @@ async function runVerifyAndMergeDatabase(
 
       const remoteTs = extractTimestamp(rRoutine);
       if (localDeletedAt > 0 && localDeletedAt >= remoteTs) {
-        if (await safeCloudWrite(() => deleteRoutineFromCloud(currentUid, key), `exclusão rotina ${key}`)) {
-          routinesPushed++;
-        }
+        enqueueCloudWrite(buildRoutineTombstoneCloudOp(currentUid, key, tombstones.routines[key]));
+        routinesPushed++;
         continue;
       }
 
@@ -661,39 +594,43 @@ async function runVerifyAndMergeDatabase(
           routinesUpdatedFromRemote++;
           hasLocalChangesMade = true;
         } else if (localTs > remoteTs || (localTs === remoteTs && localVer > remoteVer)) {
-          if (
-            await safeCloudWrite(
-              () =>
-                syncRoutineToCloud(currentUid, {
-                  ...localItem,
-                  id: key,
-                  order: localOrderMap.get(key),
-                } as GeneratedWorkoutRoutine),
-              `rotina ${key}`
-            )
-          ) {
-            routinesPushed++;
-          }
+          enqueueCloudWrite(
+            buildRoutineCloudOp(currentUid, {
+              ...localItem,
+              id: key,
+              order: localOrderMap.get(key),
+            } as GeneratedWorkoutRoutine)
+          );
+          routinesPushed++;
         }
       }
     }
 
     if (!routinesReadFailed) {
-      const remoteRoutineKeys = new Set(remoteRoutines.map((r) => r.id || `routine_${r.letter || 'A'}`));
-      for (const lRoutine of localRoutines) {
-        const key = lRoutine.id || `routine_${lRoutine.letter || 'A'}`;
+      const remoteRoutineKeys = new Set(
+        remoteRoutines.map((r) => sanitizeFirestoreDocId(r.id, 'routine', String(r.letter || 'A')))
+      );
+      for (let idx = 0; idx < localRoutines.length; idx++) {
+        const lRoutine = localRoutines[idx];
+        const key = sanitizeFirestoreDocId(lRoutine.id, 'routine', String(lRoutine.letter || idx));
         if (!remoteRoutineKeys.has(key) && routinesMap.has(key)) {
-          if (
-            await safeCloudWrite(
-              () =>
-                syncRoutineToCloud(currentUid, {
-                  ...lRoutine,
-                  id: key,
-                  order: localOrderMap.get(key),
-                } as GeneratedWorkoutRoutine),
-              `rotina ${key}`
-            )
-          ) {
+          if (!routinesIncremental || extractTimestamp(lRoutine) > savedIncrementalCursorMs || dirtyRoutineKeys.has(key)) {
+            enqueueCloudWrite(
+              buildRoutineCloudOp(currentUid, {
+                ...lRoutine,
+                id: key,
+                order: localOrderMap.get(key),
+              } as GeneratedWorkoutRoutine)
+            );
+            routinesPushed++;
+          }
+        }
+      }
+      if (routinesIncremental) {
+        for (const [rId, deletedAt] of Object.entries(tombstones.routines)) {
+          const key = sanitizeFirestoreDocId(rId, 'routine');
+          if (!remoteRoutineKeys.has(key) && !routinesMap.has(key) && parseTimestampValue(deletedAt) > savedIncrementalCursorMs) {
+            enqueueCloudWrite(buildRoutineTombstoneCloudOp(currentUid, key, deletedAt));
             routinesPushed++;
           }
         }
@@ -732,21 +669,20 @@ async function runVerifyAndMergeDatabase(
     let measurementsUpdatedFromRemote = 0;
 
     for (const lM of localMeasurements) {
-      const key = lM.id || `m_${lM.date}`;
+      const key = sanitizeFirestoreDocId(lM.id, 'm', lM.date);
       measurementsMap.set(key, { ...lM, id: key });
     }
 
     for (const rM of remoteMeasurements) {
-      const key = rM.id || `m_${rM.date}`;
+      const key = sanitizeFirestoreDocId(rM.id, 'm', rM.date);
       const localItem = measurementsMap.get(key);
       const localDeletedAt = parseTimestampValue(tombstones.measurements[key]);
 
       if (rM.deleted) {
         const remoteDeletedAt = parseTimestampValue(rM.deletedAt) || parseTimestampValue(rM.updatedAt) || 0;
         if (localItem && extractTimestamp(localItem) > remoteDeletedAt) {
-          if (await safeCloudWrite(() => syncMeasurementToCloud(currentUid, { ...localItem, id: key }), `restauração medida ${key}`)) {
-            measurementsPushed++;
-          }
+          enqueueCloudWrite(buildMeasurementCloudOp(currentUid, { ...localItem, id: key }));
+          measurementsPushed++;
           continue;
         }
         if (localItem && extractTimestamp(localItem) <= remoteDeletedAt) {
@@ -763,9 +699,8 @@ async function runVerifyAndMergeDatabase(
 
       const remoteTs = extractTimestamp(rM);
       if (localDeletedAt > 0 && localDeletedAt >= remoteTs) {
-        if (await safeCloudWrite(() => deleteMeasurementFromCloud(currentUid, key), `exclusão medida ${key}`)) {
-          measurementsPushed++;
-        }
+        enqueueCloudWrite(buildMeasurementTombstoneCloudOp(currentUid, key, tombstones.measurements[key]));
+        measurementsPushed++;
         continue;
       }
 
@@ -780,19 +715,30 @@ async function runVerifyAndMergeDatabase(
           measurementsUpdatedFromRemote++;
           hasLocalChangesMade = true;
         } else if (localTs > remoteTs) {
-          if (await safeCloudWrite(() => syncMeasurementToCloud(currentUid, { ...localItem, id: key }), `medida ${key}`)) {
-            measurementsPushed++;
-          }
+          enqueueCloudWrite(buildMeasurementCloudOp(currentUid, { ...localItem, id: key }));
+          measurementsPushed++;
         }
       }
     }
 
     if (!measurementsReadFailed) {
-      const remoteMeasurementKeys = new Set(remoteMeasurements.map((m) => m.id || `m_${m.date}`));
+      const remoteMeasurementKeys = new Set(
+        remoteMeasurements.map((m) => sanitizeFirestoreDocId(m.id, 'm', m.date))
+      );
       for (const lM of localMeasurements) {
-        const key = lM.id || `m_${lM.date}`;
+        const key = sanitizeFirestoreDocId(lM.id, 'm', lM.date);
         if (!remoteMeasurementKeys.has(key) && measurementsMap.has(key)) {
-          if (await safeCloudWrite(() => syncMeasurementToCloud(currentUid, { ...lM, id: key }), `medida ${key}`)) {
+          if (!measurementsIncremental || extractTimestamp(lM) > savedIncrementalCursorMs || dirtyMeasurementKeys.has(key)) {
+            enqueueCloudWrite(buildMeasurementCloudOp(currentUid, { ...lM, id: key }));
+            measurementsPushed++;
+          }
+        }
+      }
+      if (measurementsIncremental) {
+        for (const [mId, deletedAt] of Object.entries(tombstones.measurements)) {
+          const key = sanitizeFirestoreDocId(mId, 'm');
+          if (!remoteMeasurementKeys.has(key) && !measurementsMap.has(key) && parseTimestampValue(deletedAt) > savedIncrementalCursorMs) {
+            enqueueCloudWrite(buildMeasurementTombstoneCloudOp(currentUid, key, deletedAt));
             measurementsPushed++;
           }
         }
@@ -841,16 +787,14 @@ async function runVerifyAndMergeDatabase(
         report.details.profile.status = 'merged_to_local';
         hasLocalChangesMade = true;
       } else if (localTs > remoteTs) {
-        if (await safeCloudWrite(() => syncUserProfileToCloud({ ...localUser, id: currentUid }), 'perfil')) {
-          report.details.profile.status = 'pushed_to_cloud';
-        }
+        enqueueCloudWrite(buildProfileCloudOp({ ...localUser, id: currentUid }, currentUid));
+        report.details.profile.status = 'pushed_to_cloud';
       } else {
         report.details.profile.status = 'in_sync';
       }
     } else if (!profileReadFailed && localUser && !remoteProfile) {
-      if (await safeCloudWrite(() => syncUserProfileToCloud({ ...localUser, id: currentUid }), 'perfil')) {
-        report.details.profile.status = 'pushed_to_cloud';
-      }
+      enqueueCloudWrite(buildProfileCloudOp({ ...localUser, id: currentUid }, currentUid));
+      report.details.profile.status = 'pushed_to_cloud';
     } else if (!profileReadFailed && !localUser && remoteProfile) {
       const restoredUser: UserProfile = {
         ...remoteProfile,
@@ -866,6 +810,13 @@ async function runVerifyAndMergeDatabase(
       hasLocalChangesMade = true;
     }
 
+    // Envia todas as alterações pendentes para o Firestore em lotes (writeBatch)
+    let failedCloudWrites = 0;
+    if (pendingBatchOps.length > 0) {
+      const batchResult = await commitBatchWrites(pendingBatchOps);
+      failedCloudWrites = batchResult.failed;
+    }
+
     const totalDiscrepancies =
       sessionsPushed + sessionsPulled + sessionsUpdatedFromRemote +
       routinesPushed + routinesPulled + routinesUpdatedFromRemote +
@@ -877,7 +828,29 @@ async function runVerifyAndMergeDatabase(
     report.discrepanciesResolved = totalDiscrepancies;
     report.hasLocalUpdates = hasLocalChangesMade;
     if (totalFailures === 0) {
+      // No modo incremental a consulta remota retorna apenas o delta; após commit sem erros a nuvem espelha o total mesclado
+      if (sessionsIncremental) {
+        report.details.sessions.remoteCount = mergedSessions.length;
+      }
+      if (routinesIncremental) {
+        report.details.routines.remoteCount = mergedRoutines.length;
+      }
+      if (measurementsIncremental) {
+        report.details.measurements.remoteCount = mergedMeasurements.length;
+      }
+      clearAllDirtySyncQueue(userId);
       safeStorage.set(`firebase_last_sync_${userId}`, nowIso);
+      safeStorage.set(incrementalCursorKey, nowIso);
+    } else {
+      if (sessionsIncremental) {
+        report.details.sessions.remoteCount = Math.max(report.details.sessions.remoteCount, mergedSessions.length - sessionsPushed);
+      }
+      if (routinesIncremental) {
+        report.details.routines.remoteCount = Math.max(report.details.routines.remoteCount, mergedRoutines.length - routinesPushed);
+      }
+      if (measurementsIncremental) {
+        report.details.measurements.remoteCount = Math.max(report.details.measurements.remoteCount, mergedMeasurements.length - measurementsPushed);
+      }
     }
     safeStorage.set(`firebase_last_integrity_check_${userId}`, nowIso);
     safeStorage.set(`firebase_last_integrity_report_${userId}`, report);

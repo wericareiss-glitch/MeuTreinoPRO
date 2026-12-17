@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import { FixedSizeList as List, ListChildComponentProps } from 'react-window';
 import { 
   Trophy, 
   Share2, 
@@ -30,10 +29,13 @@ import {
 import { MuscleGroup, WorkoutSessionSummary } from '../types/workout';
 import { generateWorkoutCardImage } from '../utils/generateWorkoutCardImage';
 import { extractSessionPRs, estimate1RM } from '../utils/prEngine';
-import { exportCompletedSessionToPDF } from '../utils/pdfExport';
 import { recalculateSessionSummary } from '../utils/sessionEditor';
-import { WorkoutPdfExportModal } from './WorkoutPdfExportModal';
 import { useI18n } from '../utils/i18n';
+import { useModalBodyLock } from '../hooks/useModalBodyLock';
+
+const WorkoutPdfExportModal = React.lazy(() =>
+  import('./WorkoutPdfExportModal').then((m) => ({ default: m.WorkoutPdfExportModal }))
+);
 
 interface ExercisePerformanceHistoryEntry {
   sessionId: string;
@@ -53,17 +55,20 @@ interface ExercisePerformanceHistoryEntry {
   setPluralLabel: string;
 }
 
-const HISTORY_ROW_HEIGHT = 76;
+const HISTORY_PAGE_SIZE = 20;
 
-const VirtualizedExerciseHistoryRow = React.memo(
-  ({ index, style, data }: ListChildComponentProps<ExercisePerformanceHistoryEntry[]>) => {
-    const entry = data[index];
-    if (!entry) return null;
-
+const ExerciseHistoryRow = React.memo(
+  ({ entry }: { entry: ExercisePerformanceHistoryEntry }) => {
     return (
-      <div style={style} className="px-1 py-1">
+      <div
+        className="px-1"
+        style={{
+          contentVisibility: 'auto',
+          containIntrinsicSize: 'auto 68px',
+        }}
+      >
         <div
-          className={`h-full px-3 py-2 rounded-xl border flex items-center justify-between gap-2.5 transition-colors ${
+          className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-2.5 transition-colors ${
             entry.isCurrentSession
               ? 'bg-emerald-950/35 border-emerald-500/45 shadow-sm'
               : 'bg-[#090f1d] border-slate-800/90 hover:border-slate-700'
@@ -136,6 +141,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
   initialEditMode = false,
 }) => {
   const { t, tr, dateLocale } = useI18n();
+  useModalBodyLock(isOpen);
   const [copied, setCopied] = useState(false);
   const [copiedImage, setCopiedImage] = useState(false);
   const [activeTab, setActiveTab] = useState<'details' | 'image_card'>('details');
@@ -149,8 +155,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
   const [draftNotes, setDraftNotes] = useState<string>('');
   const [draftExercises, setDraftExercises] = useState<EditableExerciseDraft[]>([]);
   const [editError, setEditError] = useState<string | null>(null);
-  const historyContainerRef = useRef<HTMLDivElement | null>(null);
-  const [historyListWidth, setHistoryListWidth] = useState<number>(460);
+  const [visibleHistoryCount, setVisibleHistoryCount] = useState<number>(HISTORY_PAGE_SIZE);
   const shareFeedbackTimerRef = useRef<number | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
   const copiedImageTimerRef = useRef<number | null>(null);
@@ -274,28 +279,10 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
     }
   }, [session]);
 
-  // Ajusta dinamicamente a largura do FixedSizeList (react-window) ao tamanho do modal
+  // Reseta a paginação do histórico ao trocar de exercício selecionado
   useEffect(() => {
-    if (!isOpen || isEditing || activeTab !== 'details') return;
-    const el = historyContainerRef.current;
-    if (!el) return;
-
-    const updateWidth = () => {
-      if (el.clientWidth > 0) {
-        setHistoryListWidth(el.clientWidth);
-      }
-    };
-    updateWidth();
-
-    if (typeof ResizeObserver !== 'undefined') {
-      const observer = new ResizeObserver(updateWidth);
-      observer.observe(el);
-      return () => observer.disconnect();
-    } else {
-      window.addEventListener('resize', updateWidth);
-      return () => window.removeEventListener('resize', updateWidth);
-    }
-  }, [isOpen, isEditing, activeTab, selectedExerciseName]);
+    setVisibleHistoryCount(HISTORY_PAGE_SIZE);
+  }, [selectedExerciseName, session?.id]);
 
   // Histórico completo de performance do exercício selecionado (suporta centenas de registros sem travar)
   const selectedExerciseHistory = useMemo<ExercisePerformanceHistoryEntry[]>(() => {
@@ -504,6 +491,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
     generateWorkoutCardImage(session, athleteName, {
       format: cardFormat,
       prsCount: sessionPRs.length,
+      durationMinutes: session.durationMinutes,
     })
       .then((res) => {
         if (isMounted) {
@@ -525,14 +513,17 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
 
   if (!isOpen || !session) return null;
 
-  // Format date
-  const sessionDate = new Date(session.date).toLocaleDateString(dateLocale, {
-    weekday: 'long',
-    day: '2-digit',
-    month: 'long',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  // Format date safely (guards against invalid/legacy dates)
+  const parsedSessionDate = new Date(session.date);
+  const sessionDate = Number.isNaN(parsedSessionDate.getTime())
+    ? tr('Data indisponível', 'Date unavailable', 'Fecha no disponible')
+    : parsedSessionDate.toLocaleDateString(dateLocale, {
+        weekday: 'long',
+        day: '2-digit',
+        month: 'long',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
 
   const safeCompletedExercises = session.completedExercises || [];
 
@@ -751,6 +742,8 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isPdfPreviewOpen) onClose();
@@ -829,7 +822,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
               {isGenerating ? (
                 <Loader2 className="w-3 h-3 animate-spin text-sky-400" />
               ) : (
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="w-2 h-2 rounded-full bg-emerald-400" />
               )}
             </button>
 
@@ -1200,13 +1193,13 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                     </div>
                     <div className="min-w-0">
                       <h4 className="text-xs font-black text-white truncate">
-                        Histórico de Performance: {selectedExerciseName}
+                        {tr('Histórico de Performance', 'Performance History', 'Historial de Rendimiento')}: {selectedExerciseName}
                       </h4>
                       <span className="text-[10px] text-slate-400 block">
                         {selectedExerciseHistory.length}{' '}
                         {selectedExerciseHistory.length === 1
-                          ? 'registro encontrado'
-                          : 'registros encontrados'}
+                          ? tr('registro encontrado', 'record found', 'registro encontrado')
+                          : tr('registros encontrados', 'records found', 'registros encontrados')}
                       </span>
                     </div>
                   </div>
@@ -1235,24 +1228,33 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                   )}
                 </div>
 
-                <div ref={historyContainerRef} className="w-full">
+                <div className="w-full">
                   {selectedExerciseHistory.length > 0 ? (
-                    <List
-                      height={Math.min(
-                        HISTORY_ROW_HEIGHT * 4,
-                        Math.max(HISTORY_ROW_HEIGHT, selectedExerciseHistory.length * HISTORY_ROW_HEIGHT)
+                    <div className="max-h-[304px] overflow-y-auto theme-scrollbar space-y-1.5 pr-0.5">
+                      {selectedExerciseHistory.slice(0, visibleHistoryCount).map((entry) => (
+                        <ExerciseHistoryRow key={`${entry.sessionId}_${entry.dateIso}`} entry={entry} />
+                      ))}
+                      {selectedExerciseHistory.length > visibleHistoryCount && (
+                        <button
+                          type="button"
+                          onClick={() => setVisibleHistoryCount((c) => c + HISTORY_PAGE_SIZE)}
+                          className="w-full py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-xs font-bold text-slate-200 transition-colors cursor-pointer"
+                        >
+                          {tr(
+                            `Carregar mais (${selectedExerciseHistory.length - visibleHistoryCount} restantes)`,
+                            `Load more (${selectedExerciseHistory.length - visibleHistoryCount} left)`,
+                            `Cargar más (${selectedExerciseHistory.length - visibleHistoryCount} restantes)`
+                          )}
+                        </button>
                       )}
-                      itemCount={selectedExerciseHistory.length}
-                      itemSize={HISTORY_ROW_HEIGHT}
-                      width={historyListWidth}
-                      itemData={selectedExerciseHistory}
-                      overscanCount={4}
-                    >
-                      {VirtualizedExerciseHistoryRow}
-                    </List>
+                    </div>
                   ) : (
                     <div className="py-6 text-center text-xs text-slate-400">
-                      Nenhum histórico anterior registrado para este exercício.
+                      {tr(
+                        'Nenhum histórico anterior registrado para este exercício.',
+                        'No previous history recorded for this exercise.',
+                        'Ningún historial anterior registrado para este ejercicio.'
+                      )}
                     </div>
                   )}
                 </div>
@@ -1276,7 +1278,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                 }`}
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>Story do Instagram (9:16)</span>
+                <span>{tr('Story do Instagram (9:16)', 'Instagram Story (9:16)', 'Story de Instagram (9:16)')}</span>
               </button>
               <button
                 type="button"
@@ -1288,21 +1290,27 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                 }`}
               >
                 <ImageIcon className="w-3.5 h-3.5" />
-                <span>Card Compacto (Feed)</span>
+                <span>{tr('Card Compacto (Feed)', 'Compact Card (Feed)', 'Tarjeta Compacta (Feed)')}</span>
               </button>
             </div>
 
             {isGenerating ? (
               <div className="py-16 text-center text-slate-400 flex flex-col items-center justify-center gap-3">
                 <Loader2 className="w-8 h-8 animate-spin text-sky-400" />
-                <p className="text-xs font-semibold">Renderizando Story gráfico em alta resolução...</p>
+                <p className="text-xs font-semibold">
+                  {tr(
+                    'Renderizando Story gráfico em alta resolução...',
+                    'Rendering high-resolution graphic Story...',
+                    'Renderizando Story gráfico en alta resolución...'
+                  )}
+                </p>
               </div>
             ) : cardImage ? (
               <div className="w-full flex flex-col items-center gap-3">
                 <div className="relative group rounded-2xl overflow-hidden border border-slate-700 shadow-2xl bg-black max-h-[46vh] flex items-center justify-center">
                   <img
                     src={cardImage.dataUrl}
-                    alt="Cartão de Treino Concluído"
+                    alt={tr('Cartão de Treino Concluído', 'Completed Workout Card', 'Tarjeta de Entreno Completado')}
                     className="max-h-[46vh] w-auto object-contain rounded-2xl"
                   />
                   <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
@@ -1312,7 +1320,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                       className="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-lg cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      <span>Baixar Story PNG</span>
+                      <span>{tr('Baixar Story PNG', 'Download Story PNG', 'Descargar Story PNG')}</span>
                     </button>
                   </div>
                 </div>
@@ -1325,7 +1333,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                     className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-400 border border-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Download className="w-4 h-4" />
-                    <span>Baixar Imagem PNG</span>
+                    <span>{tr('Baixar Imagem PNG', 'Download PNG Image', 'Descargar Imagen PNG')}</span>
                   </button>
 
                   <button
@@ -1336,12 +1344,12 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                     {copiedImage ? (
                       <>
                         <Check className="w-4 h-4 text-emerald-400" />
-                        <span className="text-emerald-400">Imagem Copiada!</span>
+                        <span className="text-emerald-400">{tr('Imagem Copiada!', 'Image Copied!', '¡Imagen Copiada!')}</span>
                       </>
                     ) : (
                       <>
                         <Copy className="w-4 h-4" />
-                        <span>Copiar Imagem</span>
+                        <span>{tr('Copiar Imagem', 'Copy Image', 'Copiar Imagen')}</span>
                       </>
                     )}
                   </button>
@@ -1349,12 +1357,22 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
 
                 <div className="text-[11px] text-slate-400 bg-slate-900/80 px-3 py-1.5 rounded-xl border border-slate-800 text-center flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>Pronto para publicar no Instagram Stories, WhatsApp Status ou enviar para seu treinador!</span>
+                  <span>
+                    {tr(
+                      'Pronto para publicar no Instagram Stories, WhatsApp Status ou enviar para seu treinador!',
+                      'Ready to post on Instagram Stories, WhatsApp Status, or send to your coach!',
+                      '¡Listo para publicar en Instagram Stories, Estado de WhatsApp o enviar a tu entrenador!'
+                    )}
+                  </span>
                 </div>
               </div>
             ) : (
               <div className="py-12 text-center text-rose-400 text-xs">
-                Não foi possível gerar a imagem. Tente novamente.
+                {tr(
+                  'Não foi possível gerar a imagem. Tente novamente.',
+                  'Could not generate the image. Please try again.',
+                  'No se pudo generar la imagen. Inténtalo de nuevo.'
+                )}
               </div>
             )}
           </div>
@@ -1436,6 +1454,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                 type="button"
                 onClick={async () => {
                   try {
+                    const { exportCompletedSessionToPDF } = await import('../utils/pdfExport');
                     await Promise.resolve(exportCompletedSessionToPDF(session, athleteName));
                     showShareFeedback(tr('Relatório em PDF baixado com sucesso!', 'PDF report downloaded successfully!', '¡Informe PDF descargado con éxito!'));
                   } catch (err) {
@@ -1506,12 +1525,16 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
       </div>
 
       {/* Modal de Pré-visualização e Impressão A4 da Sessão Concluída */}
-      <WorkoutPdfExportModal
-        isOpen={isPdfPreviewOpen}
-        onClose={() => setIsPdfPreviewOpen(false)}
-        session={session}
-        athleteName={athleteName}
-      />
+      {isPdfPreviewOpen && (
+        <React.Suspense fallback={null}>
+          <WorkoutPdfExportModal
+            isOpen={isPdfPreviewOpen}
+            onClose={() => setIsPdfPreviewOpen(false)}
+            session={session}
+            athleteName={athleteName}
+          />
+        </React.Suspense>
+      )}
     </div>
   );
 };

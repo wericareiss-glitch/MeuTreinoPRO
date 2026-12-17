@@ -7,7 +7,7 @@ import React from 'react';
 import { Sliders } from 'lucide-react';
 import { UserProfile } from '../../types/workout';
 import { ALL_MUSCLE_GROUPS } from '../../utils/auth';
-import { MUSCLE_NAMES } from '../../data/exerciseDatabase';
+import { MUSCLE_NAMES } from '../../data/muscleNames';
 import { useI18n } from '../../utils/i18n';
 
 export interface WeeklyVolumeCardProps {
@@ -21,7 +21,7 @@ export const WeeklyVolumeCard: React.FC<WeeklyVolumeCardProps> = ({
   onOpenVolumeBudget,
   embedded = false,
 }) => {
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
 
   return (
     <div className={embedded ? 'space-y-4' : 'bg-[#0f172a]/95 border border-[#1f2b42] rounded-3xl p-5 sm:p-7 shadow-2xl'}>
@@ -59,13 +59,22 @@ export const WeeklyVolumeCard: React.FC<WeeklyVolumeCardProps> = ({
             {t.budgetCeilingLabel}
           </span>
           <span className="text-2xl sm:text-3xl font-black font-mono text-emerald-400">
-            {user.weeklyBudget || 90} <span className="text-sm font-normal text-slate-400">{t.seriesLabel} / semana</span>
+            {user.weeklyBudget || 90}{' '}
+            <span className="text-sm font-normal text-slate-400">
+              {t.seriesLabel} / {tr('semana', 'week', 'semana')}
+            </span>
           </span>
         </div>
 
         <div className="text-xs text-slate-300 bg-[#101828] px-4 py-2.5 rounded-xl border border-slate-800 max-w-sm">
-          <span className="text-emerald-400 font-bold block mb-0.5">Capacidade Recuperativa Adaptativa</span>
-          Volume distribuído matematicamente entre os 11 grupos musculares para hipertrofia sem sobretreino.
+          <span className="text-emerald-400 font-bold block mb-0.5">
+            {tr('Capacidade Recuperativa Adaptativa', 'Adaptive Recovery Capacity', 'Capacidad de Recuperación Adaptativa')}
+          </span>
+          {tr(
+            'Volume distribuído matematicamente entre os 11 grupos musculares para hipertrofia sem sobretreino.',
+            'Volume distributed mathematically across 11 muscle groups for hypertrophy without overtraining.',
+            'Volumen distribuido matemáticamente entre 11 grupos musculares para hipertrofia sin sobreentrenamiento.'
+          )}
         </div>
       </div>
 

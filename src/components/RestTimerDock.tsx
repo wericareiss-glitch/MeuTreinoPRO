@@ -64,6 +64,9 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
       if (pocketFeedbackTimerRef.current) {
         clearTimeout(pocketFeedbackTimerRef.current);
       }
+      if (finishFlashTimerRef.current) {
+        clearTimeout(finishFlashTimerRef.current);
+      }
     };
   }, []);
 
@@ -105,6 +108,11 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
   useEffect(() => {
     if (triggerKey > 0 && triggerKey !== prevTriggerRef.current) {
       prevTriggerRef.current = triggerKey;
+      if (finishFlashTimerRef.current) {
+        clearTimeout(finishFlashTimerRef.current);
+        finishFlashTimerRef.current = null;
+      }
+      setJustFinished(false);
       setTimeLeft(initialSeconds);
       setTotalTime(initialSeconds);
       timeLeftRef.current = initialSeconds;
@@ -116,8 +124,6 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
       setHasStartedEver(true);
       setIsPip(true);
       setMediaPositionSyncTick((prev) => prev + 1);
-      soundManager.startBackgroundKeepAlive();
-      wakeLockManager.request('rest_timer').catch(() => {});
     }
   }, [triggerKey, initialSeconds]);
 
@@ -128,6 +134,11 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
       endTimeRef.current = null;
       lastBeepSecRef.current = null;
       hasFinishedAlertedRef.current = true;
+      if (finishFlashTimerRef.current) {
+        clearTimeout(finishFlashTimerRef.current);
+        finishFlashTimerRef.current = null;
+      }
+      setJustFinished(false);
       setIsRunning(false);
       setHasStartedEver(false);
       setIsExpanded(false);
@@ -162,14 +173,6 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
       wakeLockManager.release('rest_timer').catch(() => {});
     };
   }, [isRunning]);
-
-  useEffect(() => {
-    return () => {
-      if (finishFlashTimerRef.current) {
-        clearTimeout(finishFlashTimerRef.current);
-      }
-    };
-  }, []);
 
   const triggerCompletionAlert = useCallback(() => {
     if (hasFinishedAlertedRef.current) return;
@@ -462,7 +465,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
     return (
       <div className={`fixed ${bottomPositionClass} left-1/2 -translate-x-1/2 z-30 animate-fadeIn transition-all duration-200`}>
         <div
-          className={`bg-[#0b1220]/95 backdrop-blur-xl border rounded-2xl px-3.5 py-2 shadow-2xl shadow-black/70 flex items-center gap-2.5 ring-1 transition-all ${
+          className={`bg-[#0b1220]/95 backdrop-blur-xl border rounded-2xl px-2.5 sm:px-3.5 py-2 shadow-2xl shadow-black/70 flex items-center gap-1.5 sm:gap-2 ring-1 transition-all max-w-[calc(100vw-1rem)] ${
             justFinished
               ? 'border-emerald-400 ring-emerald-400/40 animate-rest-finish'
               : 'border-sky-500/35 ring-sky-400/15'
@@ -475,17 +478,35 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
             </span>
           </div>
 
-          <span className={`text-sm font-mono font-extrabold tabular-nums tracking-tight ${timeLeft <= 5 ? 'text-amber-400' : 'text-sky-300'}`}>
+          <button
+            type="button"
+            onClick={() => {
+              handleAdjust(-15);
+              soundManager.vibrate(15);
+            }}
+            disabled={timeLeft <= 0}
+            className="min-h-[34px] px-2 py-1 rounded-xl bg-slate-800/90 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 text-[11px] font-mono font-semibold border border-slate-700/80 cursor-pointer active:scale-95 transition-colors shrink-0"
+            title={tr('Menos 15s', 'Minus 15s', 'Menos 15s')}
+            aria-label={tr('Subtrair 15 segundos do descanso', 'Subtract 15 seconds from rest', 'Restar 15 segundos al descanso')}
+          >
+            -15s
+          </button>
+
+          <span className={`text-sm font-mono font-extrabold tabular-nums tracking-tight px-0.5 ${timeLeft <= 5 ? 'text-amber-400' : 'text-sky-300'}`}>
             {formattedTime}
           </span>
 
           <button
             type="button"
-            onClick={() => handleAdjust(30)}
-            className="min-h-[34px] px-2.5 py-1 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-sky-300 text-xs font-mono font-semibold border border-slate-700/80 cursor-pointer active:scale-95 transition-colors"
-            title={tr('Mais 30s', 'Add 30s', 'Añadir 30s')}
+            onClick={() => {
+              handleAdjust(15);
+              soundManager.vibrate(15);
+            }}
+            className="min-h-[34px] px-2 py-1 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 text-[11px] font-mono font-semibold border border-sky-500/30 cursor-pointer active:scale-95 transition-colors shrink-0"
+            title={tr('Mais 15s', 'Add 15s', 'Añadir 15s')}
+            aria-label={tr('Adicionar 15 segundos ao descanso', 'Add 15 seconds to rest', 'Añadir 15 segundos al descanso')}
           >
-            +30s
+            +15s
           </button>
 
           <button

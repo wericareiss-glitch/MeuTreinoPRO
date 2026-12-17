@@ -12,10 +12,11 @@ import {
   Heart,
 } from 'lucide-react';
 import { UserProfile } from '../../types/workout';
-import { auth } from '../../services/firebase';
+import { auth } from '../../services/firebaseAuth';
 import { soundManager } from '../../utils/audio';
 import { ThemeToggle } from '../ThemeToggle';
 import { ActionSheet, ActionSheetItem } from '../common/ActionSheet';
+import { useI18n } from '../../utils/i18n';
 
 export interface ProfileHeaderCardProps {
   user: UserProfile;
@@ -34,6 +35,7 @@ export const ProfileHeaderCard: React.FC<ProfileHeaderCardProps> = ({
   linkGoogleError,
   onConnectGoogle,
 }) => {
+  const { tr } = useI18n();
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const longPressTimerRef = useRef<NodeJS.Timeout | null>(null);
   const isGoogleLinked = Boolean(
@@ -83,8 +85,8 @@ export const ProfileHeaderCard: React.FC<ProfileHeaderCardProps> = ({
           type="button"
           onClick={() => setShowProfileMenu(true)}
           className="w-9 h-9 rounded-xl bg-transparent hover:bg-slate-800/60 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer active:scale-95"
-          title="Opções do perfil"
-          aria-label="Opções do perfil"
+          title={tr('Opções do perfil', 'Profile options', 'Opciones de perfil')}
+          aria-label={tr('Opções do perfil', 'Profile options', 'Opciones de perfil')}
         >
           <MoreVertical className="w-5 h-5" />
         </button>
@@ -93,7 +95,7 @@ export const ProfileHeaderCard: React.FC<ProfileHeaderCardProps> = ({
         <ActionSheet
           isOpen={showProfileMenu}
           onClose={() => setShowProfileMenu(false)}
-          title="Opções do Perfil"
+          title={tr('Opções do Perfil', 'Profile Options', 'Opciones de Perfil')}
           subtitle={`@${user.username} · ${user.name}`}
           icon={<User className="w-5 h-5 text-emerald-400" />}
         >
@@ -104,8 +106,12 @@ export const ProfileHeaderCard: React.FC<ProfileHeaderCardProps> = ({
                 onOpenDonation();
               }}
               icon={<Heart className="w-5 h-5 text-pink-400" />}
-              title="Apoiar o Projeto (PIX)"
-              description="Contribuição voluntária para manter o app no ar e sem anúncios"
+              title={tr('Apoiar o Projeto (PIX)', 'Support the Project (PIX)', 'Apoyar el Proyecto (PIX)')}
+              description={tr(
+                'Contribuição voluntária para manter o app no ar e sem anúncios',
+                'Voluntary contribution to keep the app online and ad-free',
+                'Contribución voluntaria para mantener la app activa y sin anuncios'
+              )}
             />
           )}
 
@@ -115,8 +121,12 @@ export const ProfileHeaderCard: React.FC<ProfileHeaderCardProps> = ({
               onLogout();
             }}
             icon={<LogOut className="w-5 h-5" />}
-            title="Desconectar"
-            description="Sair da sessão deste dispositivo com segurança"
+            title={tr('Desconectar', 'Sign Out', 'Cerrar Sesión')}
+            description={tr(
+              'Sair da sessão deste dispositivo com segurança',
+              'Safely sign out of this device',
+              'Salir de la sesión de este dispositivo con seguridad'
+            )}
           />
         </ActionSheet>
       </div>
@@ -152,11 +162,23 @@ export const ProfileHeaderCard: React.FC<ProfileHeaderCardProps> = ({
             <div className="min-w-0">
               <h3 className="text-xs sm:text-sm font-bold text-white">
                 {user.isVisitor
-                  ? 'Você está como Visitante (Sessão Offline)'
-                  : 'Conta Local (Sem Backup na Nuvem)'}
+                  ? tr(
+                      'Você está como Visitante (Sessão Offline)',
+                      'Browsing as Guest (Offline Session)',
+                      'Estás como Visitante (Sesión Offline)'
+                    )
+                  : tr(
+                      'Conta Local (Sem Backup na Nuvem)',
+                      'Local Account (No Cloud Backup)',
+                      'Cuenta Local (Sin Respaldo en la Nube)'
+                    )}
               </h3>
               <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
-                Conecte sua Conta Google para salvar seus treinos e metas na nuvem com segurança.
+                {tr(
+                  'Conecte sua Conta Google para salvar seus treinos e metas na nuvem com segurança.',
+                  'Connect your Google Account to securely back up your workouts and goals in the cloud.',
+                  'Conecta tu Cuenta de Google para guardar tus entrenos y metas en la nube con seguridad.'
+                )}
               </p>
               {linkGoogleError && (
                 <div className="mt-2 p-2.5 rounded-xl bg-rose-950/60 border border-rose-800/60 text-xs text-rose-300">
@@ -177,7 +199,11 @@ export const ProfileHeaderCard: React.FC<ProfileHeaderCardProps> = ({
               <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
               <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
             </svg>
-            <span>{isLinkingGoogle ? 'Conectando...' : 'Salvar na Nuvem'}</span>
+            <span>
+              {isLinkingGoogle
+                ? tr('Conectando...', 'Connecting...', 'Conectando...')
+                : tr('Salvar na Nuvem', 'Back Up to Cloud', 'Guardar en la Nube')}
+            </span>
           </button>
         </div>
       )}

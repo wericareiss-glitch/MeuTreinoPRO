@@ -16,7 +16,7 @@ import {
   ArrowDown,
 } from 'lucide-react';
 import { Exercise } from '../../types/workout';
-import { MUSCLE_NAMES } from '../../data/exerciseDatabase';
+import { MUSCLE_NAMES } from '../../data/muscleNames';
 import { useI18n } from '../../utils/i18n';
 import { ActionSheet, ActionSheetItem } from '../common/ActionSheet';
 

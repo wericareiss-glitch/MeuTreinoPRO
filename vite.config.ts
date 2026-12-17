@@ -19,26 +19,28 @@ export default defineConfig(() => {
       },
     },
     build: {
-      chunkSizeWarningLimit: 600,
+      chunkSizeWarningLimit: 750,
       rollupOptions: {
         output: {
           manualChunks(id) {
             if (id.includes('node_modules')) {
-              if (id.includes('jspdf') || id.includes('html2canvas')) return 'vendor-pdf';
-              if (id.includes('recharts') || id.includes('d3-')) return 'vendor-charts';
-              if (id.includes('firebase')) return 'vendor-firebase';
-              if (id.includes('lucide-react')) return 'vendor-icons';
-              if (id.includes('framer-motion')) return 'vendor-motion';
-              if (id.includes('react-window') || id.includes('react-virtuoso')) return 'vendor-virtual';
+              if (id.includes('/@firebase/auth') || id.includes('/firebase/auth')) {
+                return 'vendor-firebase-auth';
+              }
+              if (id.includes('/@firebase/firestore') || id.includes('/firebase/firestore')) {
+                return 'vendor-firebase-firestore';
+              }
+              if (id.includes('/firebase/') || id.includes('/@firebase/')) {
+                return 'vendor-firebase-core';
+              }
               if (
-                id.includes('/node_modules/react/') ||
-                id.includes('/node_modules/react-dom/') ||
-                id.includes('/node_modules/react-is/') ||
-                id.includes('/node_modules/scheduler/')
+                id.includes('/react/') ||
+                id.includes('/react-dom/') ||
+                id.includes('/scheduler/') ||
+                id.includes('/react-is/')
               ) {
                 return 'vendor-react';
               }
-              return 'vendor-misc';
             }
           },
         },
@@ -51,15 +53,11 @@ export default defineConfig(() => {
         'react-dom/client',
         'react/jsx-runtime',
         'react/jsx-dev-runtime',
-        'react-window',
-        'react-virtuoso',
-        'recharts',
         'lucide-react',
         'firebase/app',
         'firebase/auth',
         'firebase/firestore',
         'jspdf',
-        'framer-motion',
       ],
     },
     server: {

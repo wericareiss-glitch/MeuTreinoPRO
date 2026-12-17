@@ -6,7 +6,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Lock,
-  Cloud,
   Heart,
   ChevronDown,
   ChevronUp,
@@ -21,10 +20,11 @@ import {
 import { GenderOption } from '../types/workout';
 import { authStorage } from '../utils/auth';
 import { useI18n } from '../utils/i18n';
-import { auth, loginWithGoogle, fetchUserDataFromFirebase, syncUserProfileToCloud } from '../services/firebase';
-import { extractTimestamp } from '../services/dataIntegritySync';
-import { markBiometricSessionUnlocked } from '../utils/biometricAuth';
-import { DonationModal } from './DonationModal';
+import { auth, loginWithGoogle } from '../services/firebaseAuth';
+import { markBiometricSessionUnlocked } from '../utils/biometricSession';
+const DonationModal = React.lazy(() =>
+  import('./DonationModal').then((m) => ({ default: m.DonationModal }))
+);
 import {
   ProfileViewProps,
   ProfileHeaderCard,
@@ -48,12 +48,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onClearHistory,
 }) => {
   const { t, tr } = useI18n();
-  const isGoogleLinked = Boolean(
-    !user.isVisitor &&
-      !user.id.startsWith('user_') &&
-      !user.id.startsWith('alex_') &&
-      (user.email || auth.currentUser?.uid === user.id)
-  );
 
   // Acordeão ativo (recolhido por padrão para minimizar rolagem)
   const [openSection, setOpenSection] = useState<ProfileAccordionSection>(null);
@@ -170,6 +164,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         return;
       }
 
+      const [{ fetchUserDataFromFirebase, syncUserProfileToCloud }, { extractTimestamp }] = await Promise.all([
+        import('../services/firebase'),
+        import('../services/dataIntegritySync'),
+      ]);
       const wasVisitor = Boolean(user.isVisitor);
       const preLinkLocalTs = extractTimestamp(user);
       const linkedProfile = authStorage.linkGoogleAccount(user.id, res.user);
@@ -360,42 +358,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
           )}
         </div>
-
-        {/* Banner compacto para conectar Google (exibido apenas se ainda for conta local) */}
-        {!isGoogleLinked && (
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3.5 rounded-2xl bg-[#0e1628] border border-slate-800/80">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center justify-center shrink-0">
-                <Cloud className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <span className="text-xs sm:text-sm font-bold text-white block truncate">
-                  {tr('Sincronizar na Nuvem', 'Cloud Sync', 'Sincronizar en la Nube')}
-                </span>
-                <span className="text-xs text-slate-400 block mt-0.5 truncate">
-                  {tr(
-                    'Conecte o Google para salvar seus treinos em qualquer aparelho.',
-                    'Connect Google to keep your workouts synced across devices.',
-                    'Conecta Google para guardar tus entrenos en cualquier dispositivo.'
-                  )}
-                </span>
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled={isLinkingGoogle}
-              onClick={handleConnectGoogle}
-              className="min-h-[40px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors self-stretch sm:self-auto shrink-0 whitespace-nowrap"
-            >
-              <Cloud className="w-3.5 h-3.5" />
-              <span>
-                {isLinkingGoogle
-                  ? tr('Conectando...', 'Connecting...', 'Conectando...')
-                  : tr('Conectar Google', 'Connect Google', 'Conectar Google')}
-              </span>
-            </button>
-          </div>
-        )}
 
         {/* Preferências e Segurança em 1 único nível (acesso em 1 toque) */}
         <div className="pt-2 space-y-2.5">
@@ -620,10 +582,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </button>
       </div>
 
-      <DonationModal
-        isOpen={isDonationOpen}
-        onClose={() => setIsDonationOpen(false)}
-      />
+      {isDonationOpen && (
+        <React.Suspense fallback={null}>
+          <DonationModal
+            isOpen={isDonationOpen}
+            onClose={() => setIsDonationOpen(false)}
+          />
+        </React.Suspense>
+      )}
     </div>
   );
 };

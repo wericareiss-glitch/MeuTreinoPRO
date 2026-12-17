@@ -6,8 +6,13 @@
 // Screen Wake Lock API Helper
 // Mantém a tela do celular ligada durante o treino ativo para não bloquear no bolso ou no banco
 
+interface WakeLockSentinelLike {
+  release: () => Promise<void>;
+  addEventListener: (type: 'release', listener: () => void) => void;
+}
+
 class ScreenWakeLockManager {
-  private sentinel: any = null;
+  private sentinel: WakeLockSentinelLike | null = null;
   private activeTokens: Set<string> = new Set();
   private listeners: Set<(active: boolean) => void> = new Set();
   private retryCount = 0;
@@ -62,7 +67,11 @@ class ScreenWakeLockManager {
     }
 
     try {
-      const sentinel = await (navigator as any).wakeLock.request('screen');
+      const wakeLockApi = navigator.wakeLock as
+        | { request: (type: 'screen') => Promise<WakeLockSentinelLike> }
+        | undefined;
+      if (!wakeLockApi) return false;
+      const sentinel = await wakeLockApi.request('screen');
       // Caso todos os tokens tenham sido liberados enquanto a Promise resolvia
       if (this.activeTokens.size === 0) {
         try {

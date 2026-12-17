@@ -4,12 +4,11 @@
  */
 
 import React, { useState, useMemo, useCallback, useEffect, useRef } from 'react';
-import { FixedSizeList as List, ListOnScrollProps } from 'react-window';
 import { 
   GeneratedWorkoutRoutine, 
   FocusOption
 } from '../types/workout';
-import { MUSCLE_NAMES } from '../data/exerciseDatabase';
+import { MUSCLE_NAMES } from '../data/muscleNames';
 import { soundManager } from '../utils/audio';
 import { authStorage, getPresetWeights, scaleWeightsToBudget } from '../utils/auth';
 import { safeStorage } from '../utils/storage';
@@ -41,6 +40,8 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
   onDeleteRoutine,
   onShareRoutine,
   onReorderRoutines,
+  onOpenHiitTimer,
+  onOpenImportRoutine,
   split,
   setSplit,
   strategy,
@@ -60,7 +61,6 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
   onOpenVolumeBudget,
 }) => {
   const { t, tr } = useI18n();
-  const listRef = useRef<List<CarouselItemData>>(null);
   const outerListRef = useRef<HTMLDivElement>(null);
   const carouselContainerRef = useRef<HTMLDivElement>(null);
 
@@ -303,8 +303,6 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
           left: targetLeft,
           behavior: 'smooth',
         });
-      } else {
-        listRef.current?.scrollToItem(clampedIdx, 'center');
       }
     },
     [filteredEntries, itemWidth, containerWidth]
@@ -422,12 +420,12 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
   }, [scrollToRoutineIndex]);
 
   const handleCarouselScroll = useCallback(
-    ({ scrollOffset, scrollUpdateWasRequested }: ListOnScrollProps) => {
-      if (scrollUpdateWasRequested || Date.now() < programmaticScrollLockUntilRef.current) {
+    (e: React.UIEvent<HTMLDivElement>) => {
+      if (Date.now() < programmaticScrollLockUntilRef.current) {
         return;
       }
       const nextIdx = computeCenteredCardIndex({
-        scrollLeft: scrollOffset,
+        scrollLeft: e.currentTarget.scrollLeft,
         containerWidth,
         itemWidth,
         itemCount: filteredEntries.length,
@@ -720,6 +718,8 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
         }}
         onGenerateQuickWorkout={onGenerateQuickWorkout}
         onCreateManualWorkout={onCreateManualWorkout}
+        onOpenHiitTimer={onOpenHiitTimer}
+        onOpenImportRoutine={onOpenImportRoutine}
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
         versionFilter={versionFilter}
@@ -881,7 +881,7 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
           </div>
         </div>
       ) : (
-        /* Carrossel Horizontal Virtualizado de Treinos (react-window com layout="horizontal") */
+        /* Carrossel Horizontal Nativo com Scroll-Snap */
         <div className="space-y-2.5">
           {/* Navegação Rápida com abas de divisão e setas */}
           <RoutineCarouselNav
@@ -893,29 +893,28 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
             onNext={handleNextCard}
           />
 
-          {/* Container Medido para o FixedSizeList Horizontal */}
+          {/* Container Nativo com Scroll-Snap Horizontal */}
           <div
             ref={carouselContainerRef}
             onTouchStart={handleUserCarouselInteraction}
             onWheel={handleUserCarouselInteraction}
             className="w-full min-w-0 overflow-hidden"
           >
-            <List
-              ref={listRef}
-              outerRef={outerListRef}
-              layout="horizontal"
-              className="theme-scrollbar"
-              height={carouselHeight}
-              width={containerWidth}
-              itemCount={filteredEntries.length}
-              itemSize={itemWidth}
-              itemData={carouselItemData}
-              itemKey={(index, data) => data.entries[index]?.routine.id ?? String(index)}
+            <div
+              ref={outerListRef}
               onScroll={handleCarouselScroll}
-              overscanCount={2}
+              className="flex overflow-x-auto snap-x snap-mandatory theme-scrollbar items-stretch"
+              style={{ minHeight: carouselHeight }}
             >
-              {HorizontalRoutineSlot}
-            </List>
+              {filteredEntries.map((entry, index) => (
+                <HorizontalRoutineSlot
+                  key={entry.routine.id}
+                  index={index}
+                  itemWidth={itemWidth}
+                  data={carouselItemData}
+                />
+              ))}
+            </div>
           </div>
         </div>
       )}

@@ -982,7 +982,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
                 <span>Timer:</span>
               </span>
               {quickTimerSecondsLeft !== null && (
-                <span className="text-[11px] font-mono font-bold text-amber-400 animate-pulse">
+                <span className="text-[11px] font-mono font-bold text-amber-400">
                   {quickTimerSecondsLeft}s...
                 </span>
               )}

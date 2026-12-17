@@ -3,23 +3,21 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { WorkoutSessionSummary, WorkoutLogs, BodyMeasurement, MuscleGroup, GeneratedWorkoutRoutine } from '../types/workout';
+import { ToastOptions } from '../types/toast';
 import { safeStorage } from '../utils/storage';
 import { getCurrentLanguage, pickLang } from '../utils/i18n';
 import { recalculateSessionSummary, recomputeWeeklyVolumeFromSessions } from '../utils/sessionEditor';
 import { useAuth } from './AuthContext';
+import { rebuildHistoryLogsFromSessions } from '../utils/sessionRebuilder';
 import {
-  syncSessionToCloud,
-  clearAllSessionsFromCloud,
-  syncMeasurementToCloud,
-  deleteMeasurementFromCloud,
-} from '../services/firebase';
-import {
-  rebuildHistoryLogsFromSessions,
   recordDeletedTombstone,
   recordDeletedTombstones,
-} from '../services/dataIntegritySync';
+  clearDeletedTombstone,
+  recordDirtySyncItem,
+  clearDirtySyncItem,
+} from '../utils/syncQueue';
 
 export interface HistoryContextType {
   sessions: WorkoutSessionSummary[];
@@ -40,6 +38,7 @@ export interface HistoryContextType {
   openSessionSummary: (sess: WorkoutSessionSummary, editMode?: boolean) => void;
   closeSessionSummary: () => void;
   handleUpdateSession: (updatedSession: WorkoutSessionSummary) => void;
+  handleDeleteSession: (sessionId: string) => void;
   handleSaveMeasurement: (item: BodyMeasurement) => void;
   handleDeleteMeasurement: (id: string) => void;
   handleOpenAnalytics: (exerciseName?: string) => void;
@@ -53,9 +52,14 @@ export interface HistoryContextType {
 
 const HistoryContext = createContext<HistoryContextType | undefined>(undefined);
 
+interface PendingCloudDelete {
+  timer: ReturnType<typeof setTimeout>;
+  flush: () => void;
+}
+
 export const HistoryProvider: React.FC<{
   children: React.ReactNode;
-  onShowToast: (msg: string) => void;
+  onShowToast: (msg: string, options?: ToastOptions) => void;
 }> = ({ children, onShowToast }) => {
   const { currentUser } = useAuth();
   const uid = currentUser?.id;
@@ -95,6 +99,34 @@ export const HistoryProvider: React.FC<{
   const measurementsRef = useRef<BodyMeasurement[]>(measurements);
   measurementsRef.current = measurements;
 
+  const pendingSessionDeletesRef = useRef<Map<string, PendingCloudDelete>>(new Map());
+  const pendingMeasurementDeletesRef = useRef<Map<string, PendingCloudDelete>>(new Map());
+
+  const flushAllPendingDeletes = useCallback(() => {
+    const sessionEntries = Array.from(pendingSessionDeletesRef.current.values());
+    pendingSessionDeletesRef.current.clear();
+    sessionEntries.forEach(({ timer, flush }) => {
+      clearTimeout(timer);
+      flush();
+    });
+
+    const measurementEntries = Array.from(pendingMeasurementDeletesRef.current.values());
+    pendingMeasurementDeletesRef.current.clear();
+    measurementEntries.forEach(({ timer, flush }) => {
+      clearTimeout(timer);
+      flush();
+    });
+  }, []);
+
+  // Flush delayed cloud deletions if the user closes/leaves the page or unmounts before Undo expires
+  useEffect(() => {
+    window.addEventListener('pagehide', flushAllPendingDeletes);
+    return () => {
+      window.removeEventListener('pagehide', flushAllPendingDeletes);
+      flushAllPendingDeletes();
+    };
+  }, [flushAllPendingDeletes]);
+
   const sortMeasurementsDesc = useCallback((list: BodyMeasurement[]): BodyMeasurement[] => {
     return [...list].sort((a, b) => {
       const timeA = new Date(a.date).getTime() || 0;
@@ -108,6 +140,7 @@ export const HistoryProvider: React.FC<{
 
   // Re-sync on user switch & close transient modals
   useEffect(() => {
+    flushAllPendingDeletes();
     setIsHistoryOpen(false);
     setIsAnalyticsOpen(false);
     setAnalyticsExerciseName(undefined);
@@ -138,7 +171,7 @@ export const HistoryProvider: React.FC<{
     setHistory(nextHistory);
     setWeeklyCompletedSets(nextWeekly);
     setMeasurements(nextMeasurements);
-  }, [uid, sortMeasurementsDesc]);
+  }, [uid, sortMeasurementsDesc, flushAllPendingDeletes]);
 
   // Listen to remote sync events
   useEffect(() => {
@@ -210,7 +243,11 @@ export const HistoryProvider: React.FC<{
     safeStorage.set(`alex_u_${uid}_measurements`, updated);
 
     if (currentUser && !currentUser.isVisitor) {
-      syncMeasurementToCloud(uid, stampedItem).catch(() => {});
+      recordDirtySyncItem(uid, 'measurements', stampedItem.id);
+      void import('../services/firebase')
+        .then(({ syncMeasurementToCloud }) => syncMeasurementToCloud(uid, stampedItem))
+        .then(() => clearDirtySyncItem(uid, 'measurements', stampedItem.id))
+        .catch(() => {});
     }
     const lang = getCurrentLanguage();
     onShowToast(
@@ -225,23 +262,208 @@ export const HistoryProvider: React.FC<{
 
   const handleDeleteMeasurement = useCallback((id: string) => {
     if (!uid) return;
-    recordDeletedTombstone(uid, 'measurements', id);
-    const updated = measurementsRef.current.filter((m) => m.id !== id);
+    const currentList = measurementsRef.current;
+    const deletedIndex = currentList.findIndex((m) => m.id === id);
+    if (deletedIndex === -1) return;
+
+    const deletedMeasurement = currentList[deletedIndex];
+    const deleteUid = uid;
+    const isCloudEligible = Boolean(currentUser && !currentUser.isVisitor);
+
+    recordDeletedTombstone(deleteUid, 'measurements', id);
+    const updated = currentList.filter((m) => m.id !== id);
     measurementsRef.current = updated;
     setMeasurements(updated);
-    safeStorage.set(`alex_u_${uid}_measurements`, updated);
+    safeStorage.set(`alex_u_${deleteUid}_measurements`, updated);
 
-    if (currentUser && !currentUser.isVisitor) {
-      deleteMeasurementFromCloud(uid, id).catch(() => {});
+    const existingPending = pendingMeasurementDeletesRef.current.get(id);
+    if (existingPending) {
+      clearTimeout(existingPending.timer);
+      pendingMeasurementDeletesRef.current.delete(id);
     }
+
+    if (isCloudEligible) {
+      const flushCloudDelete = () => {
+        pendingMeasurementDeletesRef.current.delete(id);
+        void import('../services/firebase')
+          .then(({ deleteMeasurementFromCloud }) => deleteMeasurementFromCloud(deleteUid, id))
+          .catch(() => {});
+      };
+      const timer = setTimeout(flushCloudDelete, 5500);
+      pendingMeasurementDeletesRef.current.set(id, { timer, flush: flushCloudDelete });
+    }
+
     const lang = getCurrentLanguage();
+    let undoApplied = false;
     onShowToast(
       pickLang(
         lang,
         'Registro de medição removido.',
         'Measurement record removed.',
         'Registro de medición eliminado.'
-      )
+      ),
+      {
+        actionLabel: pickLang(lang, 'Desfazer', 'Undo', 'Deshacer'),
+        durationMs: 5000,
+        onAction: () => {
+          if (undoApplied) return;
+          undoApplied = true;
+
+          const pending = pendingMeasurementDeletesRef.current.get(id);
+          if (pending) {
+            clearTimeout(pending.timer);
+            pendingMeasurementDeletesRef.current.delete(id);
+          }
+
+          clearDeletedTombstone(deleteUid, 'measurements', id);
+
+          const latestList = measurementsRef.current;
+          if (!latestList.some((m) => m.id === id)) {
+            const restoredItem: BodyMeasurement = {
+              ...deletedMeasurement,
+              updatedAt: new Date().toISOString(),
+            };
+            const restoredList = sortMeasurementsDesc([restoredItem, ...latestList]);
+            measurementsRef.current = restoredList;
+            setMeasurements(restoredList);
+            safeStorage.set(`alex_u_${deleteUid}_measurements`, restoredList);
+
+            if (isCloudEligible) {
+              recordDirtySyncItem(deleteUid, 'measurements', restoredItem.id);
+              void import('../services/firebase')
+                .then(({ syncMeasurementToCloud }) => syncMeasurementToCloud(deleteUid, restoredItem))
+                .then(() => clearDirtySyncItem(deleteUid, 'measurements', restoredItem.id))
+                .catch(() => {});
+            }
+          }
+
+          const undoLang = getCurrentLanguage();
+          onShowToast(
+            pickLang(
+              undoLang,
+              'Registro de medição restaurado!',
+              'Measurement record restored!',
+              '¡Registro de medición restaurado!'
+            )
+          );
+        },
+      }
+    );
+  }, [uid, currentUser, onShowToast, sortMeasurementsDesc]);
+
+  const handleDeleteSession = useCallback((sessionId: string) => {
+    if (!uid) return;
+    const currentList = sessionsRef.current;
+    const deletedIndex = currentList.findIndex((s) => s.id === sessionId);
+    if (deletedIndex === -1) return;
+
+    const deletedSession = currentList[deletedIndex];
+    const deleteUid = uid;
+    const isCloudEligible = Boolean(currentUser && !currentUser.isVisitor);
+
+    const updatedSessions = currentList.filter((s) => s.id !== sessionId);
+    sessionsRef.current = updatedSessions;
+    setSessions(updatedSessions);
+    safeStorage.set(`alex_u_${deleteUid}_sessions`, updatedSessions);
+    recordDeletedTombstone(deleteUid, 'sessions', sessionId);
+
+    const nextWeekly = recomputeWeeklyVolumeFromSessions(updatedSessions);
+    setWeeklyCompletedSets(nextWeekly);
+    safeStorage.set(`alex_u_${deleteUid}_weekly_volume`, nextWeekly);
+
+    const userRoutines = safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${deleteUid}_routines`, []);
+    const rebuiltHistory = rebuildHistoryLogsFromSessions(updatedSessions, userRoutines, deleteUid);
+    historyRef.current = rebuiltHistory;
+    setHistory(rebuiltHistory);
+    safeStorage.set(`alex_u_${deleteUid}_history_logs`, rebuiltHistory);
+
+    setSummaryModalSession((curr) => (curr && curr.id === sessionId ? null : curr));
+
+    const existingPending = pendingSessionDeletesRef.current.get(sessionId);
+    if (existingPending) {
+      clearTimeout(existingPending.timer);
+      pendingSessionDeletesRef.current.delete(sessionId);
+    }
+
+    if (isCloudEligible) {
+      const flushCloudDelete = () => {
+        pendingSessionDeletesRef.current.delete(sessionId);
+        void import('../services/firebase')
+          .then(({ deleteSessionFromCloud }) => deleteSessionFromCloud(deleteUid, sessionId))
+          .catch(() => {});
+      };
+      const timer = setTimeout(flushCloudDelete, 5500);
+      pendingSessionDeletesRef.current.set(sessionId, { timer, flush: flushCloudDelete });
+    }
+
+    const lang = getCurrentLanguage();
+    const sessionLabel = deletedSession.splitName || pickLang(lang, 'Sessão', 'Session', 'Sesión');
+    let undoApplied = false;
+    onShowToast(
+      pickLang(
+        lang,
+        `Sessão "${sessionLabel}" removida.`,
+        `Session "${sessionLabel}" removed.`,
+        `Sesión "${sessionLabel}" eliminada.`
+      ),
+      {
+        actionLabel: pickLang(lang, 'Desfazer', 'Undo', 'Deshacer'),
+        durationMs: 5000,
+        onAction: () => {
+          if (undoApplied) return;
+          undoApplied = true;
+
+          const pending = pendingSessionDeletesRef.current.get(sessionId);
+          if (pending) {
+            clearTimeout(pending.timer);
+            pendingSessionDeletesRef.current.delete(sessionId);
+          }
+
+          clearDeletedTombstone(deleteUid, 'sessions', sessionId);
+
+          const latestList = sessionsRef.current;
+          if (!latestList.some((s) => s.id === sessionId)) {
+            const restoredList = [...latestList];
+            const insertAt = Math.min(deletedIndex, restoredList.length);
+            const restoredSession: WorkoutSessionSummary = {
+              ...deletedSession,
+              updatedAt: new Date().toISOString(),
+            };
+            restoredList.splice(insertAt, 0, restoredSession);
+            sessionsRef.current = restoredList;
+            setSessions(restoredList);
+            safeStorage.set(`alex_u_${deleteUid}_sessions`, restoredList);
+
+            const restoredWeekly = recomputeWeeklyVolumeFromSessions(restoredList);
+            setWeeklyCompletedSets(restoredWeekly);
+            safeStorage.set(`alex_u_${deleteUid}_weekly_volume`, restoredWeekly);
+
+            const latestRoutines = safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${deleteUid}_routines`, []);
+            const restoredHistory = rebuildHistoryLogsFromSessions(restoredList, latestRoutines, deleteUid);
+            historyRef.current = restoredHistory;
+            setHistory(restoredHistory);
+            safeStorage.set(`alex_u_${deleteUid}_history_logs`, restoredHistory);
+
+            if (isCloudEligible) {
+              recordDirtySyncItem(deleteUid, 'sessions', restoredSession.id);
+              void import('../services/firebase')
+                .then(({ syncSessionToCloud }) => syncSessionToCloud(deleteUid, restoredSession))
+                .then(() => clearDirtySyncItem(deleteUid, 'sessions', restoredSession.id))
+                .catch(() => {});
+            }
+          }
+
+          const undoLang = getCurrentLanguage();
+          onShowToast(
+            pickLang(
+              undoLang,
+              `Sessão "${sessionLabel}" restaurada!`,
+              `Session "${sessionLabel}" restored!`,
+              `¡Sesión "${sessionLabel}" restaurada!`
+            )
+          );
+        },
+      }
     );
   }, [uid, currentUser, onShowToast]);
 
@@ -252,6 +474,10 @@ export const HistoryProvider: React.FC<{
 
   const clearHistory = useCallback(() => {
     if (!uid) return;
+    // Cancel pending individual session deletes since full history wipe supersedes them
+    pendingSessionDeletesRef.current.forEach(({ timer }) => clearTimeout(timer));
+    pendingSessionDeletesRef.current.clear();
+
     const removedIds = sessionsRef.current.map((s) => s.id).filter(Boolean);
     if (removedIds.length > 0) {
       recordDeletedTombstones(uid, 'sessions', removedIds);
@@ -261,11 +487,14 @@ export const HistoryProvider: React.FC<{
     setSessions([]);
     setHistory({});
     setWeeklyCompletedSets({} as Record<MuscleGroup, number>);
+    setSummaryModalSession(null);
     safeStorage.remove(`alex_u_${uid}_sessions`);
     safeStorage.remove(`alex_u_${uid}_history_logs`);
     safeStorage.remove(`alex_u_${uid}_weekly_volume`);
     if (currentUser && !currentUser.isVisitor) {
-      clearAllSessionsFromCloud(uid).catch(() => {});
+      void import('../services/firebase')
+        .then(({ clearAllSessionsFromCloud }) => clearAllSessionsFromCloud(uid))
+        .catch(() => {});
     }
     const lang = getCurrentLanguage();
     onShowToast(
@@ -284,7 +513,11 @@ export const HistoryProvider: React.FC<{
     newWeeklyVolume: Record<MuscleGroup, number>
   ) => {
     if (!uid) return;
-    const updatedSessions = [newSession, ...sessionsRef.current];
+    const stampedSession: WorkoutSessionSummary = {
+      ...newSession,
+      updatedAt: newSession.updatedAt || new Date().toISOString(),
+    };
+    const updatedSessions = [stampedSession, ...sessionsRef.current];
     sessionsRef.current = updatedSessions;
     historyRef.current = newHistory;
     setSessions(updatedSessions);
@@ -297,10 +530,14 @@ export const HistoryProvider: React.FC<{
     safeStorage.set(`alex_u_${uid}_weekly_volume`, newWeeklyVolume);
 
     setSummaryInitialEditMode(false);
-    setSummaryModalSession(newSession);
+    setSummaryModalSession(stampedSession);
 
     if (currentUser && !currentUser.isVisitor) {
-      syncSessionToCloud(uid, newSession).catch(() => {});
+      recordDirtySyncItem(uid, 'sessions', stampedSession.id);
+      void import('../services/firebase')
+        .then(({ syncSessionToCloud }) => syncSessionToCloud(uid, stampedSession))
+        .then(() => clearDirtySyncItem(uid, 'sessions', stampedSession.id))
+        .catch(() => {});
     }
   }, [uid, currentUser]);
 
@@ -316,7 +553,10 @@ export const HistoryProvider: React.FC<{
 
   const handleUpdateSession = useCallback((updatedSession: WorkoutSessionSummary) => {
     if (!uid) return;
-    const normalized = recalculateSessionSummary(updatedSession);
+    const normalized: WorkoutSessionSummary = {
+      ...recalculateSessionSummary(updatedSession),
+      updatedAt: new Date().toISOString(),
+    };
     const nextSessions = sessionsRef.current.map((s) => (s.id === normalized.id ? normalized : s));
     sessionsRef.current = nextSessions;
 
@@ -337,7 +577,11 @@ export const HistoryProvider: React.FC<{
     setSummaryInitialEditMode(false);
 
     if (currentUser && !currentUser.isVisitor) {
-      syncSessionToCloud(uid, normalized).catch(() => {});
+      recordDirtySyncItem(uid, 'sessions', normalized.id);
+      void import('../services/firebase')
+        .then(({ syncSessionToCloud }) => syncSessionToCloud(uid, normalized))
+        .then(() => clearDirtySyncItem(uid, 'sessions', normalized.id))
+        .catch(() => {});
     }
 
     const lang = getCurrentLanguage();
@@ -351,34 +595,58 @@ export const HistoryProvider: React.FC<{
     );
   }, [uid, currentUser, onShowToast]);
 
+  const contextValue = useMemo<HistoryContextType>(
+    () => ({
+      sessions,
+      history,
+      weeklyCompletedSets,
+      measurements,
+      isHistoryOpen,
+      setIsHistoryOpen,
+      isAnalyticsOpen,
+      setIsAnalyticsOpen,
+      analyticsExerciseName,
+      setAnalyticsExerciseName,
+      isMeasurementsOpen,
+      setIsMeasurementsOpen,
+      summaryModalSession,
+      setSummaryModalSession,
+      summaryInitialEditMode,
+      openSessionSummary,
+      closeSessionSummary,
+      handleUpdateSession,
+      handleDeleteSession,
+      handleSaveMeasurement,
+      handleDeleteMeasurement,
+      handleOpenAnalytics,
+      clearHistory,
+      addCompletedSession,
+    }),
+    [
+      sessions,
+      history,
+      weeklyCompletedSets,
+      measurements,
+      isHistoryOpen,
+      isAnalyticsOpen,
+      analyticsExerciseName,
+      isMeasurementsOpen,
+      summaryModalSession,
+      summaryInitialEditMode,
+      openSessionSummary,
+      closeSessionSummary,
+      handleUpdateSession,
+      handleDeleteSession,
+      handleSaveMeasurement,
+      handleDeleteMeasurement,
+      handleOpenAnalytics,
+      clearHistory,
+      addCompletedSession,
+    ]
+  );
+
   return (
-    <HistoryContext.Provider
-      value={{
-        sessions,
-        history,
-        weeklyCompletedSets,
-        measurements,
-        isHistoryOpen,
-        setIsHistoryOpen,
-        isAnalyticsOpen,
-        setIsAnalyticsOpen,
-        analyticsExerciseName,
-        setAnalyticsExerciseName,
-        isMeasurementsOpen,
-        setIsMeasurementsOpen,
-        summaryModalSession,
-        setSummaryModalSession,
-        summaryInitialEditMode,
-        openSessionSummary,
-        closeSessionSummary,
-        handleUpdateSession,
-        handleSaveMeasurement,
-        handleDeleteMeasurement,
-        handleOpenAnalytics,
-        clearHistory,
-        addCompletedSession,
-      }}
-    >
+    <HistoryContext.Provider value={contextValue}>
       {children}
     </HistoryContext.Provider>
   );

@@ -116,6 +116,18 @@ function isHeavyStorageKey(key: string): boolean {
   return HEAVY_KEY_SUFFIXES.some((suffix) => key.endsWith(suffix));
 }
 
+const APP_OWNED_KEY_PREFIXES = [
+  'alex_',
+  'meutreino_',
+  'mtp_',
+  'firebase_last_',
+  'pwa_',
+];
+
+function isAppOwnedStorageKey(key: string): boolean {
+  return APP_OWNED_KEY_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
+
 const memoryCache = new Map<string, unknown>();
 const pendingDiskWrites = new Map<string, unknown>();
 const keysFromLocalStorage = new Set<string>();
@@ -252,6 +264,8 @@ function freeLocalStorageQuotaForKey(targetKey: string, encodedPayload: string):
   }
 }
 
+const lastWrittenJsonByKey = new Map<string, string>();
+
 function flushPendingWritesToLocalStorageSync(): void {
   if (flushTimer) {
     clearTimeout(flushTimer);
@@ -265,6 +279,8 @@ function flushPendingWritesToLocalStorageSync(): void {
   for (const [key, value] of entries) {
     try {
       const json = JSON.stringify(value);
+      if (lastWrittenJsonByKey.get(key) === json) continue;
+      lastWrittenJsonByKey.set(key, json);
       // Dispara persistência assíncrona no IDB em melhor esforço
       idbSet(key, json).catch(() => {});
       if (typeof localStorage !== 'undefined') {
@@ -299,6 +315,8 @@ async function flushPendingWrites(): Promise<void> {
   for (const [key, value] of entries) {
     try {
       const json = JSON.stringify(value);
+      if (lastWrittenJsonByKey.get(key) === json) continue;
+      lastWrittenJsonByKey.set(key, json);
       // Armazenamento primário no IndexedDB (capacidade ilimitada offline)
       idbPromises.push(idbSet(key, json).catch(() => {}));
       try {
@@ -336,7 +354,7 @@ async function migrateAndHydrateIndexedDB(): Promise<void> {
           const storeWrite = txWrite.objectStore(IDB_STORE);
           for (let i = 0; i < localStorage.length; i++) {
             const k = localStorage.key(i);
-            if (!k || k === IDB_MIGRATION_FLAG || k === LEGACY_SALT_KEY) continue;
+            if (!k || k === IDB_MIGRATION_FLAG || k === LEGACY_SALT_KEY || !isAppOwnedStorageKey(k)) continue;
             const raw = localStorage.getItem(k);
             if (raw) {
               const cleanJson = isLegacyEncrypted(raw) ? decodeLegacyIfEncrypted(raw) : raw;
@@ -557,8 +575,14 @@ export const safeStorage = {
     memoryCache.set(key, clonedValue);
     pendingDiskWrites.set(key, clonedValue);
 
+    const isHighFreqKey = key.endsWith('_current_logs') || key.endsWith('_workout_notes');
+    const delayMs = isHighFreqKey ? 240 : 80;
+    if (isHighFreqKey && flushTimer) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
     if (!flushTimer) {
-      flushTimer = setTimeout(flushPendingWrites, 80);
+      flushTimer = setTimeout(flushPendingWrites, delayMs);
     }
   },
 
@@ -570,6 +594,7 @@ export const safeStorage = {
     keysFromLocalStorage.delete(key);
     memoryCache.delete(key);
     pendingDiskWrites.delete(key);
+    lastWrittenJsonByKey.delete(key);
     idbRemove(key).catch(() => {});
     try {
       if (typeof localStorage !== 'undefined') {
@@ -578,6 +603,52 @@ export const safeStorage = {
     } catch (e) {
       console.warn(`Failed to remove storage key "${key}":`, e);
     }
+  },
+
+  keys(prefix?: string): string[] {
+    const keySet = new Set<string>();
+    memoryCache.forEach((_val, k) => {
+      if (!prefix || k.startsWith(prefix)) keySet.add(k);
+    });
+    try {
+      if (typeof localStorage !== 'undefined') {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && (!prefix || k.startsWith(prefix))) keySet.add(k);
+        }
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return Array.from(keySet);
+  },
+
+  removeByPrefix(prefix: string): void {
+    if (!prefix) return;
+    const matched = this.keys(prefix);
+    matched.forEach((k) => this.remove(k));
+    // Also purge any matching keys directly from IndexedDB even if not yet cached in memory
+    openVaultDB()
+      .then((db) => {
+        if (!db) return;
+        try {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          const store = tx.objectStore(IDB_STORE);
+          const req = store.getAllKeys();
+          req.onsuccess = () => {
+            const allKeys = req.result || [];
+            allKeys.forEach((k) => {
+              const keyStr = String(k);
+              if (keyStr.startsWith(prefix)) {
+                store.delete(k);
+              }
+            });
+          };
+        } catch {
+          // Ignore IDB errors
+        }
+      })
+      .catch(() => {});
   },
 
   flush(): Promise<void> {

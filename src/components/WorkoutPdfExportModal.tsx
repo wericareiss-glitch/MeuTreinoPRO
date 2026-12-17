@@ -20,13 +20,14 @@ import {
   WorkoutSessionSummary,
   UserProfile,
 } from '../types/workout';
-import { MUSCLE_NAMES } from '../data/exerciseDatabase';
+import { MUSCLE_NAMES } from '../data/muscleNames';
 import {
   exportRoutineToPDF,
   exportCompletedSessionToPDF,
 } from '../utils/pdfExport';
 import { calculate1RM } from '../utils/storage';
 import { useI18n } from '../utils/i18n';
+import { useModalBodyLock } from '../hooks/useModalBodyLock';
 
 interface WorkoutPdfExportModalProps {
   isOpen: boolean;
@@ -46,6 +47,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
   athleteName: propAthleteName,
 }) => {
   const { t, tr, dateLocale } = useI18n();
+  useModalBodyLock(isOpen);
   const [includeCues, setIncludeCues] = useState(true);
   const [includeBlankBoxes, setIncludeBlankBoxes] = useState(true);
   const [downloadedToast, setDownloadedToast] = useState(false);
@@ -130,6 +132,8 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="print-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -222,12 +226,17 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                   <div>{tr('Data: ____/____/202__', 'Date: ____/____/202__', 'Fecha: ____/____/202__')}</div>
                 ) : (
                   <div>
-                    {session &&
-                      new Date(session.date).toLocaleDateString(dateLocale, {
+                    {session && (() => {
+                      const d = new Date(session.date);
+                      if (Number.isNaN(d.getTime())) {
+                        return tr('Data indisponível', 'Date unavailable', 'Fecha no disponible');
+                      }
+                      return d.toLocaleDateString(dateLocale, {
                         day: '2-digit',
                         month: 'short',
                         year: 'numeric',
-                      })}
+                      });
+                    })()}
                   </div>
                 )}
               </div>
@@ -327,8 +336,8 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
 
                         return completedList.map((ex, i) => {
                           const exVol = vols[i];
-                          const widthPct = Math.max(4, Math.round((exVol / maxVol) * 100));
-                          const sharePct = Math.round((exVol / totalVol) * 100);
+                          const widthPct = exVol <= 0 ? 0 : Math.max(4, Math.round((exVol / maxVol) * 100));
+                          const sharePct = (session.totalVolumeLoadKg || 0) > 0 ? Math.round((exVol / totalVol) * 100) : 0;
                           return (
                             <div key={i} className="grid grid-cols-12 items-center gap-2 text-[11px]">
                               <div className="col-span-4 truncate font-bold text-slate-800">

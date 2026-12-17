@@ -38,6 +38,7 @@ import {
 } from '../utils/exerciseFilters';
 import { useI18n } from '../utils/i18n';
 import { useAuth } from '../contexts/AuthContext';
+import { useModalBodyLock } from '../hooks/useModalBodyLock';
 
 interface ManualWorkoutModalProps {
   isOpen: boolean;
@@ -71,6 +72,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
   existingLetters = [],
 }) => {
   const { t, tr } = useI18n();
+  useModalBodyLock(isOpen);
   const { currentUser } = useAuth();
   const activeUserId = currentUser?.id;
   const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
@@ -83,9 +85,11 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
       return `T${n}`;
     })();
 
-  const [name, setName] = useState(() => editingRoutine?.name || `Treino ${nextLetter}`);
+  const defaultWorkoutPrefix = tr('Treino', 'Workout', 'Entreno');
+  const defaultCustomSubtitle = tr('Treino Personalizado', 'Custom Workout', 'Entreno Personalizado');
+  const [name, setName] = useState(() => editingRoutine?.name || `${defaultWorkoutPrefix} ${nextLetter}`);
   const letter = editingRoutine?.letter || nextLetter;
-  const [subtitle, setSubtitle] = useState(() => editingRoutine?.subtitle || 'Treino Personalizado');
+  const [subtitle, setSubtitle] = useState(() => editingRoutine?.subtitle || defaultCustomSubtitle);
   const [items, setItems] = useState<WorkoutItem[]>(() => editingRoutine?.items || []);
   const [swappingIdx, setSwappingIdx] = useState<number | null>(null);
   const [holdingIdx, setHoldingIdx] = useState<number | null>(null);
@@ -139,11 +143,11 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
       setSubtitle(targetRoutine.subtitle);
       setItems(targetRoutine.items || []);
     } else {
-      setName(`Treino ${nextLetterRef.current}`);
-      setSubtitle('Treino Personalizado');
+      setName(`${defaultWorkoutPrefix} ${nextLetterRef.current}`);
+      setSubtitle(defaultCustomSubtitle);
       setItems([]);
     }
-  }, [editingRoutine?.id, isOpen]);
+  }, [editingRoutine?.id, isOpen, defaultWorkoutPrefix, defaultCustomSubtitle]);
 
   // Exercise selection & search state
   const [activeTab, setActiveTab] = useState<'catalog' | 'custom'>('catalog');
@@ -384,7 +388,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
     soundManager.vibrate(18);
   };
 
-  const handleUpdateItem = (index: number, field: keyof WorkoutItem, value: any) => {
+  const handleUpdateItem = <K extends keyof WorkoutItem>(index: number, field: K, value: WorkoutItem[K]) => {
     setItems((prev) => {
       const copy = [...prev];
       copy[index] = { ...copy[index], [field]: value };
@@ -450,8 +454,8 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
       ...(editingRoutine || {}),
       id: editingRoutine?.id || `custom_routine_${Date.now()}`,
       letter: letter.trim().toUpperCase() || 'A',
-      name: name.trim() || `Treino ${letter}`,
-      subtitle: subtitle.trim() || 'Treino Personalizado',
+      name: name.trim() || `${defaultWorkoutPrefix} ${letter}`,
+      subtitle: subtitle.trim() || defaultCustomSubtitle,
       split: editingRoutine?.split || 'upper_lower',
       muscleGroups,
       items: sanitizedItems,
@@ -1065,21 +1069,21 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                   <div className="sm:col-span-2">
                     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                      Nome do Exercício
+                      {tr('Nome do Exercício', 'Exercise Name', 'Nombre del Ejercicio')}
                     </label>
                     <input
                       type="text"
                       required
                       value={customName}
                       onChange={(e) => setCustomName(e.target.value)}
-                      placeholder="Ex: Supino Declinado Halteres Pegada Neutra"
+                      placeholder={tr('Ex: Supino Declinado Halteres Pegada Neutra', 'e.g. Decline Neutral-Grip Dumbbell Press', 'Ej: Press Declinado con Mancuernas Agarre Neutro')}
                       className="w-full bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
                     />
                   </div>
 
                   <div>
                     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                      Músculo Alvo
+                      {tr('Músculo Alvo', 'Target Muscle', 'Músculo Objetivo')}
                     </label>
                     <select
                       value={customMuscle}
@@ -1088,7 +1092,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                     >
                       {ALL_MUSCLES.map((m) => (
                         <option key={m} value={m}>
-                          {MUSCLE_NAMES[m] || m}
+                          {t.muscles?.[m] || MUSCLE_NAMES[m] || m}
                         </option>
                       ))}
                     </select>
@@ -1096,16 +1100,16 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
 
                   <div>
                     <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
-                      Equipamento
+                      {tr('Equipamento', 'Equipment', 'Equipamiento')}
                     </label>
                     <select
                       value={customEquip}
                       onChange={(e) => setCustomEquip(e.target.value as EquipmentRequirement)}
                       className="w-full bg-[#070b14] border border-slate-700 rounded-xl px-2 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
                     >
-                      <option value="full_gym">Academia Completa</option>
-                      <option value="cables_free">Cabos &amp; Livres</option>
-                      <option value="dumbbells_only">Halteres / Corporal</option>
+                      <option value="full_gym">{tr('Academia Completa', 'Full Gym', 'Gimnasio Completo')}</option>
+                      <option value="cables_free">{tr('Cabos & Livres', 'Cables & Free Weights', 'Poleas y Pesos Libres')}</option>
+                      <option value="dumbbells_only">{tr('Halteres / Corporal', 'Dumbbells / Bodyweight', 'Mancuernas / Corporal')}</option>
                     </select>
                   </div>
                 </div>
@@ -1116,7 +1120,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                     className="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center gap-1.5 transition-all cursor-pointer shadow-md"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>Adicionar ao Treino</span>
+                    <span>{tr('Adicionar ao Treino', 'Add to Workout', 'Añadir al Entreno')}</span>
                   </button>
                 </div>
               </form>
@@ -1131,7 +1135,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
             onClick={onClose}
             className="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer"
           >
-            Cancelar
+            {t.common.cancel}
           </button>
 
           <button
@@ -1140,7 +1144,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
             className="px-6 py-2.5 rounded-xl text-xs font-black bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center gap-2 transition-all shadow-lg shadow-emerald-500/25 active:scale-95 cursor-pointer"
           >
             <Check className="w-4 h-4 stroke-[3]" />
-            <span>Salvar Treino</span>
+            <span>{tr('Salvar Treino', 'Save Workout', 'Guardar Entreno')}</span>
           </button>
         </div>
       </div>

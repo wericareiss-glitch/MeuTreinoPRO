@@ -416,8 +416,9 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
 
   // Periodização ativa
   const inferPhaseFromWorkout = useCallback((): PeriodizationStrategy => {
-    if (periodizationStrategy) return periodizationStrategy;
-    if (routine.periodizationStrategy) return routine.periodizationStrategy;
+    if (routine.periodizationStrategy && PERIODIZATION_PHASES[routine.periodizationStrategy]) {
+      return routine.periodizationStrategy;
+    }
 
     const activeUid = authStorage.getActiveUserId();
     const scopedKey = activeUid
@@ -428,6 +429,10 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       safeStorage.get<PeriodizationStrategy | null>(`meutreino_periodization_${routine.id}`, null);
     if (storedPhase && PERIODIZATION_PHASES[storedPhase]) {
       return storedPhase;
+    }
+
+    if (periodizationStrategy && PERIODIZATION_PHASES[periodizationStrategy]) {
+      return periodizationStrategy;
     }
 
     if (workoutItems.length > 0) {
@@ -583,30 +588,6 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     }
   };
 
-  // Cronômetro do treino ativo (nunca negativo mesmo com clock skew, e atualiza imediatamente ao trocar rotina)
-  const [elapsedSecs, setElapsedSecs] = useState<number>(() => {
-    return Math.max(0, Math.floor((Date.now() - (startedAt || Date.now())) / 1000));
-  });
-
-  useEffect(() => {
-    const updateElapsed = () => {
-      setElapsedSecs(Math.max(0, Math.floor((Date.now() - (startedAt || Date.now())) / 1000)));
-    };
-
-    updateElapsed();
-    const interval = setInterval(updateElapsed, 1000);
-    document.addEventListener('visibilitychange', updateElapsed);
-    window.addEventListener('focus', updateElapsed);
-    window.addEventListener('pageshow', updateElapsed);
-
-    return () => {
-      clearInterval(interval);
-      document.removeEventListener('visibilitychange', updateElapsed);
-      window.removeEventListener('focus', updateElapsed);
-      window.removeEventListener('pageshow', updateElapsed);
-    };
-  }, [startedAt, routine.id]);
-
   // Screen Wake Lock API & Keep-Alive (usando token dedicado para não conflitar com RestTimerDock)
   useEffect(() => {
     wakeLockManager.request('active_workout').catch(() => {});
@@ -615,17 +596,6 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       unbind();
       wakeLockManager.release('active_workout').catch(() => {});
     };
-  }, []);
-
-  const formatElapsed = useCallback((totalSecs: number) => {
-    const safeSecs = Math.max(0, totalSecs);
-    const hrs = Math.floor(safeSecs / 3600);
-    const mins = Math.floor((safeSecs % 3600) / 60);
-    const secs = safeSecs % 60;
-    if (hrs > 0) {
-      return `${hrs.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-    }
-    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   }, []);
 
   // Contagem de séries totais e concluídas
@@ -695,11 +665,10 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       <WorkoutHeaderBar
         routine={routine}
         onBackToList={onBackToList}
-        elapsedSecs={elapsedSecs}
+        startedAt={startedAt}
         completedSets={completedSets}
         totalSets={totalSets}
         progressPercent={progressPercent}
-        formatElapsed={formatElapsed}
         localNotes={localNotes}
         notesSaveStatus={notesSaveStatus}
         onNotesChange={handleNotesChange}

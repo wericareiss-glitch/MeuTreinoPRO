@@ -6,7 +6,7 @@
  */
 
 // Identificador único da versão do Service Worker e dos Caches
-const SW_VERSION = 'meutreino-sw-v6.2';
+const SW_VERSION = 'meutreino-sw-v6.6';
 const ASSETS_CACHE_NAME = `${SW_VERSION}-assets`;
 const APP_SHELL_CACHE_NAME = `${SW_VERSION}-shell`;
 const RUNTIME_CACHE_NAME = `${SW_VERSION}-runtime`;
@@ -144,6 +144,45 @@ function shouldIgnoreRequest(request, url) {
   }
 
   return false;
+}
+
+/**
+ * Identifica assets imutáveis com hash de conteúdo (chunks Vite /assets/* e fontes .woff2 estáticas)
+ * que nunca mudam para a mesma URL e podem usar Cache-First sem revalidação redundante.
+ */
+function isImmutableAssetRequest(url) {
+  if (url.pathname.startsWith('/assets/')) return true;
+  if (url.hostname.includes('fonts.gstatic.com')) return true;
+  return false;
+}
+
+/**
+ * Estratégia Cache-First para assets imutáveis:
+ * Evita dezenas de requisições de rede redundantes a cada abertura do app no celular.
+ */
+async function cacheFirstImmutable(request) {
+  const cache = await caches.open(ASSETS_CACHE_NAME);
+  const cachedResponse = await cache.match(request);
+  if (cachedResponse) {
+    return cachedResponse;
+  }
+
+  try {
+    const networkResponse = await fetch(request);
+    if (
+      networkResponse &&
+      (networkResponse.status === 200 || networkResponse.type === 'opaque')
+    ) {
+      await cache.put(request, networkResponse.clone());
+      await limitCacheEntries(ASSETS_CACHE_NAME, MAX_CACHE_ENTRIES);
+    }
+    return networkResponse;
+  } catch {
+    return new Response('', {
+      status: 503,
+      statusText: 'Offline',
+    });
+  }
 }
 
 /**
@@ -341,7 +380,13 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // B. Assets Estáticos de Produção (JS, CSS, Fontes, Ícones, Imagens, Manifest) -> Stale-While-Revalidate
+  // B. Assets Imutáveis com Hash (/assets/* e fontes estáticas) -> Cache-First (zero rede em visitas recorrentes)
+  if (isImmutableAssetRequest(url)) {
+    event.respondWith(cacheFirstImmutable(request));
+    return;
+  }
+
+  // C. Demais Assets Estáticos Mutáveis (Ícones, Manifest, CSS de fontes) -> Stale-While-Revalidate
   if (isStaticAssetRequest(request, url)) {
     event.respondWith(staleWhileRevalidate(request, event));
     return;
@@ -458,16 +503,43 @@ self.addEventListener('message', (event) => {
   }
 });
 
+function getSwNotificationCopy(lang) {
+  if (lang === 'en') {
+    return {
+      defaultTitle: 'Workout time ⚡',
+      defaultBody: 'Time to train! Stay consistent and keep progressing 💪',
+      startAction: '🏋️ Start Workout',
+      dismissAction: 'Later',
+    };
+  }
+  if (lang === 'es') {
+    return {
+      defaultTitle: 'Hora de entrenar ⚡',
+      defaultBody: '¡Hora de entrenar! Mantén tu constancia y sobrecarga progresiva 💪',
+      startAction: '🏋️ Iniciar Entreno',
+      dismissAction: 'Después',
+    };
+  }
+  return {
+    defaultTitle: 'Hora do treino ⚡',
+    defaultBody: 'Hora do treino! Mantenha sua consistência e sobrecarga progressiva em dia 💪',
+    startAction: '🏋️ Iniciar Treino',
+    dismissAction: 'Depois',
+  };
+}
+
 // ============================================================================
 // 5. NOTIFICAÇÕES PUSH NATIVAS & LEMBRETES DE TREINO
 // ============================================================================
 self.addEventListener('push', (event) => {
+  const defaultCopy = getSwNotificationCopy('pt');
   let payload = {
     title: 'MeuTreino Pro ⚡',
-    body: 'Hora de treinar! Mantenha a consistência e a sobrecarga progressiva 💪',
+    body: defaultCopy.defaultBody,
     icon: '/pwa-192x192.png',
     badge: '/pwa-192x192.png',
     tag: 'meutreino-workout-reminder',
+    language: 'pt',
     data: { url: '/?action=start-workout' },
   };
 
@@ -480,17 +552,19 @@ self.addEventListener('push', (event) => {
     }
   }
 
+  const copy = getSwNotificationCopy(payload.language);
+
   event.waitUntil(
     self.registration.showNotification(payload.title, {
-      body: payload.body,
+      body: payload.body || copy.defaultBody,
       icon: payload.icon,
       badge: payload.badge,
       tag: payload.tag,
       vibrate: [200, 100, 200],
       data: payload.data,
       actions: [
-        { action: 'start-workout', title: '🏋️ Iniciar Treino' },
-        { action: 'dismiss', title: 'Depois' },
+        { action: 'start-workout', title: copy.startAction },
+        { action: 'dismiss', title: copy.dismissAction },
       ],
     })
   );
@@ -512,13 +586,17 @@ self.addEventListener('periodicsync', (event) => {
         const schedule = await storedRes.json();
         if (!schedule || !schedule.enabled) return;
 
+        const copy = getSwNotificationCopy(schedule.language);
         const now = new Date();
+        const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
         const currentDay = now.getDay();
-        if (!Array.isArray(schedule.days) || !schedule.days.includes(currentDay)) return;
+        const yesterdayDay = yesterday.getDay();
+        if (!Array.isArray(schedule.days) || schedule.days.length === 0) return;
 
-        const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
-          now.getDate()
-        ).padStart(2, '0')}`;
+        const formatDateStr = (d) =>
+          `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const todayStr = formatDateStr(now);
+        const yesterdayStr = formatDateStr(yesterday);
         const currentTotalMin = now.getHours() * 60 + now.getMinutes();
 
         const times =
@@ -528,43 +606,59 @@ self.addEventListener('periodicsync', (event) => {
             ? [schedule.time]
             : [];
         const notifiedSlots = Array.isArray(schedule.notifiedSlots)
-          ? schedule.notifiedSlots.filter((s) => typeof s === 'string' && s.startsWith(todayStr))
+          ? schedule.notifiedSlots.filter(
+              (s) => typeof s === 'string' && (s.startsWith(todayStr) || s.startsWith(yesterdayStr))
+            )
           : [];
 
-        let updated = false;
+        const candidates = [];
         for (const timeSlot of times) {
           if (typeof timeSlot !== 'string' || !/^\d{2}:\d{2}$/.test(timeSlot)) continue;
-          const slotKey = `${todayStr}@${timeSlot}`;
+          const [h, m] = timeSlot.split(':').map((v) => parseInt(v, 10));
+          const targetMin = h * 60 + m;
+          if (schedule.days.includes(currentDay)) {
+            const diff = currentTotalMin - targetMin;
+            if (diff >= 0 && diff <= 30) {
+              candidates.push({ dateStr: todayStr, timeSlot });
+            }
+          }
+          // Midnight rollover (e.g. 23:45 reminder triggered at 00:10 next day)
+          if (currentTotalMin <= 30 && targetMin >= 23 * 60 + 30 && schedule.days.includes(yesterdayDay)) {
+            const rolloverDiff = currentTotalMin + 1440 - targetMin;
+            if (rolloverDiff >= 0 && rolloverDiff <= 30) {
+              candidates.push({ dateStr: yesterdayStr, timeSlot });
+            }
+          }
+        }
+
+        let updated = false;
+        for (const { dateStr, timeSlot } of candidates) {
+          const slotKey = `${dateStr}@${timeSlot}`;
           if (notifiedSlots.includes(slotKey)) continue;
 
-          const [h, m] = timeSlot.split(':').map((v) => parseInt(v, 10));
-          const diff = currentTotalMin - (h * 60 + m);
-          // Janela de 30 minutos para compensar latência do Periodic Background Sync do SO
-          if (diff >= 0 && diff <= 30) {
-            const title =
-              schedule.customTitle && schedule.customTitle.trim()
-                ? `${schedule.customTitle.trim()} • ${timeSlot}`
-                : `Hora do treino ⚡ • ${timeSlot}`;
-            const body =
-              schedule.customMessage && schedule.customMessage.trim()
-                ? schedule.customMessage.trim()
-                : 'Hora do treino! Mantenha sua consistência e sobrecarga progressiva em dia 💪';
+          const title =
+            schedule.customTitle && schedule.customTitle.trim()
+              ? `${schedule.customTitle.trim()} • ${timeSlot}`
+              : `${copy.defaultTitle} • ${timeSlot}`;
+          const body =
+            schedule.customMessage && schedule.customMessage.trim()
+              ? schedule.customMessage.trim()
+              : copy.defaultBody;
 
-            await self.registration.showNotification(title, {
-              body,
-              icon: '/pwa-192x192.png',
-              badge: '/pwa-192x192.png',
-              tag: `meutreino-push-${slotKey}`,
-              vibrate: [200, 100, 200],
-              data: { url: '/?action=start-workout' },
-              actions: [
-                { action: 'start-workout', title: '🏋️ Iniciar Treino' },
-                { action: 'dismiss', title: 'Depois' },
-              ],
-            });
-            notifiedSlots.push(slotKey);
-            updated = true;
-          }
+          await self.registration.showNotification(title, {
+            body,
+            icon: '/pwa-192x192.png',
+            badge: '/pwa-192x192.png',
+            tag: `meutreino-push-${slotKey}`,
+            vibrate: [200, 100, 200],
+            data: { url: '/?action=start-workout' },
+            actions: [
+              { action: 'start-workout', title: copy.startAction },
+              { action: 'dismiss', title: copy.dismissAction },
+            ],
+          });
+          notifiedSlots.push(slotKey);
+          updated = true;
         }
 
         if (updated) {

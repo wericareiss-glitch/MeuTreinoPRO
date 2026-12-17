@@ -85,9 +85,11 @@ export async function generateWorkoutCardImage(
   const locale = getDateLocale(lang);
   const L = (pt: string, en: string, es: string) => pickLang(lang, pt, en, es);
   const prsCount = options.prsCount ?? 0;
+  const rawDuration = options.durationMinutes ?? session.durationMinutes;
   const estimatedDuration =
-    options.durationMinutes ||
-    Math.max(25, Math.round(session.totalSets * 2.5));
+    typeof rawDuration === 'number' && Number.isFinite(rawDuration) && rawDuration > 0
+      ? Math.round(rawDuration)
+      : Math.max(15, Math.round((session.totalSets || 0) * 2.5));
 
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');

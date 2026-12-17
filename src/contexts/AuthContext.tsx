@@ -3,17 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { UserProfile, MuscleGroup } from '../types/workout';
 import { authStorage } from '../utils/auth';
 import { getCurrentLanguage, pickLang } from '../utils/i18n';
-import {
-  auth,
-  syncUserProfileToCloud,
-  logoutFirebase,
-  deleteAllUserDataFromCloud,
-} from '../services/firebase';
-import { verifyAndMergeDatabase, setupIntegrityAutoSync } from '../services/dataIntegritySync';
+import { auth, logoutFirebase } from '../services/firebaseAuth';
 import { onAuthStateChanged } from 'firebase/auth';
 import {
   checkAndTriggerScheduledNotification,
@@ -29,7 +23,7 @@ import {
   markBiometricSessionUnlocked,
   getAppLockTimeoutMinutes,
   onBiometricChange,
-} from '../utils/biometricAuth';
+} from '../utils/biometricSession';
 
 export interface AuthContextType {
   currentUser: UserProfile | null;
@@ -180,22 +174,58 @@ export const AuthProvider: React.FC<{
     return () => window.removeEventListener('meutreino:remote-sync-applied', handleRemoteSync);
   }, []);
 
-  // Sincronização bidirecional única por sessão autenticada + auto-sync em segundo plano (online / visibilitychange)
+  // Sincronização bidirecional única por sessão autenticada + auto-sync em segundo plano (carregado sob demanda após o primeiro frame)
   useEffect(() => {
     const uid = currentUser?.id;
     if (
-      uid &&
-      !currentUser.isVisitor &&
-      !uid.startsWith('user_guest_') &&
-      firebaseAuthUid === uid
+      !uid ||
+      currentUser.isVisitor ||
+      uid.startsWith('user_guest_') ||
+      firebaseAuthUid !== uid
     ) {
-      if (lastSyncedUidRef.current !== uid) {
-        lastSyncedUidRef.current = uid;
-        verifyAndMergeDatabase(uid, { silent: true }).catch(() => {});
-      }
-      return setupIntegrityAutoSync(uid, undefined, { skipInitial: true });
+      return undefined;
     }
-    return undefined;
+
+    let cancelled = false;
+    let stopAutoSync: (() => void) | undefined;
+    let idleHandle: number | null = null;
+    let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+
+    const startSync = () => {
+      if (cancelled) return;
+      void import('../services/dataIntegritySync')
+        .then(({ verifyAndMergeDatabase, setupIntegrityAutoSync }) => {
+          if (cancelled) return;
+          if (lastSyncedUidRef.current !== uid) {
+            lastSyncedUidRef.current = uid;
+            verifyAndMergeDatabase(uid, { silent: true }).catch(() => {});
+          }
+          stopAutoSync = setupIntegrityAutoSync(uid, undefined, { skipInitial: true });
+        })
+        .catch(() => {});
+    };
+
+    const win = typeof window !== 'undefined' ? (window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    }) : null;
+
+    if (win && typeof win.requestIdleCallback === 'function') {
+      idleHandle = win.requestIdleCallback(startSync, { timeout: 600 });
+    } else {
+      timeoutHandle = setTimeout(startSync, 120);
+    }
+
+    return () => {
+      cancelled = true;
+      if (idleHandle !== null && win && typeof win.cancelIdleCallback === 'function') {
+        win.cancelIdleCallback(idleHandle);
+      }
+      if (timeoutHandle !== null) {
+        clearTimeout(timeoutHandle);
+      }
+      stopAutoSync?.();
+    };
   }, [currentUser?.id, currentUser?.isVisitor, firebaseAuthUid]);
 
   useEffect(() => {
@@ -260,7 +290,8 @@ export const AuthProvider: React.FC<{
     setIsAuthOpen(true);
 
     if (shouldDeleteCloud) {
-      deleteAllUserDataFromCloud(userId)
+      void import('../services/firebase')
+        .then(({ deleteAllUserDataFromCloud }) => deleteAllUserDataFromCloud(userId))
         .catch(() => {})
         .finally(() => {
           logoutFirebase().catch(() => {});
@@ -305,7 +336,9 @@ export const AuthProvider: React.FC<{
     const saved = authStorage.updateUserPreservingPassword(updated);
     setCurrentUser(saved);
     if (!saved.isVisitor && auth.currentUser?.uid === saved.id) {
-      syncUserProfileToCloud(saved).catch(() => {});
+      void import('../services/firebase')
+        .then(({ syncUserProfileToCloud }) => syncUserProfileToCloud(saved))
+        .catch(() => {});
     }
   }, []);
 
@@ -327,30 +360,46 @@ export const AuthProvider: React.FC<{
         )
       );
       if (!updated.isVisitor && auth.currentUser?.uid === updated.id) {
-        syncUserProfileToCloud(updated).catch(() => {});
+        void import('../services/firebase')
+          .then(({ syncUserProfileToCloud }) => syncUserProfileToCloud(updated))
+          .catch(() => {});
       }
     }
     setIsBudgetOpen(false);
   }, [currentUser, onShowToast]);
 
+  const contextValue = useMemo<AuthContextType>(
+    () => ({
+      currentUser,
+      isAuthOpen,
+      setIsAuthOpen,
+      isBudgetOpen,
+      setIsBudgetOpen,
+      isBiometricLocked,
+      setIsBiometricLocked,
+      handleAuthSuccess,
+      handleLogout,
+      handleDeleteProfile,
+      handleSwitchProfile,
+      updateUser,
+      handleSaveBudgets,
+    }),
+    [
+      currentUser,
+      isAuthOpen,
+      isBudgetOpen,
+      isBiometricLocked,
+      handleAuthSuccess,
+      handleLogout,
+      handleDeleteProfile,
+      handleSwitchProfile,
+      updateUser,
+      handleSaveBudgets,
+    ]
+  );
+
   return (
-    <AuthContext.Provider
-      value={{
-        currentUser,
-        isAuthOpen,
-        setIsAuthOpen,
-        isBudgetOpen,
-        setIsBudgetOpen,
-        isBiometricLocked,
-        setIsBiometricLocked,
-        handleAuthSuccess,
-        handleLogout,
-        handleDeleteProfile,
-        handleSwitchProfile,
-        updateUser,
-        handleSaveBudgets,
-      }}
-    >
+    <AuthContext.Provider value={contextValue}>
       {children}
     </AuthContext.Provider>
   );

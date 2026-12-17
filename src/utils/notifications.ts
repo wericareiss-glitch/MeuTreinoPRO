@@ -156,7 +156,7 @@ export function getReminderConfig(userId: string): DailyReminderConfig {
     ...raw,
     time: times[0],
     times,
-    days: Array.isArray(raw.days) && raw.days.length > 0 ? raw.days : [1, 2, 3, 4, 5],
+    days: Array.isArray(raw.days) ? raw.days : [1, 2, 3, 4, 5],
     notifiedSlots: Array.isArray(raw.notifiedSlots) ? raw.notifiedSlots : [],
   };
 }
@@ -286,87 +286,128 @@ export async function checkAndTriggerScheduledNotification(
   }
 
   const config = getReminderConfig(userId);
-  if (!config.enabled) return false;
+  if (!config.enabled || !Array.isArray(config.days) || config.days.length === 0) return false;
+
+  const formatLocalDate = (d: Date) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
   const now = new Date();
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
   const currentDay = now.getDay();
-  if (!config.days.includes(currentDay)) {
-    return false;
-  }
-
-  // Data local do atleta (evita bug de UTC no Brasil e fusos negativos)
-  const localYear = now.getFullYear();
-  const localMonth = String(now.getMonth() + 1).padStart(2, '0');
-  const localDay = String(now.getDate()).padStart(2, '0');
-  const todayStr = `${localYear}-${localMonth}-${localDay}`;
+  const yesterdayDay = yesterday.getDay();
+  const todayStr = formatLocalDate(now);
+  const yesterdayStr = formatLocalDate(yesterday);
 
   const times = normalizeReminderTimes(config);
-  const currentH = now.getHours();
-  const currentM = now.getMinutes();
-  const currentTotalMinutes = currentH * 60 + currentM;
+  const currentTotalMinutes = now.getHours() * 60 + now.getMinutes();
 
+  const recentDates = new Set([todayStr, yesterdayStr]);
   const localSlots = Array.isArray(config.notifiedSlots)
-    ? config.notifiedSlots.filter((slot) => slot.startsWith(todayStr))
+    ? config.notifiedSlots.filter((slot) => recentDates.has(slot.split('@')[0]))
     : [];
-  const swSlots = await readSwNotifiedSlots(todayStr, userId);
-  const notifiedSlots = Array.from(new Set([...localSlots, ...swSlots]));
+  const swSlotsToday = await readSwNotifiedSlots(todayStr, userId);
+  const swSlotsYesterday = currentTotalMinutes <= 10 ? await readSwNotifiedSlots(yesterdayStr, userId) : [];
+  const notifiedSlots = Array.from(new Set([...localSlots, ...swSlotsToday, ...swSlotsYesterday]));
+
   if (notifiedSlots.length > localSlots.length) {
-    config.notifiedSlots = notifiedSlots;
-    saveReminderConfig(userId, config, { syncToSw: false });
+    const freshCfg = getReminderConfig(userId);
+    const mergedFreshSlots = Array.from(
+      new Set([
+        ...(Array.isArray(freshCfg.notifiedSlots) ? freshCfg.notifiedSlots : []).filter((s) =>
+          recentDates.has(s.split('@')[0])
+        ),
+        ...notifiedSlots,
+      ])
+    );
+    saveReminderConfig(userId, { ...freshCfg, notifiedSlots: mergedFreshSlots }, { syncToSw: false });
   }
 
   let triggeredAny = false;
+  const lang = getCurrentLanguage();
+
+  const evaluateSlot = async (dateStr: string, dayOfWeek: number, timeSlot: string, diffMinutes: number) => {
+    if (!config.days.includes(dayOfWeek)) return;
+    if (diffMinutes < 0 || diffMinutes > 5) return;
+
+    const slotKey = `${dateStr}@${timeSlot}`;
+    if (notifiedSlots.includes(slotKey)) return;
+
+    if (times.length === 1 && config.lastNotifiedDate === dateStr && notifiedSlots.length === 0) {
+      return;
+    }
+
+    const defaultMessages =
+      lang === 'en'
+        ? [
+            `Workout time (${timeSlot}), ${athleteName}! Stay consistent and keep progressing 💪`,
+            `Let's train, ${athleteName}! Reminder for ${timeSlot}: consistency builds lasting results 🔥`,
+          ]
+        : lang === 'es'
+        ? [
+            `¡Hora de entrenar (${timeSlot}), ${athleteName}! Mantén tu constancia y sobrecarga progresiva 💪`,
+            `¡Vamos a entrenar, ${athleteName}! Recordatorio de las ${timeSlot}: la constancia construye resultados 🔥`,
+          ]
+        : [
+            `Hora do treino (${timeSlot}), ${athleteName}! Seu corpo precisa do estímulo de hipertrofia hoje 💪`,
+            `Bora treinar, ${athleteName}! Lembrete das ${timeSlot}: a consistência constrói resultados definitivos 🔥`,
+            `Seu treino das ${timeSlot} está pronto no MeuTreino Pro! Vamos buscar a sobrecarga progressiva 🏋️‍♂️`,
+            `Lembrete de treino (${timeSlot}): Mantenha sua meta semanal em dia! 🎯`,
+          ];
+    const messageToSend =
+      config.customMessage && config.customMessage.trim().length > 0
+        ? config.customMessage.trim()
+        : defaultMessages[Math.floor(Math.random() * defaultMessages.length)];
+
+    const fallbackTitle =
+      lang === 'en' ? 'Workout time ⚡' : lang === 'es' ? 'Hora de entrenar ⚡' : 'Hora do treino ⚡';
+    const titleToSend =
+      config.customTitle && config.customTitle.trim().length > 0
+        ? `${config.customTitle.trim()} • ${timeSlot}`
+        : `${fallbackTitle} • ${timeSlot}`;
+
+    const success = await sendAppNotification(
+      titleToSend,
+      messageToSend,
+      `meutreino-push-${slotKey}`
+    );
+
+    if (success) {
+      notifiedSlots.push(slotKey);
+      // Re-read latest config after async notification so user edits are never overwritten
+      const latestConfig = getReminderConfig(userId);
+      const mergedSlots = Array.from(
+        new Set([
+          ...(Array.isArray(latestConfig.notifiedSlots) ? latestConfig.notifiedSlots : []).filter((s) =>
+            recentDates.has(s.split('@')[0])
+          ),
+          ...notifiedSlots,
+        ])
+      );
+      saveReminderConfig(userId, {
+        ...latestConfig,
+        lastNotifiedDate: dateStr,
+        notifiedSlots: mergedSlots,
+      });
+      triggeredAny = true;
+    }
+  };
 
   for (const timeSlot of times) {
     if (!timeSlot || !isValidTimeString(timeSlot)) continue;
-
-    const slotKey = `${todayStr}@${timeSlot}`;
-    if (notifiedSlots.includes(slotKey)) {
-      continue; // Este horário já foi notificado hoje
-    }
-
-    // Compatibilidade caso lastNotifiedDate antigo tenha sido salvo para horário único
-    if (times.length === 1 && config.lastNotifiedDate === todayStr && notifiedSlots.length === 0) {
-      continue;
-    }
-
     const [targetH, targetM] = timeSlot.split(':').map((v) => parseInt(v, 10));
     if (isNaN(targetH) || isNaN(targetM)) continue;
-
     const targetTotalMinutes = targetH * 60 + targetM;
-    const diffMinutes = currentTotalMinutes - targetTotalMinutes;
 
-    // Janela segura de tolerância de 5 minutos após o horário definido
-    if (diffMinutes >= 0 && diffMinutes <= 5) {
-      const defaultMessages = [
-        `Hora do treino (${timeSlot}), ${athleteName}! Seu corpo precisa do estímulo de hipertrofia hoje 💪`,
-        `Bora treinar, ${athleteName}! Lembrete das ${timeSlot}: a consistência constrói resultados definitivos 🔥`,
-        `Seu treino das ${timeSlot} está pronto no MeuTreino Pro! Vamos buscar a sobrecarga progressiva 🏋️‍♂️`,
-        `Lembrete de treino (${timeSlot}): Mantenha sua meta semanal em dia! 🎯`,
-      ];
-      const messageToSend =
-        config.customMessage && config.customMessage.trim().length > 0
-          ? config.customMessage.trim()
-          : defaultMessages[Math.floor(Math.random() * defaultMessages.length)];
+    await evaluateSlot(todayStr, currentDay, timeSlot, currentTotalMinutes - targetTotalMinutes);
 
-      const titleToSend =
-        config.customTitle && config.customTitle.trim().length > 0
-          ? `${config.customTitle.trim()} • ${timeSlot}`
-          : `Hora do treino ⚡ • ${timeSlot}`;
-
-      const success = await sendAppNotification(
-        titleToSend,
-        messageToSend,
-        `meutreino-push-${slotKey}`
+    // Midnight rollover check (e.g. reminder at 23:58 evaluated at 00:02)
+    if (currentTotalMinutes <= 5 && targetTotalMinutes >= 23 * 60 + 55) {
+      await evaluateSlot(
+        yesterdayStr,
+        yesterdayDay,
+        timeSlot,
+        currentTotalMinutes + 1440 - targetTotalMinutes
       );
-
-      if (success) {
-        notifiedSlots.push(slotKey);
-        config.lastNotifiedDate = todayStr;
-        config.notifiedSlots = notifiedSlots;
-        saveReminderConfig(userId, config);
-        triggeredAny = true;
-      }
     }
   }
 
@@ -649,9 +690,10 @@ export function syncHabitsToServiceWorker(config: DailyReminderConfig, userId?: 
     navigator.serviceWorker.ready
       .then(async (reg) => {
         if (reg.active) {
+          const lang = getCurrentLanguage();
           reg.active.postMessage({
             type: 'SYNC_HABIT_SCHEDULE',
-            payload: userId ? { ...config, userId } : config,
+            payload: userId ? { ...config, userId, language: lang } : { ...config, language: lang },
           });
         }
 

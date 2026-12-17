@@ -7,6 +7,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Flame, ShieldAlert, Zap } from 'lucide-react';
 import { parseDecimalNumber } from '../utils/storage';
 import { useI18n } from '../utils/i18n';
+import { useModalBodyLock } from '../hooks/useModalBodyLock';
 
 interface WarmupModalProps {
   isOpen: boolean;
@@ -22,6 +23,7 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
   initialWeight,
 }) => {
   const { tr } = useI18n();
+  useModalBodyLock(isOpen);
   const [targetWeightInput, setTargetWeightInput] = useState<string>(() => {
     const parsed = parseDecimalNumber(initialWeight);
     return Number.isFinite(parsed) && parsed > 0 ? String(parsed) : '60';
@@ -53,6 +55,8 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn"
       onClick={onClose}
     >

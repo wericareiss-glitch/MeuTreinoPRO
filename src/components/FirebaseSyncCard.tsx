@@ -25,13 +25,12 @@ import {
 } from 'lucide-react';
 import { UserProfile } from '../types/workout';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
-import { auth, syncAllToFirebase, fetchUserDataFromFirebase } from '../services/firebase';
+import { auth } from '../services/firebaseAuth';
+import type { IntegrityReport } from '../services/dataIntegritySync';
 import {
-  verifyAndMergeDatabase,
-  IntegrityReport,
   rebuildHistoryLogsFromSessions,
   recalculateWeeklyVolumeFromSessions,
-} from '../services/dataIntegritySync';
+} from '../utils/sessionRebuilder';
 import { safeStorage } from '../utils/storage';
 import { authStorage } from '../utils/auth';
 import { soundManager } from '../utils/audio';
@@ -168,6 +167,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
     soundManager.vibrate(20);
 
     try {
+      const { verifyAndMergeDatabase } = await import('../services/dataIntegritySync');
       const report = await verifyAndMergeDatabase(user.id, { force: true });
       setIntegrityReport(report);
 
@@ -242,6 +242,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
     setIsSyncing(true);
     setFeedback(null);
     try {
+      const { syncAllToFirebase } = await import('../services/firebase');
       const success = await syncAllToFirebase(user.id, user);
       if (success) {
         const nowIso = new Date().toISOString();
@@ -299,6 +300,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
     setIsRestoring(true);
     setFeedback(null);
     try {
+      const { fetchUserDataFromFirebase } = await import('../services/firebase');
       const remoteData = await fetchUserDataFromFirebase(user.id);
       if (remoteData) {
         const hasProfile = Boolean(remoteData.profile);
@@ -415,7 +417,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
         <div className="flex items-center gap-3">
           <div className="p-2.5 rounded-2xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shrink-0">
-            <ShieldCheck className="w-6 h-6 animate-pulse" />
+            <ShieldCheck className="w-6 h-6" />
           </div>
           <div>
             <div className="flex flex-wrap items-center gap-2">
@@ -446,7 +448,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
 
         {/* Indicador de Status */}
         <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-800/80 border border-slate-700/80 text-xs self-start sm:self-auto">
-          <span className={`w-2 h-2 rounded-full ${isOnline ? 'bg-emerald-400 animate-ping' : 'bg-amber-400'}`} />
+          <span className={`w-2 h-2 rounded-full ${isOnline ? 'bg-emerald-400' : 'bg-amber-400'}`} />
           <span className="text-slate-200 font-medium">
             {isOnline
               ? tr('Conexão Segura Ativa', 'Secure Connection Active', 'Conexión Segura Activa')

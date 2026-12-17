@@ -3,22 +3,48 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback, useMemo } from 'react';
 import { safeStorage } from './storage';
 import type { Language, LanguagePreference, Translations } from './i18nLocales/types';
 import { ptTranslations } from './i18nLocales/pt';
-import { enTranslations } from './i18nLocales/en';
-import { esTranslations } from './i18nLocales/es';
 
 export type { Language, LanguagePreference, Translations };
 
 export const LANGUAGE_PREF_STORAGE_KEY = 'meutreino_language_pref';
 
-const translations: Record<Language, Translations> = {
+// Keeps Portuguese synchronous as the baseline dictionary; EN and ES load lazily as separate chunks.
+const loadedTranslations: Partial<Record<Language, Translations>> = {
   pt: ptTranslations,
-  en: enTranslations,
-  es: esTranslations,
 };
+
+const pendingLoads: Partial<Record<Language, Promise<Translations>>> = {};
+
+export function ensureLanguageLoaded(lang: Language): Promise<Translations> {
+  const cached = loadedTranslations[lang];
+  if (cached) return Promise.resolve(cached);
+  const existing = pendingLoads[lang];
+  if (existing) return existing;
+
+  const loader =
+    lang === 'en'
+      ? import('./i18nLocales/en').then((m) => m.enTranslations)
+      : lang === 'es'
+      ? import('./i18nLocales/es').then((m) => m.esTranslations)
+      : Promise.resolve(ptTranslations);
+
+  const tracked = loader
+    .then((dict) => {
+      loadedTranslations[lang] = dict;
+      return dict;
+    })
+    .catch(() => ptTranslations)
+    .finally(() => {
+      delete pendingLoads[lang];
+    });
+
+  pendingLoads[lang] = tracked;
+  return tracked;
+}
 
 export function getDateLocale(language: Language): string {
   if (language === 'en') return 'en-US';
@@ -63,7 +89,7 @@ export function getCurrentLanguage(): Language {
 
 export function getTranslations(lang?: Language): Translations {
   const resolved = lang || getCurrentLanguage();
-  return translations[resolved] || translations.pt;
+  return loadedTranslations[resolved] || ptTranslations;
 }
 
 export function pickLang(lang: Language, pt: string, en: string, es: string): string {
@@ -91,6 +117,7 @@ export const I18nProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     getStoredLanguagePreference()
   );
   const [systemLanguage, setSystemLanguage] = useState<Language>(() => detectSystemLanguage());
+  const [, setLocaleLoadTick] = useState(0);
 
   const language: Language = languagePreference === 'auto' ? systemLanguage : languagePreference;
   const isAutoDetect = languagePreference === 'auto';
@@ -99,6 +126,17 @@ export const I18nProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   useEffect(() => {
     if (typeof document !== 'undefined') {
       document.documentElement.lang = language === 'pt' ? 'pt-BR' : language;
+    }
+    if (!loadedTranslations[language]) {
+      let active = true;
+      ensureLanguageLoaded(language).then(() => {
+        if (active) {
+          setLocaleLoadTick((prev) => prev + 1);
+        }
+      });
+      return () => {
+        active = false;
+      };
     }
   }, [language]);
 
@@ -147,20 +185,35 @@ export const I18nProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     [language]
   );
 
+  const activeDictionary = loadedTranslations[language] || ptTranslations;
+
+  const contextValue = useMemo<I18nContextType>(
+    () => ({
+      language,
+      languagePreference,
+      dateLocale,
+      setLanguage,
+      setLanguagePreference,
+      isAutoDetect,
+      setIsAutoDetect,
+      t: activeDictionary,
+      tr,
+    }),
+    [
+      language,
+      languagePreference,
+      dateLocale,
+      setLanguage,
+      setLanguagePreference,
+      isAutoDetect,
+      setIsAutoDetect,
+      activeDictionary,
+      tr,
+    ]
+  );
+
   return (
-    <I18nContext.Provider
-      value={{
-        language,
-        languagePreference,
-        dateLocale,
-        setLanguage,
-        setLanguagePreference,
-        isAutoDetect,
-        setIsAutoDetect,
-        t: translations[language] || translations.pt,
-        tr,
-      }}
-    >
+    <I18nContext.Provider value={contextValue}>
       {children}
     </I18nContext.Provider>
   );
@@ -178,7 +231,7 @@ export function useI18n() {
       setLanguagePreference: () => {},
       isAutoDetect: true,
       setIsAutoDetect: () => {},
-      t: translations.pt,
+      t: ptTranslations,
       tr: (pt: string, _en: string, _es: string) => pt,
     };
   }

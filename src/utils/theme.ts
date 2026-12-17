@@ -107,90 +107,6 @@ export function applyAccentToDOM(accent: AccentColor) {
   if (document.body) {
     document.body.setAttribute('data-accent', accent);
   }
-
-  // Garante injeção direta de regras ::-webkit-scrollbar sem variáveis aninhadas para WebKit/Blink
-  let styleEl = document.getElementById('meutreino-scrollbar-theme') as HTMLStyleElement | null;
-  if (!styleEl && document.head) {
-    styleEl = document.createElement('style');
-    styleEl.id = 'meutreino-scrollbar-theme';
-    document.head.appendChild(styleEl);
-  }
-  if (styleEl) {
-    styleEl.textContent = `
-      @supports (-moz-appearance: none) {
-        *:not(.no-scrollbar), *::before, *::after {
-          scrollbar-width: thin;
-          scrollbar-color: ${thumbIdle} transparent;
-        }
-        .no-scrollbar {
-          scrollbar-width: none !important;
-        }
-      }
-      @media (pointer: fine) {
-        html::-webkit-scrollbar,
-        body::-webkit-scrollbar,
-        *:not(.no-scrollbar)::-webkit-scrollbar,
-        .theme-scrollbar::-webkit-scrollbar {
-          width: 6px;
-          height: 6px;
-          background: transparent;
-          background-color: transparent;
-        }
-      }
-      html::-webkit-scrollbar-track,
-      html::-webkit-scrollbar-track-piece,
-      body::-webkit-scrollbar-track,
-      body::-webkit-scrollbar-track-piece,
-      *:not(.no-scrollbar)::-webkit-scrollbar-track,
-      *:not(.no-scrollbar)::-webkit-scrollbar-track-piece,
-      .theme-scrollbar::-webkit-scrollbar-track,
-      .theme-scrollbar::-webkit-scrollbar-track-piece {
-        background: transparent;
-        background-color: transparent;
-        border: none;
-        box-shadow: none;
-      }
-      html::-webkit-scrollbar-thumb,
-      body::-webkit-scrollbar-thumb,
-      *:not(.no-scrollbar)::-webkit-scrollbar-thumb,
-      .theme-scrollbar::-webkit-scrollbar-thumb {
-        background: ${thumbIdle};
-        background-color: ${thumbIdle};
-        border-radius: 9999px;
-        border: none;
-      }
-      html::-webkit-scrollbar-thumb:hover,
-      body::-webkit-scrollbar-thumb:hover,
-      *:not(.no-scrollbar)::-webkit-scrollbar-thumb:hover,
-      .theme-scrollbar::-webkit-scrollbar-thumb:hover {
-        background: ${thumbHover};
-        background-color: ${thumbHover};
-      }
-      html::-webkit-scrollbar-thumb:active,
-      body::-webkit-scrollbar-thumb:active,
-      *:not(.no-scrollbar)::-webkit-scrollbar-thumb:active,
-      .theme-scrollbar::-webkit-scrollbar-thumb:active {
-        background: ${thumbActive};
-        background-color: ${thumbActive};
-      }
-      html::-webkit-scrollbar-button,
-      html::-webkit-scrollbar-corner,
-      body::-webkit-scrollbar-button,
-      body::-webkit-scrollbar-corner,
-      *:not(.no-scrollbar)::-webkit-scrollbar-button,
-      *:not(.no-scrollbar)::-webkit-scrollbar-corner {
-        display: none;
-        width: 0;
-        height: 0;
-        background: transparent;
-      }
-      .no-scrollbar::-webkit-scrollbar {
-        display: none !important;
-        width: 0 !important;
-        height: 0 !important;
-      }
-    `;
-  }
 }
 
 /**
@@ -410,13 +326,38 @@ export function useTheme() {
       if (custom.detail?.mode) {
         setCurrentThemeMode(custom.detail.mode);
       }
+      if (
+        custom.detail?.accent === 'emerald' ||
+        custom.detail?.accent === 'gold' ||
+        custom.detail?.accent === 'cyan' ||
+        custom.detail?.accent === 'crimson'
+      ) {
+        setCurrentAccentColor(custom.detail.accent);
+        applyAccentToDOM(custom.detail.accent);
+      }
+    };
+
+    const handleStorageSync = (e: StorageEvent) => {
+      if (e.key === ACCENT_STORAGE_KEY) {
+        const nextAccent = getStoredAccentColor();
+        setCurrentAccentColor(nextAccent);
+        applyAccentToDOM(nextAccent);
+      } else if (e.key === THEME_STORAGE_KEY || e.key === THEME_MODE_STORAGE_KEY) {
+        const nextTheme = getStoredTheme();
+        const nextMode = getStoredThemeMode();
+        setCurrentTheme(nextTheme);
+        setCurrentThemeMode(nextMode);
+        applyThemeToDOM(nextTheme);
+      }
     };
 
     listeners.add(handler);
     window.addEventListener('meutreino:theme-updated', handleCustomEvent);
+    window.addEventListener('storage', handleStorageSync);
     return () => {
       listeners.delete(handler);
       window.removeEventListener('meutreino:theme-updated', handleCustomEvent);
+      window.removeEventListener('storage', handleStorageSync);
     };
   }, []);
 

@@ -11,6 +11,7 @@ import { ALL_MUSCLE_GROUPS } from '../utils/auth';
 import { getStoredCustomExercises, saveCustomExercise } from '../utils/exerciseFilters';
 import { useI18n } from '../utils/i18n';
 import { useAuth } from '../contexts/AuthContext';
+import { useModalBodyLock } from '../hooks/useModalBodyLock';
 
 interface AddExerciseModalProps {
   isOpen: boolean;
@@ -28,6 +29,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
   defaultRestSeconds = 90,
 }) => {
   const { t, tr } = useI18n();
+  useModalBodyLock(isOpen);
   const { currentUser } = useAuth();
   const activeUserId = currentUser?.id;
   const resolvedDefaultReps =

@@ -21,13 +21,20 @@ import {
   MuscleGroup,
   GeneratedWorkoutRoutine,
 } from '../types/workout';
-import { ConsistencyCalendar } from './ConsistencyCalendar';
 import { useI18n } from '../utils/i18n';
 import { safeStorage } from '../utils/storage';
-import { VolumeDashboard } from './VolumeDashboard';
-import { HomeAnalyticsDashboard } from './HomeAnalyticsDashboard';
 import { ReminderSettingsPanel } from './home/ReminderSettingsPanel';
 import { RecentSessionsList } from './home/RecentSessionsList';
+
+const VolumeDashboard = React.lazy(() =>
+  import('./VolumeDashboard').then((m) => ({ default: m.VolumeDashboard }))
+);
+const HomeAnalyticsDashboard = React.lazy(() =>
+  import('./HomeAnalyticsDashboard').then((m) => ({ default: m.HomeAnalyticsDashboard }))
+);
+const ConsistencyCalendar = React.lazy(() =>
+  import('./ConsistencyCalendar').then((m) => ({ default: m.ConsistencyCalendar }))
+);
 import {
   getWeeklyMicrocycleStatus,
   requestNotificationPermission,
@@ -625,29 +632,53 @@ export const HomeView: React.FC<HomeViewProps> = ({
         )}
 
         {activeSubTab === 'volume' && (
-          <VolumeDashboard
-            completedSetsByMuscle={completedSetsByMuscle}
-            activeWorkoutMuscles={activeWorkoutMuscles}
-            muscleBudgets={user?.muscleBudgets}
-            totalWeeklyBudget={user?.weeklyBudget}
-            userLevel={user?.level}
-            onOpenVolumeBudget={onOpenVolumeBudget}
-          />
+          <React.Suspense
+            fallback={
+              <div className="rounded-2xl bg-[#0e1628] border border-slate-800/80 p-6 min-h-[220px] flex items-center justify-center text-xs text-slate-400">
+                {tr('Carregando painel de volume...', 'Loading volume dashboard...', 'Cargando panel de volumen...')}
+              </div>
+            }
+          >
+            <VolumeDashboard
+              completedSetsByMuscle={completedSetsByMuscle}
+              activeWorkoutMuscles={activeWorkoutMuscles}
+              muscleBudgets={user?.muscleBudgets}
+              totalWeeklyBudget={user?.weeklyBudget}
+              userLevel={user?.level}
+              onOpenVolumeBudget={onOpenVolumeBudget}
+            />
+          </React.Suspense>
         )}
 
         {activeSubTab === 'analytics' && (
-          <HomeAnalyticsDashboard
-            sessions={sessions}
-            onGoToWorkout={onGoToWorkout}
-            onOpenAnalyticsModal={onOpenAnalytics}
-          />
+          <React.Suspense
+            fallback={
+              <div className="rounded-2xl bg-[#0e1628] border border-slate-800/80 p-6 min-h-[260px] flex items-center justify-center text-xs text-slate-400">
+                {tr('Carregando gráficos e evolução...', 'Loading charts & analytics...', 'Cargando gráficos y evolución...')}
+              </div>
+            }
+          >
+            <HomeAnalyticsDashboard
+              sessions={sessions}
+              onGoToWorkout={onGoToWorkout}
+              onOpenAnalyticsModal={onOpenAnalytics}
+            />
+          </React.Suspense>
         )}
 
         {activeSubTab === 'consistencia' && (
-          <ConsistencyCalendar
-            sessions={sessions}
-            weeklyFrequencyGoal={user?.frequency || 4}
-          />
+          <React.Suspense
+            fallback={
+              <div className="rounded-2xl bg-[#0e1628] border border-slate-800/80 p-6 min-h-[240px] flex items-center justify-center text-xs text-slate-400">
+                {tr('Carregando calendário...', 'Loading calendar...', 'Cargando calendario...')}
+              </div>
+            }
+          >
+            <ConsistencyCalendar
+              sessions={sessions}
+              weeklyFrequencyGoal={user?.frequency || 4}
+            />
+          </React.Suspense>
         )}
       </div>
     </div>

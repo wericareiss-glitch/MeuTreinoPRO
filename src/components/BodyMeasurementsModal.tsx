@@ -25,6 +25,8 @@ import {
 } from 'lucide-react';
 import { BodyMeasurement, UserProfile } from '../types/workout';
 import { useI18n } from '../utils/i18n';
+import { useModalBodyLock } from '../hooks/useModalBodyLock';
+import { BeforeAfterPhotoSlider } from './BeforeAfterPhotoSlider';
 
 interface BodyMeasurementsModalProps {
   isOpen: boolean;
@@ -61,6 +63,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
   onDeleteMeasurement,
 }) => {
   const { t, tr, dateLocale } = useI18n();
+  useModalBodyLock(isOpen);
   const [activeSubTab, setActiveSubTab] = useState<'new' | 'history' | 'compare'>('new');
 
   // New entry form state
@@ -83,6 +86,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [comparePhotoAngle, setComparePhotoAngle] = useState<'front' | 'back' | 'side'>('front');
+  const [comparePhotoLayout, setComparePhotoLayout] = useState<'slider' | 'side_by_side'>('slider');
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [privacyMode, setPrivacyMode] = useState(false);
@@ -252,7 +256,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
         if (!isMountedRef.current) return;
         try {
           const canvas = document.createElement('canvas');
-          const MAX_DIM = 320;
+          const MAX_DIM = 640;
           const largestSide = Math.max(img.width, img.height);
           const scaleSize = largestSide > MAX_DIM ? MAX_DIM / largestSide : 1;
           const width = img.width * scaleSize;
@@ -263,7 +267,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
           const ctx = canvas.getContext('2d');
           if (ctx) {
             ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-            const compressed = canvas.toDataURL('image/jpeg', 0.55);
+            const compressed = canvas.toDataURL('image/jpeg', 0.72);
             if (slot === 'front') setPhotoFront(compressed);
             if (slot === 'back') setPhotoBack(compressed);
             if (slot === 'side') setPhotoSide(compressed);
@@ -372,6 +376,8 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md animate-fadeIn"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -931,29 +937,56 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Seletor de Ângulo das Fotos Comparativas */}
-                  <div className="flex items-center justify-center gap-1.5">
-                    {([
-                      { id: 'front', label: tr('Frente', 'Front', 'Frente') },
-                      { id: 'back', label: tr('Costas', 'Back', 'Espalda') },
-                      { id: 'side', label: tr('Perfil', 'Side', 'Perfil') },
-                    ] as const).map((angle) => (
+                  {/* Controles de Ângulo e Modo de Comparação */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      {([
+                        { id: 'front', label: tr('Frente', 'Front', 'Frente') },
+                        { id: 'back', label: tr('Costas', 'Back', 'Espalda') },
+                        { id: 'side', label: tr('Perfil', 'Side', 'Perfil') },
+                      ] as const).map((angle) => (
+                        <button
+                          key={angle.id}
+                          type="button"
+                          onClick={() => setComparePhotoAngle(angle.id)}
+                          className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                            comparePhotoAngle === angle.id
+                              ? 'bg-teal-500 text-slate-950 font-black shadow-sm'
+                              : 'bg-[#0b1322] text-slate-400 hover:text-white border border-slate-800'
+                          }`}
+                        >
+                          {angle.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-1 p-1 rounded-xl bg-[#080d19] border border-slate-800">
                       <button
-                        key={angle.id}
                         type="button"
-                        onClick={() => setComparePhotoAngle(angle.id)}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                          comparePhotoAngle === angle.id
-                            ? 'bg-teal-500 text-slate-950 font-black shadow-sm'
-                            : 'bg-[#0b1322] text-slate-400 hover:text-white border border-slate-800'
+                        onClick={() => setComparePhotoLayout('slider')}
+                        className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                          comparePhotoLayout === 'slider'
+                            ? 'bg-teal-500 text-slate-950 font-black'
+                            : 'text-slate-400 hover:text-white'
                         }`}
                       >
-                        {angle.label}
+                        {tr('Slider', 'Slider', 'Deslizador')}
                       </button>
-                    ))}
+                      <button
+                        type="button"
+                        onClick={() => setComparePhotoLayout('side_by_side')}
+                        className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                          comparePhotoLayout === 'side_by_side'
+                            ? 'bg-teal-500 text-slate-950 font-black'
+                            : 'text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {tr('Lado a Lado', 'Side by Side', 'Lado a Lado')}
+                      </button>
+                    </div>
                   </div>
 
-                  {/* Fotos Comparativas Lado a Lado */}
+                  {/* Fotos Comparativas: Slider Interativo ou Lado a Lado */}
                   {(() => {
                     const photoA =
                       comparePhotoAngle === 'front'
@@ -973,36 +1006,80 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                         : comparePhotoAngle === 'back'
                         ? tr('Costas', 'Back', 'Espalda')
                         : tr('Perfil', 'Side', 'Perfil');
-                    return (
-                      <div className="grid grid-cols-2 gap-3">
-                        <div className="bg-[#090e1c] border border-slate-800 rounded-2xl p-3 text-center space-y-2 relative overflow-hidden">
-                          <span className="text-xs font-bold text-slate-400 block font-mono">
-                            {t.modals.measurementsBefore} · {angleLabel} ({formatLocalDate(itemA.date, dateLocale)})
-                          </span>
-                          {photoA ? (
-                            <div className="relative">
-                              <img src={photoA} alt={`${t.modals.measurementsBefore} - ${angleLabel}`} className="w-full max-h-72 object-cover rounded-xl mx-auto border border-slate-700" />
-                            </div>
-                          ) : (
-                            <div className="h-44 bg-slate-900 rounded-xl flex items-center justify-center text-xs text-slate-600">
-                              —
-                            </div>
-                          )}
-                        </div>
+                    const isShielded = privacyMode || isBackgroundShieldActive;
 
-                        <div className="bg-[#090e1c] border border-slate-800 rounded-2xl p-3 text-center space-y-2 relative overflow-hidden">
-                          <span className="text-xs font-bold text-teal-400 block font-mono">
-                            {t.modals.measurementsAfter} · {angleLabel} ({formatLocalDate(itemB.date, dateLocale)})
-                          </span>
-                          {photoB ? (
-                            <div className="relative">
-                              <img src={photoB} alt={`${t.modals.measurementsAfter} - ${angleLabel}`} className="w-full max-h-72 object-cover rounded-xl mx-auto border border-slate-700" />
-                            </div>
-                          ) : (
-                            <div className="h-44 bg-slate-900 rounded-xl flex items-center justify-center text-xs text-slate-600">
-                              —
-                            </div>
+                    if (comparePhotoLayout === 'slider' && photoA && photoB) {
+                      return (
+                        <BeforeAfterPhotoSlider
+                          beforeSrc={photoA}
+                          afterSrc={photoB}
+                          beforeLabel={`${t.modals.measurementsBefore} · ${angleLabel}`}
+                          afterLabel={`${t.modals.measurementsAfter} · ${angleLabel}`}
+                          beforeMeta={`${formatLocalDate(itemA.date, dateLocale)} · ${itemA.weightKg} kg`}
+                          afterMeta={`${formatLocalDate(itemB.date, dateLocale)} · ${itemB.weightKg} kg`}
+                          deltaLabel={formatDelta(itemB.weightKg, itemA.weightKg, 'kg')}
+                          blurred={isShielded}
+                          gridToggleLabel={tr('Grade 3×3', '3×3 Grid', 'Cuadrícula')}
+                          dragHintLabel={tr(
+                            'Arraste a linha central para comparar Antes e Depois',
+                            'Drag the center line to compare Before & After',
+                            'Arrastra la línea central para comparar Antes y Después'
                           )}
+                        />
+                      );
+                    }
+
+                    return (
+                      <div className="space-y-2">
+                        {comparePhotoLayout === 'slider' && (!photoA || !photoB) && (
+                          <p className="text-[11px] text-slate-400 text-center">
+                            {tr(
+                              'Adicione fotos neste ângulo nos dois check-ins para ativar o slider interativo.',
+                              'Add photos for this angle in both check-ins to enable the interactive slider.',
+                              'Agrega fotos de este ángulo en ambos registros para activar el deslizador.'
+                            )}
+                          </p>
+                        )}
+                        <div className="grid grid-cols-2 gap-3">
+                          <div className="bg-[#090e1c] border border-slate-800 rounded-2xl p-3 text-center space-y-2 relative overflow-hidden">
+                            <span className="text-xs font-bold text-slate-400 block font-mono">
+                              {t.modals.measurementsBefore} · {angleLabel} ({formatLocalDate(itemA.date, dateLocale)})
+                            </span>
+                            {photoA ? (
+                              <div className="relative overflow-hidden rounded-xl border border-slate-700">
+                                <img
+                                  src={photoA}
+                                  alt={`${t.modals.measurementsBefore} - ${angleLabel}`}
+                                  referrerPolicy="no-referrer"
+                                  className={`w-full max-h-72 object-cover mx-auto transition-[filter] duration-200 ${isShielded ? 'blur-2xl scale-105' : ''}`}
+                                />
+                              </div>
+                            ) : (
+                              <div className="h-44 bg-slate-900 rounded-xl flex items-center justify-center text-xs text-slate-600">
+                                —
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="bg-[#090e1c] border border-slate-800 rounded-2xl p-3 text-center space-y-2 relative overflow-hidden">
+                            <span className="text-xs font-bold text-teal-400 block font-mono">
+                              {t.modals.measurementsAfter} · {angleLabel} ({formatLocalDate(itemB.date, dateLocale)})
+                            </span>
+                            {photoB ? (
+                              <div className="relative overflow-hidden rounded-xl border border-slate-700">
+                                <img
+                                  src={photoB}
+                                  alt={`${t.modals.measurementsAfter} - ${angleLabel}`}
+                                  referrerPolicy="no-referrer"
+                                  className={`w-full max-h-72 object-cover mx-auto transition-[filter] duration-200 ${isShielded ? 'blur-2xl scale-105' : ''}`}
+                                />
+                              </div>
+                            ) : (
+                              <div className="h-44 bg-slate-900 rounded-xl flex items-center justify-center text-xs text-slate-600">
+                                —
+                              </div>
+                            )}
+                          </div>
                         </div>
                       </div>
                     );

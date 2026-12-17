@@ -3,16 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { initializeApp, getApps, getApp } from 'firebase/app';
 import { 
-  getAuth, 
-  signInWithPopup, 
-  GoogleAuthProvider, 
-  signOut,
-  User as FirebaseUser
-} from 'firebase/auth';
-import { 
-  getFirestore, 
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   doc, 
   setDoc, 
   deleteDoc,
@@ -20,46 +15,44 @@ import {
   getDocs, 
   collection, 
   query, 
+  where,
   limit,
   orderBy,
   startAfter,
   documentId,
+  writeBatch,
   getDocFromServer,
   serverTimestamp,
   CollectionReference,
+  DocumentReference,
   Query,
   QuerySnapshot,
   QueryDocumentSnapshot,
   DocumentData
 } from 'firebase/firestore';
-import firebaseConfig from '../../firebase-applet-config.json';
+import { app, auth, resolvedDatabaseId, loginWithGoogle, logoutFirebase } from './firebaseAuth';
 import { UserProfile, GeneratedWorkoutRoutine, WorkoutSessionSummary, BodyMeasurement } from '../types/workout';
 import { safeStorage } from '../utils/storage';
+import { sanitizeFirestoreDocId } from '../utils/sessionRebuilder';
 
-// Inicialização do Firebase App usando firebase-applet-config.json com override opcional por env vars
-const resolvedFirebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || firebaseConfig.apiKey,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || firebaseConfig.authDomain,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || firebaseConfig.projectId,
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || firebaseConfig.storageBucket,
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || firebaseConfig.messagingSenderId,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID || firebaseConfig.appId,
-  measurementId: import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || (firebaseConfig as any).measurementId || '',
-};
+export { app, auth, loginWithGoogle, logoutFirebase };
 
-const resolvedDatabaseId =
-  import.meta.env.VITE_FIREBASE_DATABASE_ID ||
-  firebaseConfig.firestoreDatabaseId;
-
-const app = getApps().length > 0 ? getApp() : initializeApp(resolvedFirebaseConfig);
-
-// CRITICAL: Firestore com databaseId explícito conforme provisionado
-export const db = getFirestore(app, resolvedDatabaseId);
-export const auth = getAuth(app);
-
-// Provider Google
-const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
+// CRITICAL: Firestore com databaseId explícito + cache offline persistente multi-aba
+export const db = (() => {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      },
+      resolvedDatabaseId
+    );
+  } catch {
+    return getFirestore(app, resolvedDatabaseId);
+  }
+})();
 
 // Helper para identificar erros transitórios de rede / modo offline
 export function isOfflineError(err: unknown): boolean {
@@ -75,20 +68,45 @@ export function isOfflineError(err: unknown): boolean {
   );
 }
 
-// Teste de conexão mandatório com Firestore
-export async function testConnection(): Promise<boolean> {
+// Teste de conexão mandatório com Firestore (deduplicado com TTL de 30s)
+const CONNECTION_CHECK_TTL_MS = 30_000;
+let lastConnectedAt = 0;
+let inFlightConnectionCheck: Promise<boolean> | null = null;
+
+export async function testConnection(force = false): Promise<boolean> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     return false;
   }
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+  if (!force && lastConnectedAt > 0 && Date.now() - lastConnectedAt < CONNECTION_CHECK_TTL_MS) {
     return true;
-  } catch (error) {
-    if (isOfflineError(error)) {
-      console.warn('Firebase Firestore: cliente offline ou aguardando conexão.');
-    }
-    return false;
   }
+  if (inFlightConnectionCheck) {
+    return inFlightConnectionCheck;
+  }
+
+  inFlightConnectionCheck = (async () => {
+    try {
+      await getDocFromServer(doc(db, 'test', 'connection'));
+      lastConnectedAt = Date.now();
+      return true;
+    } catch (error) {
+      if (isOfflineError(error)) {
+        console.warn('Firebase Firestore: cliente offline ou aguardando conexão.');
+        return false;
+      }
+      const code = (error as { code?: string } | null)?.code || '';
+      // permission-denied ou not-found confirma resposta ativa do servidor Firestore
+      if (code === 'permission-denied' || code === 'not-found') {
+        lastConnectedAt = Date.now();
+        return true;
+      }
+      return false;
+    } finally {
+      inFlightConnectionCheck = null;
+    }
+  })();
+
+  return inFlightConnectionCheck;
 }
 if (typeof window !== 'undefined') {
   testConnection().catch(() => {});
@@ -142,90 +160,7 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
   throw new Error(JSON.stringify(errInfo));
 }
 
-// ==========================================
-// AUTENTICAÇÃO COM FIREBASE
-// ==========================================
-
-export async function loginWithGoogle(): Promise<{ 
-  user?: FirebaseUser; 
-  error?: string; 
-  code?: string; 
-  unauthorizedDomain?: string;
-  rawMessage?: string;
-}> {
-  try {
-    const cred = await signInWithPopup(auth, googleProvider);
-    return { user: cred.user };
-  } catch (err: any) {
-    console.error('Erro no login com Google:', err);
-    const code = err?.code || '';
-    const rawMessage = err?.message || String(err);
-    const isIframe = typeof window !== 'undefined' && window.self !== window.top;
-    const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
-
-    if (code === 'auth/unauthorized-domain' || rawMessage.includes('auth/unauthorized-domain')) {
-      return { 
-        error: 'Login com Google temporariamente indisponível neste endereço. Você pode entrar como visitante ou com usuário e senha.',
-        code: 'auth/unauthorized-domain',
-        unauthorizedDomain: currentHost,
-        rawMessage
-      };
-    }
-    if (code === 'auth/operation-not-allowed' || rawMessage.includes('operation-not-allowed')) {
-      return {
-        error: 'Login com Google não está disponível no momento. Entre com usuário e senha ou como visitante.',
-        code: 'auth/operation-not-allowed',
-        rawMessage
-      };
-    }
-    if (code === 'auth/popup-closed-by-user') {
-      return { 
-        error: isIframe
-          ? 'A janela do Google foi fechada ou bloqueada. Abra o aplicativo em uma nova aba para conectar sua conta Google.'
-          : 'O login foi cancelado antes da conclusão. Tente novamente.',
-        code,
-        unauthorizedDomain: currentHost,
-        rawMessage
-      };
-    }
-    if (code === 'auth/cancelled-popup-request') {
-      return { 
-        error: 'A solicitação de login com Google foi cancelada porque outra tentativa foi iniciada.', 
-        code,
-        rawMessage 
-      };
-    }
-    if (code === 'auth/popup-blocked') {
-      return { 
-        error: isIframe
-          ? 'A janela de login foi bloqueada. Clique em "Abrir em Nova Aba" para conectar sua conta Google.'
-          : 'O navegador bloqueou a janela de login. Permita pop-ups para este site e tente novamente.',
-        code,
-        rawMessage 
-      };
-    }
-    if (code === 'auth/network-request-failed') {
-      return {
-        error: 'Sem conexão com a internet. Verifique sua rede e tente novamente.',
-        code,
-        rawMessage
-      };
-    }
-    return { 
-      error: 'Não foi possível entrar com o Google no momento. Tente novamente ou continue como visitante.', 
-      code,
-      rawMessage 
-    };
-  }
-}
-
-export async function logoutFirebase(): Promise<void> {
-  try {
-    await signOut(auth);
-  } catch (err) {
-    console.error('Erro ao sair do Firebase:', err);
-  }
-}
+// Autenticação (loginWithGoogle, logoutFirebase, auth) re-exportada de ./firebaseAuth acima.
 
 // ==========================================
 // SINCRONIZAÇÃO EM NUVEM (FIRESTORE)
@@ -320,6 +255,125 @@ export async function fetchAllSubcollectionDocs(
   return allDocs;
 }
 
+/**
+ * Consulta incremental por `updatedAt > sinceIso` para economizar leituras e banda no mobile.
+ * Retorna `null` se não houver cursor válido, se o delta atingir o limite (exigindo paginação completa)
+ * ou se a consulta falhar — permitindo fallback transparente para `fetchAllSubcollectionDocs`.
+ */
+export async function fetchIncrementalSubcollectionDocs(
+  colRef: CollectionReference<DocumentData>,
+  sinceIso: string | null | undefined,
+  maxLimit: number = 250
+): Promise<QueryDocumentSnapshot<DocumentData>[] | null> {
+  if (!sinceIso || typeof sinceIso !== 'string' || !sinceIso.trim()) {
+    return null;
+  }
+  try {
+    const q: Query<DocumentData> = query(
+      colRef,
+      where('updatedAt', '>', sinceIso),
+      orderBy('updatedAt', 'desc'),
+      limit(maxLimit)
+    );
+    const snap: QuerySnapshot<DocumentData> = await getDocs(q);
+    if (snap.docs.length >= maxLimit) {
+      return null;
+    }
+    return snap.docs;
+  } catch (err) {
+    if (isOfflineError(err)) {
+      throw err;
+    }
+    console.warn('Consulta incremental por updatedAt indisponível; usando sincronização completa:', err);
+    return null;
+  }
+}
+
+export type BatchWriteOp =
+  | {
+      type: 'set';
+      ref: DocumentReference<DocumentData>;
+      data: Record<string, any>;
+      merge?: boolean;
+      label?: string;
+    }
+  | {
+      type: 'delete';
+      ref: DocumentReference<DocumentData>;
+      label?: string;
+    };
+
+export interface BatchCommitResult {
+  succeeded: number;
+  failed: number;
+  offline: boolean;
+}
+
+const FIRESTORE_BATCH_CHUNK_SIZE = 400;
+
+/**
+ * Executa múltiplas operações de escrita/exclusão no Firestore usando `writeBatch` em lotes de até 400 ops,
+ * reduzindo drasticamente round-trips em conexões móveis e caindo para escrita individual se algum lote falhar.
+ */
+export async function commitBatchWrites(ops: BatchWriteOp[]): Promise<BatchCommitResult> {
+  if (!ops.length) {
+    return { succeeded: 0, failed: 0, offline: false };
+  }
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return { succeeded: 0, failed: ops.length, offline: true };
+  }
+
+  let succeeded = 0;
+  let failed = 0;
+
+  for (let i = 0; i < ops.length; i += FIRESTORE_BATCH_CHUNK_SIZE) {
+    const chunk = ops.slice(i, i + FIRESTORE_BATCH_CHUNK_SIZE);
+    try {
+      const batch = writeBatch(db);
+      for (const op of chunk) {
+        if (op.type === 'set') {
+          if (op.merge) {
+            batch.set(op.ref, op.data, { merge: true });
+          } else {
+            batch.set(op.ref, op.data);
+          }
+        } else {
+          batch.delete(op.ref);
+        }
+      }
+      await batch.commit();
+      succeeded += chunk.length;
+    } catch (err) {
+      if (isOfflineError(err)) {
+        return { succeeded, failed: ops.length - succeeded, offline: true };
+      }
+      console.warn('Lote writeBatch falhou; executando fallback individual para preservar demais itens:', err);
+      for (const op of chunk) {
+        try {
+          if (op.type === 'set') {
+            if (op.merge) {
+              await setDoc(op.ref, op.data, { merge: true });
+            } else {
+              await setDoc(op.ref, op.data);
+            }
+          } else {
+            await deleteDoc(op.ref);
+          }
+          succeeded++;
+        } catch (itemErr) {
+          if (isOfflineError(itemErr)) {
+            return { succeeded, failed: ops.length - succeeded, offline: true };
+          }
+          failed++;
+          console.warn(`Falha individual ao sincronizar ${op.label || op.ref.path}:`, itemErr);
+        }
+      }
+    }
+  }
+
+  return { succeeded, failed, offline: false };
+}
+
 export function normalizeRemoteProfile(raw: any): UserProfile {
   const cleaned: Record<string, any> = { ...raw };
   if (cleaned.bodyFatPercent === null) cleaned.bodyFatPercent = undefined;
@@ -387,9 +441,10 @@ function buildAllowedRoutinePayload(routine: GeneratedWorkoutRoutine, currentUid
     volumeDistribution?: string;
     isQuickWorkout?: boolean;
   };
+  const safeId = sanitizeFirestoreDocId(r.id, 'routine', r.letter || 'A');
   const safeName = (typeof r.name === 'string' && r.name.trim() ? r.name.trim() : 'Treino').slice(0, 160);
   const payload: Record<string, any> = {
-    id: r.id,
+    id: safeId,
     userId: currentUid,
     letter: trimStringOpt(r.letter, 12),
     name: safeName,
@@ -421,8 +476,9 @@ function buildAllowedSessionPayload(session: WorkoutSessionSummary, currentUid: 
     createdAt?: string;
     durationMinutes?: number;
   };
+  const safeId = sanitizeFirestoreDocId(s.id, 'session', s.date);
   const payload: Record<string, any> = {
-    id: s.id,
+    id: safeId,
     userId: currentUid,
     date: trimStringOpt(s.date, 64) || new Date().toISOString(),
     splitName: trimStringOpt(s.splitName, 160),
@@ -442,8 +498,9 @@ function buildAllowedSessionPayload(session: WorkoutSessionSummary, currentUid: 
 
 function buildAllowedMeasurementPayload(measurement: BodyMeasurement, currentUid: string): Record<string, any> {
   const m = measurement as BodyMeasurement & { createdAt?: string };
+  const safeId = sanitizeFirestoreDocId(m.id, 'm', m.date);
   const payload: Record<string, any> = {
-    id: m.id,
+    id: safeId,
     userId: currentUid,
     date: trimStringOpt(m.date, 64) || new Date().toISOString(),
     weightKg: clampNumberOpt(m.weightKg, 0, 500),
@@ -464,6 +521,124 @@ function buildAllowedMeasurementPayload(measurement: BodyMeasurement, currentUid
     deletedAt: null,
   };
   return deepCleanForFirestore(payload);
+}
+
+export function buildProfileCloudOp(profile: UserProfile, currentUid: string): BatchWriteOp {
+  return {
+    type: 'set',
+    ref: doc(db, 'users', currentUid),
+    data: buildAllowedUserProfilePayload(profile, currentUid),
+    merge: true,
+    label: `perfil ${currentUid}`,
+  };
+}
+
+export function buildRoutineCloudOp(
+  currentUid: string,
+  routine: GeneratedWorkoutRoutine
+): BatchWriteOp {
+  const safeDocId = sanitizeFirestoreDocId(routine.id, 'routine', routine.letter || 'A');
+  return {
+    type: 'set',
+    ref: doc(db, 'users', currentUid, 'routines', safeDocId),
+    data: buildAllowedRoutinePayload({ ...routine, id: safeDocId }, currentUid),
+    merge: true,
+    label: `rotina ${safeDocId}`,
+  };
+}
+
+export function buildRoutineTombstoneCloudOp(
+  currentUid: string,
+  routineId: string,
+  deletedAtIso?: string
+): BatchWriteOp {
+  const safeDocId = sanitizeFirestoreDocId(routineId, 'routine');
+  const nowIso = deletedAtIso || new Date().toISOString();
+  return {
+    type: 'set',
+    ref: doc(db, 'users', currentUid, 'routines', safeDocId),
+    data: deepCleanForFirestore({
+      id: safeDocId,
+      userId: currentUid,
+      name: 'deleted',
+      deleted: true,
+      deletedAt: nowIso,
+      updatedAt: nowIso,
+    }),
+    label: `exclusão rotina ${safeDocId}`,
+  };
+}
+
+export function buildSessionCloudOp(
+  currentUid: string,
+  session: WorkoutSessionSummary
+): BatchWriteOp {
+  const safeDocId = sanitizeFirestoreDocId(session.id, 'session', session.date);
+  return {
+    type: 'set',
+    ref: doc(db, 'users', currentUid, 'sessions', safeDocId),
+    data: buildAllowedSessionPayload({ ...session, id: safeDocId }, currentUid),
+    merge: true,
+    label: `sessão ${safeDocId}`,
+  };
+}
+
+export function buildSessionTombstoneCloudOp(
+  currentUid: string,
+  sessionId: string,
+  deletedAtIso?: string
+): BatchWriteOp {
+  const safeDocId = sanitizeFirestoreDocId(sessionId, 'session');
+  const nowIso = deletedAtIso || new Date().toISOString();
+  return {
+    type: 'set',
+    ref: doc(db, 'users', currentUid, 'sessions', safeDocId),
+    data: deepCleanForFirestore({
+      id: safeDocId,
+      userId: currentUid,
+      date: nowIso,
+      deleted: true,
+      deletedAt: nowIso,
+      updatedAt: nowIso,
+    }),
+    label: `exclusão sessão ${safeDocId}`,
+  };
+}
+
+export function buildMeasurementCloudOp(
+  currentUid: string,
+  measurement: BodyMeasurement
+): BatchWriteOp {
+  const safeDocId = sanitizeFirestoreDocId(measurement.id, 'm', measurement.date);
+  return {
+    type: 'set',
+    ref: doc(db, 'users', currentUid, 'measurements', safeDocId),
+    data: buildAllowedMeasurementPayload({ ...measurement, id: safeDocId }, currentUid),
+    merge: true,
+    label: `medida ${safeDocId}`,
+  };
+}
+
+export function buildMeasurementTombstoneCloudOp(
+  currentUid: string,
+  measurementId: string,
+  deletedAtIso?: string
+): BatchWriteOp {
+  const safeDocId = sanitizeFirestoreDocId(measurementId, 'm');
+  const nowIso = deletedAtIso || new Date().toISOString();
+  return {
+    type: 'set',
+    ref: doc(db, 'users', currentUid, 'measurements', safeDocId),
+    data: deepCleanForFirestore({
+      id: safeDocId,
+      userId: currentUid,
+      date: nowIso,
+      deleted: true,
+      deletedAt: nowIso,
+      updatedAt: nowIso,
+    }),
+    label: `exclusão medida ${safeDocId}`,
+  };
 }
 
 export async function syncUserProfileToCloud(profile: UserProfile): Promise<boolean> {
@@ -496,10 +671,11 @@ export async function syncRoutineToCloud(userId: string, routine: GeneratedWorko
     return false;
   }
   const currentUid = auth.currentUser.uid;
-  const path = `users/${currentUid}/routines/${routine.id}`;
+  const safeDocId = sanitizeFirestoreDocId(routine.id, 'routine', routine.letter || 'A');
+  const path = `users/${currentUid}/routines/${safeDocId}`;
   try {
-    const sanitized = buildAllowedRoutinePayload(routine, currentUid);
-    await setDoc(doc(db, 'users', currentUid, 'routines', routine.id), sanitized, { merge: true });
+    const sanitized = buildAllowedRoutinePayload({ ...routine, id: safeDocId }, currentUid);
+    await setDoc(doc(db, 'users', currentUid, 'routines', safeDocId), sanitized, { merge: true });
     return true;
   } catch (err) {
     if (isOfflineError(err)) {
@@ -516,26 +692,16 @@ export async function syncRoutinesToCloud(userId: string, routines: GeneratedWor
   if (!auth.currentUser || userId.startsWith('user_guest_') || auth.currentUser.uid !== userId) {
     return false;
   }
+  if (routines.length === 0) return true;
   const currentUid = auth.currentUser.uid;
-  let allSucceeded = true;
-  for (let i = 0; i < routines.length; i++) {
-    const routine = routines[i];
-    try {
-      const ok = await syncRoutineToCloud(currentUid, {
-        ...routine,
-        order: typeof (routine as any).order === 'number' ? (routine as any).order : i,
-      } as GeneratedWorkoutRoutine);
-      if (!ok) allSucceeded = false;
-    } catch (err) {
-      allSucceeded = false;
-      if (isOfflineError(err)) {
-        console.warn('Firebase Firestore offline: sincronização de rotinas adiada.');
-        return false;
-      }
-      console.warn(`Falha ao sincronizar rotina ${routine.id}, continuando com as demais:`, err);
-    }
-  }
-  return allSucceeded;
+  const ops: BatchWriteOp[] = routines.map((routine, i) =>
+    buildRoutineCloudOp(currentUid, {
+      ...routine,
+      order: typeof (routine as any).order === 'number' ? (routine as any).order : i,
+    } as GeneratedWorkoutRoutine)
+  );
+  const res = await commitBatchWrites(ops);
+  return !res.offline && res.failed === 0;
 }
 
 export async function deleteRoutineFromCloud(userId: string, routineId: string): Promise<boolean> {
@@ -544,14 +710,15 @@ export async function deleteRoutineFromCloud(userId: string, routineId: string):
     return false;
   }
   const currentUid = auth.currentUser.uid;
-  const path = `users/${currentUid}/routines/${routineId}`;
+  const safeDocId = sanitizeFirestoreDocId(routineId, 'routine');
+  const path = `users/${currentUid}/routines/${safeDocId}`;
   const nowIso = new Date().toISOString();
   try {
     // Grava tombstone de exclusão para evitar que outro dispositivo ressuscite a rotina removida
     await setDoc(
-      doc(db, 'users', currentUid, 'routines', routineId),
+      doc(db, 'users', currentUid, 'routines', safeDocId),
       deepCleanForFirestore({
-        id: routineId,
+        id: safeDocId,
         userId: currentUid,
         name: 'deleted',
         deleted: true,
@@ -576,10 +743,11 @@ export async function syncSessionToCloud(userId: string, session: WorkoutSession
     return false;
   }
   const currentUid = auth.currentUser.uid;
-  const path = `users/${currentUid}/sessions/${session.id}`;
+  const safeDocId = sanitizeFirestoreDocId(session.id, 'session', session.date);
+  const path = `users/${currentUid}/sessions/${safeDocId}`;
   try {
-    const sanitized = buildAllowedSessionPayload(session, currentUid);
-    await setDoc(doc(db, 'users', currentUid, 'sessions', session.id), sanitized, { merge: true });
+    const sanitized = buildAllowedSessionPayload({ ...session, id: safeDocId }, currentUid);
+    await setDoc(doc(db, 'users', currentUid, 'sessions', safeDocId), sanitized, { merge: true });
     return true;
   } catch (err) {
     if (isOfflineError(err)) {
@@ -597,13 +765,14 @@ export async function deleteSessionFromCloud(userId: string, sessionId: string):
     return false;
   }
   const currentUid = auth.currentUser.uid;
-  const path = `users/${currentUid}/sessions/${sessionId}`;
+  const safeDocId = sanitizeFirestoreDocId(sessionId, 'session');
+  const path = `users/${currentUid}/sessions/${safeDocId}`;
   const nowIso = new Date().toISOString();
   try {
     await setDoc(
-      doc(db, 'users', currentUid, 'sessions', sessionId),
+      doc(db, 'users', currentUid, 'sessions', safeDocId),
       deepCleanForFirestore({
-        id: sessionId,
+        id: safeDocId,
         userId: currentUid,
         date: nowIso,
         deleted: true,
@@ -635,22 +804,21 @@ export async function clearAllSessionsFromCloud(userId: string): Promise<boolean
       collection(db, 'users', currentUid, 'sessions'),
       FIRESTORE_SESSIONS_LIMIT
     );
-    await Promise.all(
-      sessionDocs.map((docItem) =>
-        setDoc(
-          doc(db, 'users', currentUid, 'sessions', docItem.id),
-          deepCleanForFirestore({
-            id: docItem.id,
-            userId: currentUid,
-            date: (docItem.data() as any)?.date || nowIso,
-            deleted: true,
-            deletedAt: nowIso,
-            updatedAt: nowIso,
-          })
-        )
-      )
-    );
-    return true;
+    const ops: BatchWriteOp[] = sessionDocs.map((docItem) => ({
+      type: 'set',
+      ref: doc(db, 'users', currentUid, 'sessions', docItem.id),
+      data: deepCleanForFirestore({
+        id: docItem.id,
+        userId: currentUid,
+        date: (docItem.data() as any)?.date || nowIso,
+        deleted: true,
+        deletedAt: nowIso,
+        updatedAt: nowIso,
+      }),
+      label: `limpar sessão ${docItem.id}`,
+    }));
+    const res = await commitBatchWrites(ops);
+    return !res.offline && res.failed === 0;
   } catch (err) {
     if (isOfflineError(err)) {
       console.warn('Firebase Firestore offline: limpeza de sessões será sincronizada mais tarde.');
@@ -676,17 +844,27 @@ export async function deleteAllUserDataFromCloud(userId: string): Promise<boolea
       { name: 'sessions', max: FIRESTORE_SESSIONS_LIMIT },
       { name: 'measurements', max: FIRESTORE_MEASUREMENTS_LIMIT },
     ];
+    const deleteOps: BatchWriteOp[] = [];
     for (const sub of subcollections) {
       const subDocs = await fetchAllSubcollectionDocs(
         collection(db, 'users', currentUid, sub.name),
         sub.max
       );
-      await Promise.all(
-        subDocs.map((docItem) => deleteDoc(doc(db, 'users', currentUid, sub.name, docItem.id)))
-      );
+      subDocs.forEach((docItem) => {
+        deleteOps.push({
+          type: 'delete',
+          ref: doc(db, 'users', currentUid, sub.name, docItem.id),
+          label: `excluir ${sub.name}/${docItem.id}`,
+        });
+      });
     }
-    await deleteDoc(doc(db, 'users', currentUid));
-    return true;
+    deleteOps.push({
+      type: 'delete',
+      ref: doc(db, 'users', currentUid),
+      label: `excluir perfil ${currentUid}`,
+    });
+    const res = await commitBatchWrites(deleteOps);
+    return !res.offline && res.failed === 0;
   } catch (err) {
     if (isOfflineError(err)) {
       console.warn('Firebase Firestore offline: exclusão em nuvem não pôde ser concluída agora.');
@@ -703,10 +881,11 @@ export async function syncMeasurementToCloud(userId: string, measurement: BodyMe
     return false;
   }
   const currentUid = auth.currentUser.uid;
-  const path = `users/${currentUid}/measurements/${measurement.id}`;
+  const safeDocId = sanitizeFirestoreDocId(measurement.id, 'm', measurement.date);
+  const path = `users/${currentUid}/measurements/${safeDocId}`;
   try {
-    const sanitized = buildAllowedMeasurementPayload(measurement, currentUid);
-    await setDoc(doc(db, 'users', currentUid, 'measurements', measurement.id), sanitized, { merge: true });
+    const sanitized = buildAllowedMeasurementPayload({ ...measurement, id: safeDocId }, currentUid);
+    await setDoc(doc(db, 'users', currentUid, 'measurements', safeDocId), sanitized, { merge: true });
     return true;
   } catch (err) {
     if (isOfflineError(err)) {
@@ -724,13 +903,14 @@ export async function deleteMeasurementFromCloud(userId: string, measurementId: 
     return false;
   }
   const currentUid = auth.currentUser.uid;
-  const path = `users/${currentUid}/measurements/${measurementId}`;
+  const safeDocId = sanitizeFirestoreDocId(measurementId, 'm');
+  const path = `users/${currentUid}/measurements/${safeDocId}`;
   const nowIso = new Date().toISOString();
   try {
     await setDoc(
-      doc(db, 'users', currentUid, 'measurements', measurementId),
+      doc(db, 'users', currentUid, 'measurements', safeDocId),
       deepCleanForFirestore({
-        id: measurementId,
+        id: safeDocId,
         userId: currentUid,
         date: nowIso,
         deleted: true,
@@ -750,7 +930,7 @@ export async function deleteMeasurementFromCloud(userId: string, measurementId: 
 }
 
 /**
- * Envia todos os dados locais do atleta para o Firestore de forma tolerante a falhas individuais
+ * Envia todos os dados locais do atleta para o Firestore usando writeBatch (com fallback por item)
  */
 export async function syncAllToFirebase(userId: string, userProfile: UserProfile): Promise<boolean> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
@@ -758,49 +938,32 @@ export async function syncAllToFirebase(userId: string, userProfile: UserProfile
     return false;
   }
   const currentUid = auth.currentUser.uid;
-  let hadFailure = false;
+  const ops: BatchWriteOp[] = [];
 
-  try {
-    const okProfile = await syncUserProfileToCloud({ ...userProfile, id: currentUid });
-    if (!okProfile) hadFailure = true;
-  } catch (err) {
-    if (isOfflineError(err)) return false;
-    hadFailure = true;
-    console.warn('Falha ao enviar perfil, continuando sincronização dos demais itens:', err);
-  }
+  ops.push(buildProfileCloudOp({ ...userProfile, id: currentUid }, currentUid));
 
   const routines = safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${userId}_routines`, []);
-  const routineIds = new Set(routines.map((r) => r.id));
-  if (routines.length > 0) {
-    const okRoutines = await syncRoutinesToCloud(currentUid, routines);
-    if (!okRoutines) hadFailure = true;
-  }
+  const routineIds = new Set(routines.map((r) => sanitizeFirestoreDocId(r.id, 'routine', r.letter || 'A')));
+  routines.forEach((routine, idx) => {
+    ops.push(
+      buildRoutineCloudOp(currentUid, {
+        ...routine,
+        order: typeof (routine as any).order === 'number' ? (routine as any).order : idx,
+      } as GeneratedWorkoutRoutine)
+    );
+  });
 
   const sessions = safeStorage.get<WorkoutSessionSummary[]>(`alex_u_${userId}_sessions`, []);
-  const sessionIds = new Set(sessions.map((s) => s.id));
-  for (const session of sessions) {
-    try {
-      const ok = await syncSessionToCloud(currentUid, session);
-      if (!ok) hadFailure = true;
-    } catch (err) {
-      if (isOfflineError(err)) return false;
-      hadFailure = true;
-      console.warn(`Falha ao enviar sessão ${session.id}, continuando:`, err);
-    }
-  }
+  const sessionIds = new Set(sessions.map((s) => sanitizeFirestoreDocId(s.id, 'session', s.date)));
+  sessions.forEach((session) => {
+    ops.push(buildSessionCloudOp(currentUid, session));
+  });
 
   const measurements = safeStorage.get<BodyMeasurement[]>(`alex_u_${userId}_measurements`, []);
-  const measurementIds = new Set(measurements.map((m) => m.id));
-  for (const m of measurements) {
-    try {
-      const ok = await syncMeasurementToCloud(currentUid, m);
-      if (!ok) hadFailure = true;
-    } catch (err) {
-      if (isOfflineError(err)) return false;
-      hadFailure = true;
-      console.warn(`Falha ao enviar medida ${m.id}, continuando:`, err);
-    }
-  }
+  const measurementIds = new Set(measurements.map((m) => sanitizeFirestoreDocId(m.id, 'm', m.date)));
+  measurements.forEach((m) => {
+    ops.push(buildMeasurementCloudOp(currentUid, m));
+  });
 
   // Propaga exclusões feitas offline (tombstones locais) para a nuvem
   const tombstones = safeStorage.get<{
@@ -809,41 +972,30 @@ export async function syncAllToFirebase(userId: string, userProfile: UserProfile
     measurements?: Record<string, string>;
   }>(`alex_u_${userId}_deleted_tombstones`, {});
 
-  for (const rId of Object.keys(tombstones?.routines || {})) {
-    if (routineIds.has(rId)) continue;
-    try {
-      const ok = await deleteRoutineFromCloud(currentUid, rId);
-      if (!ok) hadFailure = true;
-    } catch (err) {
-      if (isOfflineError(err)) return false;
-      hadFailure = true;
-    }
+  for (const [rId, deletedAt] of Object.entries(tombstones?.routines || {})) {
+    const safeId = sanitizeFirestoreDocId(rId, 'routine');
+    if (routineIds.has(safeId)) continue;
+    ops.push(buildRoutineTombstoneCloudOp(currentUid, safeId, deletedAt));
   }
-  for (const sId of Object.keys(tombstones?.sessions || {})) {
-    if (sessionIds.has(sId)) continue;
-    try {
-      const ok = await deleteSessionFromCloud(currentUid, sId);
-      if (!ok) hadFailure = true;
-    } catch (err) {
-      if (isOfflineError(err)) return false;
-      hadFailure = true;
-    }
+  for (const [sId, deletedAt] of Object.entries(tombstones?.sessions || {})) {
+    const safeId = sanitizeFirestoreDocId(sId, 'session');
+    if (sessionIds.has(safeId)) continue;
+    ops.push(buildSessionTombstoneCloudOp(currentUid, safeId, deletedAt));
   }
-  for (const mId of Object.keys(tombstones?.measurements || {})) {
-    if (measurementIds.has(mId)) continue;
-    try {
-      const ok = await deleteMeasurementFromCloud(currentUid, mId);
-      if (!ok) hadFailure = true;
-    } catch (err) {
-      if (isOfflineError(err)) return false;
-      hadFailure = true;
-    }
+  for (const [mId, deletedAt] of Object.entries(tombstones?.measurements || {})) {
+    const safeId = sanitizeFirestoreDocId(mId, 'm');
+    if (measurementIds.has(safeId)) continue;
+    ops.push(buildMeasurementTombstoneCloudOp(currentUid, safeId, deletedAt));
   }
 
-  if (!hadFailure) {
-    safeStorage.set(`firebase_last_sync_${currentUid}`, new Date().toISOString());
+  const res = await commitBatchWrites(ops);
+  const ok = !res.offline && res.failed === 0;
+  if (ok) {
+    const nowIso = new Date().toISOString();
+    safeStorage.set(`firebase_last_sync_${currentUid}`, nowIso);
+    safeStorage.set(`firebase_last_incremental_sync_${currentUid}`, nowIso);
   }
-  return !hadFailure;
+  return ok;
 }
 
 /**

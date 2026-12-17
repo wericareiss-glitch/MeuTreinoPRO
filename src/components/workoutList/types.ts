@@ -26,6 +26,8 @@ export interface WorkoutListViewProps {
   onDeleteRoutine?: (routineId: string) => void;
   onShareRoutine?: (routine: GeneratedWorkoutRoutine) => void;
   onReorderRoutines?: (fromIndex: number, toIndex: number) => void;
+  onOpenHiitTimer?: () => void;
+  onOpenImportRoutine?: () => void;
 
   split: SplitOption;
   setSplit: (s: SplitOption) => void;

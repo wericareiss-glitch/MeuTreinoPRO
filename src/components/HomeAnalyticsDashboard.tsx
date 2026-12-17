@@ -20,22 +20,7 @@ import {
   Info,
   Activity
 } from 'lucide-react';
-import { 
-  ResponsiveContainer, 
-  LineChart, 
-  Line, 
-  BarChart, 
-  Bar, 
-  ScatterChart,
-  Scatter,
-  ZAxis,
-  ReferenceLine,
-  XAxis, 
-  YAxis, 
-  Tooltip, 
-  Legend, 
-  CartesianGrid 
-} from 'recharts';
+import { NativeLineChart, NativeBarChart } from './common/NativeCharts';
 import { WorkoutSessionSummary } from '../types/workout';
 import { calculate1RM } from '../utils/storage';
 import { useI18n } from '../utils/i18n';
@@ -620,7 +605,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
         )}
       </div>
 
-      {/* ÁREA GRÁFICA INTERATIVA COM RECHARTS */}
+      {/* ÁREA GRÁFICA INTERATIVA NATIVA (SVG) */}
       <div className="bg-[#090f1d] border border-slate-800 rounded-2xl p-4 sm:p-5">
         {!hasRealData && !showDemoData ? (
           <div className="py-14 text-center px-4">
@@ -671,124 +656,78 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
               </span>
             </div>
 
-            <div className="h-72 sm:h-80 w-full min-w-0 overflow-hidden">
+            <div className="h-72 sm:h-80 w-full min-w-0">
               {activeChartType === 'progression' ? (
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={progressionData} margin={{ top: 10, right: 10, left: -20, bottom: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={isLight ? '#e2e8f0' : '#1f293d'} vertical={false} />
-                    <XAxis 
-                      dataKey="date" 
-                      stroke={isLight ? '#94a3b8' : '#64748b'} 
-                      tick={{ fill: isLight ? '#475569' : '#94a3b8', fontSize: 11 }}
-                      tickLine={{ stroke: isLight ? '#cbd5e1' : '#334155' }}
-                    />
-                    <YAxis 
-                      stroke={isLight ? '#94a3b8' : '#64748b'} 
-                      tick={{ fill: isLight ? '#475569' : '#94a3b8', fontSize: 11 }}
-                      tickLine={{ stroke: isLight ? '#cbd5e1' : '#334155' }}
-                      domain={['auto', 'auto']}
-                    />
-                    <Tooltip
-                      content={({ active, payload }) => {
-                        if (active && payload && payload.length) {
-                          const data = payload[0].payload;
-                          return (
-                            <div className="bg-[#0b1220] border border-slate-700 p-3 rounded-xl shadow-2xl text-xs font-mono">
-                              <span className="text-slate-400 block mb-1 font-sans">{data.fullDate}</span>
-                              <div className="space-y-1">
-                                <div className="text-emerald-400 font-bold">
-                                  {t.analytics.maxLoadLabel}: {data.maxWeight} kg ({data.reps} {t.common.repsShort})
-                                </div>
-                                <div className="text-sky-400 font-bold">
-                                  {t.modals.exerciseAnalyticsEst1RM}: {data.max1RM} kg
-                                </div>
-                                <div className="text-teal-300">
-                                  {t.analytics.totalVolume}: {data.volume.toLocaleString(dateLocale)} kg
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        }
-                        return null;
-                      }}
-                    />
-                    <Legend 
-                      wrapperStyle={{ paddingTop: 10, fontSize: 12 }} 
-                      formatter={(val) => <span className="text-slate-300 font-bold">{val}</span>}
-                    />
-                    <Line
-                      type="monotone"
-                      name={`${t.analytics.maxLoadLabel} (kg)`}
-                      dataKey="maxWeight"
-                      stroke="#10b981"
-                      strokeWidth={3}
-                      dot={{ r: 4, fill: '#10b981', stroke: isLight ? '#047857' : '#022c22', strokeWidth: 2 }}
-                      activeDot={{ r: 6, fill: '#34d399' }}
-                    />
-                    <Line
-                      type="monotone"
-                      name={`${t.modals.exerciseAnalyticsEst1RM} (kg)`}
-                      dataKey="max1RM"
-                      stroke={isLight ? '#0284c7' : '#38bdf8'}
-                      strokeWidth={2.5}
-                      strokeDasharray="4 4"
-                      dot={{ r: 3, fill: isLight ? '#0284c7' : '#38bdf8', stroke: isLight ? '#0369a1' : '#082f49', strokeWidth: 2 }}
-                      activeDot={{ r: 6, fill: '#7dd3fc' }}
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
+                <NativeLineChart
+                  data={progressionData}
+                  getXLabel={(d) => d.date}
+                  isLight={isLight}
+                  ariaLabel={tr(`Curva de Evolução: ${selectedExercise}`, `Progression Curve: ${selectedExercise}`, `Curva de Evolución: ${selectedExercise}`)}
+                  series={[
+                    {
+                      key: 'maxWeight',
+                      label: `${t.analytics.maxLoadLabel} (kg)`,
+                      getValue: (d) => d.maxWeight,
+                      color: '#10b981',
+                      strokeWidth: 3,
+                      dotRadius: 4,
+                      dotStroke: isLight ? '#047857' : '#022c22',
+                    },
+                    {
+                      key: 'max1RM',
+                      label: `${t.modals.exerciseAnalyticsEst1RM} (kg)`,
+                      getValue: (d) => d.max1RM,
+                      color: isLight ? '#0284c7' : '#38bdf8',
+                      strokeWidth: 2.5,
+                      dashed: true,
+                      dotRadius: 3,
+                      dotStroke: isLight ? '#0369a1' : '#082f49',
+                    },
+                  ]}
+                  renderTooltip={(data) => (
+                    <div className="bg-[#0b1220] border border-slate-700 p-3 rounded-xl shadow-2xl text-xs font-mono min-w-[190px]">
+                      <span className="text-slate-400 block mb-1 font-sans">{data.fullDate}</span>
+                      <div className="space-y-1">
+                        <div className="text-emerald-400 font-bold">
+                          {t.analytics.maxLoadLabel}: {data.maxWeight} kg ({data.reps} {t.common.repsShort})
+                        </div>
+                        <div className="text-sky-400 font-bold">
+                          {t.modals.exerciseAnalyticsEst1RM}: {data.max1RM} kg
+                        </div>
+                        <div className="text-teal-300">
+                          {t.analytics.totalVolume}: {data.volume.toLocaleString(dateLocale)} kg
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                />
               ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={monthlyData} margin={{ top: 10, right: 10, left: -10, bottom: 5 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={isLight ? '#e2e8f0' : '#1f293d'} vertical={false} />
-                    <XAxis 
-                      dataKey="month" 
-                      stroke={isLight ? '#94a3b8' : '#64748b'} 
-                      tick={{ fill: isLight ? '#475569' : '#94a3b8', fontSize: 11 }}
-                      tickLine={{ stroke: isLight ? '#cbd5e1' : '#334155' }}
-                    />
-                    <YAxis 
-                      stroke={isLight ? '#94a3b8' : '#64748b'} 
-                      tick={{ fill: isLight ? '#475569' : '#94a3b8', fontSize: 11 }}
-                      tickLine={{ stroke: isLight ? '#cbd5e1' : '#334155' }}
-                      domain={['auto', 'auto']}
-                    />
-                    <Tooltip
-                      content={({ active, payload }) => {
-                        if (active && payload && payload.length) {
-                          const data = payload[0].payload;
-                          return (
-                            <div className="bg-[#0b1220] border border-slate-700 p-3 rounded-xl shadow-2xl text-xs font-mono">
-                              <span className="text-slate-400 block mb-1 font-sans">{data.month}</span>
-                              <div className="space-y-1">
-                                <div className="text-teal-400 font-bold">
-                                  {t.analytics.totalVolume}: {data.volume.toLocaleString(dateLocale)} kg
-                                </div>
-                                <div className="text-slate-300">
-                                  {t.analytics.setsSeriesLabel}: {data.sets}
-                                </div>
-                                <div className="text-sky-300">
-                                  {t.analytics.sessionsSeriesLabel}: {data.sessionsCount}
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        }
-                        return null;
-                      }}
-                    />
-                    <Legend 
-                      wrapperStyle={{ paddingTop: 10, fontSize: 12 }} 
-                      formatter={(val) => <span className="text-slate-300 font-bold">{val}</span>}
-                    />
-                    <Bar 
-                      dataKey="volume" 
-                      name={`${t.analytics.totalVolume} (kg)`} 
-                      fill={isLight ? '#0d9488' : '#14b8a6'} 
-                      radius={[8, 8, 0, 0]} 
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
+                <NativeBarChart
+                  data={monthlyData}
+                  getXLabel={(d) => d.month}
+                  getValue={(d) => d.volume}
+                  seriesLabel={`${t.analytics.totalVolume} (kg)`}
+                  barColor={isLight ? '#0d9488' : '#14b8a6'}
+                  barHoverColor={isLight ? '#0f766e' : '#2dd4bf'}
+                  isLight={isLight}
+                  ariaLabel={tr(`Volume Total Mensal: ${selectedExercise}`, `Monthly Total Volume: ${selectedExercise}`, `Volumen Mensual Total: ${selectedExercise}`)}
+                  renderTooltip={(data) => (
+                    <div className="bg-[#0b1220] border border-slate-700 p-3 rounded-xl shadow-2xl text-xs font-mono min-w-[180px]">
+                      <span className="text-slate-400 block mb-1 font-sans">{data.month}</span>
+                      <div className="space-y-1">
+                        <div className="text-teal-400 font-bold">
+                          {t.analytics.totalVolume}: {data.volume.toLocaleString(dateLocale)} kg
+                        </div>
+                        <div className="text-slate-300">
+                          {t.analytics.setsSeriesLabel}: {data.sets}
+                        </div>
+                        <div className="text-sky-300">
+                          {t.analytics.sessionsSeriesLabel}: {data.sessionsCount}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                />
               )}
             </div>
           </div>

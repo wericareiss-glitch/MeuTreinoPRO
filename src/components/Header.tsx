@@ -4,7 +4,6 @@
  */
 
 import React, { useState, useRef, useEffect } from 'react';
-import { motion } from 'framer-motion';
 import { 
   Share2, 
   Volume2, 
@@ -62,7 +61,7 @@ export const Header: React.FC<HeaderProps> = ({
   completedSetsCount,
   hasActiveWorkout = false,
 }) => {
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -135,7 +134,7 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Zona 2: Navegação Principal Unificada no Desktop / Tablet (Tipografia limpa + linha ativa) */}
         {activeTab !== 'treino_ativo' && (
           <nav
-            aria-label="Navegação principal"
+            aria-label={tr('Navegação principal', 'Main navigation', 'Navegación principal')}
             className="hidden md:flex items-center gap-6 lg:gap-8 h-full"
           >
             {(
@@ -193,10 +192,9 @@ export const Header: React.FC<HeaderProps> = ({
                     </span>
                   )}
                   {isActive && (
-                    <motion.span
-                      layoutId="desktopHeaderTabIndicator"
-                      className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-emerald-400"
-                      transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                    <span
+                      aria-hidden="true"
+                      className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-emerald-400 animate-fadeIn"
                     />
                   )}
                 </button>

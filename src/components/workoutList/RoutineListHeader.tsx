@@ -16,7 +16,9 @@ import {
   LayoutGrid,
   GalleryHorizontal,
   SlidersHorizontal,
-  Plus
+  Plus,
+  Flame,
+  QrCode
 } from 'lucide-react';
 import { 
   UserProfile,
@@ -39,6 +41,8 @@ export interface RoutineListHeaderProps {
   onToggleGenerator: () => void;
   onGenerateQuickWorkout?: () => void;
   onCreateManualWorkout?: () => void;
+  onOpenHiitTimer?: () => void;
+  onOpenImportRoutine?: () => void;
   searchQuery: string;
   setSearchQuery: (query: string) => void;
   versionFilter: VersionFilterMode;
@@ -77,6 +81,8 @@ export const RoutineListHeader: React.FC<RoutineListHeaderProps> = ({
   onToggleGenerator,
   onGenerateQuickWorkout,
   onCreateManualWorkout,
+  onOpenHiitTimer,
+  onOpenImportRoutine,
   searchQuery,
   setSearchQuery,
   versionFilter,
@@ -167,6 +173,30 @@ export const RoutineListHeader: React.FC<RoutineListHeaderProps> = ({
 
         {/* Desktop: 1 linha com ações limpas */}
         <div className="hidden sm:flex items-center gap-2 shrink-0">
+          {onOpenHiitTimer && (
+            <button
+              type="button"
+              onClick={onOpenHiitTimer}
+              className="min-h-[40px] py-2 px-3 rounded-xl text-xs font-semibold bg-[#090f1d] hover:bg-[#131f37] text-slate-200 border border-slate-800 hover:border-slate-700 transition-colors flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] whitespace-nowrap shrink-0"
+              title={tr('Cronômetro Tabata, EMOM, AMRAP e Cardio Livre', 'Tabata, EMOM, AMRAP & Free Cardio Timer', 'Cronómetro Tabata, EMOM, AMRAP y Cardio Libre')}
+            >
+              <Flame className="w-3.5 h-3.5 text-amber-400" />
+              <span>{tr('Cardio & HIIT', 'Cardio & HIIT', 'Cardio y HIIT')}</span>
+            </button>
+          )}
+
+          {onOpenImportRoutine && (
+            <button
+              type="button"
+              onClick={onOpenImportRoutine}
+              className="min-h-[40px] py-2 px-3 rounded-xl text-xs font-semibold bg-[#090f1d] hover:bg-[#131f37] text-slate-200 border border-slate-800 hover:border-slate-700 transition-colors flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] whitespace-nowrap shrink-0"
+              title={tr('Importar ficha por Link ou QR Code', 'Import routine via Link or QR Code', 'Importar rutina por Enlace o QR')}
+            >
+              <QrCode className="w-3.5 h-3.5 text-sky-400" />
+              <span>{tr('Importar', 'Import', 'Importar')}</span>
+            </button>
+          )}
+
           {onGenerateQuickWorkout && (
             <button
               type="button"
@@ -265,6 +295,30 @@ export const RoutineListHeader: React.FC<RoutineListHeaderProps> = ({
             icon={<Zap className="w-4 h-4 text-amber-400" />}
             title={tr('Treino Rápido', 'Quick Workout', 'Entreno Rápido')}
             description={tr('Gera um treino equilibrado de corpo inteiro na hora', 'Generates a balanced full-body session instantly', 'Genera un entreno equilibrado al instante')}
+          />
+        )}
+
+        {onOpenHiitTimer && (
+          <ActionSheetItem
+            onClick={() => {
+              setIsCreateSheetOpen(false);
+              onOpenHiitTimer();
+            }}
+            icon={<Flame className="w-4 h-4 text-amber-400" />}
+            title={tr('Cardio & HIIT (Tabata · EMOM · AMRAP)', 'Cardio & HIIT (Tabata · EMOM · AMRAP)', 'Cardio y HIIT (Tabata · EMOM · AMRAP)')}
+            description={tr('Cronômetro por intervalos com alerta sonoro e registro no histórico', 'Interval timer with audio cues and history logging', 'Cronómetro por intervalos con alertas y registro en historial')}
+          />
+        )}
+
+        {onOpenImportRoutine && (
+          <ActionSheetItem
+            onClick={() => {
+              setIsCreateSheetOpen(false);
+              onOpenImportRoutine();
+            }}
+            icon={<QrCode className="w-4 h-4 text-sky-400" />}
+            title={tr('Importar Ficha por Link / QR', 'Import Routine via Link / QR', 'Importar Rutina por Enlace / QR')}
+            description={tr('Cole um link recebido para adicionar a ficha em 1 toque', 'Paste a shared link to add the routine in 1 tap', 'Pega un enlace recibido para añadir la rutina en 1 toque')}
           />
         )}
       </ActionSheet>

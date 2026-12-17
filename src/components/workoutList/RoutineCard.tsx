@@ -4,7 +4,6 @@
  */
 
 import React, { useState } from 'react';
-import { ListChildComponentProps } from 'react-window';
 import { 
   Play, 
   Clock, 
@@ -20,7 +19,7 @@ import {
   ChevronUp,
   Copy
 } from 'lucide-react';
-import { MUSCLE_NAMES } from '../../data/exerciseDatabase';
+import { MUSCLE_NAMES } from '../../data/muscleNames';
 import { useI18n } from '../../utils/i18n';
 import { ActionSheet, ActionSheetItem } from '../common/ActionSheet';
 import { 
@@ -56,7 +55,7 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
   onCardDrop,
   onCardDragEnd,
 }) => {
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
   const { routine, visualIdx } = entry;
   const [isExpanded, setIsExpanded] = useState(false);
   const [expandedExIdx, setExpandedExIdx] = useState<number | null>(null);
@@ -119,13 +118,13 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
                 {routine.isCustom && (
                   <>
                     <span aria-hidden="true" className="text-slate-600">·</span>
-                    <span className="text-purple-300 font-medium">Personalizado</span>
+                    <span className="text-purple-300 font-medium">{tr('Personalizado', 'Custom', 'Personalizado')}</span>
                   </>
                 )}
                 {isActive && (
                   <>
                     <span aria-hidden="true" className="text-slate-600">·</span>
-                    <span className="text-emerald-400 font-semibold">Em andamento</span>
+                    <span className="text-emerald-400 font-semibold">{tr('Em andamento', 'In progress', 'En curso')}</span>
                   </>
                 )}
               </div>
@@ -138,8 +137,8 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
               type="button"
               onClick={() => onToggleMenu(routine.id)}
               className="w-10 h-10 rounded-xl bg-transparent hover:bg-black/5 dark:hover:bg-white/10 text-theme-muted hover:text-theme-heading flex items-center justify-center transition-colors cursor-pointer active:scale-95"
-              title="Mais opções da rotina"
-              aria-label="Mais opções da rotina"
+              title={tr('Mais opções da rotina', 'More routine options', 'Más opciones de la rutina')}
+              aria-label={tr('Mais opções da rotina', 'More routine options', 'Más opciones de la rutina')}
             >
               <MoreVertical className="w-5 h-5" />
             </button>
@@ -148,9 +147,9 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
               isOpen={isMenuOpen}
               onClose={onCloseMenu}
               title={routine.name}
-              subtitle={routine.subtitle || 'Ficha de Treino'}
+              subtitle={routine.subtitle || tr('Ficha de Treino', 'Workout Routine', 'Rutina de Entreno')}
               icon={<Dumbbell className="w-5 h-5 text-emerald-400" />}
-              badge={isActive ? 'ATIVO' : undefined}
+              badge={isActive ? tr('ATIVO', 'ACTIVE', 'ACTIVO') : undefined}
             >
               <ActionSheetItem
                 onClick={() => {
@@ -328,7 +327,15 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
               onClick={() => setIsExpanded((prev) => !prev)}
               className="w-full text-center py-2 mt-1.5 text-xs font-semibold text-slate-400 hover:text-emerald-400 transition-colors flex items-center justify-center gap-1 cursor-pointer rounded-xl hover:bg-slate-800/35"
             >
-              <span>{isExpanded ? 'Recolher exercícios' : `Ver todos os ${routine.items.length} exercícios`}</span>
+              <span>
+                {isExpanded
+                  ? tr('Recolher exercícios', 'Collapse exercises', 'Ocultar ejercicios')
+                  : tr(
+                      `Ver todos os ${routine.items.length} exercícios`,
+                      `View all ${routine.items.length} exercises`,
+                      `Ver los ${routine.items.length} ejercicios`
+                    )}
+              </span>
               {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
             </button>
           )}
@@ -364,12 +371,25 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
 
 RoutineCard.displayName = 'RoutineCard';
 
-export const HorizontalRoutineSlot = React.memo(({ index, style, data }: ListChildComponentProps<CarouselItemData>) => {
+interface HorizontalRoutineSlotProps {
+  index: number;
+  itemWidth: number;
+  data: CarouselItemData;
+}
+
+export const HorizontalRoutineSlot = React.memo(({ index, itemWidth, data }: HorizontalRoutineSlotProps) => {
   const entry = data.entries[index];
   if (!entry) return null;
 
   return (
-    <div style={style} className="pr-3 sm:pr-4 pt-1 pb-3">
+    <div
+      style={{
+        width: itemWidth,
+        contentVisibility: 'auto',
+        containIntrinsicSize: `${itemWidth}px 420px`,
+      }}
+      className="shrink-0 snap-start pr-3 sm:pr-4 pt-1 pb-3"
+    >
       <RoutineCard
         entry={entry}
         isActive={data.activeRoutineId === entry.routine.id}

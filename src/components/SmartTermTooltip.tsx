@@ -6,6 +6,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { Sparkles, HelpCircle, X, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { useI18n, Language } from '../utils/i18n';
 
 export type TechnicalTermKey =
   | 'SERIES'
@@ -110,6 +111,182 @@ export const TECHNICAL_TERMS_DICTIONARY: Record<TechnicalTermKey, TermMetadata> 
   },
 };
 
+const TECHNICAL_TERMS_EN: Record<TechnicalTermKey, TermMetadata> = {
+  SERIES: {
+    code: 'SERIES',
+    title: 'Sets (Working Sets)',
+    shortSubtitle: 'Complete rounds of the same exercise',
+    conciseExplanation:
+      'Each group of consecutive repetitions followed by a rest interval. Example: "3 sets" means performing the exercise 3 times with recovery between rounds.',
+    technicalFailureGuide:
+      'How to validate an Effective Set: For hypertrophy, finish close to technical concentric failure. If the last rep moves as fast as the first, the load is still warm-up weight.',
+    practicalExamples: [
+      '1st Set: Muscle is fresh — control the lowering phase for 2–3 seconds.',
+      'Final Set: Fatigue builds — keep strict posture without swinging.',
+    ],
+    accentColor: 'text-emerald-400 border-emerald-500/40',
+  },
+  REPS: {
+    code: 'REPS',
+    title: 'Repetitions (Reps)',
+    shortSubtitle: 'Full movement cycles inside one set',
+    conciseExplanation:
+      'How many consecutive times you lift (concentric) and lower (eccentric) the weight before resting.',
+    technicalFailureGuide:
+      'Technical Failure vs. Partial Rep: A rep only counts when it reaches full range of motion cleanly. Stop when you can no longer complete full range without momentum.',
+    practicalExamples: [
+      '6–8 rep range: Stronger focus on mechanical tension and heavier loads.',
+      '10–15 rep range: Great joint control and metabolic stress.',
+    ],
+    accentColor: 'text-sky-400 border-sky-500/40',
+  },
+  '1RM': {
+    code: '1RM',
+    title: '1RM (Estimated One-Rep Max)',
+    shortSubtitle: 'Theoretical maximum weight for 1 clean rep',
+    conciseExplanation:
+      'Automatically estimated with Epley/Brzycki formulas from the weight and reps you log during normal training.',
+    technicalFailureGuide:
+      'Joint Safety: You never need to test a real 1-rep max. Train safely in your normal 6–12 rep range to track estimated 1RM progression.',
+    practicalExamples: [
+      'Ex: 80kg × 8 reps projects an estimated 1RM of ~101kg.',
+      'When your estimated 1RM climbs over weeks, progressive overload is working!',
+    ],
+    accentColor: 'text-purple-400 border-purple-500/40',
+  },
+  '6RM': {
+    code: '6RM',
+    title: '6RM (Estimated Six-Rep Max)',
+    shortSubtitle: 'Estimated weight that reaches technical failure on rep 6',
+    conciseExplanation:
+      'Shows the load you can handle for roughly 6 strict reps. Great for calibrating heavy top sets.',
+    technicalFailureGuide:
+      'In practice: On a true 6RM, rep 4 feels heavy, rep 5 slows down noticeably, and rep 6 is your final strict rep.',
+    practicalExamples: [
+      'Use the suggested 6RM whenever you want a heavy 6-rep Top Set.',
+    ],
+    accentColor: 'text-amber-400 border-amber-500/40',
+  },
+  BISET: {
+    code: 'BISET',
+    title: 'Superset / Bi-set',
+    shortSubtitle: 'Two exercises performed back-to-back with no rest between them',
+    conciseExplanation:
+      'Perform one set of the 1st exercise and move straight to the 2nd exercise. The rest timer starts only after completing both.',
+    technicalFailureGuide:
+      'Fatigue Control: Leave a hair of clean form in the tank on the 1st movement so motor control stays sharp on the 2nd.',
+    practicalExamples: [
+      'Antagonist Superset (e.g. Chest + Back): Saves time while keeping loads high.',
+    ],
+    accentColor: 'text-purple-400 border-purple-500/40',
+  },
+  PR: {
+    code: 'PR',
+    title: 'PR (Personal Record)',
+    shortSubtitle: 'Highest weight or estimated 1RM ever logged for this exercise',
+    conciseExplanation:
+      'Triggers automatically when you beat your previous top weight or highest estimated 1RM in your workout history.',
+    technicalFailureGuide:
+      'Clean PR Rule: A PR only counts when depth and eccentric control match previous sessions — never trade form for extra plates.',
+    practicalExamples: [
+      'Load PR: Moved from 60kg to 62.5kg in the same rep range.',
+      'Rep/1RM PR: Kept 60kg, but jumped from 8 to 10 clean reps!',
+    ],
+    accentColor: 'text-amber-400 border-amber-500/40',
+  },
+};
+
+const TECHNICAL_TERMS_ES: Record<TechnicalTermKey, TermMetadata> = {
+  SERIES: {
+    code: 'SERIES',
+    title: 'Series (Sets de Trabajo)',
+    shortSubtitle: 'Rondas completas de un mismo ejercicio',
+    conciseExplanation:
+      'Cada bloque de repeticiones seguido por un descanso. Ejemplo: "3 series" significa ejecutar el ejercicio 3 veces con pausa entre ellas.',
+    technicalFailureGuide:
+      'Cómo validar una Serie Efectiva: Para hipertrofia, termina cerca del fallo técnico concéntrico. Si la última rep sube igual de rápida que la primera, es peso de calentamiento.',
+    practicalExamples: [
+      '1ª Serie: Músculo fresco — controla la bajada en 2 a 3 segundos.',
+      'Última Serie: Fatiga acumulada — mantén la postura sin balanceos.',
+    ],
+    accentColor: 'text-emerald-400 border-emerald-500/40',
+  },
+  REPS: {
+    code: 'REPS',
+    title: 'Repeticiones (Reps)',
+    shortSubtitle: 'Ciclos completos de movimiento dentro de una serie',
+    conciseExplanation:
+      'Veces seguidas que levantas (concéntrica) y bajas (excéntrica) el peso antes de descansar.',
+    technicalFailureGuide:
+      'Fallo Técnico vs. Parcial: Una repetición solo cuenta con recorrido completo y sin impulso.',
+    practicalExamples: [
+      'Rango 6–8 reps: Mayor foco en tensión mecánica y carga alta.',
+      'Rango 10–15 reps: Excelente control articular y estrés metabólico.',
+    ],
+    accentColor: 'text-sky-400 border-sky-500/40',
+  },
+  '1RM': {
+    code: '1RM',
+    title: '1RM (Una Repetición Máxima Estimada)',
+    shortSubtitle: 'Carga máxima teórica para 1 repetición perfecta',
+    conciseExplanation:
+      'Calculado automáticamente con fórmulas de Epley/Brzycki según el peso y las reps que registras.',
+    technicalFailureGuide:
+      'Seguridad Articular: No necesitas probar un 1RM real. Entrena con buena técnica en tu rango habitual de 6 a 12 reps para seguir tu progreso.',
+    practicalExamples: [
+      'Ej: 80kg × 8 reps proyecta un 1RM estimado de ~101kg.',
+      'Si tu 1RM estimado sube semana a semana, ¡la sobrecarga progresiva funciona!',
+    ],
+    accentColor: 'text-purple-400 border-purple-500/40',
+  },
+  '6RM': {
+    code: '6RM',
+    title: '6RM (Seis Repeticiones Máximas Estimadas)',
+    shortSubtitle: 'Peso estimado que lleva al fallo técnico en la 6ª rep',
+    conciseExplanation:
+      'Indica la carga aproximada para hacer 6 repeticiones estrictas. Ideal para calibrar series pesadas.',
+    technicalFailureGuide:
+      'En la práctica: En un 6RM real, la 4ª rep pesa, la 5ª se frena bastante y la 6ª es la última limpia.',
+    practicalExamples: [
+      'Usa el 6RM sugerido cuando busques una serie pesada (Top Set) de 6 reps.',
+    ],
+    accentColor: 'text-amber-400 border-amber-500/40',
+  },
+  BISET: {
+    code: 'BISET',
+    title: 'Biserie / Superserie',
+    shortSubtitle: 'Dos ejercicios realizados seguidos sin pausa entre ellos',
+    conciseExplanation:
+      'Haces la serie del 1º ejercicio y pasas directo al 2º. El descanso empieza solo después de completar ambos.',
+    technicalFailureGuide:
+      'Control de Fatiga: Mantén técnica limpia en el 1º ejercicio para conservar el control motor en el 2º.',
+    practicalExamples: [
+      'Biserie Antagonista (ej: Pecho + Espalda): Ahorra tiempo manteniendo carga alta.',
+    ],
+    accentColor: 'text-purple-400 border-purple-500/40',
+  },
+  PR: {
+    code: 'PR',
+    title: 'PR (Récord Personal)',
+    shortSubtitle: 'Mayor peso o 1RM estimado registrado en este ejercicio',
+    conciseExplanation:
+      'Se activa automáticamente al superar tu mayor peso absoluto o 1RM estimado histórico.',
+    technicalFailureGuide:
+      'Regla del PR Limpio: Solo vale si la amplitud y el control excéntrico son iguales a entrenos anteriores.',
+    practicalExamples: [
+      'PR de Carga: Subiste de 60kg a 62.5kg en el mismo rango de reps.',
+      'PR de Reps/1RM: Mantuviste 60kg, ¡pero pasaste de 8 a 10 reps limpias!',
+    ],
+    accentColor: 'text-amber-400 border-amber-500/40',
+  },
+};
+
+function getLocalizedTermMetadata(term: TechnicalTermKey, language: Language): TermMetadata {
+  if (language === 'en') return TECHNICAL_TERMS_EN[term];
+  if (language === 'es') return TECHNICAL_TERMS_ES[term];
+  return TECHNICAL_TERMS_DICTIONARY[term];
+}
+
 interface SmartTermTooltipProps {
   term: TechnicalTermKey;
   children?: React.ReactNode;
@@ -125,6 +302,7 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
   showIcon = true,
   align = 'center',
 }) => {
+  const { language, tr } = useI18n();
   const [isOpen, setIsOpen] = useState(false);
   const [coords, setCoords] = useState<{
     top?: number;
@@ -136,7 +314,7 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
   const containerRef = useRef<HTMLSpanElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const closeTimeoutRef = useRef<number | null>(null);
-  const meta = TECHNICAL_TERMS_DICTIONARY[term];
+  const meta = getLocalizedTermMetadata(term, language);
 
   const cancelScheduledClose = useCallback(() => {
     if (closeTimeoutRef.current !== null) {
@@ -260,7 +438,7 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
           setIsOpen((prev) => !prev);
         }}
         className="inline-flex items-center justify-between gap-1 w-full cursor-pointer focus:outline-none decoration-dotted underline-offset-2 hover:underline text-left"
-        aria-label={`Explicação sobre ${meta.title}`}
+        aria-label={tr(`Explicação sobre ${meta.title}`, `Explanation for ${meta.title}`, `Explicación sobre ${meta.title}`)}
       >
         {children || <span>{meta.code}</span>}
         {showIcon && (
@@ -307,7 +485,7 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
                 type="button"
                 onClick={() => setIsOpen(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
-                aria-label="Fechar explicação"
+                aria-label={tr('Fechar explicação', 'Close explanation', 'Cerrar explicación')}
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -322,7 +500,7 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
             <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-1">
               <div className="flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-amber-300">
                 <AlertCircle className="w-3 h-3 text-amber-400 shrink-0" />
-                <span>Como Sentir a Falha Técnica:</span>
+                <span>{tr('Como Sentir a Falha Técnica:', 'How to Gauge Technical Failure:', 'Cómo Sentir el Fallo Técnico:')}</span>
               </div>
               <p className="text-[10.5px] text-amber-100/90 leading-relaxed break-words">
                 {meta.technicalFailureGuide}
@@ -332,7 +510,7 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
             {/* Exemplos Práticos */}
             <div className="space-y-1 pt-0.5">
               <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 block">
-                Exemplos na Prática:
+                {tr('Exemplos na Prática:', 'Practical Examples:', 'Ejemplos Prácticos:')}
               </span>
               {meta.practicalExamples.map((exText, idx) => (
                 <div

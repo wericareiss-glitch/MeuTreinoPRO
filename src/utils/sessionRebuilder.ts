@@ -1,0 +1,260 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import {
+  GeneratedWorkoutRoutine,
+  MuscleGroup,
+  WorkoutLogs,
+  WorkoutSessionSummary,
+} from '../types/workout';
+import { EXERCISE_DATABASE } from '../data/exerciseDatabase';
+import { getStoredCustomExercises } from './exerciseFilters';
+import { resolveExerciseMuscleKey } from './sessionEditor';
+import { getStartOfCurrentWeekMs, parseDecimalNumber } from './storage';
+
+const FIRESTORE_ID_ALLOWED_RE = /^[a-zA-Z0-9_\-.:]+$/;
+
+/**
+ * Sanitizes any document ID so it always complies with firestore.rules `isValidId`
+ * (`^[a-zA-Z0-9_\-.:]+$`, non-empty, <= 128 chars).
+ */
+export function sanitizeFirestoreDocId(
+  rawId: unknown,
+  fallbackPrefix: string,
+  fallbackSeed?: string
+): string {
+  const candidate = typeof rawId === 'string' && rawId.trim() ? rawId.trim() : '';
+  if (candidate && FIRESTORE_ID_ALLOWED_RE.test(candidate) && candidate.length <= 128) {
+    return candidate;
+  }
+
+  const base = candidate || `${fallbackPrefix}_${fallbackSeed || Date.now()}`;
+  const sanitized = base
+    .replace(/[^a-zA-Z0-9_\-.:]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 120);
+
+  if (sanitized && FIRESTORE_ID_ALLOWED_RE.test(sanitized)) {
+    return sanitized;
+  }
+  return `${fallbackPrefix.replace(/[^a-zA-Z0-9_\-]/g, '_') || 'doc'}_${Date.now()}`;
+}
+
+export function extractEventDateTimestamp(item: {
+  date?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}): number {
+  if (!item) return 0;
+  const raw = item.date || item.createdAt || item.updatedAt;
+  if (!raw) return 0;
+  const parsed = new Date(raw).getTime();
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+/**
+ * Resolves the canonical exercise ID from explicit exerciseId, user routines, custom exercises, or DB.
+ */
+function resolveExerciseIdForHistory(
+  ex: { exerciseId?: string; name: string },
+  routines: GeneratedWorkoutRoutine[] = [],
+  userId?: string | null
+): string {
+  if (ex.exerciseId) return ex.exerciseId;
+  const normalizedName = ex.name.trim().toLowerCase();
+
+  for (const routine of routines) {
+    for (const item of routine.items || []) {
+      if (item.exercise?.name?.trim().toLowerCase() === normalizedName && item.exercise?.id) {
+        return item.exercise.id;
+      }
+    }
+  }
+
+  for (const customEx of getStoredCustomExercises(userId)) {
+    if (customEx.name.trim().toLowerCase() === normalizedName && customEx.id) {
+      return customEx.id;
+    }
+  }
+
+  for (const muscleExercises of Object.values(EXERCISE_DATABASE)) {
+    const dbMatch = muscleExercises.find(
+      (entry) => entry.name.trim().toLowerCase() === normalizedName
+    );
+    if (dbMatch) return dbMatch.id;
+  }
+
+  return ex.name;
+}
+
+/**
+ * Rebuilds inter-session exercise load history logs from completed sessions,
+ * sorted chronologically ascending so the latest session prevails.
+ */
+export function rebuildHistoryLogsFromSessions(
+  sessions: WorkoutSessionSummary[],
+  routines: GeneratedWorkoutRoutine[] = [],
+  userId?: string | null
+): WorkoutLogs {
+  const history: WorkoutLogs = {};
+
+  const sorted = [...sessions].sort(
+    (a, b) => extractEventDateTimestamp(a) - extractEventDateTimestamp(b)
+  );
+
+  for (const session of sorted) {
+    if (!session.completedExercises) continue;
+    const sessionEventTs = extractEventDateTimestamp(session);
+    for (const ex of session.completedExercises) {
+      if (!ex.sets || !Array.isArray(ex.sets)) continue;
+      const resolvedId = resolveExerciseIdForHistory(ex, routines, userId);
+      ex.sets.forEach((set, sIdx) => {
+        const key = `${resolvedId}_${sIdx + 1}`;
+        history[key] = {
+          weight: set.weight?.toString() || '0',
+          reps: set.reps?.toString() || '0',
+          done: true,
+          timestamp: sessionEventTs,
+        };
+      });
+    }
+  }
+
+  return history;
+}
+
+/**
+ * Recalculates current calendar-week (Monday 00:00 local) volume from sessions.
+ */
+export function recalculateWeeklyVolumeFromSessions(
+  sessions: WorkoutSessionSummary[]
+): Record<MuscleGroup, number> {
+  const weeklyVolume: Record<string, number> = {};
+  const startOfWeekMs = getStartOfCurrentWeekMs();
+
+  for (const session of sessions) {
+    const sTime = extractEventDateTimestamp(session);
+    if (sTime < startOfWeekMs) continue;
+
+    if (session.completedExercises && Array.isArray(session.completedExercises)) {
+      for (const ex of session.completedExercises) {
+        const muscleKey = resolveExerciseMuscleKey(ex);
+        if (muscleKey) {
+          const setsCount = ex.sets?.length || 0;
+          weeklyVolume[muscleKey] = (weeklyVolume[muscleKey] || 0) + setsCount;
+        }
+      }
+    }
+  }
+
+  return weeklyVolume as Record<MuscleGroup, number>;
+}
+
+export interface SetLogCandidate {
+  weight: string;
+  reps: string;
+  done: boolean;
+  timestamp?: number;
+}
+
+/**
+ * Resolves whether a set log should be persisted when finishing a workout:
+ * - Rejects empty 0 kg x 0 reps sets even if accidentally checked
+ * - Preserves valid checked sets (including bodyweight 0 kg x N reps)
+ * - Auto-completes filled sets (either weight > 0 OR bodyweight reps > 0) if user forgot to check
+ */
+export function resolveCompletedSetForSave(
+  resolved: SetLogCandidate | undefined,
+  fallbackTargetReps: string
+): SetLogCandidate | null {
+  if (!resolved) return null;
+  const rawWeight = parseDecimalNumber(resolved.weight);
+  const weightVal = Number.isFinite(rawWeight) && rawWeight > 0 ? rawWeight : 0;
+  const rawReps = parseInt(resolved.reps, 10);
+  const repsVal = Number.isFinite(rawReps) && rawReps > 0 ? rawReps : 0;
+  const defaultReps = Math.max(1, parseInt(fallbackTargetReps, 10) || 10);
+
+  if (resolved.done) {
+    // Reject empty 0 kg x 0 reps sets accidentally checked
+    if (weightVal <= 0 && repsVal <= 0) {
+      return null;
+    }
+    const finalReps = repsVal > 0 ? repsVal : defaultReps;
+    return {
+      ...resolved,
+      weight: weightVal > 0 ? String(weightVal) : '0',
+      reps: String(finalReps),
+      done: true,
+    };
+  }
+
+  // Auto-complete sets where user entered weight > 0 OR bodyweight reps > 0
+  if (weightVal > 0 || repsVal > 0) {
+    const finalReps = repsVal > 0 ? repsVal : defaultReps;
+    return {
+      ...resolved,
+      weight: weightVal > 0 ? String(weightVal) : '0',
+      reps: String(finalReps),
+      done: true,
+    };
+  }
+
+  return null;
+}
+
+const EXPLICIT_BODYWEIGHT_PATTERNS = [
+  /\bbarra\s+fixa\b/i,
+  /\bchin[\s-]?up\b/i,
+  /\bpull[\s-]?up\b/i,
+  /\bmuscle[\s-]?up\b/i,
+  /\bparalelas\b/i,
+  /\bdips?\b/i,
+  /\bflex[aã]o\s+(de\s+bra[çc]o|n[óo]rdica|no\s+solo|inclinada|declinada|diamante)\b/i,
+  /\bpush[\s-]?ups?\b/i,
+  /\bprancha\b/i,
+  /\bplank\b/i,
+  /\broda\s+abdominal\b/i,
+  /\bab\s+wheel\b/i,
+  /\beleva[çc][aã]o\s+de\s+pernas\b/i,
+  /\bhanging\s+leg\s+raise\b/i,
+  /\bsissy\s+squat\b/i,
+  /\bpistol\s+squat\b/i,
+  /\bburpee\b/i,
+  /\bpeso\s+corporal\b/i,
+  /\bbodyweight\b/i,
+  /\bcalistenia\b/i,
+  /\bbanco\s+romano\b/i,
+];
+
+const WEIGHTED_APPARATUS_EXCLUSIONS = [
+  /\bm[áa]quina\b/i,
+  /\bpolia\b/i,
+  /\bcabos?\b/i,
+  /\bsmith\b/i,
+  /\bleg\s+press\b/i,
+  /\bhack\b/i,
+  /\bhalter(es)?\b/i,
+  /\bbarra\s+(ol[íi]mpica|w|reta|hexagonal|t|guiada)\b/i,
+];
+
+/**
+ * Identifica exercícios de peso corporal (onde a carga em kg é opcional / lastro extra).
+ */
+export function isBodyweightExercise(exercise?: { id?: string; name?: string } | null): boolean {
+  if (!exercise) return false;
+  const id = String(exercise.id || '').toLowerCase();
+  if (id.startsWith('bw_') || id.includes('bodyweight')) return true;
+  const name = String(exercise.name || '').trim();
+  if (!name) return false;
+  if (EXPLICIT_BODYWEIGHT_PATTERNS.some((re) => re.test(name))) {
+    if (/\bmergulho\s+na\s+m[áa]quina\b/i.test(name)) return false;
+    return true;
+  }
+  if (WEIGHTED_APPARATUS_EXCLUSIONS.some((re) => re.test(name))) {
+    return false;
+  }
+  return /\babdominal\b/i.test(name) && !/\bcarga\b/i.test(name);
+}

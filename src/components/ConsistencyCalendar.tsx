@@ -217,7 +217,7 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
 
         {/* Badge Streak */}
         <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300">
-          <Flame className="w-3.5 h-3.5 text-amber-400 fill-amber-400 animate-pulse" />
+          <Flame className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
           <span className="text-xs font-black font-mono">{stats.currentStreak} {t.calendar.daysLabel}</span>
         </div>
       </div>

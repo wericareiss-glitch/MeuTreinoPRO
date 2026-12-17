@@ -9,7 +9,7 @@ import {
   WorkoutSessionSummary,
   UserProfile,
 } from '../types/workout';
-import { MUSCLE_NAMES } from '../data/exerciseDatabase';
+import { MUSCLE_NAMES } from '../data/muscleNames';
 import { calculate1RM } from './storage';
 import { getCurrentLanguage, getDateLocale, getTranslations, pickLang } from './i18n';
 
@@ -406,11 +406,12 @@ export async function exportCompletedSessionToPDF(
     margin + 5,
     y + 22
   );
+  const completedExercises = Array.isArray(session.completedExercises) ? session.completedExercises : [];
   const safeTotalVolKg = Number(session.totalVolumeLoadKg) || 0;
   doc.text(
     fitPdfLine(
       doc,
-      `${L('Tonelagem Total', 'Total Tonnage', 'Tonelaje Total')}: ${safeTotalVolKg.toLocaleString(locale)} kg | ${L('Series Efetivas', 'Working Sets', 'Series Efectivas')}: ${Number(session.totalSets) || 0} | ${L('Exercicios', 'Exercises', 'Ejercicios')}: ${session.completedExercises.length}`,
+      `${L('Tonelagem Total', 'Total Tonnage', 'Tonelaje Total')}: ${safeTotalVolKg.toLocaleString(locale)} kg | ${L('Series Efetivas', 'Working Sets', 'Series Efectivas')}: ${Number(session.totalSets) || 0} | ${L('Exercicios', 'Exercises', 'Ejercicios')}: ${completedExercises.length}`,
       contentWidth - 10
     ),
     margin + 5,
@@ -449,20 +450,21 @@ export async function exportCompletedSessionToPDF(
   // ============================================================================
   // GRÁFICO DE VOLUME TOTAL DA SESSÃO (com paginação segura para sessões longas)
   // ============================================================================
-  if (session.completedExercises.length > 0) {
-    const exerciseVolumes = session.completedExercises.map((ex, i) => {
-      const vol = ex.sets.reduce((acc, s) => acc + (s.weight || 0) * (s.reps || 0), 0);
+  if (completedExercises.length > 0) {
+    const exerciseVolumes = completedExercises.map((ex, i) => {
+      const sets = Array.isArray(ex?.sets) ? ex.sets : [];
+      const vol = sets.reduce((acc, s) => acc + (Number(s?.weight) || 0) * (Number(s?.reps) || 0), 0);
       return {
         index: i + 1,
-        name: sanitizePdfText(ex.name),
-        muscleGroup: sanitizePdfText(ex.muscleGroup),
-        setsCount: ex.sets.length,
+        name: sanitizePdfText(ex?.name),
+        muscleGroup: sanitizePdfText(ex?.muscleGroup),
+        setsCount: sets.length,
         volumeKg: vol,
       };
     });
 
     const maxExVol = Math.max(...exerciseVolumes.map((e) => e.volumeKg), 1);
-    const totalVol = Math.max(session.totalVolumeLoadKg, 1);
+    const totalVol = Math.max(safeTotalVolKg, 1);
     const chartRowHeight = 7.5;
     const labelStartX = margin + 4;
     const barStartX = margin + 66;
@@ -505,9 +507,9 @@ export async function exportCompletedSessionToPDF(
         drawChartHeader(true);
       }
 
-      const ratio = Math.min(1, Math.max(0.04, item.volumeKg / maxExVol));
-      const sharePct = Math.round((item.volumeKg / totalVol) * 100);
-      const barWidth = Math.max(3, ratio * maxBarWidth);
+      const ratio = item.volumeKg <= 0 ? 0 : Math.min(1, Math.max(0.04, item.volumeKg / maxExVol));
+      const sharePct = safeTotalVolKg > 0 ? Math.round((item.volumeKg / totalVol) * 100) : 0;
+      const barWidth = item.volumeKg <= 0 ? 0 : Math.max(3, ratio * maxBarWidth);
 
       doc.setFillColor(248, 250, 252);
       doc.setDrawColor(226, 232, 240);
@@ -522,13 +524,15 @@ export async function exportCompletedSessionToPDF(
       doc.setFillColor(226, 232, 240);
       doc.roundedRect(barStartX, y + 1.5, maxBarWidth, 4.5, 1.2, 1.2, 'F');
 
-      // Filled Volume Bar
-      if (idx % 2 === 0) {
-        doc.setFillColor(16, 185, 129);
-      } else {
-        doc.setFillColor(14, 165, 233);
+      // Filled Volume Bar (omitted when 0 kg bodyweight)
+      if (barWidth > 0) {
+        if (idx % 2 === 0) {
+          doc.setFillColor(16, 185, 129);
+        } else {
+          doc.setFillColor(14, 165, 233);
+        }
+        doc.roundedRect(barStartX, y + 1.5, barWidth, 4.5, 1.2, 1.2, 'F');
       }
-      doc.roundedRect(barStartX, y + 1.5, barWidth, 4.5, 1.2, 1.2, 'F');
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(7.5);
@@ -547,11 +551,12 @@ export async function exportCompletedSessionToPDF(
   }
 
   // Completed Exercises Breakdown (paginates gracefully even if an exercise has many sets)
-  session.completedExercises.forEach((ex, idx) => {
-    const cleanName = sanitizePdfText(ex.name);
-    const cleanMuscle = sanitizePdfText(ex.muscleGroup);
-    const exVol = ex.sets.reduce((acc, s) => acc + (s.weight || 0) * (s.reps || 0), 0);
-    const fullBoxHeight = 14 + ex.sets.length * 6;
+  completedExercises.forEach((ex, idx) => {
+    const exSets = Array.isArray(ex?.sets) ? ex.sets : [];
+    const cleanName = sanitizePdfText(ex?.name);
+    const cleanMuscle = sanitizePdfText(ex?.muscleGroup);
+    const exVol = exSets.reduce((acc, s) => acc + (Number(s?.weight) || 0) * (Number(s?.reps) || 0), 0);
+    const fullBoxHeight = 14 + exSets.length * 6;
     const fitsSinglePage = fullBoxHeight <= pageHeight - 36;
 
     if (fitsSinglePage) {
@@ -589,7 +594,7 @@ export async function exportCompletedSessionToPDF(
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(8.5);
 
-      ex.sets.forEach((s, sIdx) => {
+      exSets.forEach((s, sIdx) => {
         const safeW = Number(s?.weight) || 0;
         const safeR = Number(s?.reps) || 0;
         const est1RM = calculate1RM(safeW, safeR);
@@ -616,7 +621,7 @@ export async function exportCompletedSessionToPDF(
       drawExerciseHeader(10);
       y += 11;
 
-      ex.sets.forEach((s, sIdx) => {
+      exSets.forEach((s, sIdx) => {
         checkPageBreak(7);
         const safeW = Number(s?.weight) || 0;
         const safeR = Number(s?.reps) || 0;

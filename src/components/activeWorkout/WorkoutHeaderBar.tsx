@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { 
   ArrowLeft, 
   Clock, 
@@ -17,14 +17,54 @@ import { GeneratedWorkoutRoutine } from '../../types/workout';
 import { soundManager } from '../../utils/audio';
 import { useI18n } from '../../utils/i18n';
 
+function formatElapsedTime(totalSecs: number): string {
+  const safeSecs = Math.max(0, totalSecs);
+  const hrs = Math.floor(safeSecs / 3600);
+  const mins = Math.floor((safeSecs % 3600) / 60);
+  const secs = safeSecs % 60;
+  if (hrs > 0) {
+    return `${hrs.toString().padStart(2, '0')}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  }
+  return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+}
+
+const ElapsedWorkoutClock: React.FC<{ startedAt?: number | null; routineId: string }> = React.memo(
+  ({ startedAt, routineId }) => {
+    const [elapsedSecs, setElapsedSecs] = useState<number>(() =>
+      Math.max(0, Math.floor((Date.now() - (startedAt || Date.now())) / 1000))
+    );
+
+    useEffect(() => {
+      const updateElapsed = () => {
+        setElapsedSecs(Math.max(0, Math.floor((Date.now() - (startedAt || Date.now())) / 1000)));
+      };
+
+      updateElapsed();
+      const interval = setInterval(updateElapsed, 1000);
+      document.addEventListener('visibilitychange', updateElapsed);
+      window.addEventListener('focus', updateElapsed);
+      window.addEventListener('pageshow', updateElapsed);
+
+      return () => {
+        clearInterval(interval);
+        document.removeEventListener('visibilitychange', updateElapsed);
+        window.removeEventListener('focus', updateElapsed);
+        window.removeEventListener('pageshow', updateElapsed);
+      };
+    }, [startedAt, routineId]);
+
+    return <span>{formatElapsedTime(elapsedSecs)}</span>;
+  }
+);
+ElapsedWorkoutClock.displayName = 'ElapsedWorkoutClock';
+
 export interface WorkoutHeaderBarProps {
   routine: GeneratedWorkoutRoutine;
   onBackToList: () => void;
-  elapsedSecs: number;
+  startedAt?: number | null;
   completedSets: number;
   totalSets: number;
   progressPercent: number;
-  formatElapsed: (totalSecs: number) => string;
   localNotes: string;
   notesSaveStatus: 'idle' | 'saving' | 'saved';
   onNotesChange: (val: string) => void;
@@ -39,11 +79,10 @@ export interface WorkoutHeaderBarProps {
 export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
   routine,
   onBackToList,
-  elapsedSecs,
+  startedAt,
   completedSets,
   totalSets,
   progressPercent,
-  formatElapsed,
   localNotes,
   notesSaveStatus,
   onNotesChange,
@@ -93,7 +132,7 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
         <div className="flex items-center gap-2 sm:gap-3 shrink-0 font-mono tabular-nums">
           <div className="flex items-center gap-1 text-xs sm:text-sm text-slate-200 font-bold">
             <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" />
-            <span>{formatElapsed(elapsedSecs)}</span>
+            <ElapsedWorkoutClock startedAt={startedAt} routineId={routine.id} />
           </div>
           <span aria-hidden="true" className="text-slate-700">·</span>
           <div className="text-xs sm:text-sm text-emerald-400 font-bold flex items-baseline gap-1">

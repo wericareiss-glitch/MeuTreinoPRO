@@ -32,12 +32,11 @@ import {
   isEncryptedBackupEnvelope,
   decryptBackupEnvelope,
 } from '../utils/backupCrypto';
-import { auth, loginWithGoogle, fetchUserDataFromFirebase, syncUserProfileToCloud } from '../services/firebase';
+import { auth, loginWithGoogle } from '../services/firebaseAuth';
 import {
-  extractTimestamp,
   rebuildHistoryLogsFromSessions,
   recalculateWeeklyVolumeFromSessions,
-} from '../services/dataIntegritySync';
+} from '../utils/sessionRebuilder';
 import {
   checkBiometricAvailability,
   getStoredBiometricCredentials,
@@ -52,14 +51,17 @@ import {
   BiometricAvailability,
 } from '../utils/biometricAuth';
 import { useI18n } from '../utils/i18n';
+import { useModalBodyLock } from '../hooks/useModalBodyLock';
 
 interface AuthModalProps {
   isOpen: boolean;
   onSuccess: (user: UserProfile) => void;
+  onClose?: () => void;
 }
 
-export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
+export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose }) => {
   const { tr } = useI18n();
+  useModalBodyLock(isOpen);
   const [tab, setTab] = useState<'login' | 'register'>(() => {
     return authStorage.hasRegisteredUsers() ? 'login' : 'register';
   });
@@ -111,6 +113,28 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
       mounted = false;
     };
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (pendingEncryptedBackup) {
+        setPendingEncryptedBackup(null);
+        setBackupDecryptPassword('');
+        return;
+      }
+      if (pendingPinUser) {
+        setPendingPinUser(null);
+        setPinLoginInput('');
+        return;
+      }
+      if (onClose) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, pendingEncryptedBackup, pendingPinUser, onClose]);
 
   // Register form (2-step wizard)
   const [regStep, setRegStep] = useState<1 | 2>(1);
@@ -211,8 +235,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
         markBiometricSessionUnlocked(res.user.id, true);
         onSuccess(res.user);
       }
-    } catch (err: any) {
-      setError(err?.message || tr('Senha incorreta ou backup inválido.', 'Wrong passphrase or invalid backup.', 'Contraseña incorrecta o respaldo inválido.'));
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : undefined;
+      setError(msg || tr('Senha incorreta ou backup inválido.', 'Wrong passphrase or invalid backup.', 'Contraseña incorrecta o respaldo inválido.'));
     } finally {
       setIsDecryptingBackup(false);
     }
@@ -228,6 +253,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
         setError(res.error || tr('Não foi possível entrar com o Google agora.', 'Could not sign in with Google right now.', 'No se pudo iniciar sesión con Google ahora.'));
         return;
       }
+
+      const [{ fetchUserDataFromFirebase, syncUserProfileToCloud }, { extractTimestamp }] = await Promise.all([
+        import('../services/firebase'),
+        import('../services/dataIntegritySync'),
+      ]);
 
       const gUser = res.user;
       const allUsers = authStorage.getUsers();
@@ -449,14 +479,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
       setError(tr('Informe seu nome de usuário.', 'Enter your username.', 'Ingresa tu nombre de usuario.'));
       return;
     }
-    const allUsers = (authStorage as any)._getRawUsers() as UserProfile[];
-    const found = allUsers.find((u) => u.username.toLowerCase() === cleanUsername);
-    if (!found) {
+    const accountInfo = authStorage.getLoginAccountInfo(cleanUsername);
+    if (!accountInfo) {
       setError(tr('Usuário não encontrado neste aparelho.', 'User not found on this device.', 'Usuario no encontrado en este dispositivo.'));
       return;
     }
 
-    if (found.password) {
+    const { user: sanitizedFound, hasPassword } = accountInfo;
+    if (hasPassword) {
       const res = authStorage.login(cleanUsername, loginPassword);
       if (res.error) {
         setError(res.error);
@@ -473,19 +503,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
     }
 
     // Perfil vinculado ao Google: exige autenticação Firebase/Google quando a sessão nuvem não está ativa
-    const sanitizedFound = authStorage.getUsers().find((u) => u.id === found.id) || { ...found, password: '' };
     if (isGoogleLinkedProfile(sanitizedFound) && auth.currentUser?.uid !== sanitizedFound.id) {
       await handleGoogleSignIn();
       return;
     }
 
     // Perfil local sem senha no navegador: respeita bloqueio biométrico ou PIN se ativo
-    if (isBiometricAppLockEnabled(found.id)) {
-      await handleBiometricQuickLogin(found.id, sanitizedFound);
+    if (isBiometricAppLockEnabled(sanitizedFound.id)) {
+      await handleBiometricQuickLogin(sanitizedFound.id, sanitizedFound);
       return;
     }
 
-    authStorage.setActiveUserId(found.id);
+    authStorage.setActiveUserId(sanitizedFound.id);
     if (enableBiometricOnLogin && biometricAvailability.isWebAuthnSupported) {
       await registerBiometricCredential(sanitizedFound);
     }
@@ -577,7 +606,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess }) => {
       window.matchMedia('(display-mode: standalone)').matches);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn"
+    >
       <div className="bg-[#101828] border border-[#1e2c45] rounded-3xl w-full max-w-lg max-h-[92dvh] overflow-y-auto p-5 sm:p-6 shadow-2xl relative">
         {/* Brand Header */}
         <div className="text-center mb-4">

@@ -6,6 +6,7 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { RoutineVisualEntry } from './types';
+import { useI18n } from '../../utils/i18n';
 
 export interface RoutineCarouselNavProps {
   entries: RoutineVisualEntry[];
@@ -24,6 +25,7 @@ export const RoutineCarouselNav: React.FC<RoutineCarouselNavProps> = ({
   onPrev,
   onNext,
 }) => {
+  const { tr } = useI18n();
   if (entries.length <= 1) return null;
 
   return (
@@ -60,8 +62,8 @@ export const RoutineCarouselNav: React.FC<RoutineCarouselNavProps> = ({
           onClick={onPrev}
           disabled={currentVisibleIdx <= 0}
           className="w-9 h-9 rounded-xl bg-[#101828] hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none text-slate-200 border border-slate-800 flex items-center justify-center transition-colors cursor-pointer"
-          aria-label="Treino anterior"
-          title="Treino anterior"
+          aria-label={tr('Treino anterior', 'Previous workout', 'Entreno anterior')}
+          title={tr('Treino anterior', 'Previous workout', 'Entreno anterior')}
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
@@ -73,8 +75,8 @@ export const RoutineCarouselNav: React.FC<RoutineCarouselNavProps> = ({
           onClick={onNext}
           disabled={currentVisibleIdx >= entries.length - 1}
           className="w-9 h-9 rounded-xl bg-[#101828] hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none text-slate-200 border border-slate-800 flex items-center justify-center transition-colors cursor-pointer"
-          aria-label="Próximo treino"
-          title="Próximo treino"
+          aria-label={tr('Próximo treino', 'Next workout', 'Siguiente entreno')}
+          title={tr('Próximo treino', 'Next workout', 'Siguiente entreno')}
         >
           <ChevronRight className="w-4 h-4" />
         </button>

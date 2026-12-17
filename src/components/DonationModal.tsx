@@ -4,7 +4,6 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
-import QRCode from 'qrcode';
 import { 
   Heart, 
   Copy, 
@@ -26,6 +25,7 @@ import { getProtectedCreatorKey, getMaskedCreatorKey, getMaskedCreatorName } fro
 import { generatePixPayload } from '../utils/pixPayload';
 import { useI18n } from '../utils/i18n';
 import { soundManager } from '../utils/audio';
+import { useModalBodyLock } from '../hooks/useModalBodyLock';
 
 export interface DonationModalProps {
   isOpen: boolean;
@@ -47,6 +47,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
   onShowToast 
 }) => {
   const { t, tr } = useI18n();
+  useModalBodyLock(isOpen);
   const presets: DonationPreset[] = [
     {
       value: 5,
@@ -173,15 +174,18 @@ export const DonationModal: React.FC<DonationModalProps> = ({
       });
       setPixPayload(payload);
 
-      QRCode.toDataURL(payload, {
-        width: 220,
-        margin: 1,
-        color: {
-          dark: '#0f172a',
-          light: '#ffffff',
-        },
-        errorCorrectionLevel: 'M',
-      })
+      import('qrcode')
+        .then(({ default: QRCode }) =>
+          QRCode.toDataURL(payload, {
+            width: 220,
+            margin: 1,
+            color: {
+              dark: '#0f172a',
+              light: '#ffffff',
+            },
+            errorCorrectionLevel: 'M',
+          })
+        )
         .then((url) => {
           if (active) setQrCodeDataUrl(url);
         })

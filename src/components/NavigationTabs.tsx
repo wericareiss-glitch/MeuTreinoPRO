@@ -4,7 +4,6 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { motion } from 'framer-motion';
 import { Home, Dumbbell, User, Zap, LogOut } from 'lucide-react';
 import { TabType } from '../types/navigation';
 import { useI18n } from '../utils/i18n';
@@ -136,17 +135,15 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
                 }`}
               >
                 {isActive && (
-                  <motion.div
-                    layoutId="mobileActiveTabBg"
-                    className="absolute inset-x-1.5 inset-y-0.5 bg-emerald-500/12 rounded-xl"
-                    transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-x-1.5 inset-y-0.5 bg-emerald-500/12 rounded-xl animate-fadeIn"
                   />
                 )}
                 {isActive && (
-                  <motion.div
-                    layoutId="mobileActiveTabPill"
-                    className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-[2.5px] rounded-full bg-emerald-400 z-10"
-                    transition={{ type: 'spring', stiffness: 460, damping: 36 }}
+                  <div
+                    aria-hidden="true"
+                    className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-[2.5px] rounded-full bg-emerald-400 z-10 animate-fadeIn"
                   />
                 )}
 

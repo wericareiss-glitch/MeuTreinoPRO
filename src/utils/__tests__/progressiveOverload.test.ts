@@ -1,11 +1,17 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, beforeEach } from 'vitest';
 import {
   getSmartExerciseRest,
   getOptimalProgressionSuggestion,
 } from '../progressiveOverload';
 import { Exercise, WorkoutSessionSummary } from '../../types/workout';
+import { LANGUAGE_PREF_STORAGE_KEY } from '../i18n';
+import { safeStorage } from '../storage';
 
 describe('progressiveOverload', () => {
+  beforeEach(() => {
+    safeStorage.set(LANGUAGE_PREF_STORAGE_KEY, 'pt');
+  });
+
   describe('getSmartExerciseRest', () => {
     it('allocates 150 seconds for heavy lower body compounds', () => {
       const hackSquat: Exercise = {

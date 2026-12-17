@@ -9,7 +9,6 @@ import {
   ArrowRight,
   Lock
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
 import { 
   UserProfile, 
   Exercise, 
@@ -19,47 +18,42 @@ import {
   WorkoutSessionSummary,
   BodyMeasurement,
   MuscleGroup,
-  GenderOption,
   LevelOption,
-  FocusOption,
-  EquipmentRequirement
+  EquipmentRequirement,
+  GeneratedWorkoutRoutine,
+  PeriodizationStrategy
 } from './types/workout';
 import { ToastNotification, ToastOptions } from './types/toast';
-import { MUSCLE_NAMES } from './data/exerciseDatabase';
+import { MUSCLE_NAMES } from './data/muscleNames';
 import { safeStorage, safeJsonParse } from './utils/storage';
-import { authStorage, ALL_MUSCLE_GROUPS, createDefaultBudgets } from './utils/auth';
-import { markBiometricSessionUnlocked } from './utils/biometricAuth';
-import {
-  MAX_BACKUP_FILE_BYTES,
-  EncryptedBackupEnvelope,
-  isEncryptedBackupEnvelope,
-  encryptBackupJson,
-  decryptBackupEnvelope,
-} from './utils/backupCrypto';
+import { authStorage } from './utils/auth';
+import { markBiometricSessionUnlocked } from './utils/biometricSession';
+import type { EncryptedBackupEnvelope } from './utils/backupCrypto';
+const MAX_BACKUP_FILE_BYTES = 5 * 1024 * 1024;
 import { getWorkoutSetLog } from './utils/workoutLogKeys';
 import { TabType } from './types/navigation';
 import { getPersistedTab, persistActiveTab, getTabFromUrlQuery } from './utils/navigationState';
-import { useI18n } from './utils/i18n';
+import { useI18n, getCurrentLanguage, pickLang } from './utils/i18n';
 import { useTheme } from './utils/theme';
 
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { HistoryProvider, useHistory } from './contexts/HistoryContext';
-import { WorkoutProvider, useWorkout } from './contexts/WorkoutContext';
+import { WorkoutProvider, useWorkoutState, useWorkoutLive, useWorkoutActions } from './contexts/WorkoutContext';
 
 import { Header } from './components/Header';
 import { RestTimerDock } from './components/RestTimerDock';
-import { AuthModal } from './components/AuthModal';
 import { NavigationTabs } from './components/NavigationTabs';
 import { HomeView } from './components/HomeView';
 import { OfflineIndicator } from './components/OfflineIndicator';
-import { BiometricLockScreen } from './components/BiometricLockScreen';
 import { SectionErrorBoundary } from './components/SectionErrorBoundary';
 import { ActionSheet } from './components/common/ActionSheet';
 
-import {
-  rebuildHistoryLogsFromSessions,
-  recalculateWeeklyVolumeFromSessions,
-} from './services/dataIntegritySync';
+const AuthModal = React.lazy(() =>
+  import('./components/AuthModal').then((m) => ({ default: m.AuthModal }))
+);
+const BiometricLockScreen = React.lazy(() =>
+  import('./components/BiometricLockScreen').then((m) => ({ default: m.BiometricLockScreen }))
+);
 
 const WorkoutListView = React.lazy(() =>
   import('./components/WorkoutListView').then((m) => ({ default: m.WorkoutListView }))
@@ -97,6 +91,226 @@ const BodyMeasurementsModal = React.lazy(() =>
 const ManualWorkoutModal = React.lazy(() =>
   import('./components/ManualWorkoutModal').then((m) => ({ default: m.ManualWorkoutModal }))
 );
+const ShareRoutineModal = React.lazy(() =>
+  import('./components/ShareRoutineModal').then((m) => ({ default: m.ShareRoutineModal }))
+);
+const HiitCardioModal = React.lazy(() =>
+  import('./components/HiitCardioModal').then((m) => ({ default: m.HiitCardioModal }))
+);
+
+// Slots isolados para estado de alta frequência do treino ativo (evitam re-renders no AppContent e modais)
+const HeaderSlot: React.FC<{
+  user: UserProfile | null;
+  activeTab: TabType;
+  onSelectTab: (tab: TabType) => void;
+  onOpenProfile: () => void;
+  onOpenHistory: () => void;
+  onOpenAnalytics: () => void;
+  onOpenMeasurements: () => void;
+  onOpenVolumeBudget: () => void;
+  onShare: () => void;
+  isMuted: boolean;
+  onToggleMute: () => void;
+  hasActiveWorkout: boolean;
+}> = React.memo((props) => {
+  const { totalSetsInWorkout, totalCompletedSetsInWorkout } = useWorkoutLive();
+  return (
+    <Header
+      {...props}
+      activeSetsCount={totalSetsInWorkout}
+      completedSetsCount={totalCompletedSetsInWorkout}
+    />
+  );
+});
+
+const NavigationTabsSlot: React.FC<{
+  activeTab: TabType;
+  onSelectTab: (tab: TabType) => void;
+  onLogout: () => void;
+  sessionsCount: number;
+  hasActiveWorkout: boolean;
+}> = React.memo((props) => {
+  const { totalSetsInWorkout, totalCompletedSetsInWorkout } = useWorkoutLive();
+  return (
+    <NavigationTabs
+      {...props}
+      activeSetsCount={totalSetsInWorkout}
+      completedSetsCount={totalCompletedSetsInWorkout}
+    />
+  );
+});
+
+const ActiveWorkoutBannerSlot: React.FC<{
+  routineName: string;
+  bannerTitle: string;
+  microcycleOf: string;
+  bannerSetsLabel: string;
+  resumeLabel: string;
+  onResume: () => void;
+}> = React.memo(({ routineName, bannerTitle, microcycleOf, bannerSetsLabel, resumeLabel, onResume }) => {
+  const { totalSetsInWorkout, totalCompletedSetsInWorkout } = useWorkoutLive();
+  return (
+    <div className="mb-5 px-4 py-3 rounded-2xl bg-[#11192c] border border-amber-400/35 shadow-lg flex items-center justify-between gap-3">
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="w-9 h-9 rounded-xl bg-amber-400/15 border border-amber-400/30 text-amber-400 flex items-center justify-center shrink-0">
+          <Zap className="w-4 h-4 fill-amber-400" />
+        </div>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-xs font-bold text-white truncate">
+            <span className="truncate">{routineName}</span>
+          </div>
+          <div className="flex items-center gap-1.5 text-xs text-slate-400 mt-0.5 flex-wrap">
+            <span className="text-amber-300 font-medium">{bannerTitle}</span>
+            <span aria-hidden="true">·</span>
+            <span className="font-mono tabular-nums text-slate-300">
+              {totalCompletedSetsInWorkout} {microcycleOf} {totalSetsInWorkout} {bannerSetsLabel}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        onClick={onResume}
+        className="min-h-[40px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap"
+      >
+        <span>{resumeLabel}</span>
+        <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
+      </button>
+    </div>
+  );
+});
+
+const HomeViewSlot: React.FC<{
+  user: UserProfile | null;
+  sessions: WorkoutSessionSummary[];
+  routines: GeneratedWorkoutRoutine[];
+  completedSetsByMuscle: Record<MuscleGroup, number>;
+  activeRoutineName?: string;
+  onOpenVolumeBudget: () => void;
+  onStartRoutine: (routine: GeneratedWorkoutRoutine) => void;
+  onGoToWorkout: () => void;
+  onViewSummary: (sess: WorkoutSessionSummary) => void;
+  onEditSession: (sess: WorkoutSessionSummary) => void;
+  onOpenAnalytics: () => void;
+  onOpenMeasurements: () => void;
+}> = React.memo((props) => {
+  const { activeWorkoutMuscles, totalSetsInWorkout, totalCompletedSetsInWorkout } = useWorkoutLive();
+  return (
+    <HomeView
+      {...props}
+      activeWorkoutMuscles={activeWorkoutMuscles}
+      totalSetsInWorkout={totalSetsInWorkout}
+      totalCompletedSetsInWorkout={totalCompletedSetsInWorkout}
+    />
+  );
+});
+
+const ActiveWorkoutTabSlot: React.FC<{
+  routine: GeneratedWorkoutRoutine;
+  history: WorkoutLogs;
+  sessions: WorkoutSessionSummary[];
+  periodizationStrategy: PeriodizationStrategy;
+  userFocus?: UserProfile['focus'];
+  onOpenAnalytics: (exerciseName?: string) => void;
+  onFinishSession: () => void;
+  onDiscardSession: () => void;
+  onBackToList: () => void;
+}> = React.memo(({
+  routine,
+  history,
+  sessions,
+  periodizationStrategy,
+  userFocus,
+  onOpenAnalytics,
+  onFinishSession,
+  onDiscardSession,
+  onBackToList,
+}) => {
+  const { workoutItems, logs, workoutNotes, activeRoutineStartedAt } = useWorkoutLive();
+  const {
+    setWorkoutNotes,
+    setIsAddExerciseOpen,
+    setWarmupData,
+    setSwapData,
+    handleMoveUp,
+    handleMoveDown,
+    handleReorderExercises,
+    handleDeleteExercise,
+    handleUpdateLog,
+    handleToggleSet,
+    handleUpdateRest,
+    handleAddSet,
+    handleRemoveSet,
+    handleDeleteSet,
+    handleSelectPeriodizationStrategy,
+  } = useWorkoutActions();
+
+  const fallbackStartedAtRef = useRef<number>(Date.now());
+  useEffect(() => {
+    fallbackStartedAtRef.current = activeRoutineStartedAt || Date.now();
+  }, [routine.id, activeRoutineStartedAt]);
+
+  return (
+    <ActiveWorkoutView
+      routine={routine}
+      workoutItems={workoutItems}
+      logs={logs}
+      history={history}
+      sessions={sessions}
+      onOpenAnalytics={onOpenAnalytics}
+      startedAt={activeRoutineStartedAt || fallbackStartedAtRef.current}
+      workoutNotes={workoutNotes}
+      onUpdateWorkoutNotes={setWorkoutNotes}
+      onOpenAddExercise={() => setIsAddExerciseOpen(true)}
+      onMoveUp={handleMoveUp}
+      onMoveDown={handleMoveDown}
+      onReorderExercises={handleReorderExercises}
+      onDeleteExercise={handleDeleteExercise}
+      onUpdateLog={handleUpdateLog}
+      onToggleSet={handleToggleSet}
+      onUpdateRest={handleUpdateRest}
+      onOpenWarmup={(name, weight) => setWarmupData({ isOpen: true, name, weight })}
+      onOpenSwap={(idx) =>
+        setSwapData({
+          isOpen: true,
+          index: idx,
+          currentExerciseId: workoutItems[idx].exercise.id,
+          muscleKey: workoutItems[idx].muscleKey,
+        })
+      }
+      onAddSet={handleAddSet}
+      onRemoveSet={handleRemoveSet}
+      onDeleteSet={handleDeleteSet}
+      periodizationStrategy={routine.periodizationStrategy || periodizationStrategy}
+      userFocus={userFocus}
+      onSelectPeriodizationStrategy={handleSelectPeriodizationStrategy}
+      onFinishSession={onFinishSession}
+      onDiscardSession={onDiscardSession}
+      onBackToList={onBackToList}
+    />
+  );
+});
+
+const RestTimerSlot: React.FC<{
+  timerResetKey: number;
+  isMuted: boolean;
+  onToggleMute: () => void;
+  hasBottomNav: boolean;
+}> = React.memo(({ timerResetKey, isMuted, onToggleMute, hasBottomNav }) => {
+  const { timerRestSeconds, timerTriggerKey, timerResetKey: workoutTimerResetKey, activeExerciseName } = useWorkoutLive();
+  return (
+    <RestTimerDock
+      initialSeconds={timerRestSeconds}
+      triggerKey={timerTriggerKey}
+      resetKey={timerResetKey + workoutTimerResetKey}
+      isMuted={isMuted}
+      onToggleMute={onToggleMute}
+      activeExerciseName={activeExerciseName}
+      hasBottomNav={hasBottomNav}
+    />
+  );
+});
 
 interface AppContentProps {
   toast: ToastNotification | null;
@@ -140,72 +354,56 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
     openSessionSummary,
     closeSessionSummary,
     handleUpdateSession,
+    handleDeleteSession,
     handleSaveMeasurement,
     handleDeleteMeasurement,
     handleOpenAnalytics,
     clearHistory,
+    addCompletedSession,
   } = useHistory();
 
-  // Workout Context
+  // Workout Context (somente estado estável + ações — alta frequência isolada em slots dedicados)
   const {
     split,
-    setSplit,
     strategy,
-    setStrategy,
     periodizationStrategy,
     weeklyBudget,
-    setWeeklyBudget,
     level,
-    setLevel,
     equip,
-    setEquip,
     restSeconds,
-    setRestSeconds,
     exercisesPerMuscle,
     routines,
-    setRoutines,
     editingRoutine,
     isManualWorkoutOpen,
-    setIsManualWorkoutOpen,
     activeRoutineId,
-    activeRoutineStartedAt,
     activeRoutine,
-    workoutItems,
-    logs,
-    workoutNotes,
-    setWorkoutNotes,
     isAddExerciseOpen,
-    setIsAddExerciseOpen,
     warmupData,
-    setWarmupData,
     swapData,
-    setSwapData,
     isMuted,
-    setIsMuted,
-    timerTriggerKey,
-    timerResetKey: workoutTimerResetKey,
-    timerRestSeconds,
-    activeExerciseName,
     completedSetsByMuscle,
-    totalSetsInWorkout,
-    totalCompletedSetsInWorkout,
-    activeWorkoutMuscles,
+  } = useWorkoutState();
+
+  const {
+    setSplit,
+    setStrategy,
+    setWeeklyBudget,
+    setLevel,
+    setEquip,
+    setRestSeconds,
+    setRoutines,
+    setIsManualWorkoutOpen,
+    setIsAddExerciseOpen,
+    setWarmupData,
+    setSwapData,
+    setIsMuted,
+    getLiveWorkoutSnapshot,
     handleStartWorkout,
     handleDiscardActiveWorkout,
     finishAndSaveSession,
-    handleUpdateLog,
-    handleToggleSet,
-    handleAddSet,
-    handleRemoveSet,
-    handleDeleteSet,
-    handleMoveUp,
-    handleMoveDown,
-    handleReorderExercises,
     handleReorderRoutines,
-    handleDeleteExercise,
     handleSelectSwapExercise,
     handleAddCustomExercise,
-    handleUpdateRest,
     handleSelectPeriodizationStrategy,
     handleGenerateWeeklyRoutines,
     handleGenerateQuickWorkout,
@@ -215,7 +413,7 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
     handleDeleteRoutine,
     handleOpenCreateManualRoutine,
     handleEditRoutine,
-  } = useWorkout();
+  } = useWorkoutActions();
 
   // Navigation tab state: 'inicio' | 'treino' | 'treino_ativo' | 'perfil' (persisted across reloads)
   const [activeTab, setActiveTabState] = useState<TabType>(() =>
@@ -226,15 +424,23 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
   const [backupDecryptPassword, setBackupDecryptPassword] = useState('');
   const [backupDecryptError, setBackupDecryptError] = useState<string | null>(null);
   const [isDecryptingBackup, setIsDecryptingBackup] = useState(false);
+  const [isHiitTimerOpen, setIsHiitTimerOpen] = useState(false);
+  const [shareModalState, setShareModalState] = useState<{
+    isOpen: boolean;
+    routine: GeneratedWorkoutRoutine | null;
+    importedRoutine: GeneratedWorkoutRoutine | null;
+    mode: 'share' | 'import';
+  }>({
+    isOpen: false,
+    routine: null,
+    importedRoutine: null,
+    mode: 'share',
+  });
+  const [pendingUrlImportedRoutine, setPendingUrlImportedRoutine] =
+    useState<GeneratedWorkoutRoutine | null>(null);
   const prevUidRef = useRef<string | undefined>(currentUser?.id);
   const activeRoutineIdRef = useRef<string | null>(activeRoutineId);
   activeRoutineIdRef.current = activeRoutineId;
-
-  // Estabiliza startedAt de fallback para evitar re-renders redefinindo Date.now() (Bug #20)
-  const fallbackStartedAtRef = useRef<number>(Date.now());
-  useEffect(() => {
-    fallbackStartedAtRef.current = activeRoutineStartedAt || Date.now();
-  }, [activeRoutineId, activeRoutineStartedAt]);
 
   // Sinaliza ao controlador global do SW se há treino ativo em andamento (Bug #42)
   useEffect(() => {
@@ -273,11 +479,35 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
       shouldReplace = true;
     }
 
+    const sharedRoutineParam = url.searchParams.get('importRoutine');
+    if (sharedRoutineParam) {
+      url.searchParams.delete('importRoutine');
+      shouldReplace = true;
+      void import('./utils/routineShare').then(({ decodeRoutineShareToken }) => {
+        const decoded = decodeRoutineShareToken(sharedRoutineParam);
+        if (decoded) {
+          setPendingUrlImportedRoutine(decoded);
+        }
+      });
+    }
+
     if (shouldReplace && window.history?.replaceState) {
       window.history.replaceState({}, '', url.pathname + url.search + url.hash);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Abre o preview de importação assim que houver um perfil ativo logado
+  useEffect(() => {
+    if (!currentUser || !pendingUrlImportedRoutine) return;
+    setShareModalState({
+      isOpen: true,
+      routine: null,
+      importedRoutine: pendingUrlImportedRoutine,
+      mode: 'import',
+    });
+    setPendingUrlImportedRoutine(null);
+  }, [currentUser, pendingUrlImportedRoutine]);
 
   // Escuta cliques em notificações Push enviados pelo Service Worker (Bug #44)
   useEffect(() => {
@@ -319,6 +549,7 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
 
   // Export and Share Helpers
   const buildExportText = () => {
+    const { workoutItems, logs, workoutNotes } = getLiveWorkoutSnapshot();
     if (!workoutItems.length) {
       return tr('Nenhum treino gerado.', 'No workout generated.', 'Ningún entrenamiento generado.');
     }
@@ -385,10 +616,10 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
       `alex_u_${currentUser.id}_custom_exercises`,
       []
     );
-    const activeRoutineStartedAt = safeStorage.get<number | null>(
-      `alex_u_${currentUser.id}_active_routine_started_at`,
-      null
-    );
+    const liveSnapshot = getLiveWorkoutSnapshot();
+    const activeRoutineStartedAt =
+      liveSnapshot.activeRoutineStartedAt ??
+      safeStorage.get<number | null>(`alex_u_${currentUser.id}_active_routine_started_at`, null);
     const backup = {
       app: 'MeuTreinoPro',
       version: '4.3',
@@ -409,12 +640,12 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
       measurements,
       activeRoutineId: activeRoutineId || null,
       activeRoutineStartedAt: activeRoutineId ? activeRoutineStartedAt : null,
-      workoutItems,
-      currentLogs: logs,
+      workoutItems: liveSnapshot.workoutItems,
+      currentLogs: liveSnapshot.logs,
       historyLogs: history,
       sessions,
       weeklyVolume: weeklyCompletedSets,
-      workoutNotes,
+      workoutNotes: liveSnapshot.workoutNotes,
     };
 
     const plainJson = JSON.stringify(backup, null, 2);
@@ -422,6 +653,7 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
     let fileSuffix = '';
     if (password && password.trim()) {
       try {
+        const { encryptBackupJson } = await import('./utils/backupCrypto');
         outputPayload = await encryptBackupJson(plainJson, password.trim());
         fileSuffix = '_protected';
       } catch {
@@ -445,301 +677,12 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
     );
   };
 
-  const applyRestoredBackupObject = async (parsed: Record<string, any> | null, uid: string) => {
+  const applyRestoredBackupObject = async (parsed: unknown) => {
     if (!currentUser) return;
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      throw new Error('Invalid backup structure');
-    }
-
-        // Validação estrita: rejeita arquivos JSON genéricos ou vazios como "{}" (Bug #7)
-        const hasValidAppTag = parsed.app === 'MeuTreinoPro';
-        const hasRecognizedPayload =
-          (parsed.user && typeof parsed.user === 'object' && !Array.isArray(parsed.user)) ||
-          (parsed.settings && typeof parsed.settings === 'object' && !Array.isArray(parsed.settings)) ||
-          Array.isArray(parsed.routines) ||
-          Array.isArray(parsed.sessions) ||
-          Array.isArray(parsed.measurements) ||
-          Array.isArray(parsed.workoutItems) ||
-          Array.isArray(parsed.customExercises);
-
-        if (!hasValidAppTag && !hasRecognizedPayload) {
-          throw new Error('Unrecognized backup format');
-        }
-        if (hasValidAppTag && !hasRecognizedPayload) {
-          throw new Error('Empty backup payload');
-        }
-
-        const nowIso = new Date().toISOString();
-
-        const isPlainObject = (v: unknown): v is Record<string, any> =>
-          Boolean(v && typeof v === 'object' && !Array.isArray(v));
-        const clampNum = (val: unknown, min: number, max: number, fallback: number): number => {
-          const n = Number(val);
-          return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
-        };
-
-        const VALID_GENDERS: GenderOption[] = ['male', 'female'];
-        const VALID_LEVELS: LevelOption[] = ['beginner', 'intermediate', 'advanced'];
-        const VALID_FOCUSES: FocusOption[] = ['glutes', 'strength', 'v_taper', 'balanced'];
-        const VALID_SPLITS: SplitOption[] = ['fullbody', 'upper_lower', 'ppl', 'abcde', 'upper', 'lower', 'push', 'pull', 'legs'];
-        const VALID_EQUIPS: EquipmentRequirement[] = ['full_gym', 'cables_free', 'dumbbells_only'];
-
-        // Captura IDs locais anteriores para reconciliar tombstones corretamente (evita ressurreição na nuvem)
-        const prevRoutineIds = safeStorage.get<any[]>(`alex_u_${uid}_routines`, []).map((r) => r?.id).filter(Boolean) as string[];
-        const prevSessionIds = safeStorage.get<any[]>(`alex_u_${uid}_sessions`, []).map((s) => s?.id).filter(Boolean) as string[];
-        const prevMeasurementIds = safeStorage.get<any[]>(`alex_u_${uid}_measurements`, []).map((m) => m?.id).filter(Boolean) as string[];
-        const existingTombstonesRaw = safeStorage.get<Record<string, Record<string, string>>>(`alex_u_${uid}_deleted_tombstones`, {});
-        const nextTombstones: { routines: Record<string, string>; sessions: Record<string, string>; measurements: Record<string, string> } = {
-          routines: isPlainObject(existingTombstonesRaw?.routines) ? { ...existingTombstonesRaw.routines } : {},
-          sessions: isPlainObject(existingTombstonesRaw?.sessions) ? { ...existingTombstonesRaw.sessions } : {},
-          measurements: isPlainObject(existingTombstonesRaw?.measurements) ? { ...existingTombstonesRaw.measurements } : {},
-        };
-
-        if (isPlainObject(parsed.user)) {
-          const rawHeight = Number(parsed.user.heightM);
-          const normalizedHeightInput =
-            Number.isFinite(rawHeight) && rawHeight > 0 && rawHeight <= 3
-              ? Math.round(rawHeight * 100)
-              : parsed.user.heightM;
-          const safeGender: GenderOption = VALID_GENDERS.includes(parsed.user.gender)
-            ? parsed.user.gender
-            : currentUser.gender;
-          const safeLevel: LevelOption = VALID_LEVELS.includes(parsed.user.level)
-            ? parsed.user.level
-            : currentUser.level;
-          const safeFocus: FocusOption = VALID_FOCUSES.includes(parsed.user.focus)
-            ? parsed.user.focus
-            : currentUser.focus;
-          const safeSplit: SplitOption = VALID_SPLITS.includes(parsed.user.preferredSplit)
-            ? parsed.user.preferredSplit
-            : currentUser.preferredSplit;
-          const safeWeeklyBudget = Math.round(clampNum(parsed.user.weeklyBudget, 20, 300, currentUser.weeklyBudget || 90));
-          const safeMuscleBudgets = (() => {
-            const base = createDefaultBudgets(safeWeeklyBudget, safeFocus);
-            if (isPlainObject(parsed.user.muscleBudgets)) {
-              ALL_MUSCLE_GROUPS.forEach((m) => {
-                if (parsed.user.muscleBudgets[m] !== undefined) {
-                  base[m] = Math.round(clampNum(parsed.user.muscleBudgets[m], 0, 60, base[m]));
-                }
-              });
-            }
-            return base;
-          })();
-          const restoredUser: UserProfile = {
-            ...currentUser,
-            name:
-              typeof parsed.user.name === 'string' && parsed.user.name.trim()
-                ? parsed.user.name.trim().slice(0, 80)
-                : currentUser.name,
-            weightKg: clampNum(parsed.user.weightKg, 20, 300, currentUser.weightKg || 75),
-            heightM: clampNum(normalizedHeightInput, 100, 250, currentUser.heightM || 175),
-            age:
-              parsed.user.age !== undefined && parsed.user.age !== null && String(parsed.user.age).trim() !== ''
-                ? Math.round(clampNum(parsed.user.age, 12, 100, currentUser.age || 28))
-                : currentUser.age,
-            bodyFatPercent:
-              parsed.user.bodyFatPercent !== undefined &&
-              parsed.user.bodyFatPercent !== null &&
-              String(parsed.user.bodyFatPercent).trim() !== ''
-                ? clampNum(parsed.user.bodyFatPercent, 2, 70, 15)
-                : currentUser.bodyFatPercent,
-            gender: safeGender,
-            level: safeLevel,
-            focus: safeFocus,
-            preferredSplit: safeSplit,
-            frequency: Math.round(clampNum(parsed.user.frequency, 1, 7, currentUser.frequency || 4)),
-            weeklyBudget: safeWeeklyBudget,
-            muscleBudgets: safeMuscleBudgets,
-            exercisesPerMuscle: (parsed.user.exercisesPerMuscle === 2 ? 2 : 1) as 1 | 2,
-            // Preserva identidade e estado de autenticação da conta ativa (nunca rebaixa conta Google para visitante)
-            id: uid,
-            username: currentUser.username,
-            email: currentUser.email,
-            isVisitor: currentUser.isVisitor,
-            password: '',
-            updatedAt: nowIso,
-          };
-          authStorage.updateUserPreservingPassword(restoredUser);
-        }
-        if (isPlainObject(parsed.settings)) {
-          if (VALID_SPLITS.includes(parsed.settings.split)) safeStorage.set(`alex_u_${uid}_split`, parsed.settings.split);
-          if (typeof parsed.settings.strategy === 'string' && parsed.settings.strategy.trim()) {
-            safeStorage.set(`alex_u_${uid}_strategy`, parsed.settings.strategy);
-          }
-          if (VALID_LEVELS.includes(parsed.settings.level)) safeStorage.set(`alex_u_${uid}_level`, parsed.settings.level);
-          if (VALID_EQUIPS.includes(parsed.settings.equip)) safeStorage.set(`alex_u_${uid}_equip`, parsed.settings.equip);
-          if (typeof parsed.settings.restSeconds === 'number' && parsed.settings.restSeconds > 0) {
-            safeStorage.set(`alex_u_${uid}_rest_seconds`, Math.round(clampNum(parsed.settings.restSeconds, 15, 600, 60)));
-          }
-          if (typeof parsed.settings.weeklyBudget === 'number' && parsed.settings.weeklyBudget > 0) {
-            safeStorage.set(`alex_u_${uid}_weekly_budget`, Math.round(clampNum(parsed.settings.weeklyBudget, 20, 300, 90)));
-          }
-          if (typeof parsed.settings.exercisesPerMuscle === 'number' && parsed.settings.exercisesPerMuscle > 0) {
-            safeStorage.set(`alex_u_${uid}_ex_per_muscle`, parsed.settings.exercisesPerMuscle === 2 ? 2 : 1);
-          }
-          if (typeof parsed.settings.periodizationStrategy === 'string' && parsed.settings.periodizationStrategy.trim()) {
-            safeStorage.set(`alex_u_${uid}_periodization_strategy`, parsed.settings.periodizationStrategy);
-          }
-        }
-        if (Array.isArray(parsed.customExercises)) {
-          const validCustom = parsed.customExercises.filter(
-            (ex: unknown) => isPlainObject(ex) && typeof ex.id === 'string' && typeof ex.name === 'string'
-          );
-          safeStorage.set(`alex_u_${uid}_custom_exercises`, validCustom);
-        }
-
-        const sanitizeWorkoutLogsMap = (raw: unknown): WorkoutLogs | null => {
-          if (!isPlainObject(raw)) return null;
-          const clean: WorkoutLogs = {};
-          for (const [k, v] of Object.entries(raw)) {
-            if (!isPlainObject(v)) continue;
-            const w = v.weight !== undefined && v.weight !== null ? String(v.weight).slice(0, 20) : '';
-            const r = v.reps !== undefined && v.reps !== null ? String(v.reps).slice(0, 20) : '';
-            const ts = typeof v.timestamp === 'number' && Number.isFinite(v.timestamp) ? v.timestamp : undefined;
-            clean[k] = {
-              weight: w,
-              reps: r,
-              done: Boolean(v.done),
-              ...(ts !== undefined ? { timestamp: ts } : {}),
-            };
-          }
-          return clean;
-        };
-
-        const sanitizeWeeklyVolumeMap = (raw: unknown): Record<MuscleGroup, number> | null => {
-          if (!isPlainObject(raw)) return null;
-          const validSet = new Set<string>(ALL_MUSCLE_GROUPS);
-          const clean: Record<string, number> = {};
-          let hasAnyValid = false;
-          for (const [k, v] of Object.entries(raw)) {
-            if (!validSet.has(k)) continue;
-            const n = Number(v);
-            if (Number.isFinite(n) && n >= 0) {
-              clean[k] = Math.min(200, Math.round(n));
-              hasAnyValid = true;
-            }
-          }
-          return hasAnyValid || Object.keys(raw).length === 0 ? (clean as Record<MuscleGroup, number>) : null;
-        };
-
-        const cleanCurrentLogs = sanitizeWorkoutLogsMap(parsed.currentLogs);
-        if (cleanCurrentLogs) {
-          safeStorage.set(`alex_u_${uid}_current_logs`, cleanCurrentLogs);
-        }
-
-        let restoredRoutines: any[] = [];
-        if (Array.isArray(parsed.routines)) {
-          restoredRoutines = parsed.routines
-            .filter((r: unknown) => isPlainObject(r) && typeof r.id === 'string' && Array.isArray(r.items))
-            .map((r: any) => ({ ...r, updatedAt: nowIso }));
-          safeStorage.set(`alex_u_${uid}_routines`, restoredRoutines);
-          if (restoredRoutines.length > 0) {
-            safeStorage.set(`alex_u_${uid}_has_init_routines`, true);
-          }
-          const restoredRoutineIds = new Set(restoredRoutines.map((r) => r.id));
-          restoredRoutineIds.forEach((id) => { delete nextTombstones.routines[id]; });
-          prevRoutineIds.forEach((id) => {
-            if (!restoredRoutineIds.has(id)) nextTombstones.routines[id] = nowIso;
-          });
-        }
-
-        let stampedSessions: WorkoutSessionSummary[] = [];
-        if (Array.isArray(parsed.sessions)) {
-          stampedSessions = parsed.sessions
-            .filter((s: unknown) => isPlainObject(s) && typeof s.id === 'string')
-            .map((s: any) => ({ ...s, updatedAt: nowIso }))
-            .sort((a: any, b: any) => {
-              const ta = new Date(a?.date || 0).getTime();
-              const tb = new Date(b?.date || 0).getTime();
-              return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
-            });
-          safeStorage.set(`alex_u_${uid}_sessions`, stampedSessions);
-          const restoredSessionIds = new Set(stampedSessions.map((s) => s.id));
-          restoredSessionIds.forEach((id) => { delete nextTombstones.sessions[id]; });
-          prevSessionIds.forEach((id) => {
-            if (!restoredSessionIds.has(id)) nextTombstones.sessions[id] = nowIso;
-          });
-        }
-
-        const cleanHistoryLogs = sanitizeWorkoutLogsMap(parsed.historyLogs);
-        if (cleanHistoryLogs && (Object.keys(cleanHistoryLogs).length > 0 || stampedSessions.length === 0)) {
-          safeStorage.set(`alex_u_${uid}_history_logs`, cleanHistoryLogs);
-        } else if (stampedSessions.length > 0) {
-          const rebuiltHistory = rebuildHistoryLogsFromSessions(stampedSessions, restoredRoutines, uid);
-          safeStorage.set(`alex_u_${uid}_history_logs`, rebuiltHistory);
-        }
-
-        const cleanWeeklyVolume = sanitizeWeeklyVolumeMap(parsed.weeklyVolume);
-        if (cleanWeeklyVolume && (Object.keys(cleanWeeklyVolume).length > 0 || stampedSessions.length === 0)) {
-          safeStorage.set(`alex_u_${uid}_weekly_volume`, cleanWeeklyVolume);
-        } else if (stampedSessions.length > 0) {
-          const rebuiltWeekly = recalculateWeeklyVolumeFromSessions(stampedSessions);
-          safeStorage.set(`alex_u_${uid}_weekly_volume`, rebuiltWeekly);
-        }
-
-        if (Array.isArray(parsed.measurements)) {
-          const stampedMeasurements = parsed.measurements
-            .filter((m: unknown) => isPlainObject(m) && typeof m.id === 'string')
-            .map((m: any) => ({ ...m, updatedAt: nowIso }))
-            .sort((a: any, b: any) => {
-              const ta = new Date(a?.date || 0).getTime();
-              const tb = new Date(b?.date || 0).getTime();
-              return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
-            });
-          safeStorage.set(`alex_u_${uid}_measurements`, stampedMeasurements);
-          const restoredMeasurementIds = new Set(stampedMeasurements.map((m: any) => m.id));
-          restoredMeasurementIds.forEach((id) => { delete nextTombstones.measurements[id]; });
-          prevMeasurementIds.forEach((id) => {
-            if (!restoredMeasurementIds.has(id)) nextTombstones.measurements[id] = nowIso;
-          });
-        }
-
-        safeStorage.set(`alex_u_${uid}_deleted_tombstones`, nextTombstones);
-
-        const validWorkoutItems = Array.isArray(parsed.workoutItems)
-          ? parsed.workoutItems.filter((it: unknown) => isPlainObject(it) && isPlainObject(it.exercise))
-          : null;
-        if (validWorkoutItems) {
-          safeStorage.set(`alex_u_${uid}_workout`, validWorkoutItems);
-        }
-        if (typeof parsed.workoutNotes === 'string') {
-          safeStorage.set(`alex_u_${uid}_workout_notes`, parsed.workoutNotes);
-        }
-        // Restaura estado do treino em andamento (activeRoutineId & startedAt) para não ser limpo no reload
-        const importedActiveId =
-          typeof parsed.activeRoutineId === 'string' && parsed.activeRoutineId.trim()
-            ? parsed.activeRoutineId
-            : null;
-        if (importedActiveId) {
-          safeStorage.set(`alex_u_${uid}_active_routine_id`, importedActiveId);
-          const startedAt =
-            typeof parsed.activeRoutineStartedAt === 'number' && Number.isFinite(parsed.activeRoutineStartedAt)
-              ? parsed.activeRoutineStartedAt
-              : Date.now();
-          safeStorage.set(`alex_u_${uid}_active_routine_started_at`, startedAt);
-        } else if (validWorkoutItems && validWorkoutItems.length > 0 && restoredRoutines.length > 0) {
-          // Compatibilidade com backups v4.2 sem activeRoutineId: tenta casar pela lista de exercícios
-          const itemExIds = new Set(validWorkoutItems.map((it: any) => it?.exercise?.id).filter(Boolean));
-          const matchedRoutine =
-            restoredRoutines.find((r: any) =>
-              Array.isArray(r?.items) && r.items.some((it: any) => itemExIds.has(it?.exercise?.id))
-            ) || restoredRoutines[0];
-          if (matchedRoutine?.id) {
-            safeStorage.set(`alex_u_${uid}_active_routine_id`, matchedRoutine.id);
-            safeStorage.set(`alex_u_${uid}_active_routine_started_at`, Date.now());
-          }
-        } else {
-          safeStorage.remove(`alex_u_${uid}_active_routine_id`);
-          safeStorage.remove(`alex_u_${uid}_active_routine_started_at`);
-          if (!validWorkoutItems || validWorkoutItems.length === 0) {
-            safeStorage.set(`alex_u_${uid}_workout`, []);
-            if (!cleanCurrentLogs) safeStorage.set(`alex_u_${uid}_current_logs`, {});
-          }
-        }
-
-        await safeStorage.flush();
-        showToast(t.backupRestored);
-        window.location.reload();
+    const { applyRestoredBackup } = await import('./utils/backupRestore');
+    await applyRestoredBackup(parsed, currentUser);
+    showToast(t.backupRestored);
+    window.location.reload();
   };
 
   const handleImportBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -757,21 +700,21 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
       inputEl.value = '';
       return;
     }
-    const uid = currentUser.id;
 
     const reader = new FileReader();
     reader.onload = async (event) => {
       try {
-        const parsed = safeJsonParse<Record<string, any>>(
+        const parsed = safeJsonParse<Record<string, unknown>>(
           event.target?.result as string
         );
+        const { isEncryptedBackupEnvelope } = await import('./utils/backupCrypto');
         if (isEncryptedBackupEnvelope(parsed)) {
           setPendingEncryptedBackup(parsed);
           setBackupDecryptPassword('');
           setBackupDecryptError(null);
           return;
         }
-        await applyRestoredBackupObject(parsed, uid);
+        await applyRestoredBackupObject(parsed);
       } catch {
         showToast(t.common.importInvalidError);
       } finally {
@@ -791,14 +734,15 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
     setBackupDecryptError(null);
     setIsDecryptingBackup(true);
     try {
+      const { decryptBackupEnvelope } = await import('./utils/backupCrypto');
       const plainJson = await decryptBackupEnvelope(pendingEncryptedBackup, backupDecryptPassword);
-      const parsed = safeJsonParse<Record<string, any>>(plainJson);
+      const parsed = safeJsonParse<Record<string, unknown>>(plainJson);
       setPendingEncryptedBackup(null);
       setBackupDecryptPassword('');
-      await applyRestoredBackupObject(parsed, currentUser.id);
-    } catch (err: any) {
+      await applyRestoredBackupObject(parsed);
+    } catch (err: unknown) {
       setBackupDecryptError(
-        err?.message ||
+        (err instanceof Error ? err.message : '') ||
           tr(
             'Senha incorreta ou arquivo de backup inválido.',
             'Incorrect passphrase or invalid backup file.',
@@ -813,41 +757,35 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
   return (
     <div className="min-h-dvh max-w-full w-full bg-theme-app text-theme-body pb-28 md:pb-16 transition-colors duration-200 touch-pan-y">
       {/* Toast Notification with safe-area & Undo support */}
-      <AnimatePresence>
-        {toast && (
-          <motion.div
-            key={toast.id}
-            initial={{ opacity: 0, y: -14, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -10, scale: 0.96 }}
-            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            role="status"
-            aria-live="polite"
-            className="fixed top-[calc(1rem+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[70] bg-emerald-500 text-slate-950 font-bold text-xs sm:text-sm pl-4 pr-3 py-2.5 rounded-xl shadow-xl shadow-emerald-500/25 border border-emerald-400/50 max-w-[calc(100vw-2rem)] flex items-center gap-3"
-          >
-            <span className="truncate">{toast.message}</span>
-            {toast.actionLabel && toast.onAction && (
-              <button
-                type="button"
-                onClick={() => {
-                  const fn = toast.onAction;
-                  dismissToast();
-                  fn?.();
-                }}
-                className="px-2.5 py-1 rounded-lg bg-slate-950/90 hover:bg-slate-950 text-emerald-300 font-black text-xs shrink-0 cursor-pointer active:scale-95 transition-transform"
-              >
-                {toast.actionLabel}
-              </button>
-            )}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {toast && (
+        <div
+          key={toast.id}
+          role="status"
+          aria-live="polite"
+          className="fixed top-[calc(1rem+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[70] bg-emerald-500 text-slate-950 font-bold text-xs sm:text-sm pl-4 pr-3 py-2.5 rounded-xl shadow-xl shadow-emerald-500/25 border border-emerald-400/50 max-w-[calc(100vw-2rem)] flex items-center gap-3 animate-toastIn"
+        >
+          <span className="truncate">{toast.message}</span>
+          {toast.actionLabel && toast.onAction && (
+            <button
+              type="button"
+              onClick={() => {
+                const fn = toast.onAction;
+                dismissToast();
+                fn?.();
+              }}
+              className="px-2.5 py-1 rounded-lg bg-slate-950/90 hover:bg-slate-950 text-emerald-300 font-black text-xs shrink-0 cursor-pointer active:scale-95 transition-transform"
+            >
+              {toast.actionLabel}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Offline Connectivity Notification */}
       <OfflineIndicator />
 
       {/* Header with Unified Desktop Navigation and Fast Tools */}
-      <Header
+      <HeaderSlot
         user={currentUser}
         activeTab={activeTab}
         onSelectTab={setActiveTab}
@@ -859,19 +797,15 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
         onShare={handleShare}
         isMuted={isMuted}
         onToggleMute={() => setIsMuted(!isMuted)}
-        activeSetsCount={totalSetsInWorkout}
-        completedSetsCount={totalCompletedSetsInWorkout}
         hasActiveWorkout={!!activeRoutineId}
       />
 
       {/* Mobile Bottom Navigation Dock */}
       {activeTab !== 'treino_ativo' && (
-        <NavigationTabs
+        <NavigationTabsSlot
           activeTab={activeTab}
           onSelectTab={setActiveTab}
           onLogout={handleLogout}
-          activeSetsCount={totalSetsInWorkout}
-          completedSetsCount={totalCompletedSetsInWorkout}
           sessionsCount={sessions.length}
           hasActiveWorkout={!!activeRoutineId}
         />
@@ -881,57 +815,29 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
       <main className="w-full max-w-6xl mx-auto min-w-0 px-4 sm:px-6 pt-4 sm:pt-6 touch-pan-y">
         {/* Banner Rápido de Retorno ao Treino Ativo (oculto na Home, que já destaca o CTA principal) */}
         {activeRoutine && activeTab !== 'treino_ativo' && activeTab !== 'inicio' && (
-          <div className="mb-5 px-4 py-3 rounded-2xl bg-[#11192c] border border-amber-400/35 shadow-lg flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-amber-400/15 border border-amber-400/30 text-amber-400 flex items-center justify-center shrink-0">
-                <Zap className="w-4 h-4 fill-amber-400" />
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 text-xs font-bold text-white truncate">
-                  <span className="truncate">{activeRoutine.name}</span>
-                </div>
-                <div className="flex items-center gap-1.5 text-xs text-slate-400 mt-0.5 flex-wrap">
-                  <span className="text-amber-300 font-medium">{t.home.activeWorkoutBannerTitle}</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono tabular-nums text-slate-300">
-                    {totalCompletedSetsInWorkout} {t.home.microcycleOf} {totalSetsInWorkout} {t.home.activeWorkoutBannerSets}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab('treino_ativo')}
-              className="min-h-[40px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap"
-            >
-              <span>{t.home.resumeNow}</span>
-              <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
-            </button>
-          </div>
+          <ActiveWorkoutBannerSlot
+            routineName={activeRoutine.name}
+            bannerTitle={t.home.activeWorkoutBannerTitle}
+            microcycleOf={t.home.microcycleOf}
+            bannerSetsLabel={t.home.activeWorkoutBannerSets}
+            resumeLabel={t.home.resumeNow}
+            onResume={() => setActiveTab('treino_ativo')}
+          />
         )}
 
-        {/* Container Principal com Transição Suave via framer-motion */}
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={activeTab}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -10 }}
-            transition={{ duration: 0.2, ease: [0.25, 0.1, 0.25, 1] }}
-            className="w-full min-w-0 touch-pan-y"
-          >
+        {/* Container Principal com Transição Suave via CSS GPU-composited */}
+        <div
+          key={activeTab}
+          className="w-full min-w-0 touch-pan-y animate-tabEnter"
+        >
             {/* ABA 1: INÍCIO */}
             {activeTab === 'inicio' && (
               <SectionErrorBoundary sectionName={t.tabHome}>
-                <HomeView
+                <HomeViewSlot
                   user={currentUser}
                   sessions={sessions}
                   routines={routines}
                   completedSetsByMuscle={completedSetsByMuscle}
-                  activeWorkoutMuscles={activeWorkoutMuscles}
-                  totalSetsInWorkout={totalSetsInWorkout}
-                  totalCompletedSetsInWorkout={totalCompletedSetsInWorkout}
                   activeRoutineName={activeRoutine?.name}
                   onOpenVolumeBudget={() => setIsBudgetOpen(true)}
                   onStartRoutine={(routine) => handleStartWorkout(routine, () => setActiveTab('treino_ativo'))}
@@ -976,8 +882,24 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
                     onEditRoutine={handleEditRoutine}
                     onDuplicateRoutine={handleDuplicateRoutine}
                     onDeleteRoutine={handleDeleteRoutine}
-                    onShareRoutine={handleShareRoutine}
+                    onShareRoutine={(routine) =>
+                      setShareModalState({
+                        isOpen: true,
+                        routine,
+                        importedRoutine: null,
+                        mode: 'share',
+                      })
+                    }
                     onReorderRoutines={handleReorderRoutines}
+                    onOpenHiitTimer={() => setIsHiitTimerOpen(true)}
+                    onOpenImportRoutine={() =>
+                      setShareModalState({
+                        isOpen: true,
+                        routine: null,
+                        importedRoutine: null,
+                        mode: 'import',
+                      })
+                    }
                     split={split}
                     setSplit={setSplit}
                     strategy={strategy}
@@ -1002,39 +924,13 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
               {/* ABA 2.5: TREINO ATIVO */}
               {activeTab === 'treino_ativo' && activeRoutine && (
                 <SectionErrorBoundary sectionName={t.tabActiveWorkout}>
-                  <ActiveWorkoutView
+                  <ActiveWorkoutTabSlot
                     routine={activeRoutine}
-                    workoutItems={workoutItems}
-                    logs={logs}
                     history={history}
                     sessions={sessions}
-                    onOpenAnalytics={handleOpenAnalytics}
-                    startedAt={activeRoutineStartedAt || fallbackStartedAtRef.current}
-                    workoutNotes={workoutNotes}
-                    onUpdateWorkoutNotes={setWorkoutNotes}
-                    onOpenAddExercise={() => setIsAddExerciseOpen(true)}
-                    onMoveUp={handleMoveUp}
-                    onMoveDown={handleMoveDown}
-                    onReorderExercises={handleReorderExercises}
-                    onDeleteExercise={handleDeleteExercise}
-                    onUpdateLog={handleUpdateLog}
-                    onToggleSet={handleToggleSet}
-                    onUpdateRest={handleUpdateRest}
-                    onOpenWarmup={(name, weight) => setWarmupData({ isOpen: true, name, weight })}
-                    onOpenSwap={(idx) =>
-                      setSwapData({
-                        isOpen: true,
-                        index: idx,
-                        currentExerciseId: workoutItems[idx].exercise.id,
-                        muscleKey: workoutItems[idx].muscleKey,
-                      })
-                    }
-                    onAddSet={handleAddSet}
-                    onRemoveSet={handleRemoveSet}
-                    onDeleteSet={handleDeleteSet}
                     periodizationStrategy={periodizationStrategy}
                     userFocus={currentUser?.focus}
-                    onSelectPeriodizationStrategy={handleSelectPeriodizationStrategy}
+                    onOpenAnalytics={handleOpenAnalytics}
                     onFinishSession={() => {
                       setTimerResetKey((k) => k + 1);
                       finishAndSaveSession(() => setActiveTab('inicio'));
@@ -1069,33 +965,35 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
                 </SectionErrorBoundary>
               )}
             </React.Suspense>
-          </motion.div>
-        </AnimatePresence>
+        </div>
       </main>
 
       {/* Floating HUD Rest Timer */}
-      <RestTimerDock
-        initialSeconds={timerRestSeconds}
-        triggerKey={timerTriggerKey}
-        resetKey={timerResetKey + workoutTimerResetKey}
+      <RestTimerSlot
+        timerResetKey={timerResetKey}
         isMuted={isMuted}
         onToggleMute={() => setIsMuted(!isMuted)}
-        activeExerciseName={activeExerciseName}
         hasBottomNav={activeTab !== 'treino_ativo'}
       />
 
       {/* Modals */}
-      <AuthModal
-        isOpen={isAuthOpen}
-        onSuccess={handleAuthSuccess}
-      />
+      {isAuthOpen && (
+        <React.Suspense fallback={null}>
+          <AuthModal
+            isOpen={isAuthOpen}
+            onSuccess={handleAuthSuccess}
+          />
+        </React.Suspense>
+      )}
 
       {currentUser && isBiometricLocked && !isAuthOpen && (
-        <BiometricLockScreen
-          user={currentUser}
-          onUnlocked={() => setIsBiometricLocked(false)}
-          onSwitchAccount={handleLogout}
-        />
+        <React.Suspense fallback={null}>
+          <BiometricLockScreen
+            user={currentUser}
+            onUnlocked={() => setIsBiometricLocked(false)}
+            onSwitchAccount={handleLogout}
+          />
+        </React.Suspense>
       )}
 
       {/* Encrypted Backup Passphrase Prompt */}
@@ -1195,6 +1093,7 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
               setIsHistoryOpen(false);
               openSessionSummary(sess, true);
             }}
+            onDeleteSession={handleDeleteSession}
             onClearHistory={clearHistory}
           />
         )}
@@ -1252,6 +1151,52 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
             editingRoutine={editingRoutine}
             existingRoutinesCount={routines.length}
             existingLetters={routines.map((r) => r.letter)}
+          />
+        )}
+
+        {shareModalState.isOpen && (
+          <ShareRoutineModal
+            isOpen={shareModalState.isOpen}
+            onClose={() =>
+              setShareModalState((prev) => ({
+                ...prev,
+                isOpen: false,
+                importedRoutine: null,
+              }))
+            }
+            routineToShare={shareModalState.routine}
+            initialImportedRoutine={shareModalState.importedRoutine}
+            initialMode={shareModalState.mode}
+            existingLetters={routines.map((r) => r.letter)}
+            onImportRoutine={(imported) => {
+              handleSaveManualRoutine(imported);
+              setActiveTab('treino');
+              showToast(
+                tr(
+                  `Ficha "${imported.name}" adicionada às suas rotinas!`,
+                  `Routine "${imported.name}" added to your workouts!`,
+                  `¡Rutina "${imported.name}" añadida a tus entrenos!`
+                )
+              );
+            }}
+            onShowToast={showToast}
+          />
+        )}
+
+        {isHiitTimerOpen && (
+          <HiitCardioModal
+            isOpen={isHiitTimerOpen}
+            onClose={() => setIsHiitTimerOpen(false)}
+            onSaveSession={(hiitSession) => {
+              addCompletedSession(hiitSession, history, weeklyCompletedSets);
+              showToast(
+                tr(
+                  'Sessão de Cardio & HIIT registrada no histórico!',
+                  'Cardio & HIIT session logged to history!',
+                  '¡Sesión de Cardio y HIIT guardada en el historial!'
+                )
+              );
+            }}
           />
         )}
       </React.Suspense>
@@ -1318,7 +1263,14 @@ export default function App() {
       if (!worker || cancelled) return;
       if (hasActiveWorkout()) {
         pendingWorker = worker;
-        showToast('Nova versão pronta — será aplicada ao finalizar o treino.');
+        showToast(
+          pickLang(
+            getCurrentLanguage(),
+            'Nova versão pronta — será aplicada ao finalizar o treino.',
+            'New version ready — it will apply once you finish your workout.',
+            'Nueva versión lista — se aplicará al finalizar el entrenamiento.'
+          )
+        );
         return;
       }
       hadController = true;

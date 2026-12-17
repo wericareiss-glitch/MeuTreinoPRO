@@ -6,6 +6,7 @@
 import React from 'react';
 import { Dumbbell, Zap, PlusCircle, Sparkles } from 'lucide-react';
 import { soundManager } from '../../utils/audio';
+import { useI18n } from '../../utils/i18n';
 
 export interface RoutineEmptyStateProps {
   totalRoutinesCount: number;
@@ -27,15 +28,21 @@ export const RoutineEmptyState: React.FC<RoutineEmptyStateProps> = ({
   onGenerateQuickWorkout,
   onCreateManualWorkout,
 }) => {
+  const { tr } = useI18n();
+
   if (totalRoutinesCount === 0) {
     return (
       <div className="p-8 sm:p-12 text-center rounded-3xl bg-[#101828] border border-slate-800">
         <Dumbbell className="w-12 h-12 text-slate-600 mx-auto mb-3" />
         <h3 className="text-base font-bold text-white mb-1">
-          Nenhum treino gerado ainda
+          {tr('Nenhum treino gerado ainda', 'No workouts generated yet', 'Aún no hay entrenos generados')}
         </h3>
         <p className="text-xs text-slate-400 max-w-md mx-auto mb-5 leading-relaxed">
-          Você pode gerar automaticamente com base nos seus parâmetros científicos, criar um treino rápido agora ou montar do zero.
+          {tr(
+            'Você pode gerar automaticamente com base nos seus parâmetros científicos, criar um treino rápido agora ou montar do zero.',
+            'You can auto-generate based on your training parameters, launch a quick workout now, or build one from scratch.',
+            'Puedes generar automáticamente según tus parámetros, crear un entreno rápido ahora o armarlo desde cero.'
+          )}
         </p>
         <div className="flex items-center justify-center gap-3 flex-wrap">
           {onGenerateQuickWorkout && (
@@ -45,7 +52,7 @@ export const RoutineEmptyState: React.FC<RoutineEmptyStateProps> = ({
               className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl font-black text-xs bg-amber-500 hover:bg-amber-400 text-slate-950 transition-all shadow-lg shadow-amber-500/25 cursor-pointer"
             >
               <Zap className="w-4 h-4 fill-slate-950" />
-              <span>Gerar Treino Rápido (Full Body)</span>
+              <span>{tr('Gerar Treino Rápido (Full Body)', 'Generate Quick Workout (Full Body)', 'Generar Entreno Rápido (Full Body)')}</span>
             </button>
           )}
           {onCreateManualWorkout && (
@@ -55,7 +62,7 @@ export const RoutineEmptyState: React.FC<RoutineEmptyStateProps> = ({
               className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-all shadow-lg shadow-emerald-500/25 cursor-pointer"
             >
               <PlusCircle className="w-4 h-4 text-slate-950" />
-              <span>Criar Treino Manual</span>
+              <span>{tr('Criar Treino Manual', 'Create Manual Workout', 'Crear Entreno Manual')}</span>
             </button>
           )}
           <button
@@ -67,7 +74,7 @@ export const RoutineEmptyState: React.FC<RoutineEmptyStateProps> = ({
             className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl font-black text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-all shadow-lg shadow-emerald-500/25 cursor-pointer"
           >
             <Sparkles className="w-4 h-4 fill-slate-950" />
-            <span>Personalizar & Gerar Treinos</span>
+            <span>{tr('Personalizar & Gerar Treinos', 'Customize & Generate Workouts', 'Personalizar y Generar Entrenos')}</span>
           </button>
         </div>
       </div>
@@ -77,14 +84,14 @@ export const RoutineEmptyState: React.FC<RoutineEmptyStateProps> = ({
   if (filteredCount === 0) {
     return (
       <div className="p-8 text-center rounded-3xl bg-[#101828] border border-slate-800 text-xs text-slate-400 space-y-3">
-        <p>Nenhuma rotina encontrada para os filtros selecionados.</p>
+        <p>{tr('Nenhuma rotina encontrada para os filtros selecionados.', 'No routines found for the selected filters.', 'No se encontraron rutinas para los filtros seleccionados.')}</p>
         {hasFilterActive && (
           <button
             type="button"
             onClick={onClearFilters}
             className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 font-bold text-xs cursor-pointer transition-colors"
           >
-            Limpar filtros
+            {tr('Limpar filtros', 'Clear filters', 'Limpiar filtros')}
           </button>
         )}
       </div>

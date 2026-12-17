@@ -24,6 +24,7 @@ import {
 import { JointWarmupRoutine, MobilityExercise } from '../utils/jointMobilityEngine';
 import { soundManager } from '../utils/audio';
 import { useI18n } from '../utils/i18n';
+import { useModalBodyLock } from '../hooks/useModalBodyLock';
 
 interface JointMobilityModalProps {
   isOpen: boolean;
@@ -39,6 +40,7 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
   routineTitle,
 }) => {
   const { tr } = useI18n();
+  useModalBodyLock(isOpen);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [secondsRemaining, setSecondsRemaining] = useState<number>(0);
   const [isRunning, setIsRunning] = useState(false);
@@ -46,7 +48,10 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
   const [isMuted, setIsMuted] = useState(() => soundManager.getMuted());
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const targetEndTimestampRef = useRef<number | null>(null);
+  const secondsRemainingRef = useRef<number>(secondsRemaining);
+  secondsRemainingRef.current = secondsRemaining;
 
+  const firstExerciseDuration = routine.exercises[0]?.durationSeconds ?? 0;
   const routineSignature = `${routine.title}::${routine.exercises.map((ex) => ex.id).join(',')}`;
   const currentExercise: MobilityExercise | undefined = routine.exercises[currentIndex];
 
@@ -81,16 +86,15 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
       setIsRunning(false);
       targetEndTimestampRef.current = null;
       setIsMuted(soundManager.getMuted());
-      if (routine.exercises[0]) {
-        setSecondsRemaining(routine.exercises[0].durationSeconds);
+      if (firstExerciseDuration > 0) {
+        setSecondsRemaining(firstExerciseDuration);
       }
     } else {
       setIsRunning(false);
       targetEndTimestampRef.current = null;
       if (timerRef.current) clearInterval(timerRef.current);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, routineSignature]);
+  }, [isOpen, routineSignature, firstExerciseDuration]);
 
   // Atualiza tempo ao avançar/retroceder exercício
   useEffect(() => {
@@ -99,7 +103,7 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
       setSecondsRemaining(currentExercise.durationSeconds);
       setIsRunning(false);
     }
-  }, [currentIndex, isOpen, currentExercise?.id, currentExercise?.durationSeconds]);
+  }, [currentIndex, isOpen, currentExercise]);
 
   // Contagem regressiva baseada em relógio real (Date.now) para não atrasar em segundo plano / tela bloqueada
   useEffect(() => {
@@ -109,7 +113,7 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
       return;
     }
 
-    targetEndTimestampRef.current = Date.now() + secondsRemaining * 1000;
+    targetEndTimestampRef.current = Date.now() + secondsRemainingRef.current * 1000;
 
     const tick = () => {
       if (targetEndTimestampRef.current === null) return;
@@ -128,7 +132,6 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
       if (timerRef.current) clearInterval(timerRef.current);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isRunning, isOpen]);
 
   // Transição segura quando o cronômetro zera
@@ -192,6 +195,8 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/85 backdrop-blur-md animate-fadeIn"
       onClick={onClose}
     >
@@ -259,7 +264,7 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
         <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-4">
           {isCompleted ? (
             <div className="text-center py-6 space-y-4 animate-scaleUp">
-              <div className="w-16 h-16 rounded-full bg-emerald-500/20 border-2 border-emerald-400 text-emerald-400 flex items-center justify-center mx-auto shadow-xl shadow-emerald-500/20 animate-bounce">
+              <div className="w-16 h-16 rounded-full bg-emerald-500/20 border-2 border-emerald-400 text-emerald-400 flex items-center justify-center mx-auto shadow-xl shadow-emerald-500/20">
                 <CheckCircle2 className="w-9 h-9" />
               </div>
 

@@ -76,7 +76,7 @@ export const ActiveExerciseNav: React.FC<ActiveExerciseNavProps> = ({
   onSelectExercise,
   onChangeViewMode,
 }) => {
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const chipRefs = useRef<Record<number, HTMLButtonElement | null>>({});
 
@@ -152,7 +152,11 @@ export const ActiveExerciseNav: React.FC<ActiveExerciseNavProps> = ({
       <div
         ref={scrollContainerRef}
         role="tablist"
-        aria-label="Navegação rápida entre exercícios"
+        aria-label={tr(
+          'Navegação rápida entre exercícios',
+          'Quick exercise navigation',
+          'Navegación rápida entre ejercicios'
+        )}
         className="flex items-center gap-1.5 overflow-x-auto theme-scrollbar pb-0.5 scroll-smooth"
       >
         {workoutItems.map((item, idx) => {

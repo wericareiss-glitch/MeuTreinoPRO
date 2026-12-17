@@ -17,9 +17,10 @@ import {
   RotateCcw
 } from 'lucide-react';
 import { MuscleGroup, FocusOption } from '../types/workout';
-import { MUSCLE_NAMES } from '../data/exerciseDatabase';
+import { MUSCLE_NAMES } from '../data/muscleNames';
 import { BUDGET_PRESETS, ALL_MUSCLE_GROUPS, scaleWeightsToBudget, distributeLeftoverSetsByFocus } from '../utils/auth';
 import { useI18n } from '../utils/i18n';
+import { useModalBodyLock } from '../hooks/useModalBodyLock';
 
 interface VolumeBudgetModalProps {
   isOpen: boolean;
@@ -39,6 +40,7 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
   userFocus = 'balanced',
 }) => {
   const { t, tr } = useI18n();
+  useModalBodyLock(isOpen);
   const [targetBudget, setTargetBudget] = useState(initialBudget || 88);
   const [budgetInput, setBudgetInput] = useState(String(initialBudget || 88));
   const [budgets, setBudgets] = useState<Record<MuscleGroup, number>>(() => ({

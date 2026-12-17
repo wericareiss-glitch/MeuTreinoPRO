@@ -10,6 +10,7 @@ import { EXERCISE_DATABASE, MUSCLE_NAMES } from '../data/exerciseDatabase';
 import { getStoredCustomExercises, saveCustomExercise } from '../utils/exerciseFilters';
 import { useAuth } from '../contexts/AuthContext';
 import { useI18n } from '../utils/i18n';
+import { useModalBodyLock } from '../hooks/useModalBodyLock';
 
 interface SwapExerciseModalProps {
   isOpen: boolean;
@@ -31,6 +32,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
   onSelectExercise,
 }) => {
   const { t, tr } = useI18n();
+  useModalBodyLock(isOpen);
   const { currentUser } = useAuth();
   const activeUserId = currentUser?.id || null;
   const [isCreatingNew, setIsCreatingNew] = useState(false);
@@ -278,7 +280,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                   </label>
                   <select
                     value={customProfile}
-                    onChange={(e) => setCustomProfile(e.target.value as any)}
+                    onChange={(e) => setCustomProfile(e.target.value as 'Alongamento' | 'Encurtamento' | 'Tensão Contínua')}
                     className="w-full bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
                   >
                     <option value="Alongamento">{tr('Alongamento (Pico excêntrico)', 'Lengthened (Eccentric peak)', 'Estiramiento (Pico excéntrico)')}</option>
@@ -293,7 +295,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                   </label>
                   <select
                     value={customEquip}
-                    onChange={(e) => setCustomEquip(e.target.value as any)}
+                    onChange={(e) => setCustomEquip(e.target.value as EquipmentRequirement)}
                     className="w-full bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
                   >
                     <option value="full_gym">{tr('Academia Completa', 'Full Gym', 'Gimnasio Completo')}</option>

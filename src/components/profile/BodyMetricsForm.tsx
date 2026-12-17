@@ -52,11 +52,14 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
   onSave,
   savedSuccess,
 }) => {
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
 
   const [weightDraft, setWeightDraft] = useState(() => String(weightKg));
   const [heightDraft, setHeightDraft] = useState(() => String(heightCm));
   const [ageDraft, setAgeDraft] = useState(() => String(age));
+  const [bodyFatDraft, setBodyFatDraft] = useState(() =>
+    bodyFatPercent !== undefined ? String(bodyFatPercent) : ''
+  );
 
   useEffect(() => {
     setWeightDraft((prev) => (parseFloat(prev) === weightKg ? prev : String(weightKg)));
@@ -69,6 +72,13 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
   useEffect(() => {
     setAgeDraft((prev) => (parseInt(prev, 10) === age ? prev : String(age)));
   }, [age]);
+
+  useEffect(() => {
+    setBodyFatDraft((prev) => {
+      if (bodyFatPercent === undefined) return prev === '' ? prev : '';
+      return parseFloat(prev) === bodyFatPercent ? prev : String(bodyFatPercent);
+    });
+  }, [bodyFatPercent]);
 
   return (
     <form onSubmit={onSave} className="mt-6 space-y-4">
@@ -168,7 +178,7 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
         <div>
           <label className="text-xs font-semibold text-slate-300 block mb-1 flex items-center gap-1">
             <Calendar className="w-3.5 h-3.5 text-amber-400" />
-            <span>Idade</span>
+            <span>{tr('Idade', 'Age', 'Edad')}</span>
           </label>
           <div className="relative flex items-center">
             <input
@@ -198,7 +208,7 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
               }}
               className="w-full bg-[#0a101d] border border-slate-700/80 rounded-xl pl-3 pr-10 py-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
             />
-            <span className="absolute right-2.5 text-xs text-slate-500 font-mono">anos</span>
+            <span className="absolute right-2.5 text-xs text-slate-500 font-mono">{tr('anos', 'yrs', 'años')}</span>
           </div>
         </div>
 
@@ -207,9 +217,9 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
           <label className="text-xs font-semibold text-slate-300 block mb-1 flex items-center justify-between">
             <span className="flex items-center gap-1">
               <Flame className="w-3.5 h-3.5 text-rose-400" />
-              <span>% Gordura</span>
+              <span>{tr('% Gordura', 'Body Fat %', '% Grasa')}</span>
             </span>
-            <span className="text-[10px] text-slate-500">Opcional</span>
+            <span className="text-[10px] text-slate-500">{tr('Opcional', 'Optional', 'Opcional')}</span>
           </label>
           <div className="relative flex items-center">
             <input
@@ -218,10 +228,37 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
               step="0.1"
               min="3"
               max="60"
-              placeholder="Ex: 14"
-              value={bodyFatPercent !== undefined ? bodyFatPercent : ''}
+              placeholder={tr('Ex: 14', 'e.g. 14', 'Ej: 14')}
+              value={bodyFatDraft}
               onFocus={(e) => e.target.select()}
-              onChange={(e) => setBodyFatPercent(e.target.value ? parseFloat(e.target.value) : undefined)}
+              onChange={(e) => {
+                const raw = e.target.value;
+                setBodyFatDraft(raw);
+                if (!raw.trim()) {
+                  setBodyFatPercent(undefined);
+                  return;
+                }
+                const parsed = parseFloat(raw.replace(',', '.'));
+                if (Number.isFinite(parsed) && parsed >= 3 && parsed <= 60) {
+                  setBodyFatPercent(Math.round(parsed * 10) / 10);
+                }
+              }}
+              onBlur={() => {
+                if (!bodyFatDraft.trim()) {
+                  setBodyFatPercent(undefined);
+                  setBodyFatDraft('');
+                  return;
+                }
+                const parsed = parseFloat(bodyFatDraft.replace(',', '.'));
+                if (!Number.isFinite(parsed)) {
+                  setBodyFatPercent(undefined);
+                  setBodyFatDraft('');
+                  return;
+                }
+                const clamped = Math.min(60, Math.max(3, Math.round(parsed * 10) / 10));
+                setBodyFatPercent(clamped);
+                setBodyFatDraft(String(clamped));
+              }}
               className="w-full bg-[#0a101d] border border-slate-700/80 rounded-xl pl-3 pr-8 py-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
             />
             <span className="absolute right-2.5 text-xs text-slate-500 font-mono">%</span>
@@ -232,7 +269,7 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
       {/* 1. SELEÇÃO DE SEXO (Menu Dropdown) */}
       <div className="bg-[#0b1220] p-3.5 rounded-2xl border border-slate-800">
         <label htmlFor="profile-gender-select" className="text-xs font-bold text-slate-300 uppercase tracking-wider block mb-2">
-          Sexo Biológico
+          {tr('Sexo Biológico', 'Biological Sex', 'Sexo Biológico')}
         </label>
         <select
           id="profile-gender-select"
@@ -240,8 +277,8 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
           onChange={(e) => setGender(e.target.value as GenderOption)}
           className="w-full bg-[#0f172a] border border-slate-700 rounded-xl px-3 py-2.5 text-xs font-bold text-white focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
         >
-          <option value="male" className="bg-[#0f172a] text-white">👨 Masculino</option>
-          <option value="female" className="bg-[#0f172a] text-white">👩 Feminino</option>
+          <option value="male" className="bg-[#0f172a] text-white">👨 {tr('Masculino', 'Male', 'Masculino')}</option>
+          <option value="female" className="bg-[#0f172a] text-white">👩 {tr('Feminino', 'Female', 'Femenino')}</option>
         </select>
       </div>
 

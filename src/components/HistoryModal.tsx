@@ -3,19 +3,19 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
-import { Virtuoso } from 'react-virtuoso';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { X, Calendar, Dumbbell, Trash2, Award, FileText, Share2, FileDown, Search, Pencil } from 'lucide-react';
 import { WorkoutSessionSummary } from '../types/workout';
-import { exportCompletedSessionToPDF } from '../utils/pdfExport';
 import { authStorage } from '../utils/auth';
 import { useI18n } from '../utils/i18n';
+import { useModalBodyLock } from '../hooks/useModalBodyLock';
 
 interface HistoryModalProps {
   isOpen: boolean;
   onClose: () => void;
   sessions: WorkoutSessionSummary[];
   onClearHistory: () => void;
+  onDeleteSession?: (sessionId: string) => void;
   onViewSummary?: (session: WorkoutSessionSummary) => void;
   onEditSession?: (session: WorkoutSessionSummary) => void;
 }
@@ -25,19 +25,24 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
   onClose,
   sessions,
   onClearHistory,
+  onDeleteSession,
   onViewSummary,
   onEditSession,
 }) => {
   const { t, tr, dateLocale } = useI18n();
+  useModalBodyLock(isOpen);
   const [confirmClear, setConfirmClear] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [pdfError, setPdfError] = useState<string | null>(null);
+  const [visibleCount, setVisibleCount] = useState(25);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!isOpen) {
       setConfirmClear(false);
       setSearchQuery('');
       setPdfError(null);
+      setVisibleCount(25);
       return;
     }
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -46,6 +51,10 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
+
+  useEffect(() => {
+    setVisibleCount(25);
+  }, [searchQuery]);
 
   const filteredSessions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -61,10 +70,34 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
     });
   }, [sessions, searchQuery]);
 
+  const visibleSessions = useMemo(
+    () => filteredSessions.slice(0, visibleCount),
+    [filteredSessions, visibleCount]
+  );
+  const hasMoreSessions = visibleCount < filteredSessions.length;
+
+  useEffect(() => {
+    if (!isOpen || !hasMoreSessions) return;
+    const sentinel = loadMoreRef.current;
+    if (!sentinel || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleCount((prev) => Math.min(filteredSessions.length, prev + 25));
+        }
+      },
+      { rootMargin: '250px' }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [isOpen, hasMoreSessions, filteredSessions.length]);
+
   if (!isOpen) return null;
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -136,21 +169,39 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
           )}
         </div>
 
-        {/* Virtualized Scrollable Content via react-virtuoso */}
-        <div className="flex-1 min-h-0 px-5 py-3">
+        {/* Progressive Scrollable Content with CSS content-visibility */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-3">
           {filteredSessions.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center py-12 text-center text-slate-500 text-xs">
-              <Dumbbell className="w-8 h-8 mx-auto mb-2 opacity-40 text-slate-400" />
-              {sessions.length === 0 ? t.modals.historyEmpty : t.common.clearFilters}
+            <div className="h-full flex flex-col items-center justify-center py-12 text-center text-slate-400 text-xs gap-3">
+              <Dumbbell className="w-8 h-8 mx-auto opacity-40 text-slate-400" />
+              {sessions.length === 0 ? (
+                <p>{t.modals.historyEmpty}</p>
+              ) : (
+                <>
+                  <p>
+                    {tr(
+                      'Nenhum treino encontrado para essa busca.',
+                      'No workouts matched your search.',
+                      'No se encontraron entrenos para esa búsqueda.'
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="min-h-[38px] px-4 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 font-bold text-xs cursor-pointer transition-colors"
+                  >
+                    {t.common.clearFilters}
+                  </button>
+                </>
+              )}
             </div>
           ) : (
-            <Virtuoso
-              style={{ height: '100%' }}
-              data={filteredSessions}
-              overscan={250}
-              computeItemKey={(_, sess) => sess.id}
-              itemContent={(_, sess) => (
-                <div className="pb-3.5">
+            <div className="space-y-3.5">
+              {visibleSessions.map((sess) => (
+                <div
+                  key={sess.id}
+                  style={{ contentVisibility: 'auto', containIntrinsicSize: '0 170px' }}
+                >
                   <div className="bg-[#0c1220] border border-slate-800/80 rounded-2xl p-4 transition-all hover:border-slate-700">
                     <div className="flex items-center justify-between mb-2 pb-2 border-b border-slate-800/60 flex-wrap gap-2">
                       <div className="flex items-center gap-2">
@@ -188,6 +239,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                             setPdfError(null);
                             try {
                               const user = authStorage.getActiveUser();
+                              const { exportCompletedSessionToPDF } = await import('../utils/pdfExport');
                               await Promise.resolve(exportCompletedSessionToPDF(sess, user?.name || tr('Atleta', 'Athlete', 'Atleta')));
                             } catch (err) {
                               console.error('Erro ao exportar PDF no histórico:', err);
@@ -226,6 +278,21 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                           >
                             <Share2 className="w-3 h-3" />
                             <span className="hidden sm:inline">{tr('Resumo', 'Summary', 'Resumen')}</span>
+                          </button>
+                        )}
+                        {onDeleteSession && (
+                          <button
+                            type="button"
+                            onClick={() => onDeleteSession(sess.id)}
+                            className="p-1 rounded bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/25 transition-colors cursor-pointer"
+                            title={tr('Excluir esta sessão', 'Delete this session', 'Eliminar esta sesión')}
+                            aria-label={tr(
+                              `Excluir sessão ${sess.splitName}`,
+                              `Delete session ${sess.splitName}`,
+                              `Eliminar sesión ${sess.splitName}`
+                            )}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         )}
                       </div>
@@ -281,8 +348,23 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                     </div>
                   </div>
                 </div>
+              ))}
+              {hasMoreSessions && (
+                <div ref={loadMoreRef} className="pt-1 pb-2 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount((prev) => Math.min(filteredSessions.length, prev + 25))}
+                    className="px-4 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700 transition-colors cursor-pointer"
+                  >
+                    {tr(
+                      `Carregar mais (${filteredSessions.length - visibleCount} restantes)`,
+                      `Load more (${filteredSessions.length - visibleCount} remaining)`,
+                      `Cargar más (${filteredSessions.length - visibleCount} restantes)`
+                    )}
+                  </button>
+                </div>
               )}
-            />
+            </div>
           )}
         </div>
 

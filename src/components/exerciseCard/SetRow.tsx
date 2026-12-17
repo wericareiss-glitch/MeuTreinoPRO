@@ -37,6 +37,7 @@ interface SetRowProps {
   targetMaxReps: number;
   prevSessionSet: { weight?: string; reps?: string } | null;
   weightStep?: number;
+  isBodyweight?: boolean;
   onInputChange: (logKey: string, field: 'weight' | 'reps', val: string) => void;
   onCompleteSet: (logKey: string, finalWeight: string, finalReps: string) => void;
   onReplicateSet?: (targetSetNum: number, sourceSetNum: number) => void;
@@ -60,6 +61,7 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
   targetMaxReps,
   prevSessionSet,
   weightStep = 2.5,
+  isBodyweight = false,
   onInputChange,
   onCompleteSet,
   onReplicateSet,
@@ -114,12 +116,13 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
   const adjustWeightByStep = (delta: number) => {
     const parsedCurr = parseDecimalNumber(currWeightVal);
     const parsedFallback = parseDecimalNumber(smartFallbackWeight);
+    const defaultStart = isBodyweight ? 0 : 20;
     const baseW =
       currWeightVal.trim() !== '' && Number.isFinite(parsedCurr)
         ? parsedCurr
-        : Number.isFinite(parsedFallback)
+        : Number.isFinite(parsedFallback) && parsedFallback > 0
         ? parsedFallback
-        : 20;
+        : defaultStart;
     const nextW = Math.max(0, Math.round((baseW + delta) * 10) / 10);
     onInputChange(logKey, 'weight', nextW.toString());
     soundManager.vibrate(15);
@@ -139,7 +142,7 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
     const finalWeight =
       currWeightVal.trim() !== '' && Number.isFinite(parsedCurrW) && parsedCurrW >= 0
         ? currWeightVal
-        : smartFallbackWeight || currWeightVal;
+        : smartFallbackWeight || (isBodyweight ? '0' : currWeightVal);
     const finalReps =
       currRepsVal && parseInt(currRepsVal, 10) > 0
         ? currRepsVal
@@ -288,13 +291,21 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
             <div className="flex items-center justify-between gap-2 sm:grid sm:grid-cols-12 sm:gap-1">
               {/* 1. Anterior */}
               <div className="hidden sm:flex sm:col-span-3 items-center justify-center text-center font-mono text-[11px] text-slate-500 truncate tabular-nums">
-                {prevSetRecord ? `${prevSetRecord.weight}k × ${prevSetRecord.reps}` : '-'}
+                {prevSetRecord
+                  ? isBodyweight && (parseDecimalNumber(prevSetRecord.weight) || 0) === 0
+                    ? `${tr('Corporal', 'BW', 'Corporal')} × ${prevSetRecord.reps}`
+                    : `${isBodyweight ? '+' : ''}${prevSetRecord.weight}k × ${prevSetRecord.reps}`
+                  : '-'}
               </div>
 
               {/* 2. Carga */}
               <div className="flex-1 sm:col-span-4 text-center min-w-0">
                 <span className="font-mono font-black text-emerald-300 text-sm sm:text-base truncate block tabular-nums">
-                  {currWeightVal || '0'} kg
+                  {isBodyweight
+                    ? setWeightNum > 0
+                      ? `+${currWeightVal} kg`
+                      : tr('Corporal', 'Bodyweight', 'Corporal')
+                    : `${currWeightVal || '0'} kg`}
                 </span>
               </div>
 
@@ -388,7 +399,10 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                     autoComplete="off"
                     autoCorrect="off"
                     spellCheck="false"
-                    placeholder={smartFallbackWeight || '0'}
+                    placeholder={
+                      smartFallbackWeight ||
+                      (isBodyweight ? tr('+kg', '+kg', '+kg') : '0')
+                    }
                     value={currWeightVal}
                     onFocus={(e) => e.target.select()}
                     onKeyDown={(e) => {
@@ -526,12 +540,15 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
               </div>
             )}
 
-            {/* Ações Rápidas discretas (só renderiza se houver alguma ação ou 1RM) */}
+            {/* Ações Rápidas táteis (só renderiza se houver alguma ação ou 1RM) */}
             {((prevSetRecord && !setLog.done) ||
-              (sIdx > 0 && prevSessionSet && parseDecimalNumber(prevSessionSet.weight || '0') > 0) ||
+              (sIdx > 0 &&
+                prevSessionSet &&
+                (parseDecimalNumber(prevSessionSet.weight || '0') > 0 ||
+                  (isBodyweight && parseInt(prevSessionSet.reps || '0', 10) > 0))) ||
               (est1RM && est1RM > 0)) && (
-              <div className="flex items-center justify-between gap-2 mt-1.5 px-0.5 text-[11px] text-slate-400 flex-wrap">
-                <div className="flex items-center gap-2.5 flex-wrap">
+              <div className="flex items-center justify-between gap-2 mt-2 px-0.5 text-[11px] text-slate-400 flex-wrap">
+                <div className="flex items-center gap-2 flex-wrap">
                   {prevSetRecord && !setLog.done && (
                     <button
                       type="button"
@@ -540,25 +557,38 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                         onInputChange(logKey, 'reps', prevSetRecord.reps);
                         soundManager.vibrate(15);
                       }}
-                      className="sm:hidden inline-flex items-center gap-1 font-mono text-slate-400 hover:text-slate-200 transition-colors cursor-pointer tabular-nums"
+                      className="sm:hidden min-h-[32px] px-2.5 py-1 rounded-lg bg-slate-800/75 hover:bg-slate-700/80 border border-slate-700/60 inline-flex items-center gap-1.5 font-mono text-slate-300 hover:text-white transition-colors cursor-pointer active:scale-95 tabular-nums touch-manipulation"
                       title={tr('Toque para aplicar a carga do último treino', 'Tap to fill from previous session', 'Toca para aplicar la carga anterior')}
                     >
-                      <History className="w-3 h-3 text-slate-500 shrink-0" />
+                      <History className="w-3 h-3 text-slate-400 shrink-0" />
                       <span>
-                        {tr('Último:', 'Last:', 'Último:')} {prevSetRecord.weight}kg × {prevSetRecord.reps}
+                        {tr('Último:', 'Last:', 'Último:')}{' '}
+                        {isBodyweight && (parseDecimalNumber(prevSetRecord.weight) || 0) === 0
+                          ? `${tr('Corporal', 'BW', 'Corporal')} × ${prevSetRecord.reps}`
+                          : `${isBodyweight ? '+' : ''}${prevSetRecord.weight}kg × ${prevSetRecord.reps}`}
                       </span>
                     </button>
                   )}
 
-                  {sIdx > 0 && prevSessionSet && parseDecimalNumber(prevSessionSet.weight || '0') > 0 && (
+                  {sIdx > 0 &&
+                    prevSessionSet &&
+                    (parseDecimalNumber(prevSessionSet.weight || '0') > 0 ||
+                      (isBodyweight && parseInt(prevSessionSet.reps || '0', 10) > 0)) && (
                     <button
                       type="button"
                       onClick={() => onReplicateSet?.(setNum, setNum - 1)}
-                      className="inline-flex items-center gap-1 font-medium text-emerald-400/90 hover:text-emerald-300 transition-colors cursor-pointer tabular-nums"
+                      className="min-h-[32px] px-2.5 py-1 rounded-lg bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 inline-flex items-center gap-1.5 font-semibold text-emerald-300 hover:text-emerald-200 transition-colors cursor-pointer active:scale-95 tabular-nums touch-manipulation"
                       title={tr('Copiar carga e repetições da série imediatamente anterior', 'Copy weight and reps from the previous set', 'Copiar carga y repeticiones de la serie anterior')}
                     >
                       <Copy className="w-3 h-3 shrink-0" />
-                      <span>{tr('Repetir anterior', 'Repeat prev', 'Repetir ant.')} ({prevSessionSet.weight}kg × {prevSessionSet.reps || '0'})</span>
+                      <span>
+                        {tr('Repetir anterior', 'Repeat prev', 'Repetir ant.')}{' '}
+                        (
+                        {isBodyweight && (parseDecimalNumber(prevSessionSet.weight || '0') || 0) === 0
+                          ? `${tr('Corporal', 'BW', 'Corporal')} × ${prevSessionSet.reps || '0'}`
+                          : `${isBodyweight ? '+' : ''}${prevSessionSet.weight || '0'}kg × ${prevSessionSet.reps || '0'}`}
+                        )
+                      </span>
                     </button>
                   )}
                 </div>

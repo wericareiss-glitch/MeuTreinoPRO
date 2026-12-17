@@ -4,31 +4,19 @@
  */
 
 import React, { useState, useMemo } from 'react';
-import { 
-  BarChart3, 
-  LayoutGrid, 
-  Activity, 
-  TrendingUp, 
-  Target, 
-  CheckCircle, 
-  Zap, 
-  Layers
-} from 'lucide-react';
 import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ReferenceLine,
-  Cell,
-  CartesianGrid,
-} from 'recharts';
+  BarChart3,
+  LayoutGrid,
+  Activity,
+  Target,
+  Zap,
+  Layers,
+  X,
+} from 'lucide-react';
 import { MuscleGroup, LevelOption } from '../types/workout';
-import { MUSCLE_NAMES } from '../data/exerciseDatabase';
+import { MUSCLE_NAMES } from '../data/muscleNames';
 import { getVolumeLandmarks, evaluateVolumeZone } from '../utils/volumeEngine';
-import { useI18n } from '../utils/i18n';
+import { useI18n, Language } from '../utils/i18n';
 import { useTheme } from '../utils/theme';
 
 interface VolumeDashboardProps {
@@ -40,18 +28,46 @@ interface VolumeDashboardProps {
   onOpenVolumeBudget?: () => void;
 }
 
-const SHORT_NAMES: Record<MuscleGroup, string> = {
-  quadriceps: 'Quad',
-  hamstrings: 'Isquios',
-  glutes: 'Glúteos',
-  calves: 'Panturr.',
-  chest: 'Peitoral',
-  back: 'Dorsal',
-  shoulders: 'Delt. Lat.',
-  rear_delts: 'Delt. Post.',
-  triceps: 'Tríceps',
-  biceps: 'Bíceps',
-  abs: 'Core/Abs',
+const LOCALIZED_SHORT_NAMES: Record<Language, Record<MuscleGroup, string>> = {
+  pt: {
+    quadriceps: 'Quad',
+    hamstrings: 'Isquios',
+    glutes: 'Glúteos',
+    calves: 'Panturr.',
+    chest: 'Peitoral',
+    back: 'Dorsal',
+    shoulders: 'Delt. Lat.',
+    rear_delts: 'Delt. Post.',
+    triceps: 'Tríceps',
+    biceps: 'Bíceps',
+    abs: 'Core/Abs',
+  },
+  en: {
+    quadriceps: 'Quads',
+    hamstrings: 'Hams',
+    glutes: 'Glutes',
+    calves: 'Calves',
+    chest: 'Chest',
+    back: 'Back',
+    shoulders: 'Delts',
+    rear_delts: 'Rear D.',
+    triceps: 'Triceps',
+    biceps: 'Biceps',
+    abs: 'Core/Abs',
+  },
+  es: {
+    quadriceps: 'Cuád.',
+    hamstrings: 'Isquios',
+    glutes: 'Glúteos',
+    calves: 'Gemelos',
+    chest: 'Pecho',
+    back: 'Espalda',
+    shoulders: 'Delt.',
+    rear_delts: 'Delt. P.',
+    triceps: 'Tríceps',
+    biceps: 'Bíceps',
+    abs: 'Core/Abs',
+  },
 };
 
 const ALL_MUSCLES = Object.keys(MUSCLE_NAMES) as MuscleGroup[];
@@ -67,22 +83,25 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
   const { t, tr, language } = useI18n();
   const { isLight } = useTheme();
   const [viewMode, setViewMode] = useState<'chart' | 'grid'>('chart');
+  const [hoveredMuscle, setHoveredMuscle] = useState<MuscleGroup | null>(null);
+  const [pinnedMuscle, setPinnedMuscle] = useState<MuscleGroup | null>(null);
 
   // Global calculations across all muscle groups based on user's custom budget
-  const totalTargetSets = totalWeeklyBudget || (
-    muscleBudgets
+  const totalTargetSets =
+    totalWeeklyBudget ||
+    (muscleBudgets
       ? Object.values(muscleBudgets).reduce((a, b) => a + b, 0)
-      : 90
-  );
+      : 90);
 
   const totalCompletedSets = useMemo(
     () => ALL_MUSCLES.reduce((acc, m) => acc + (completedSetsByMuscle[m] || 0), 0),
     [completedSetsByMuscle]
   );
 
-  const globalPercentage = totalTargetSets > 0 
-    ? Math.min(100, Math.round((totalCompletedSets / totalTargetSets) * 100))
-    : 0;
+  const globalPercentage =
+    totalTargetSets > 0
+      ? Math.min(100, Math.round((totalCompletedSets / totalTargetSets) * 100))
+      : 0;
 
   const activeMusclesCount = useMemo(
     () => ALL_MUSCLES.filter((m) => (muscleBudgets?.[m] ?? 8) > 0).length,
@@ -153,6 +172,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
 
   // Dataset with user's specific muscle budget & physiological volume landmarks
   const chartData = useMemo(() => {
+    const shortMap = LOCALIZED_SHORT_NAMES[language] || LOCALIZED_SHORT_NAMES.pt;
     return ALL_MUSCLES.map((muscle) => {
       const sets = completedSetsByMuscle[muscle] || 0;
       const muscleTarget = muscleBudgets?.[muscle] ?? 8;
@@ -160,18 +180,12 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
       const landmarks = getVolumeLandmarks(muscle, userLevel);
       const zone = evaluateVolumeZone(sets, landmarks, language);
       const translatedFullName = t.muscles[muscle] || MUSCLE_NAMES[muscle];
-      const shortAxisName =
-        translatedFullName.length > 10
-          ? language === 'pt'
-            ? SHORT_NAMES[muscle]
-            : `${translatedFullName.slice(0, 9)}.`
-          : translatedFullName;
 
       return {
         key: muscle,
-        name: shortAxisName,
+        name: shortMap[muscle] || translatedFullName,
         fullName: translatedFullName,
-        sets: sets,
+        sets,
         target: muscleTarget,
         isActive,
         landmarks,
@@ -180,6 +194,39 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
       };
     });
   }, [completedSetsByMuscle, muscleBudgets, activeWorkoutMuscles, userLevel, t.muscles, language]);
+
+  // Native chart Y-axis scale (clean multiples of 4 so gridlines are exact integers)
+  const yAxisMax = useMemo(() => {
+    const maxDataVal = chartData.reduce(
+      (max, item) => Math.max(max, item.sets, item.target),
+      0
+    );
+    const rawMax = Math.max(16, maxDataVal + 2);
+    return Math.ceil(rawMax / 4) * 4;
+  }, [chartData]);
+
+  const yTicks = useMemo(
+    () => [yAxisMax, Math.round(yAxisMax * 0.75), Math.round(yAxisMax * 0.5), Math.round(yAxisMax * 0.25), 0],
+    [yAxisMax]
+  );
+
+  const inspectedMuscleKey = pinnedMuscle ?? hoveredMuscle;
+  const inspectedEntry = useMemo(
+    () => chartData.find((d) => d.key === inspectedMuscleKey) || null,
+    [chartData, inspectedMuscleKey]
+  );
+  const inspectedIndex = useMemo(
+    () => (inspectedMuscleKey ? chartData.findIndex((d) => d.key === inspectedMuscleKey) : -1),
+    [chartData, inspectedMuscleKey]
+  );
+
+  const getBarColor = (entry: (typeof chartData)[number]): string => {
+    if (entry.zone.zone === 'over_mrv') return '#f43f5e';
+    if (entry.zone.zone === 'mav_mrv') return '#f59e0b';
+    if (entry.zone.zone === 'mev_mav') return '#10b981';
+    if (entry.sets > 0) return '#38bdf8';
+    return isLight ? '#cbd5e1' : '#334155';
+  };
 
   return (
     <div className="bg-[#101828] border border-[#1e2c45] rounded-2xl p-4 sm:p-5 shadow-xl shadow-black/20 mb-6 transition-all">
@@ -329,7 +376,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
         </div>
       </div>
 
-        {/* Header & View Mode Switch */}
+      {/* Header & View Mode Switch */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div className="flex items-center gap-2">
           <div className="p-1.5 rounded-lg bg-sky-500/10 text-sky-400 border border-sky-500/20">
@@ -377,130 +424,222 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
       {/* Main Content Area */}
       {viewMode === 'chart' ? (
         <div className="space-y-4">
-          {/* Recharts Bar Chart Container */}
-          <div className="w-full min-w-0 overflow-hidden h-[260px] sm:h-[280px] bg-[#0c1220] rounded-xl p-3 border border-slate-800/80">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={chartData}
-                margin={{ top: 20, right: 12, left: -18, bottom: 25 }}
+          {/* Lightweight Native Bar Chart Container */}
+          <div
+            className="relative w-full min-w-0 bg-[#0c1220] rounded-xl p-3 sm:p-4 border border-slate-800/80"
+            onMouseLeave={() => setHoveredMuscle(null)}
+          >
+            <div className="flex items-stretch h-[225px] sm:h-[245px]">
+              {/* Y-Axis Labels */}
+              <div
+                aria-hidden="true"
+                className="flex flex-col justify-between pr-2 pb-10 pt-2 text-[10px] font-mono tabular-nums text-slate-400 select-none shrink-0 w-7 text-right"
               >
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  stroke={isLight ? '#e2e8f0' : '#1e293b'}
-                  vertical={false}
-                />
-                <XAxis
-                  dataKey="name"
-                  stroke={isLight ? '#94a3b8' : '#64748b'}
-                  tick={{ fill: isLight ? '#475569' : '#94a3b8', fontSize: 11, fontWeight: 600 }}
-                  interval={0}
-                  angle={-25}
-                  textAnchor="end"
-                  tickLine={false}
-                />
-                <YAxis
-                  stroke={isLight ? '#94a3b8' : '#64748b'}
-                  tick={{ fill: isLight ? '#475569' : '#94a3b8', fontSize: 11 }}
-                  tickLine={false}
-                  axisLine={false}
-                  allowDecimals={false}
-                  domain={[0, (dataMax: number) => Math.max(18, Math.ceil((dataMax + 2) / 2) * 2)]}
-                />
-                <Tooltip
-                  cursor={{ fill: 'rgba(56, 189, 248, 0.06)' }}
-                  content={({ active, payload }) => {
-                    if (active && payload && payload.length) {
-                      const data = payload[0].payload;
-                      const sets = data.sets;
-                      const target = data.target ?? 8;
-                      const landmarks = data.landmarks;
-                      const zone = data.zone;
+                {yTicks.map((tick) => (
+                  <span key={tick} className="leading-none">
+                    {tick}
+                  </span>
+                ))}
+              </div>
+
+              {/* Plot Area */}
+              <div className="relative flex-1 min-w-0 flex flex-col">
+                <div className="relative flex-1 pt-2">
+                  {/* Horizontal Dashed Gridlines */}
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-x-0 top-2 bottom-0 flex flex-col justify-between pointer-events-none"
+                  >
+                    {yTicks.map((tick) => (
+                      <div
+                        key={tick}
+                        className={`w-full border-t ${
+                          tick === 0
+                            ? isLight
+                              ? 'border-slate-300'
+                              : 'border-slate-700'
+                            : isLight
+                            ? 'border-dashed border-slate-200'
+                            : 'border-dashed border-slate-800/90'
+                        }`}
+                      />
+                    ))}
+                  </div>
+
+                  {/* Interactive Columns */}
+                  <div
+                    role="list"
+                    aria-label={t.volume.dashboardTitle}
+                    className="relative z-10 h-full grid grid-cols-11 gap-1 sm:gap-2 items-end px-0.5"
+                  >
+                    {chartData.map((entry) => {
+                      const barHeightPct = Math.min(100, (entry.sets / yAxisMax) * 100);
+                      const targetLinePct =
+                        entry.target > 0 ? Math.min(100, (entry.target / yAxisMax) * 100) : null;
+                      const isInspected = inspectedMuscleKey === entry.key;
+                      const fillColor = getBarColor(entry);
 
                       return (
-                        <div className="bg-[#0b1220] border border-sky-500/40 rounded-2xl p-3.5 shadow-2xl backdrop-blur-md text-xs space-y-2 min-w-[220px]">
-                          <div className="font-bold text-white text-sm flex items-center justify-between gap-3 border-b border-slate-800 pb-1.5">
-                            <span>{data.fullName}</span>
-                            {data.isActive && (
-                              <span className="text-[10px] text-sky-400 font-semibold bg-sky-500/15 px-1.5 py-0.5 rounded border border-sky-500/30">
-                                {tr('Treino de Hoje', "Today's Workout", 'Entreno de Hoy')}
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-slate-300 font-mono text-xs flex items-center justify-between">
-                            <span>{tr('Séries Concluídas:', 'Completed Sets:', 'Series Completadas:')}</span>
-                            <span className="text-base font-extrabold text-white">
-                              {sets}{' '}
-                              <span className="text-slate-500 text-[11px] font-normal">
-                                {target === 0
-                                  ? tr('· Excluído', '· Excluded', '· Excluido')
-                                  : `/ ${target}s ${tr('meta', 'target', 'meta')}`}
-                              </span>
+                        <button
+                          key={entry.key}
+                          type="button"
+                          role="listitem"
+                          onMouseEnter={() => setHoveredMuscle(entry.key)}
+                          onFocus={() => setHoveredMuscle(entry.key)}
+                          onBlur={() => setHoveredMuscle((curr) => (curr === entry.key ? null : curr))}
+                          onClick={() =>
+                            setPinnedMuscle((curr) => (curr === entry.key ? null : entry.key))
+                          }
+                          aria-label={`${entry.fullName}: ${entry.sets} / ${entry.target} ${t.common.setsShort} (${entry.zone.badge})`}
+                          aria-pressed={pinnedMuscle === entry.key}
+                          className={`group relative h-full flex flex-col justify-end items-center rounded-t-lg transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-400 ${
+                            isInspected ? 'bg-sky-500/10' : 'hover:bg-sky-500/5'
+                          }`}
+                        >
+                          {/* Target budget tick marker */}
+                          {targetLinePct !== null && (
+                            <span
+                              aria-hidden="true"
+                              className="absolute inset-x-0.5 sm:inset-x-1 border-t border-dashed border-slate-400/55 pointer-events-none z-20"
+                              style={{ bottom: `${targetLinePct}%` }}
+                            />
+                          )}
+
+                          {/* Numeric count above bar */}
+                          {entry.sets > 0 && (
+                            <span
+                              aria-hidden="true"
+                              className={`text-[9px] sm:text-[10px] font-mono font-bold tabular-nums mb-0.5 leading-none transition-opacity ${
+                                isInspected ? 'text-white opacity-100' : 'text-slate-300 opacity-85'
+                              }`}
+                            >
+                              {entry.sets}
                             </span>
-                          </div>
-                          <div className="flex items-center justify-between text-[11px] font-bold">
-                            <span className="text-slate-400">
-                              {tr('Zona Fisiológica:', 'Physiological Zone:', 'Zona Fisiológica:')}
-                            </span>
-                            <span className={zone.color}>
-                              {zone.badge}
-                            </span>
-                          </div>
-                          {/* Landmarks MEV - MAV - MRV */}
-                          <div className="bg-[#070c17] p-2 rounded-xl border border-slate-800 text-[10px] font-mono grid grid-cols-3 gap-1 text-center">
-                            <div>
-                              <span className="text-slate-500 block">{tr('MEV Mín.', 'MEV Min.', 'MEV Mín.')}</span>
-                              <strong className="text-sky-300">{landmarks.mev}s</strong>
-                            </div>
-                            <div>
-                              <span className="text-slate-500 block">{tr('MAV Ótimo', 'MAV Optimal', 'MAV Óptimo')}</span>
-                              <strong className="text-emerald-400">{landmarks.mavMin}-{landmarks.mavMax}s</strong>
-                            </div>
-                            <div>
-                              <span className="text-slate-500 block">{tr('MRV Máx.', 'MRV Max.', 'MRV Máx.')}</span>
-                              <strong className="text-rose-400">{landmarks.mrv}s</strong>
-                            </div>
-                          </div>
-                          <p className="text-[10px] text-slate-400 leading-tight italic pt-0.5">
-                            {zone.recommendation}
-                          </p>
-                        </div>
+                          )}
+
+                          {/* Vertical Bar */}
+                          <div
+                            className="w-full max-w-[26px] rounded-t-md transition-all duration-500 ease-out"
+                            style={{
+                              height: entry.sets > 0 ? `${Math.max(4, barHeightPct)}%` : '3px',
+                              backgroundColor: fillColor,
+                              opacity: entry.isActive || isInspected ? 1 : 0.85,
+                              boxShadow: entry.isActive
+                                ? `inset 0 0 0 1.5px ${isLight ? '#0284c7' : '#e0f2fe'}`
+                                : undefined,
+                            }}
+                          />
+                        </button>
                       );
-                    }
-                    return null;
-                  }}
-                />
+                    })}
+                  </div>
+                </div>
 
-                {/* Bars with dynamic physiological landmark colors (MEV, MAV, MRV) */}
-                <Bar
-                  dataKey="sets"
-                  radius={[6, 6, 2, 2]}
-                  animationDuration={600}
-                >
+                {/* X-Axis Short Labels */}
+                <div className="h-10 grid grid-cols-11 gap-1 sm:gap-2 px-0.5 pt-2">
                   {chartData.map((entry) => {
-                    let fillColor = isLight ? '#cbd5e1' : '#334155'; // 0 sets
-                    if (entry.zone.zone === 'over_mrv') {
-                      fillColor = '#f43f5e'; // Rose (Over MRV)
-                    } else if (entry.zone.zone === 'mav_mrv') {
-                      fillColor = '#f59e0b'; // Amber (MAV to MRV)
-                    } else if (entry.zone.zone === 'mev_mav') {
-                      fillColor = '#10b981'; // Emerald (Optimal MEV-MAV)
-                    } else if (entry.sets > 0) {
-                      fillColor = '#38bdf8'; // Sky (Sub-MEV)
-                    }
-
+                    const isInspected = inspectedMuscleKey === entry.key;
                     return (
-                      <Cell
-                        key={`cell-${entry.key}`}
-                        fill={fillColor}
-                        opacity={entry.isActive ? 1 : 0.85}
-                        stroke={entry.isActive ? (isLight ? '#0284c7' : '#e0f2fe') : 'transparent'}
-                        strokeWidth={entry.isActive ? 1.5 : 0}
-                      />
+                      <div
+                        key={`label-${entry.key}`}
+                        className="relative flex justify-center overflow-visible"
+                      >
+                        <span
+                          className={`text-[9px] sm:text-[10px] font-semibold whitespace-nowrap origin-top-right -rotate-35 sm:-rotate-25 translate-x-1 transition-colors select-none ${
+                            isInspected
+                              ? 'text-sky-300 font-bold'
+                              : entry.isActive
+                              ? 'text-slate-200'
+                              : 'text-slate-400'
+                          }`}
+                        >
+                          {entry.name}
+                        </span>
+                      </div>
                     );
                   })}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+                </div>
+              </div>
+            </div>
+
+            {/* Interactive Detail Popover (Desktop Hover / Mobile Tap) */}
+            {inspectedEntry && (
+              <div
+                className={`mt-3 sm:mt-0 sm:absolute sm:top-3 z-30 bg-[#0b1220]/95 border border-sky-500/40 rounded-2xl p-3.5 shadow-2xl backdrop-blur-md text-xs space-y-2 sm:w-[248px] animate-fadeIn ${
+                  inspectedIndex >= 6 ? 'sm:left-3' : 'sm:right-3'
+                } ${pinnedMuscle ? 'pointer-events-auto' : 'sm:pointer-events-none'}`}
+              >
+                <div className="font-bold text-white text-sm flex items-center justify-between gap-2 border-b border-slate-800 pb-1.5">
+                  <span className="truncate">{inspectedEntry.fullName}</span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {inspectedEntry.isActive && (
+                      <span className="text-[10px] text-sky-400 font-semibold bg-sky-500/15 px-1.5 py-0.5 rounded border border-sky-500/30">
+                        {tr('Treino de Hoje', "Today's Workout", 'Entreno de Hoy')}
+                      </span>
+                    )}
+                    {pinnedMuscle && (
+                      <button
+                        type="button"
+                        onClick={() => setPinnedMuscle(null)}
+                        aria-label={tr('Fechar detalhes', 'Close details', 'Cerrar detalles')}
+                        className="p-0.5 rounded-md text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="text-slate-300 font-mono text-xs flex items-center justify-between">
+                  <span>{tr('Séries Concluídas:', 'Completed Sets:', 'Series Completadas:')}</span>
+                  <span className="text-base font-extrabold text-white">
+                    {inspectedEntry.sets}{' '}
+                    <span className="text-slate-500 text-[11px] font-normal">
+                      {inspectedEntry.target === 0
+                        ? tr('· Excluído', '· Excluded', '· Excluido')
+                        : `/ ${inspectedEntry.target}s ${tr('meta', 'target', 'meta')}`}
+                    </span>
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-[11px] font-bold">
+                  <span className="text-slate-400">
+                    {tr('Zona Fisiológica:', 'Physiological Zone:', 'Zona Fisiológica:')}
+                  </span>
+                  <span className={inspectedEntry.zone.color}>
+                    {inspectedEntry.zone.badge}
+                  </span>
+                </div>
+                {/* Landmarks MEV - MAV - MRV */}
+                <div className="bg-[#070c17] p-2 rounded-xl border border-slate-800 text-[10px] font-mono grid grid-cols-3 gap-1 text-center">
+                  <div>
+                    <span className="text-slate-500 block">{tr('MEV Mín.', 'MEV Min.', 'MEV Mín.')}</span>
+                    <strong className="text-sky-300">{inspectedEntry.landmarks.mev}s</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block">{tr('MAV Ótimo', 'MAV Optimal', 'MAV Óptimo')}</span>
+                    <strong className="text-emerald-400">
+                      {inspectedEntry.landmarks.mavMin}-{inspectedEntry.landmarks.mavMax}s
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block">{tr('MRV Máx.', 'MRV Max.', 'MRV Máx.')}</span>
+                    <strong className="text-rose-400">{inspectedEntry.landmarks.mrv}s</strong>
+                  </div>
+                </div>
+                <p className="text-[10px] text-slate-400 leading-tight italic pt-0.5">
+                  {inspectedEntry.zone.recommendation}
+                </p>
+              </div>
+            )}
+
+            {!inspectedEntry && (
+              <p className="text-[10px] text-slate-500 text-center mt-1 sm:hidden">
+                {tr(
+                  'Toque em qualquer barra para ver metas MEV / MAV / MRV',
+                  'Tap any bar to inspect MEV / MAV / MRV targets',
+                  'Toca cualquier barra para ver metas MEV / MAV / MRV'
+                )}
+              </p>
+            )}
           </div>
 
           {/* Periodization Benchmark Legend with MEV/MAV/MRV */}
@@ -527,6 +666,10 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                     ? 'Sobreentrenamiento (> MRV)'
                     : 'Sobretreino (> MRV)'}
                 </span>
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-3 border-t border-dashed border-slate-400" />
+                <span className="text-slate-400">{tr('Meta', 'Target', 'Meta')}</span>
               </span>
             </div>
             {onOpenVolumeBudget && (
@@ -564,7 +707,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                   <span className="truncate pr-1">{item.fullName}</span>
                   {item.isActive && (
                     <span
-                      className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0 animate-pulse"
+                      className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0"
                       title={tr('No treino de hoje', "In today's workout", 'En el entreno de hoy')}
                     />
                   )}
@@ -633,4 +776,3 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
     </div>
   );
 };
-

@@ -30,29 +30,14 @@ import {
   Calculator,
   Target
 } from 'lucide-react';
-import { 
-  ResponsiveContainer, 
-  ComposedChart,
-  LineChart, 
-  Line, 
-  BarChart,
-  Bar,
-  ScatterChart,
-  Scatter,
-  ZAxis,
-  Area,
-  XAxis, 
-  YAxis, 
-  Tooltip, 
-  Legend, 
-  CartesianGrid,
-  ReferenceLine 
-} from 'recharts';
+import { NativeLineChart, NativeBarChart, ReferenceLineConfig } from './common/NativeCharts';
 import { WorkoutSessionSummary, Exercise } from '../types/workout';
 import { EXERCISE_DATABASE, MUSCLE_NAMES } from '../data/exerciseDatabase';
 import { getStoredCustomExercises } from '../utils/exerciseFilters';
 import { calculate1RM, safeStorage, parseDecimalNumber } from '../utils/storage';
 import { useI18n } from '../utils/i18n';
+import { useTheme } from '../utils/theme';
+import { useModalBodyLock } from '../hooks/useModalBodyLock';
 
 interface ExerciseAnalyticsModalProps {
   isOpen: boolean;
@@ -89,72 +74,68 @@ interface ProgressionPoint {
   isSimulated?: boolean;
 }
 
-// Custom Tooltip component for Recharts load progression
-const CustomLoadRpeTooltip = ({
-  active,
-  payload,
-  label,
-  dateLocale = 'pt-BR',
-  tr,
-}: any) => {
-  if (!active || !payload || !payload.length) return null;
-  const data: ProgressionPoint = payload[0]?.payload;
-  if (!data) return null;
-  const loc = tr || ((pt: string) => pt);
+interface SessionTooltipCardProps {
+  data: ProgressionPoint;
+  dateLocale: string;
+  tr: (pt: string, en: string, es: string) => string;
+}
 
-  return (
-    <div className="bg-[#0a101f]/95 border border-[#223354] rounded-2xl p-3.5 shadow-2xl backdrop-blur-md text-white text-xs min-w-[220px]">
-      <div className="flex items-center justify-between border-b border-slate-800 pb-2 mb-2.5">
-        <div className="flex items-center gap-1.5 font-bold text-slate-200">
-          <Calendar className="w-3.5 h-3.5 text-sky-400" />
-          <span>{loc('Sessão', 'Session', 'Sesión')} {data.sessionIndex} · {label}</span>
-        </div>
-        {data.isSimulated && (
-          <span className="text-[9px] bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded font-mono">
-            {loc('Simulação', 'Simulation', 'Simulación')}
-          </span>
-        )}
+const SessionTooltipCard: React.FC<SessionTooltipCardProps> = ({
+  data,
+  dateLocale,
+  tr,
+}) => (
+  <div className="bg-[#0a101f]/95 border border-[#223354] rounded-2xl p-3.5 shadow-2xl backdrop-blur-md text-white text-xs min-w-[215px]">
+    <div className="flex items-center justify-between border-b border-slate-800 pb-2 mb-2.5">
+      <div className="flex items-center gap-1.5 font-bold text-slate-200">
+        <Calendar className="w-3.5 h-3.5 text-sky-400" />
+        <span>{tr('Sessão', 'Session', 'Sesión')} {data.sessionIndex} · {data.displayDate}</span>
+      </div>
+      {data.isSimulated && (
+        <span className="text-[9px] bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded font-mono">
+          {tr('Simulação', 'Simulation', 'Simulación')}
+        </span>
+      )}
+    </div>
+
+    <div className="space-y-2">
+      <div className="flex items-center justify-between">
+        <span className="text-slate-400 flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-full bg-sky-400" />
+          {tr('Carga Máxima:', 'Max Load:', 'Carga Máxima:')}
+        </span>
+        <span className="font-mono font-bold text-sky-300 text-sm">
+          {data.maxWeight} kg
+        </span>
       </div>
 
-      <div className="space-y-2">
-        <div className="flex items-center justify-between">
-          <span className="text-slate-400 flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-sky-400" />
-            {loc('Carga Máxima:', 'Max Load:', 'Carga Máxima:')}
-          </span>
-          <span className="font-mono font-bold text-sky-300 text-sm">
-            {data.maxWeight} kg
-          </span>
-        </div>
+      <div className="flex items-center justify-between">
+        <span className="text-slate-400 flex items-center gap-1.5">
+          <span className="w-2.5 h-0.5 bg-slate-400" />
+          {tr('Carga Média:', 'Avg Load:', 'Carga Media:')}
+        </span>
+        <span className="font-mono font-medium text-slate-300">
+          {data.avgWeight} kg
+        </span>
+      </div>
 
-        <div className="flex items-center justify-between">
-          <span className="text-slate-400 flex items-center gap-1.5">
-            <span className="w-2.5 h-0.5 bg-slate-400" />
-            {loc('Carga Média:', 'Avg Load:', 'Carga Media:')}
-          </span>
-          <span className="font-mono font-medium text-slate-300">
-            {data.avgWeight} kg
-          </span>
-        </div>
+      <div className="flex items-center justify-between">
+        <span className="text-slate-400 flex items-center gap-1.5">
+          <span className="w-2.5 h-2.5 rounded-full bg-cyan-400" />
+          {tr('1RM Estimado:', 'Estimated 1RM:', '1RM Estimado:')}
+        </span>
+        <span className="font-mono font-bold text-cyan-300 text-sm">
+          ~{data.estimated1RM} kg
+        </span>
+      </div>
 
-        <div className="flex items-center justify-between">
-          <span className="text-slate-400 flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-cyan-400" />
-            {loc('1RM Estimado:', 'Estimated 1RM:', '1RM Estimado:')}
-          </span>
-          <span className="font-mono font-bold text-cyan-300 text-sm">
-            ~{data.estimated1RM} kg
-          </span>
-        </div>
-
-        <div className="border-t border-slate-800/80 pt-2 flex items-center justify-between text-[11px] text-slate-400">
-          <span>{data.setsCount} {loc('séries · média', 'sets · avg', 'series · media')} {data.avgReps} reps</span>
-          <span className="font-mono text-purple-300">{data.totalVolume.toLocaleString(dateLocale)} kg vol</span>
-        </div>
+      <div className="border-t border-slate-800/80 pt-2 flex items-center justify-between text-[11px] text-slate-400">
+        <span>{data.setsCount} {tr('séries · média', 'sets · avg', 'series · media')} {data.avgReps} reps</span>
+        <span className="font-mono text-purple-300">{data.totalVolume.toLocaleString(dateLocale)} kg vol</span>
       </div>
     </div>
-  );
-};
+  </div>
+);
 
 export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
   isOpen,
@@ -164,6 +145,8 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
   userId,
 }) => {
   const { t, tr, dateLocale } = useI18n();
+  const { isLight } = useTheme();
+  useModalBodyLock(isOpen);
   // Collect all available exercises from database + user custom exercises
   const allExercises = useMemo(() => {
     const list: Exercise[] = [];
@@ -570,6 +553,8 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md animate-fadeIn"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -859,7 +844,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
             <div className="bg-[#090f1d] border border-slate-800 rounded-3xl p-4 sm:p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-sky-400 animate-pulse" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-sky-400" />
                   <h3 className="text-xs sm:text-sm font-bold text-white uppercase tracking-wider">
                     {tr('Progressão de Carga (kg) por Sessão', 'Load Progression (kg) per Session', 'Progresión de Carga (kg) por Sesión')}
                   </h3>
@@ -874,89 +859,41 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
 
               {chartData.length > 0 ? (
                 <div className="space-y-4">
-                  {/* Container Recharts de Carga */}
-                  <div className="h-64 sm:h-72 w-full min-w-0 overflow-hidden">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <ComposedChart 
-                        data={chartData} 
-                        margin={{ top: 15, right: 10, left: -10, bottom: 5 }}
-                      >
-                        <defs>
-                          <linearGradient id="loadAreaGradient" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#38bdf8" stopOpacity={0.25} />
-                            <stop offset="95%" stopColor="#38bdf8" stopOpacity={0.0} />
-                          </linearGradient>
-                        </defs>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#1f2d47" opacity={0.6} />
-
-                        {/* Eixo X: Sessões cronológicas */}
-                        <XAxis 
-                          dataKey="displayDate" 
-                          stroke="#64748b" 
-                          fontSize={11} 
-                          tickLine={false} 
-                        />
-
-                        {/* Eixo Y: Carga (kg) */}
-                        <YAxis 
-                          yAxisId="weight"
-                          stroke="#38bdf8" 
-                          fontSize={11} 
-                          unit="kg"
-                          tickLine={false}
-                          domain={[
-                            (dataMin: number) => Math.max(0, Math.floor(dataMin - 5)),
-                            (dataMax: number) => Math.ceil(dataMax + 5),
-                          ]}
-                        />
-
-                        {/* Tooltip com formatação detalhada */}
-                        <Tooltip content={<CustomLoadRpeTooltip dateLocale={dateLocale} tr={tr} />} />
-
-                        {/* Legenda Customizada */}
-                        <Legend 
-                          verticalAlign="top" 
-                          height={36}
-                          formatter={(val) => {
-                            if (val === 'maxWeight') return <span className="text-xs text-sky-300 font-bold">{tr('Carga Máxima Real (kg)', 'Actual Max Load (kg)', 'Carga Máxima Real (kg)')}</span>;
-                            if (val === 'avgWeight') return <span className="text-xs text-slate-400 font-medium">{tr('Carga Média (kg)', 'Average Load (kg)', 'Carga Media (kg)')}</span>;
-                            return val;
-                          }}
-                        />
-
-                        {/* Curva de Área & Linha: Carga Máxima (kg) */}
-                        <Area
-                          yAxisId="weight"
-                          type="monotone"
-                          dataKey="maxWeight"
-                          fill="url(#loadAreaGradient)"
-                          stroke="transparent"
-                          legendType="none"
-                        />
-                        <Line 
-                          yAxisId="weight"
-                          type="monotone" 
-                          dataKey="maxWeight" 
-                          stroke="#38bdf8" 
-                          strokeWidth={3} 
-                          dot={{ fill: '#38bdf8', r: 4, stroke: '#0369a1', strokeWidth: 2 }} 
-                          activeDot={{ r: 7, fill: '#38bdf8', stroke: '#fff', strokeWidth: 2 }} 
-                          name="maxWeight"
-                        />
-
-                        {/* Curva Pontilhada: Carga Média de Trabalho */}
-                        <Line 
-                          yAxisId="weight"
-                          type="monotone" 
-                          dataKey="avgWeight" 
-                          stroke="#94a3b8" 
-                          strokeWidth={2} 
-                          strokeDasharray="4 4"
-                          dot={{ fill: '#94a3b8', r: 2.5 }} 
-                          name="avgWeight"
-                        />
-                      </ComposedChart>
-                    </ResponsiveContainer>
+                  {/* Gráfico Nativo SVG de Carga */}
+                  <div className="h-64 sm:h-72 w-full min-w-0">
+                    <NativeLineChart
+                      data={chartData}
+                      getXLabel={(d) => d.displayDate}
+                      yUnit="kg"
+                      yMin={(dataMin) => Math.max(0, Math.floor(dataMin - 5))}
+                      yMax={(dataMax) => Math.ceil(dataMax + 5)}
+                      isLight={isLight}
+                      ariaLabel={tr('Evolução de Carga', 'Load Progression', 'Evolución de Carga')}
+                      series={[
+                        {
+                          key: 'maxWeight',
+                          label: tr('Carga Máxima Real (kg)', 'Actual Max Load (kg)', 'Carga Máxima Real (kg)'),
+                          getValue: (d) => d.maxWeight,
+                          color: isLight ? '#0284c7' : '#38bdf8',
+                          strokeWidth: 3,
+                          dotRadius: 4,
+                          dotStroke: '#0369a1',
+                          areaFill: true,
+                        },
+                        {
+                          key: 'avgWeight',
+                          label: tr('Carga Média (kg)', 'Average Load (kg)', 'Carga Media (kg)'),
+                          getValue: (d) => d.avgWeight,
+                          color: '#94a3b8',
+                          strokeWidth: 2,
+                          dashed: true,
+                          dotRadius: 2.5,
+                        },
+                      ]}
+                      renderTooltip={(point) => (
+                        <SessionTooltipCard data={point} dateLocale={dateLocale} tr={tr} />
+                      )}
+                    />
                   </div>
 
                   {/* Painel Diagnóstico de Sobrecarga Progressiva */}
@@ -1048,7 +985,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
               <div className="bg-[#090f1d] border border-slate-800 rounded-3xl p-4 sm:p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <span className="w-2.5 h-2.5 rounded-full bg-cyan-400 animate-pulse" />
+                    <span className="w-2 h-2 rounded-full bg-cyan-400" />
                     <h3 className="text-xs sm:text-sm font-bold text-white uppercase tracking-wider">
                       {tr('Evolução do 1RM Estimado & Calculadora Preditiva', 'Estimated 1RM Progression & Predictive Calculator', 'Evolución del 1RM Estimado y Calculadora Predictiva')}
                     </h3>
@@ -1081,82 +1018,63 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
 
                 {chartData.length > 0 ? (
                   <div className="space-y-4">
-                    <div className="h-64 sm:h-72 w-full min-w-0 overflow-hidden">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <LineChart data={chartData} margin={{ top: 15, right: 20, left: -10, bottom: 5 }}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="#1f2d47" opacity={0.6} />
-                          <XAxis 
-                            dataKey="displayDate" 
-                            stroke="#64748b" 
-                            fontSize={11} 
-                            tickLine={false} 
-                          />
-                          <YAxis 
-                            stroke="#64748b" 
-                            fontSize={11} 
-                            unit="kg"
-                            tickLine={false}
-                            domain={[
-                              (dataMin: number) => Math.max(0, Math.floor(dataMin - 5)),
-                              (dataMax: number) => Math.ceil(Math.max(dataMax, safeSavedGoal, kpis.pr1RM) + 12),
-                            ]}
-                          />
-                          <Tooltip content={<CustomLoadRpeTooltip dateLocale={dateLocale} tr={tr} />} />
-                          <Legend 
-                            verticalAlign="top" 
-                            height={36}
-                            formatter={(val) => {
-                              if (val === 'estimated1RM') return <span className="text-xs text-cyan-300 font-bold">{tr('1RM Estimado (kg)', 'Estimated 1RM (kg)', '1RM Estimado (kg)')}</span>;
-                              if (val === 'maxWeight') return <span className="text-xs text-emerald-300 font-bold">{tr('Carga Real Levantada (kg)', 'Actual Load Lifted (kg)', 'Carga Real Levantada (kg)')}</span>;
-                              return val;
-                            }}
-                          />
-                          {kpis.pr1RM > 0 && (
-                            <ReferenceLine 
-                              y={kpis.pr1RM} 
-                              stroke="#f59e0b" 
-                              strokeDasharray="4 4" 
-                              strokeWidth={1.5}
-                              label={{ 
-                                value: `${tr('Recorde 1RM', '1RM PR', 'Récord 1RM')}: ${kpis.pr1RM}kg`, 
-                                fill: '#f59e0b', 
-                                fontSize: 10, 
-                                position: 'top' 
-                              }} 
-                            />
-                          )}
-                          {safeSavedGoal > 0 && (
-                            <ReferenceLine 
-                              y={safeSavedGoal} 
-                              stroke="#10b981" 
-                              strokeDasharray="3 3" 
-                              strokeWidth={2}
-                              label={{ 
-                                value: `${tr('Meta Próx. Mês', 'Next Month Goal', 'Meta Próx. Mes')}: ${safeSavedGoal}kg`, 
-                                fill: '#10b981', 
-                                fontSize: 10, 
-                                position: 'insideBottomRight' 
-                              }} 
-                            />
-                          )}
-                          <Line 
-                            type="monotone" 
-                            dataKey="estimated1RM" 
-                            stroke="#06b6d4" 
-                            strokeWidth={3} 
-                            dot={{ fill: '#06b6d4', r: 4, stroke: '#0891b2', strokeWidth: 2 }} 
-                            activeDot={{ r: 7, fill: '#06b6d4', stroke: '#fff', strokeWidth: 2 }} 
-                          />
-                          <Line 
-                            type="monotone" 
-                            dataKey="maxWeight" 
-                            stroke="#10b981" 
-                            strokeWidth={2} 
-                            strokeDasharray="5 5"
-                            dot={{ fill: '#10b981', r: 3 }} 
-                          />
-                        </LineChart>
-                      </ResponsiveContainer>
+                    <div className="h-64 sm:h-72 w-full min-w-0">
+                      <NativeLineChart
+                        data={chartData}
+                        getXLabel={(d) => d.displayDate}
+                        yUnit="kg"
+                        yMin={(dataMin) => Math.max(0, Math.floor(dataMin - 5))}
+                        yMax={(dataMax) => Math.ceil(Math.max(dataMax, safeSavedGoal, kpis.pr1RM) + 12)}
+                        isLight={isLight}
+                        ariaLabel={tr('Evolução do 1RM Estimado', 'Estimated 1RM Progression', 'Evolución del 1RM Estimado')}
+                        referenceLines={[
+                          ...(kpis.pr1RM > 0
+                            ? [
+                                {
+                                  value: kpis.pr1RM,
+                                  label: `${tr('Recorde 1RM', '1RM PR', 'Récord 1RM')}: ${kpis.pr1RM}kg`,
+                                  color: '#f59e0b',
+                                  dashed: true,
+                                  labelPosition: 'top-left' as const,
+                                },
+                              ]
+                            : []),
+                          ...(safeSavedGoal > 0
+                            ? [
+                                {
+                                  value: safeSavedGoal,
+                                  label: `${tr('Meta Próx. Mês', 'Next Month Goal', 'Meta Próx. Mes')}: ${safeSavedGoal}kg`,
+                                  color: '#10b981',
+                                  dashed: true,
+                                  labelPosition: 'top-right' as const,
+                                },
+                              ]
+                            : []),
+                        ] satisfies ReferenceLineConfig[]}
+                        series={[
+                          {
+                            key: 'estimated1RM',
+                            label: tr('1RM Estimado (kg)', 'Estimated 1RM (kg)', '1RM Estimado (kg)'),
+                            getValue: (d) => d.estimated1RM,
+                            color: '#06b6d4',
+                            strokeWidth: 3,
+                            dotRadius: 4,
+                            dotStroke: '#0891b2',
+                          },
+                          {
+                            key: 'maxWeight',
+                            label: tr('Carga Real Levantada (kg)', 'Actual Load Lifted (kg)', 'Carga Real Levantada (kg)'),
+                            getValue: (d) => d.maxWeight,
+                            color: '#10b981',
+                            strokeWidth: 2,
+                            dashed: true,
+                            dotRadius: 3,
+                          },
+                        ]}
+                        renderTooltip={(point) => (
+                          <SessionTooltipCard data={point} dateLocale={dateLocale} tr={tr} />
+                        )}
+                      />
                     </div>
 
                     {/* Resumo Preditivo Epley vs Brzycki & Meta Mensal */}
@@ -1192,16 +1110,27 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                       <div className="flex items-center justify-end gap-1.5">
                         <button
                           type="button"
-                          disabled={activePred1RM <= 0}
+                          disabled={isDemoMode || activePred1RM <= 0}
+                          title={
+                            isDemoMode
+                              ? tr(
+                                  'Saia do modo simulação para salvar uma meta real.',
+                                  'Exit demo mode to save a real goal.',
+                                  'Sal del modo simulación para guardar una meta real.'
+                                )
+                              : undefined
+                          }
                           onClick={() => {
-                            if (activePred1RM <= 0) return;
+                            if (isDemoMode || activePred1RM <= 0) return;
                             const nextTarget = (Math.round(activePred1RM * 1.05 * 2) / 2).toString();
                             safeStorage.set(goalKey, nextTarget);
                             setSavedGoal(nextTarget);
                           }}
                           className="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 disabled:cursor-not-allowed text-emerald-300 border border-emerald-500/30 font-bold text-xs cursor-pointer transition-colors"
                         >
-                          {activePred1RM > 0
+                          {isDemoMode
+                            ? tr('Indisponível em simulação', 'Disabled in demo mode', 'Desactivado en simulación')
+                            : activePred1RM > 0
                             ? `${tr('Definir Meta +5%', 'Set +5% Goal', 'Definir Meta +5%')} (${Math.round(activePred1RM * 1.05 * 2) / 2}kg)`
                             : tr('Registre carga para meta', 'Log load to set goal', 'Registra carga para meta')}
                         </button>
@@ -1225,7 +1154,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
             <div className="bg-[#090f1d] border border-slate-800 rounded-3xl p-4 sm:p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
                   <h3 className="text-xs sm:text-sm font-bold text-white uppercase tracking-wider">
                     {tr('Volume de Carga Total ao Longo das Sessões (kg movimentados)', 'Total Volume Load Across Sessions (kg moved)', 'Volumen de Carga Total por Sesión (kg movidos)')}
                   </h3>
@@ -1236,36 +1165,21 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
               </div>
 
               {chartData.length > 0 ? (
-                <div className="h-64 sm:h-72 w-full min-w-0 overflow-hidden">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={chartData} margin={{ top: 10, right: 15, left: -10, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#1f2d47" opacity={0.6} />
-                      <XAxis 
-                        dataKey="displayDate" 
-                        stroke="#64748b" 
-                        fontSize={11} 
-                        tickLine={false} 
-                      />
-                      <YAxis 
-                        stroke="#64748b" 
-                        fontSize={11} 
-                        unit="kg"
-                        tickLine={false}
-                        domain={[0, 'auto']}
-                      />
-                      <Tooltip content={<CustomLoadRpeTooltip dateLocale={dateLocale} tr={tr} />} />
-                      <Legend 
-                        verticalAlign="top" 
-                        height={36}
-                        formatter={() => <span className="text-xs text-emerald-300 font-bold">{tr('Volume Total por Sessão (kg)', 'Total Volume per Session (kg)', 'Volumen Total por Sesión (kg)')}</span>}
-                      />
-                      <Bar 
-                        dataKey="totalVolume" 
-                        fill="#10b981" 
-                        radius={[8, 8, 0, 0]} 
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
+                <div className="h-64 sm:h-72 w-full min-w-0">
+                  <NativeBarChart
+                    data={chartData}
+                    getXLabel={(d) => d.displayDate}
+                    getValue={(d) => d.totalVolume}
+                    seriesLabel={tr('Volume Total por Sessão (kg)', 'Total Volume per Session (kg)', 'Volumen Total por Sesión (kg)')}
+                    barColor="#10b981"
+                    barHoverColor="#34d399"
+                    yUnit="kg"
+                    isLight={isLight}
+                    ariaLabel={tr('Volume Total por Sessão', 'Total Volume per Session', 'Volumen Total por Sesión')}
+                    renderTooltip={(point) => (
+                      <SessionTooltipCard data={point} dateLocale={dateLocale} tr={tr} />
+                    )}
+                  />
                 </div>
               ) : (
                 <div className="py-14 text-center text-slate-500 text-xs">
