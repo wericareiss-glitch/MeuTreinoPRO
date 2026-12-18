@@ -10,7 +10,9 @@ import {
   Target, 
   Sliders, 
   Sparkles, 
-  Check 
+  Check,
+  Zap,
+  Flame
 } from 'lucide-react';
 import { 
   UserProfile,
@@ -103,7 +105,7 @@ export const RoutineGeneratorPanel: React.FC<RoutineGeneratorPanelProps> = ({
               <h2 className="text-xs sm:text-sm font-black text-white">
                 {tr('Geração & Personalização de Treinos', 'Workout Generator & Customization', 'Generación y Personalización de Entrenos')}
               </h2>
-              <span className="text-[10px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+              <span className="text-[11px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
                 {tr('Científico', 'Science-based', 'Científico')}
               </span>
             </div>
@@ -121,10 +123,10 @@ export const RoutineGeneratorPanel: React.FC<RoutineGeneratorPanelProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="self-end sm:self-center px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-bold border border-slate-700 flex items-center gap-1 cursor-pointer transition-colors"
+            className="self-end sm:self-center min-h-[36px] px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold border border-slate-700 flex items-center gap-1 cursor-pointer transition-colors touch-manipulation"
           >
             <span>{tr('Minimizar', 'Minimize', 'Minimizar')}</span>
-            <X className="w-3 h-3" />
+            <X className="w-3.5 h-3.5" />
           </button>
         )}
       </div>
@@ -132,13 +134,13 @@ export const RoutineGeneratorPanel: React.FC<RoutineGeneratorPanelProps> = ({
       {/* Seletores rápidos do Atleta: Frequência e Foco */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 my-3.5">
         <div className="bg-[#0a101d] border border-slate-800 rounded-xl p-2.5">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
             {tr('Frequência Semanal', 'Weekly Frequency', 'Frecuencia Semanal')}
           </span>
           <select
             value={userFrequency}
             onChange={(e) => setUserFrequency(parseInt(e.target.value, 10))}
-            className="w-full bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-xs font-bold text-emerald-300 focus:outline-none focus:border-emerald-500 cursor-pointer"
+            className="w-full min-h-[40px] bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-2 text-xs font-bold text-emerald-300 focus:outline-none focus:border-emerald-500 cursor-pointer"
           >
             {[1, 2, 3, 4, 5, 6].map((freq) => (
               <option key={freq} value={freq}>
@@ -149,18 +151,18 @@ export const RoutineGeneratorPanel: React.FC<RoutineGeneratorPanelProps> = ({
         </div>
 
         <div className="bg-[#0a101d] border border-slate-800 rounded-xl p-2.5">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
             {tr('Foco do Treino', 'Training Focus', 'Enfoque del Entreno')}
           </span>
           <select
             value={userFocus}
             onChange={(e) => setUserFocus(e.target.value as FocusOption)}
-            className="w-full bg-slate-900 border border-slate-800 rounded-lg px-2 py-1 text-xs font-bold text-emerald-300 focus:outline-none focus:border-emerald-500 cursor-pointer"
+            className="w-full min-h-[40px] bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-2 text-xs font-bold text-emerald-300 focus:outline-none focus:border-emerald-500 cursor-pointer"
           >
-            <option value="v_taper">{tr('🔱 Shape em V', '🔱 V-Taper', '🔱 Forma en V')}</option>
-            <option value="glutes">{tr('🍑 Glúteos & Pernas', '🍑 Glutes & Legs', '🍑 Glúteos y Piernas')}</option>
-            <option value="strength">{tr('🏋️ Força & Cargas', '🏋️ Strength & Loads', '🏋️ Fuerza y Cargas')}</option>
-            <option value="balanced">{tr('⚖️ Equilíbrio', '⚖️ Balanced', '⚖️ Equilibrio')}</option>
+            <option value="v_taper">{tr('Shape em V', 'V-Taper', 'Forma en V')}</option>
+            <option value="glutes">{tr('Glúteos & Pernas', 'Glutes & Legs', 'Glúteos y Piernas')}</option>
+            <option value="strength">{tr('Força & Cargas', 'Strength & Loads', 'Fuerza y Cargas')}</option>
+            <option value="balanced">{tr('Equilíbrio', 'Balanced', 'Equilibrio')}</option>
           </select>
         </div>
       </div>
@@ -174,7 +176,7 @@ export const RoutineGeneratorPanel: React.FC<RoutineGeneratorPanelProps> = ({
               {tr('Meta de Reps (Periodização)', 'Rep Target (Periodization)', 'Meta de Reps (Periodización)')}
             </span>
           </div>
-          <span className="text-[10px] font-mono font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">
+          <span className="text-[11px] font-mono font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">
             {PERIODIZATION_PHASES[periodizationStrategy]?.repBadge || '8-12 reps'}
           </span>
         </div>
@@ -182,52 +184,52 @@ export const RoutineGeneratorPanel: React.FC<RoutineGeneratorPanelProps> = ({
           <button
             type="button"
             onClick={() => setPeriodizationStrategy?.('strength')}
-            className={`p-2 rounded-xl text-left transition-all border cursor-pointer ${
+            className={`min-h-[68px] p-2.5 rounded-xl text-left transition-all border cursor-pointer touch-manipulation ${
               periodizationStrategy === 'strength'
                 ? 'bg-amber-500/15 border-amber-400/80 text-white shadow-sm shadow-amber-500/20'
                 : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
             }`}
           >
             <div className="flex items-center gap-1.5 mb-0.5">
-              <span className="text-xs">🏋️</span>
+              <Dumbbell className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <span className="text-xs font-black truncate">{tr('Força', 'Strength', 'Fuerza')}</span>
             </div>
-            <div className="text-[10px] font-mono font-bold text-amber-300">3-5 reps</div>
-            <div className="text-[9px] text-slate-400">{tr('Cargas pesadas', 'Heavy loads', 'Cargas pesadas')}</div>
+            <div className="text-[11px] font-mono font-bold text-amber-300">3-5 reps</div>
+            <div className="text-[11px] text-slate-400 truncate">{tr('Cargas pesadas', 'Heavy loads', 'Cargas pesadas')}</div>
           </button>
 
           <button
             type="button"
             onClick={() => setPeriodizationStrategy?.('hypertrophy')}
-            className={`p-2 rounded-xl text-left transition-all border cursor-pointer ${
+            className={`min-h-[68px] p-2.5 rounded-xl text-left transition-all border cursor-pointer touch-manipulation ${
               periodizationStrategy === 'hypertrophy'
                 ? 'bg-emerald-500/15 border-emerald-400/80 text-white shadow-sm shadow-emerald-500/20'
                 : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
             }`}
           >
             <div className="flex items-center gap-1.5 mb-0.5">
-              <span className="text-xs">⚡</span>
+              <Zap className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               <span className="text-xs font-black truncate">{tr('Hipertrofia', 'Hypertrophy', 'Hipertrofia')}</span>
             </div>
-            <div className="text-[10px] font-mono font-bold text-emerald-300">8-12 reps</div>
-            <div className="text-[9px] text-slate-400">{tr('Ganho de massa', 'Muscle growth', 'Ganancia muscular')}</div>
+            <div className="text-[11px] font-mono font-bold text-emerald-300">8-12 reps</div>
+            <div className="text-[11px] text-slate-400 truncate">{tr('Ganho de massa', 'Muscle growth', 'Ganancia muscular')}</div>
           </button>
 
           <button
             type="button"
             onClick={() => setPeriodizationStrategy?.('metabolic')}
-            className={`p-2 rounded-xl text-left transition-all border cursor-pointer ${
+            className={`min-h-[68px] p-2.5 rounded-xl text-left transition-all border cursor-pointer touch-manipulation ${
               periodizationStrategy === 'metabolic'
-                ? 'bg-teal-500/15 border-teal-400/80 text-white shadow-sm shadow-teal-500/20'
+                ? 'bg-emerald-500/15 border-emerald-400/80 text-white shadow-sm shadow-emerald-500/20'
                 : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
             }`}
           >
             <div className="flex items-center gap-1.5 mb-0.5">
-              <span className="text-xs">🔥</span>
+              <Flame className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               <span className="text-xs font-black truncate">{tr('Resistência', 'Endurance', 'Resistencia')}</span>
             </div>
-            <div className="text-[10px] font-mono font-bold text-teal-300">15+ reps</div>
-            <div className="text-[9px] text-slate-400">{tr('Mais repetições', 'Higher reps', 'Más repeticiones')}</div>
+            <div className="text-[11px] font-mono font-bold text-emerald-300">15+ reps</div>
+            <div className="text-[11px] text-slate-400 truncate">{tr('Mais repetições', 'Higher reps', 'Más repeticiones')}</div>
           </button>
         </div>
       </div>
@@ -237,7 +239,7 @@ export const RoutineGeneratorPanel: React.FC<RoutineGeneratorPanelProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div>
             <div className="flex items-center gap-2 mb-1">
-              <Sliders className="w-3.5 h-3.5 text-sky-400" />
+              <Sliders className="w-3.5 h-3.5 text-emerald-400" />
               <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
                 {tr('Meta de Séries Semanais por Músculo', 'Weekly Set Target per Muscle', 'Meta de Series Semanales por Músculo')}
               </span>
@@ -270,7 +272,7 @@ export const RoutineGeneratorPanel: React.FC<RoutineGeneratorPanelProps> = ({
                 </>
               )}
             </div>
-            <p className="text-[10px] text-slate-500 mt-1">
+            <p className="text-[11px] text-slate-500 mt-1">
               {tr(
                 'A geração se baseia estritamente nas metas semanais. Músculos com 0 séries são excluídos do treino.',
                 'Generation strictly follows your weekly targets. Muscles with 0 sets are excluded from routines.',
@@ -283,7 +285,7 @@ export const RoutineGeneratorPanel: React.FC<RoutineGeneratorPanelProps> = ({
             <button
               type="button"
               onClick={onOpenVolumeBudget}
-              className="self-start sm:self-center px-3 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 hover:text-white text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95 shadow-sm"
+              className="self-start sm:self-center min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/35 text-emerald-300 hover:text-white text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95 touch-manipulation"
             >
               <Sliders className="w-3.5 h-3.5" />
               <span>{tr('Ajustar Séries & Excluir Músculo', 'Adjust Sets & Exclude Muscle', 'Ajustar Series y Excluir Músculo')}</span>
@@ -313,7 +315,7 @@ export const RoutineGeneratorPanel: React.FC<RoutineGeneratorPanelProps> = ({
         <button
           type="button"
           onClick={() => onExecuteGenerate(userFocus, userFrequency)}
-          className="w-full sm:w-auto px-6 py-3 bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 font-black text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/25 active:scale-95 transition-all cursor-pointer"
+          className="w-full sm:w-auto min-h-[44px] px-6 py-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/25 active:scale-95 transition-all cursor-pointer touch-manipulation"
         >
           <Sparkles className="w-4 h-4 text-slate-950 fill-slate-950" />
           <span>{tr('Gerar / Atualizar Treinos da Semana', 'Generate / Update Weekly Workouts', 'Generar / Actualizar Entrenos de la Semana')}</span>

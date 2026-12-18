@@ -39,6 +39,7 @@ import { isConditioningExercise } from '../utils/conditioningFilter';
 import { useI18n } from '../utils/i18n';
 import { useTheme } from '../utils/theme';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
+import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 
 interface ExerciseAnalyticsModalProps {
   isOpen: boolean;
@@ -89,11 +90,11 @@ const SessionTooltipCard: React.FC<SessionTooltipCardProps> = ({
   <div className="bg-[#0a101f]/95 border border-[#223354] rounded-2xl p-3.5 shadow-2xl backdrop-blur-md text-white text-xs min-w-[215px]">
     <div className="flex items-center justify-between border-b border-slate-800 pb-2 mb-2.5">
       <div className="flex items-center gap-1.5 font-bold text-slate-200">
-        <Calendar className="w-3.5 h-3.5 text-sky-400" />
+        <Calendar className="w-3.5 h-3.5 text-emerald-400" />
         <span>{tr('Sessão', 'Session', 'Sesión')} {data.sessionIndex} · {data.displayDate}</span>
       </div>
       {data.isSimulated && (
-        <span className="text-[9px] bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded font-mono">
+        <span className="text-[11px] bg-amber-500/20 text-amber-300 px-1.5 py-0.5 rounded font-mono">
           {tr('Simulação', 'Simulation', 'Simulación')}
         </span>
       )}
@@ -102,10 +103,10 @@ const SessionTooltipCard: React.FC<SessionTooltipCardProps> = ({
     <div className="space-y-2">
       <div className="flex items-center justify-between">
         <span className="text-slate-400 flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-sky-400" />
+          <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
           {tr('Carga Máxima:', 'Max Load:', 'Carga Máxima:')}
         </span>
-        <span className="font-mono font-bold text-sky-300 text-sm">
+        <span className="font-mono font-bold text-emerald-300 text-sm">
           {data.maxWeight} kg
         </span>
       </div>
@@ -122,17 +123,17 @@ const SessionTooltipCard: React.FC<SessionTooltipCardProps> = ({
 
       <div className="flex items-center justify-between">
         <span className="text-slate-400 flex items-center gap-1.5">
-          <span className="w-2.5 h-2.5 rounded-full bg-cyan-400" />
+          <span className="w-2.5 h-2.5 rounded-full bg-amber-400" />
           {tr('1RM Estimado:', 'Estimated 1RM:', '1RM Estimado:')}
         </span>
-        <span className="font-mono font-bold text-cyan-300 text-sm">
+        <span className="font-mono font-bold text-amber-300 text-sm">
           ~{data.estimated1RM} kg
         </span>
       </div>
 
       <div className="border-t border-slate-800/80 pt-2 flex items-center justify-between text-[11px] text-slate-400">
         <span>{data.setsCount} {tr('séries · média', 'sets · avg', 'series · media')} {data.avgReps} reps</span>
-        <span className="font-mono text-purple-300">{data.totalVolume.toLocaleString(dateLocale)} kg vol</span>
+        <span className="font-mono text-slate-200">{data.totalVolume.toLocaleString(dateLocale)} kg vol</span>
       </div>
     </div>
   </div>
@@ -148,6 +149,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
   const { t, tr, dateLocale } = useI18n();
   const { isLight } = useTheme();
   useModalBodyLock(isOpen);
+  const { handleProps: sheetDragProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   // Collect all available exercises from database + user custom exercises
   const allExercises = useMemo(() => {
     const list: Exercise[] = [];
@@ -557,37 +559,35 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-5 bg-black/85 backdrop-blur-md animate-fadeIn"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
-        className="bg-[#0f172a] border border-[#223354] rounded-3xl w-full max-w-3xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden relative"
+        className="bg-[#0e1628] border border-b-0 sm:border-b border-slate-800 rounded-t-3xl sm:rounded-3xl w-full max-w-3xl max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden relative pb-[env(safe-area-inset-bottom)] sm:pb-0"
+        style={sheetStyle}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Ambient Glow */}
-        <div className="absolute top-0 right-0 w-80 h-80 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute bottom-0 left-0 w-80 h-80 bg-sky-500/10 rounded-full blur-3xl pointer-events-none" />
-
+        <ModalDragHandle {...sheetDragProps} className="bg-[#0b1220]" />
         {/* Modal Header */}
-        <div className="p-4 sm:p-5 bg-[#0d1424] border-b border-slate-800 flex items-center justify-between gap-3 relative z-10">
-          <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-2xl bg-sky-500/15 text-sky-400 border border-sky-500/30">
+        <div className="p-4 sm:p-5 bg-[#0b1220] border-b border-slate-800/80 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="p-2.5 rounded-2xl bg-emerald-500/12 text-emerald-400 border border-emerald-500/25 shrink-0">
               <TrendingUp className="w-5 h-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-black text-white">
+                <h2 className="text-base sm:text-lg font-extrabold text-white truncate">
                   {t.modals.exerciseAnalyticsTitle}
                 </h2>
                 {isDemoMode && (
-                  <span className="text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded-full font-bold">
-                    Demo
+                  <span className="text-[11px] text-amber-300 font-semibold shrink-0">
+                    · Demo
                   </span>
                 )}
               </div>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-400 truncate">
                 {t.nav.evolutionChartsDesc}
               </p>
             </div>
@@ -597,31 +597,27 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label={t.common.close}
-            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Modal Body */}
-        <div className="p-4 sm:p-6 overflow-y-auto space-y-5 relative z-10">
+        <div className="p-4 sm:p-6 overflow-y-auto space-y-5">
           {/* Exercise Selector & Demo Mode Bar */}
-          <div className="bg-[#080d19] border border-slate-800 rounded-2xl p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2 flex-1">
-              <label className="text-xs font-bold text-slate-300 flex items-center gap-2 shrink-0">
-                <Dumbbell className="w-4 h-4 text-sky-400" />
-                <span>{t.modals.exerciseAnalyticsSelect}:</span>
-              </label>
-
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 flex-1 min-w-0">
+              <Dumbbell className="w-4 h-4 text-emerald-400 shrink-0 hidden sm:block" />
               <select
                 value={selectedExerciseName}
                 onChange={(e) => {
                   setSelectedExerciseName(e.target.value);
                   setIsDemoMode(false);
                 }}
-                className="w-full bg-[#0e172a] border border-slate-700 hover:border-slate-600 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-sky-500 transition-colors cursor-pointer"
+                aria-label={t.modals.exerciseAnalyticsSelect}
+                className="w-full bg-[#090f1d] border border-slate-700 hover:border-slate-600 rounded-xl px-3 py-2 text-xs font-semibold text-white focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
               >
-                {/* Prioritize exercises with recorded data */}
                 {exercisesWithData.length > 0 && (
                   <optgroup label={tr('Exercícios com Histórico Gravado', 'Exercises with Logged History', 'Ejercicios con Historial Registrado')}>
                     {exercisesWithData.map((name) => (
@@ -643,13 +639,12 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
               </select>
             </div>
 
-            {/* Demo Toggle Button */}
             <button
               type="button"
               onClick={() => setIsDemoMode((prev) => !prev)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 cursor-pointer ${
+              className={`px-3 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer ${
                 isDemoMode
-                  ? 'bg-amber-500 text-slate-950 font-black shadow-md'
+                  ? 'bg-amber-500 text-slate-950 font-bold'
                   : 'bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700'
               }`}
               title={tr('Alternar entre dados reais registrados e demonstração de 6 semanas', 'Switch between logged data and a 6-week progressive overload demo', 'Alternar entre datos reales y una demostración de 6 semanas')}
@@ -661,9 +656,9 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
 
           {/* Info Banner if Exercise Has No Real Data */}
           {!isDemoMode && realChartData.length === 0 && (
-            <div className="bg-sky-500/10 border border-sky-500/30 rounded-2xl p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-sky-200">
+            <div className="bg-[#090f1d] border border-slate-800 rounded-2xl p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-slate-300">
               <div className="flex items-center gap-2.5">
-                <Info className="w-5 h-5 text-sky-400 shrink-0" />
+                <Info className="w-4 h-4 text-slate-400 shrink-0" />
                 <span className="text-xs">
                   {tr(
                     'Ainda não há sessões salvas para este exercício. Você pode testar o gráfico ativando a demonstração de progressão.',
@@ -675,114 +670,77 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
               <button
                 type="button"
                 onClick={() => setIsDemoMode(true)}
-                className="px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 text-xs font-black shrink-0 transition-colors cursor-pointer"
+                className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold shrink-0 transition-colors cursor-pointer"
               >
                 {tr('Ativar Demonstração', 'Enable Demo', 'Activar Demostración')}
               </button>
             </div>
           )}
 
-          {/* KPI Stat Cards (Carga, 1RM, Evolução e Volume) */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            <div className="bg-[#0b1322] border border-slate-800 rounded-2xl p-3">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+          {/* Faixa Unificada de KPIs */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-slate-800/75 bg-[#090f1d] border border-slate-800/80 rounded-2xl py-3 px-1.5 text-center">
+            <div className="px-2 py-1 min-w-0">
+              <span className="text-[11px] font-medium text-slate-400 block truncate">
                 {kpis.isBodyweightOnly ? tr('PR Reps', 'Rep PR', 'PR Reps') : t.modals.exerciseAnalyticsPR}
               </span>
-              <span className="text-lg font-black font-mono text-sky-400 block mt-0.5">
+              <strong className="text-base sm:text-lg font-extrabold font-mono text-emerald-400 block mt-0.5 tabular-nums">
                 {kpis.isBodyweightOnly
                   ? `${kpis.prReps} reps`
                   : kpis.prWeight > 0
-                  ? `${kpis.prWeight} kg`
+                  ? `${kpis.prWeight}kg`
                   : '—'}
+              </strong>
+            </div>
+
+            <div className="px-2 py-1 min-w-0">
+              <span className="text-[11px] font-medium text-slate-400 block truncate">
+                {kpis.isBodyweightOnly ? tr('Média Recente', 'Recent Avg', 'Media Reciente') : `${t.modals.exerciseAnalyticsEst1RM} (${formula1RM === 'epley' ? 'Epley' : 'Brzycki'})`}
               </span>
-              <span className="text-[10px] text-slate-500">
+              <strong className="text-base sm:text-lg font-extrabold font-mono text-amber-300 block mt-0.5 tabular-nums">
                 {kpis.isBodyweightOnly
-                  ? tr('Peso corporal', 'Bodyweight', 'Peso corporal')
-                  : `${t.modals.exerciseAnalyticsEst1RM}: ~${kpis.pr1RM || 0}kg`}
-              </span>
+                  ? `${kpis.latestAvgReps} reps`
+                  : kpis.recent1RM > 0
+                  ? `~${kpis.recent1RM}kg`
+                  : '—'}
+              </strong>
             </div>
 
-            <div className="bg-[#0b1322] border border-slate-800 rounded-2xl p-3">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-                {kpis.isBodyweightOnly ? tr('Média Recente', 'Recent Avg', 'Media Reciente') : t.modals.exerciseAnalyticsEst1RM}
-              </span>
-              <div className="flex items-center gap-1.5 mt-0.5">
-                <span className="text-lg font-black font-mono text-amber-400">
-                  {kpis.isBodyweightOnly
-                    ? `${kpis.latestAvgReps} reps`
-                    : kpis.recent1RM > 0
-                    ? `~${kpis.recent1RM} kg`
-                    : '—'}
-                </span>
-                {!kpis.isBodyweightOnly && kpis.recent1RM > 0 && (
-                  <span className="text-[9px] px-1.5 py-0.5 rounded font-bold bg-amber-500/20 text-amber-300">
-                    {formula1RM === 'epley' ? 'Epley' : 'Brzycki'}
-                  </span>
-                )}
-              </div>
-              <span className="text-[10px] text-slate-500">
-                {kpis.isBodyweightOnly ? tr('por série', 'per set', 'por serie') : '1RM'}
-              </span>
-            </div>
-
-            <div className="bg-[#0b1322] border border-slate-800 rounded-2xl p-3">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Delta</span>
-              <div className="flex items-center gap-1 mt-0.5">
+            <div className="px-2 py-1 min-w-0">
+              <span className="text-[11px] font-medium text-slate-400 block truncate">Delta</span>
+              <div className="flex items-center justify-center gap-1 mt-0.5">
                 {kpis.isBodyweightOnly ? (
-                  <>
-                    <span className={`text-lg font-black font-mono ${
-                      kpis.repsDelta > 0 ? 'text-emerald-400' : kpis.repsDelta < 0 ? 'text-rose-400' : 'text-slate-300'
-                    }`}>
-                      {kpis.repsDelta > 0 ? `+${kpis.repsDelta} reps` : `${kpis.repsDelta} reps`}
-                    </span>
-                    {kpis.repsGrowthPercent !== 0 && (
-                      <span className={`text-[10px] font-bold flex items-center ${
-                        kpis.repsGrowthPercent > 0 ? 'text-emerald-400' : 'text-rose-400'
-                      }`}>
-                        {kpis.repsGrowthPercent > 0 ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}
-                        {Math.abs(kpis.repsGrowthPercent)}%
-                      </span>
-                    )}
-                  </>
+                  <strong className={`text-base sm:text-lg font-extrabold font-mono tabular-nums ${
+                    kpis.repsDelta > 0 ? 'text-emerald-400' : kpis.repsDelta < 0 ? 'text-rose-400' : 'text-slate-300'
+                  }`}>
+                    {kpis.repsDelta > 0 ? `+${kpis.repsDelta}` : kpis.repsDelta} reps
+                  </strong>
                 ) : (
-                  <>
-                    <span className={`text-lg font-black font-mono ${
-                      kpis.weightDelta > 0 ? 'text-emerald-400' : kpis.weightDelta < 0 ? 'text-rose-400' : 'text-slate-300'
-                    }`}>
-                      {kpis.weightDelta > 0 ? `+${kpis.weightDelta} kg` : `${kpis.weightDelta} kg`}
-                    </span>
-                    {kpis.growthPercent !== 0 && (
-                      <span className={`text-[10px] font-bold flex items-center ${
-                        kpis.growthPercent > 0 ? 'text-emerald-400' : 'text-rose-400'
-                      }`}>
-                        {kpis.growthPercent > 0 ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}
-                        {Math.abs(kpis.growthPercent)}%
-                      </span>
-                    )}
-                  </>
+                  <strong className={`text-base sm:text-lg font-extrabold font-mono tabular-nums ${
+                    kpis.weightDelta > 0 ? 'text-emerald-400' : kpis.weightDelta < 0 ? 'text-rose-400' : 'text-slate-300'
+                  }`}>
+                    {kpis.weightDelta > 0 ? `+${kpis.weightDelta}kg` : `${kpis.weightDelta}kg`}
+                  </strong>
                 )}
               </div>
-              <span className="text-[10px] text-slate-500">{kpis.totalSessionsCount} {t.modals.exerciseAnalyticsSessions}</span>
             </div>
 
-            <div className="bg-[#0b1322] border border-slate-800 rounded-2xl p-3">
-              <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">{t.modals.exerciseAnalyticsTotalVol}</span>
-              <span className="text-lg font-black font-mono text-purple-400 block mt-0.5">
-                {kpis.totalVolumeAccumulated > 0 ? `${kpis.totalVolumeAccumulated.toLocaleString(dateLocale)} kg` : '—'}
-              </span>
-              <span className="text-[10px] text-slate-500">{kpis.totalSessionsCount} {t.modals.exerciseAnalyticsSessions}</span>
+            <div className="px-2 py-1 min-w-0">
+              <span className="text-[11px] font-medium text-slate-400 block truncate">{t.modals.exerciseAnalyticsTotalVol}</span>
+              <strong className="text-base sm:text-lg font-extrabold font-mono text-white block mt-0.5 tabular-nums truncate">
+                {kpis.totalVolumeAccumulated > 0 ? `${kpis.totalVolumeAccumulated.toLocaleString(dateLocale)}kg` : '—'}
+              </strong>
             </div>
           </div>
 
           {/* Plateau Warning if detected */}
           {kpis.isPlateaued && !isDemoMode && (
-            <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-3.5 flex items-start gap-3 text-amber-300">
-              <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5 text-amber-400" />
+            <div className="bg-amber-500/8 border border-amber-500/30 rounded-2xl p-3.5 flex items-start gap-3 text-amber-200">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
               <div>
                 <strong className="text-xs font-bold block">{tr('Alerta de Platô de Sobrecarga', 'Overload Plateau Alert', 'Alerta de Estancamiento')}</strong>
-                <p className="text-[11px] text-amber-200/80 mt-0.5 leading-relaxed">
+                <p className="text-xs text-amber-200/80 mt-0.5 leading-relaxed">
                   {tr(
-                    'A carga máxima deste exercício está estável há 3 ou mais sessões consecutivas. Recomendado: aumentar o tempo de descanso entre séries, variar pegada/inclinação ou aplicar um ciclo de deload para ressensibilizar as fibras musculares.',
+                    'A carga máxima deste exercício está estável há 3 ou mais sessões consecutivas. Recomendado: aumentar o tempo de descanso entre séries, variar pegada/inclinação ou aplicar um ciclo de deload.',
                     'Max load for this exercise has stayed flat for 3+ consecutive sessions. Recommended: increase rest intervals, vary grip/angle, or run a deload week.',
                     'La carga máxima de este ejercicio lleva 3 o más sesiones consecutivas estable. Recomendado: aumentar el descanso, variar agarre/inclinación o aplicar una descarga.'
                   )}
@@ -792,50 +750,50 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
           )}
 
           {/* Chart View Switcher Tabs */}
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
-            <div className="flex flex-wrap items-center gap-1.5 p-1 bg-[#090f1d] rounded-xl border border-slate-800">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1 p-1 bg-[#090f1d] rounded-xl border border-slate-800">
               <button
                 type="button"
                 onClick={() => setChartView('load_rpe')}
-                className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                className={`py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
                   chartView === 'load_rpe'
-                    ? 'bg-sky-500 text-slate-950 shadow-md font-black'
+                    ? 'bg-emerald-500 text-slate-950 font-bold'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
                 <TrendingUp className="w-3.5 h-3.5" />
-                <span>{tr('Evolução de Carga (kg)', 'Load Progression (kg)', 'Progresión de Carga (kg)')}</span>
+                <span>{tr('Carga (kg)', 'Load (kg)', 'Carga (kg)')}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setChartView('estimated_1rm')}
-                className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                className={`py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
                   chartView === 'estimated_1rm'
-                    ? 'bg-cyan-500 text-slate-950 shadow-md font-black'
+                    ? 'bg-emerald-500 text-slate-950 font-bold'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
                 <Award className="w-3.5 h-3.5" />
-                <span>{tr('1RM & Calculadora Preditiva', '1RM & Predictive Calculator', '1RM y Calculadora Predictiva')}</span>
+                <span>{tr('1RM & Meta', '1RM & Goal', '1RM y Meta')}</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setChartView('volume')}
-                className={`py-1.5 px-3 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                className={`py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
                   chartView === 'volume'
-                    ? 'bg-emerald-500 text-slate-950 shadow-md font-black'
+                    ? 'bg-emerald-500 text-slate-950 font-bold'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
                 <BarChart3 className="w-3.5 h-3.5" />
-                <span>{tr('Volume de Carga (kg)', 'Volume Load (kg)', 'Volumen de Carga (kg)')}</span>
+                <span>{tr('Volume (kg)', 'Volume (kg)', 'Volumen (kg)')}</span>
               </button>
             </div>
 
-            <span className="text-[10px] font-mono text-slate-400">
-              {chartData.length} {chartData.length === 1 ? tr('sessão mapeada', 'session mapped', 'sesión registrada') : tr('sessões mapeadas', 'sessions mapped', 'sesiones registradas')}
+            <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+              {chartData.length} {chartData.length === 1 ? tr('sessão', 'session', 'sesión') : tr('sessões', 'sessions', 'sesiones')}
             </span>
           </div>
 
@@ -843,25 +801,18 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
           {/* 1. VISUALIZAÇÃO RECHARTS: CARGA (KG) E RPE AO LONGO DAS SESSÕES */}
           {/* ============================================================== */}
           {chartView === 'load_rpe' && (
-            <div className="bg-[#090f1d] border border-slate-800 rounded-3xl p-4 sm:p-5 space-y-4">
+            <div className="bg-[#090f1d] border border-slate-800/80 rounded-2xl p-4 sm:p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-sky-400" />
-                  <h3 className="text-xs sm:text-sm font-bold text-white uppercase tracking-wider">
-                    {tr('Progressão de Carga (kg) por Sessão', 'Load Progression (kg) per Session', 'Progresión de Carga (kg) por Sesión')}
-                  </h3>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-mono font-bold bg-sky-500/10 text-sky-300 border border-sky-500/20 px-2 py-0.5 rounded">
-                    {tr('Eixo Y: Carga (kg)', 'Y Axis: Load (kg)', 'Eje Y: Carga (kg)')}
-                  </span>
-                </div>
+                <h3 className="text-xs sm:text-sm font-bold text-white">
+                  {tr('Progressão de Carga (kg) por Sessão', 'Load Progression (kg) per Session', 'Progresión de Carga (kg) por Sesión')}
+                </h3>
+                <span className="text-[11px] font-mono text-slate-400">
+                  {tr('Eixo Y: kg', 'Y Axis: kg', 'Eje Y: kg')}
+                </span>
               </div>
 
               {chartData.length > 0 ? (
                 <div className="space-y-4">
-                  {/* Gráfico Nativo SVG de Carga */}
                   <div className="h-64 sm:h-72 w-full min-w-0">
                     <NativeLineChart
                       data={chartData}
@@ -876,10 +827,10 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                           key: 'maxWeight',
                           label: tr('Carga Máxima Real (kg)', 'Actual Max Load (kg)', 'Carga Máxima Real (kg)'),
                           getValue: (d) => d.maxWeight,
-                          color: isLight ? '#0284c7' : '#38bdf8',
+                          color: isLight ? '#059669' : '#10b981',
                           strokeWidth: 3,
                           dotRadius: 4,
-                          dotStroke: '#0369a1',
+                          dotStroke: '#047857',
                           areaFill: true,
                         },
                         {
@@ -899,26 +850,23 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                   </div>
 
                   {/* Painel Diagnóstico de Sobrecarga Progressiva */}
-                  <div className="bg-[#0b1322] border border-slate-800 rounded-2xl p-3.5 space-y-3">
+                  <div className="pt-3 border-t border-slate-800/75 space-y-2.5">
                     <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <Activity className={`w-4 h-4 ${
                           kpis.diagnosticType === 'effective' ? 'text-emerald-400' :
                           kpis.diagnosticType === 'pushing' ? 'text-amber-400' :
-                          kpis.diagnosticType === 'efficiency' ? 'text-cyan-400' :
                           kpis.diagnosticType === 'plateau' ? 'text-rose-400' : 'text-slate-400'
                         }`} />
                         <span className="text-xs font-bold text-white">
-                          {tr('Diagnóstico Biomecânico de Sobrecarga:', 'Progressive Overload Diagnostic:', 'Diagnóstico de Sobrecarga Progresiva:')}
+                          {tr('Diagnóstico de sobrecarga', 'Overload diagnostic', 'Diagnóstico de sobrecarga')}
                         </span>
                       </div>
 
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider ${
-                        kpis.diagnosticType === 'effective' ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' :
-                        kpis.diagnosticType === 'pushing' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' :
-                        kpis.diagnosticType === 'efficiency' ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30' :
-                        kpis.diagnosticType === 'plateau' ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30' :
-                        'bg-slate-800 text-slate-300'
+                      <span className={`text-[11px] font-semibold ${
+                        kpis.diagnosticType === 'effective' ? 'text-emerald-400' :
+                        kpis.diagnosticType === 'pushing' ? 'text-amber-300' :
+                        kpis.diagnosticType === 'plateau' ? 'text-rose-400' : 'text-slate-300'
                       }`}>
                         {kpis.diagnosticType === 'effective' ? tr('Sobrecarga Efetiva', 'Effective Overload', 'Sobrecarga Efectiva') :
                          kpis.diagnosticType === 'pushing' ? tr('Alta Intensidade', 'High Intensity', 'Alta Intensidad') :
@@ -931,14 +879,13 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                       {kpis.diagnosticMessage}
                     </p>
 
-                    {/* Sugestão Automatizada para a Próxima Sessão */}
                     {kpis.nextSessionSuggestion && (
-                      <div className="pt-2 border-t border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                      <div className="pt-2 border-t border-slate-800/75 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
                         <span className="text-slate-400 flex items-center gap-1.5">
                           <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                          <span>{tr('Recomendação p/ próxima sessão:', 'Next session recommendation:', 'Recomendación p/ próxima sesión:')}</span>
+                          <span>{tr('Próxima sessão:', 'Next session:', 'Próxima sesión:')}</span>
                         </span>
-                        <span className="font-mono font-bold text-emerald-300 bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20">
+                        <span className="font-mono font-bold text-emerald-400">
                           {kpis.nextSessionSuggestion}
                         </span>
                       </div>
@@ -946,33 +893,23 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="py-14 text-center text-slate-500 text-xs space-y-2">
+                <div className="py-12 text-center text-slate-400 text-xs space-y-2">
                   <Dumbbell className="w-8 h-8 mx-auto opacity-30 text-slate-400" />
                   <p>{tr('Nenhuma sessão concluída ainda com este exercício.', 'No completed sessions with this exercise yet.', 'Aún no hay sesiones completadas con este ejercicio.')}</p>
-                  <p className="text-[11px] text-slate-600 max-w-sm mx-auto">
-                    {tr(
-                      'Assim que você registrar séries com peso e repetições e finalizar um treino, o gráfico de evolução será preenchido automaticamente!',
-                      'Once you log sets with weight and reps and finish a workout, your progression chart will populate automatically!',
-                      'En cuanto registres series con peso y repeticiones y finalices un entreno, el gráfico se llenará automáticamente.'
-                    )}
-                  </p>
                   <button
                     type="button"
                     onClick={() => setIsDemoMode(true)}
-                    className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 font-bold transition-all cursor-pointer"
+                    className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 font-semibold transition-colors cursor-pointer"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
-                    <span>{tr('Ver Demonstração de Progressão', 'View Progression Demo', 'Ver Demostración de Progresión')}</span>
+                    <span>{tr('Ver Demonstração', 'View Demo', 'Ver Demostración')}</span>
                   </button>
                 </div>
               )}
             </div>
           )}
 
-
-          {/* ============================================================== */}
-          {/* 2. VISUALIZAÇÃO: 1RM ESTIMADO + CALCULADORA E META MENSAL      */}
-          {/* ============================================================== */}
+          {/* 2. VISUALIZAÇÃO: 1RM ESTIMADO + CALCULADORA E META MENSAL */}
           {chartView === 'estimated_1rm' && (() => {
             const savedGoalNum = parseDecimalNumber(savedGoal);
             const safeSavedGoal = Number.isFinite(savedGoalNum) && savedGoalNum > 0 ? savedGoalNum : 0;
@@ -984,36 +921,33 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
             const activePred1RM = formula1RM === 'epley' ? epley1RM : brzycki1RM;
 
             return (
-              <div className="bg-[#090f1d] border border-slate-800 rounded-3xl p-4 sm:p-5 space-y-4">
+              <div className="bg-[#090f1d] border border-slate-800/80 rounded-2xl p-4 sm:p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span className="w-2 h-2 rounded-full bg-cyan-400" />
-                    <h3 className="text-xs sm:text-sm font-bold text-white uppercase tracking-wider">
-                      {tr('Evolução do 1RM Estimado & Calculadora Preditiva', 'Estimated 1RM Progression & Predictive Calculator', 'Evolución del 1RM Estimado y Calculadora Predictiva')}
-                    </h3>
-                  </div>
-                  <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+                  <h3 className="text-xs sm:text-sm font-bold text-white">
+                    {tr('Evolução do 1RM Estimado', 'Estimated 1RM Progression', 'Evolución del 1RM Estimado')}
+                  </h3>
+                  <div className="flex items-center gap-1 bg-[#0e1628] p-1 rounded-xl border border-slate-800">
                     <button
                       type="button"
                       onClick={() => setFormula1RM('epley')}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                         formula1RM === 'epley'
-                          ? 'bg-cyan-500 text-slate-950 font-black'
+                          ? 'bg-emerald-500 text-slate-950 font-bold'
                           : 'text-slate-400 hover:text-white'
                       }`}
                     >
-                      {tr('Fórmula Epley', 'Epley Formula', 'Fórmula Epley')} (~{epley1RM}kg)
+                      Epley (~{epley1RM}kg)
                     </button>
                     <button
                       type="button"
                       onClick={() => setFormula1RM('brzycki')}
-                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                         formula1RM === 'brzycki'
-                          ? 'bg-cyan-500 text-slate-950 font-black'
+                          ? 'bg-emerald-500 text-slate-950 font-bold'
                           : 'text-slate-400 hover:text-white'
                       }`}
                     >
-                      {tr('Fórmula Brzycki', 'Brzycki Formula', 'Fórmula Brzycki')} (~{brzycki1RM}kg)
+                      Brzycki (~{brzycki1RM}kg)
                     </button>
                   </div>
                 </div>
@@ -1058,16 +992,16 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                             key: 'estimated1RM',
                             label: tr('1RM Estimado (kg)', 'Estimated 1RM (kg)', '1RM Estimado (kg)'),
                             getValue: (d) => d.estimated1RM,
-                            color: '#06b6d4',
+                            color: '#10b981',
                             strokeWidth: 3,
                             dotRadius: 4,
-                            dotStroke: '#0891b2',
+                            dotStroke: '#047857',
                           },
                           {
                             key: 'maxWeight',
                             label: tr('Carga Real Levantada (kg)', 'Actual Load Lifted (kg)', 'Carga Real Levantada (kg)'),
                             getValue: (d) => d.maxWeight,
-                            color: '#10b981',
+                            color: '#94a3b8',
                             strokeWidth: 2,
                             dashed: true,
                             dotRadius: 3,
@@ -1080,15 +1014,15 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                     </div>
 
                     {/* Resumo Preditivo Epley vs Brzycki & Meta Mensal */}
-                    <div className="bg-[#0b1322] border border-slate-800 rounded-2xl p-3.5 grid grid-cols-1 sm:grid-cols-3 gap-3 items-center text-xs">
+                    <div className="pt-3 border-t border-slate-800/75 grid grid-cols-1 sm:grid-cols-3 gap-3 items-center text-xs">
                       <div className="flex items-center gap-2.5">
-                        <Calculator className="w-4 h-4 text-cyan-400 shrink-0" />
+                        <Calculator className="w-4 h-4 text-slate-400 shrink-0" />
                         <div>
-                          <span className="text-[10px] text-slate-400 uppercase font-bold block">
+                          <span className="text-[11px] text-slate-400 block">
                             {tr('1RM Preditivo', 'Predictive 1RM', '1RM Predictivo')} ({formula1RM === 'epley' ? 'Epley' : 'Brzycki'})
                           </span>
-                          <span className="font-mono font-black text-sm text-white">
-                            ~{activePred1RM} kg <span className="text-[11px] text-slate-400">({baseW}kg × {baseR} reps)</span>
+                          <span className="font-mono font-bold text-sm text-white tabular-nums">
+                            ~{activePred1RM} kg <span className="text-[11px] text-slate-400">({baseW}kg &times; {baseR})</span>
                           </span>
                         </div>
                       </div>
@@ -1096,20 +1030,20 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                       <div className="flex items-center gap-2.5">
                         <Target className="w-4 h-4 text-emerald-400 shrink-0" />
                         <div>
-                          <span className="text-[10px] text-slate-400 uppercase font-bold block">
-                            {tr('Meta de 1RM (Próximo Mês)', '1RM Goal (Next Month)', 'Meta de 1RM (Próximo Mes)')}
+                          <span className="text-[11px] text-slate-400 block">
+                            {tr('Meta de 1RM', '1RM Goal', 'Meta de 1RM')}
                           </span>
-                          <span className="font-mono font-black text-sm text-emerald-400">
+                          <span className="font-mono font-bold text-sm text-emerald-400 tabular-nums">
                             {safeSavedGoal > 0
                               ? `${safeSavedGoal} kg`
                               : activePred1RM > 0
-                              ? `${tr('Sugerida', 'Suggested', 'Sugerida')}: ${Math.round(activePred1RM * 1.05 * 2) / 2} kg (+5%)`
+                              ? `${Math.round(activePred1RM * 1.05 * 2) / 2} kg (+5%)`
                               : '—'}
                           </span>
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-end gap-1.5">
+                      <div className="flex items-center sm:justify-end">
                         <button
                           type="button"
                           disabled={isDemoMode || activePred1RM <= 0}
@@ -1128,19 +1062,19 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                             safeStorage.set(goalKey, nextTarget);
                             setSavedGoal(nextTarget);
                           }}
-                          className="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 disabled:cursor-not-allowed text-emerald-300 border border-emerald-500/30 font-bold text-xs cursor-pointer transition-colors"
+                          className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-40 disabled:cursor-not-allowed text-emerald-300 border border-emerald-500/30 font-semibold text-xs cursor-pointer transition-colors"
                         >
                           {isDemoMode
-                            ? tr('Indisponível em simulação', 'Disabled in demo mode', 'Desactivado en simulación')
+                            ? tr('Indisponível em simulação', 'Disabled in demo', 'Desactivado en demo')
                             : activePred1RM > 0
                             ? `${tr('Definir Meta +5%', 'Set +5% Goal', 'Definir Meta +5%')} (${Math.round(activePred1RM * 1.05 * 2) / 2}kg)`
-                            : tr('Registre carga para meta', 'Log load to set goal', 'Registra carga para meta')}
+                            : tr('Registre carga p/ meta', 'Log load for goal', 'Registra carga p/ meta')}
                         </button>
                       </div>
                     </div>
                   </div>
                 ) : (
-                  <div className="py-14 text-center text-slate-500 text-xs">
+                  <div className="py-12 text-center text-slate-400 text-xs">
                     <Dumbbell className="w-8 h-8 mx-auto mb-2 opacity-30 text-slate-400" />
                     <p>{tr('Nenhuma sessão concluída ainda com este exercício.', 'No completed sessions with this exercise yet.', 'Aún no hay sesiones completadas con este ejercicio.')}</p>
                   </div>
@@ -1149,20 +1083,15 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
             );
           })()}
 
-          {/* ============================================================== */}
-          {/* 3. VISUALIZAÇÃO: VOLUME DE CARGA TOTAL (KG)                     */}
-          {/* ============================================================== */}
+          {/* 3. VISUALIZAÇÃO: VOLUME DE CARGA TOTAL (KG) */}
           {chartView === 'volume' && (
-            <div className="bg-[#090f1d] border border-slate-800 rounded-3xl p-4 sm:p-5 space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                  <h3 className="text-xs sm:text-sm font-bold text-white uppercase tracking-wider">
-                    {tr('Volume de Carga Total ao Longo das Sessões (kg movimentados)', 'Total Volume Load Across Sessions (kg moved)', 'Volumen de Carga Total por Sesión (kg movidos)')}
-                  </h3>
-                </div>
-                <span className="text-[10px] font-mono text-emerald-400 font-bold">
-                  {tr('Volume Load = Séries × Reps × Peso', 'Volume Load = Sets × Reps × Weight', 'Volumen = Series × Reps × Peso')}
+            <div className="bg-[#090f1d] border border-slate-800/80 rounded-2xl p-4 sm:p-5 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs sm:text-sm font-bold text-white">
+                  {tr('Volume de Carga Total por Sessão (kg)', 'Total Volume Load per Session (kg)', 'Volumen de Carga Total por Sesión (kg)')}
+                </h3>
+                <span className="text-[11px] font-mono text-slate-400">
+                  {tr('Séries × Reps × Peso', 'Sets × Reps × Weight', 'Series × Reps × Peso')}
                 </span>
               </div>
 

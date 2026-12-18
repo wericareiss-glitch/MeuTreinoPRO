@@ -121,7 +121,7 @@ export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
             onCloseMenu();
             onOpenAnalytics(exercise.name);
           }}
-          icon={<TrendingUp className="w-5 h-5 text-sky-400" />}
+          icon={<TrendingUp className="w-5 h-5 text-emerald-400" />}
           title={tr('Gráficos & Histórico de Cargas', 'Charts & Load History', 'Gráficos e Historial de Cargas')}
           description={tr('Evolução de peso e estimativa de 1RM neste exercício', 'Weight progression and estimated 1RM for this exercise', 'Evolución de peso y 1RM estimado en este ejercicio')}
         />

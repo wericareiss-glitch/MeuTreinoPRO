@@ -21,8 +21,10 @@ import {
 import { WorkoutSessionSummary } from '../types/workout';
 import { useI18n } from '../utils/i18n';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
+import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 import { soundManager } from '../utils/audio';
 import { wakeLockManager } from '../utils/wakeLock';
+import { safeStorage } from '../utils/storage';
 
 export type HiitProtocol = 'tabata' | 'emom' | 'amrap' | 'cardio';
 
@@ -126,15 +128,38 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
     onClose();
   }, [hasUnsavedProgress, onClose]);
 
-  // Release WakeLock & audio keepalive on close/unmount
+  const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, requestClose);
+
+  // Sync mute state when modal opens or changes externally
+  useEffect(() => {
+    if (isOpen) {
+      setIsMuted(soundManager.getMuted());
+    }
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleMuteChanged = (e: Event) => {
+      const detail = (e as CustomEvent<{ muted?: boolean }>).detail;
+      if (typeof detail?.muted === 'boolean') {
+        setIsMuted(detail.muted);
+      }
+    };
+    window.addEventListener('meutreino:mute-changed', handleMuteChanged);
+    return () => window.removeEventListener('meutreino:mute-changed', handleMuteChanged);
+  }, []);
+
+  // Reset running/confirm state when modal closes
   useEffect(() => {
     if (!isOpen) {
       setIsRunning(false);
       setConfirmExitOpen(false);
-      wakeLockManager.release('hiit_timer').catch(() => {});
-      soundManager.stopBackgroundKeepAlive();
-      return;
     }
+  }, [isOpen]);
+
+  // Escape key listener (isolated from WakeLock lifecycle so parent re-renders never drop WakeLock)
+  useEffect(() => {
+    if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         requestClose();
@@ -143,20 +168,23 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
     window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
-      wakeLockManager.release('hiit_timer').catch(() => {});
-      soundManager.stopBackgroundKeepAlive();
     };
   }, [isOpen, requestClose]);
 
+  // Manage WakeLock & audio keep-alive strictly based on open + running state and unmount
   useEffect(() => {
-    if (isRunning) {
+    if (isOpen && isRunning) {
       wakeLockManager.request('hiit_timer').catch(() => {});
       soundManager.startBackgroundKeepAlive();
     } else {
       wakeLockManager.release('hiit_timer').catch(() => {});
       soundManager.stopBackgroundKeepAlive();
     }
-  }, [isRunning]);
+    return () => {
+      wakeLockManager.release('hiit_timer').catch(() => {});
+      soundManager.stopBackgroundKeepAlive();
+    };
+  }, [isOpen, isRunning]);
 
   const resetTimer = useCallback(() => {
     setIsRunning(false);
@@ -344,6 +372,10 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
     const next = !isMuted;
     setIsMuted(next);
     soundManager.setMuted(next);
+    safeStorage.set('alex_muted', next);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('meutreino:mute-changed', { detail: { muted: next } }));
+    }
   };
 
   const handleFinishAndSave = () => {
@@ -395,7 +427,14 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
           muscleGroup: tr('Cardio & Condicionamento', 'Cardio & Conditioning', 'Cardio y Acondicionamiento'),
           sets: Array.from({ length: Math.min(20, completedRoundsCount) }, () => ({
             weight: 0,
-            reps: protocol === 'cardio' ? durationMinutes : workSeconds,
+            reps:
+              protocol === 'cardio'
+                ? durationMinutes
+                : protocol === 'emom'
+                ? emomIntervalSec
+                : protocol === 'amrap'
+                ? amrapMinutes
+                : workSeconds,
           })),
         },
       ],
@@ -444,8 +483,8 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
     if (phase === 'rest') {
       return {
         label: tr('Descanso Ativo', 'Rest Interval', 'Descanso Activo'),
-        stroke: '#38bdf8',
-        textClass: 'text-sky-400',
+        stroke: '#f59e0b',
+        textClass: 'text-amber-400',
       };
     }
     if (phase === 'finished') {
@@ -473,9 +512,12 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
       onClick={requestClose}
     >
       <div
-        className="w-full sm:max-w-lg max-h-[94vh] flex flex-col bg-[#0c1322] border border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden"
+        className="w-full sm:max-w-lg max-h-[94dvh] flex flex-col bg-[#0c1322] border border-b-0 sm:border-b border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0"
+        style={sheetStyle}
         onClick={(e) => e.stopPropagation()}
       >
+        <ModalDragHandle {...dragHandleProps} />
+
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -646,7 +688,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
                   soundManager.playTone(784, 0.1);
                   soundManager.vibrate(40);
                 }}
-                className="mt-3 min-h-[48px] px-6 py-2.5 rounded-2xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 font-black text-sm flex items-center gap-2 transition-transform active:scale-95 cursor-pointer"
+                className="mt-3 min-h-[48px] px-6 py-2.5 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-black text-sm flex items-center gap-2 transition-transform active:scale-95 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>{tr('Marcar +1 Round Completo', 'Log +1 Completed Round', 'Sumar +1 Ronda')}</span>

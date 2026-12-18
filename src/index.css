@@ -79,8 +79,8 @@
   --border-strong: #94a3b8;
   --text-heading: #0f172a;
   --text-body: #1e293b;
-  --text-muted: #475569;
-  --text-faint: #64748b;
+  --text-muted: #334155;
+  --text-faint: #475569;
 
   /* Menu & Popover System Tokens (Light Mode) */
   --bg-menu: #ffffff;
@@ -90,11 +90,11 @@
   --text-menu-heading: #0f172a;
   --text-menu-item: #1e293b;
   --text-menu-item-hover: #0f172a;
-  --text-menu-item-muted: #64748b;
-  --text-menu-item-icon: #64748b;
-  --bg-menu-danger-surface: rgba(239, 68, 68, 0.1);
-  --border-menu-danger: rgba(239, 68, 68, 0.3);
-  --text-menu-danger: #ef4444;
+  --text-menu-item-muted: #475569;
+  --text-menu-item-icon: #475569;
+  --bg-menu-danger-surface: rgba(220, 38, 38, 0.1);
+  --border-menu-danger: rgba(220, 38, 38, 0.35);
+  --text-menu-danger: #dc2626;
 
   /* Core Branding maintained with WCAG AAA legibility */
   --brand-emerald: var(--accent-primary);
@@ -218,10 +218,12 @@ img, svg, canvas, video, iframe {
 .bg-theme-surface { background-color: var(--bg-surface) !important; }
 .bg-theme-surface-secondary { background-color: var(--bg-surface-secondary) !important; }
 .bg-theme-card { background-color: var(--bg-card) !important; }
+.bg-theme-card-subtle { background-color: var(--bg-card-subtle) !important; }
 .bg-theme-input { background-color: var(--bg-input) !important; }
 .text-theme-heading { color: var(--text-heading) !important; }
 .text-theme-body { color: var(--text-body) !important; }
 .text-theme-muted { color: var(--text-muted) !important; }
+.text-theme-faint { color: var(--text-faint) !important; }
 .border-theme-subtle { border-color: var(--border-subtle) !important; }
 .border-theme-strong { border-color: var(--border-strong) !important; }
 
@@ -518,14 +520,14 @@ img, svg, canvas, video, iframe {
 [data-theme="light"] :is(.text-white, .text-slate-100, .text-slate-200) { color: var(--text-heading) !important; }
 [data-theme="light"] .text-slate-300 { color: var(--text-body) !important; }
 [data-theme="light"] .text-slate-400 { color: var(--text-muted) !important; }
-[data-theme="light"] .text-slate-500 { color: var(--text-faint) !important; }
+[data-theme="light"] :is(.text-slate-500, .text-slate-600) { color: var(--text-faint) !important; }
 
-/* Pastel Accent Texts darkened for WCAG AA/AAA readability on white surfaces */
+/* Pastel Accent Texts darkened for WCAG AA/AAA readability on white & subtle light surfaces */
 [data-theme="light"] :is(.text-emerald-400, .text-emerald-300, .text-emerald-200, .text-emerald-100, [class*="text-emerald-300/"], [class*="text-emerald-200/"]) { color: #047857 !important; }
 [data-theme="light"] :is(.text-teal-400, .text-teal-300, .text-teal-200) { color: #0f766e !important; }
 [data-theme="light"] :is(.text-sky-400, .text-sky-300, .text-sky-200, .text-sky-100, [class*="text-sky-400/"], [class*="text-sky-300/"]) { color: #0369a1 !important; }
-[data-theme="light"] :is(.text-amber-400, .text-amber-300, .text-amber-200, .text-amber-100, [class*="text-amber-400/"], [class*="text-amber-300/"], [class*="text-amber-200/"], [class*="text-amber-100/"]) { color: #b45309 !important; }
-[data-theme="light"] :is(.text-orange-400, .text-orange-300) { color: #c2410c !important; }
+[data-theme="light"] :is(.text-amber-400, .text-amber-300, .text-amber-200, .text-amber-100, [class*="text-amber-400/"], [class*="text-amber-300/"], [class*="text-amber-200/"], [class*="text-amber-100/"]) { color: #92400e !important; }
+[data-theme="light"] :is(.text-orange-400, .text-orange-300) { color: #9a3412 !important; }
 [data-theme="light"] :is(.text-rose-400, .text-rose-300, .text-rose-200, .text-rose-100) { color: #be123c !important; }
 [data-theme="light"] :is(.text-pink-400, .text-pink-300) { color: #be185d !important; }
 [data-theme="light"] :is(.text-purple-400, .text-purple-300, .text-purple-200, .text-violet-400, .text-violet-300, .text-violet-200) { color: #6d28d9 !important; }
@@ -534,7 +536,7 @@ img, svg, canvas, video, iframe {
 [data-theme="light"] :is(.text-cyan-400, .text-cyan-300, .text-cyan-200) { color: #0e7490 !important; }
 [data-theme="light"] :is(.text-red-400, .text-red-300) { color: #b91c1c !important; }
 [data-theme="light"] :is(.text-green-400, .text-green-300) { color: #15803d !important; }
-[data-theme="light"] :is(.text-yellow-400, .text-yellow-300) { color: #a16207 !important; }
+[data-theme="light"] :is(.text-yellow-400, .text-yellow-300) { color: #854d0e !important; }
 
 [data-theme="light"] :is(.hover\:text-white, .hover\:text-slate-200, .hover\:text-slate-300):hover {
   color: var(--text-heading) !important;

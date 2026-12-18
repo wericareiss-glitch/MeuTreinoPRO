@@ -3,12 +3,15 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { X, Calendar, Dumbbell, Trash2, Award, FileText, Share2, FileDown, Search, Pencil } from 'lucide-react';
+import React, { useId, useState, useMemo, useEffect, useRef } from 'react';
+import { X, Calendar, Dumbbell, Trash2, Award, FileText, Share2, FileDown, Search, Pencil, Timer, Flame } from 'lucide-react';
 import { WorkoutSessionSummary } from '../types/workout';
 import { authStorage } from '../utils/auth';
 import { useI18n } from '../utils/i18n';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
+import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { EmptyState } from './common/EmptyState';
+import { isConditioningExercise, isConditioningSession } from '../utils/conditioningFilter';
 
 interface HistoryModalProps {
   isOpen: boolean;
@@ -30,9 +33,12 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
   onEditSession,
 }) => {
   const { t, tr, dateLocale } = useI18n();
+  const titleId = useId();
   useModalBodyLock(isOpen);
+  const { handleProps: sheetDragProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const [confirmClear, setConfirmClear] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'strength' | 'conditioning'>('all');
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(25);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
@@ -41,6 +47,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
     if (!isOpen) {
       setConfirmClear(false);
       setSearchQuery('');
+      setTypeFilter('all');
       setPdfError(null);
       setVisibleCount(25);
       return;
@@ -54,12 +61,27 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
 
   useEffect(() => {
     setVisibleCount(25);
-  }, [searchQuery]);
+  }, [searchQuery, typeFilter]);
+
+  const sessionTypeCounts = useMemo(() => {
+    let conditioning = 0;
+    for (const s of sessions) {
+      if (isConditioningSession(s)) conditioning += 1;
+    }
+    return {
+      all: sessions.length,
+      strength: sessions.length - conditioning,
+      conditioning,
+    };
+  }, [sessions]);
 
   const filteredSessions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return sessions;
     return sessions.filter((sess) => {
+      const isCond = isConditioningSession(sess);
+      if (typeFilter === 'strength' && isCond) return false;
+      if (typeFilter === 'conditioning' && !isCond) return false;
+      if (!q) return true;
       if ((sess.splitName || '').toLowerCase().includes(q)) return true;
       if (sess.notes && sess.notes.toLowerCase().includes(q)) return true;
       return (sess.completedExercises || []).some(
@@ -68,7 +90,20 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
           (ex.muscleGroup || '').toLowerCase().includes(q)
       );
     });
-  }, [sessions, searchQuery]);
+  }, [sessions, searchQuery, typeFilter]);
+
+  const filteredStats = useMemo(() => {
+    let totalTonnageKg = 0;
+    let totalConditioningMinutes = 0;
+    for (const s of filteredSessions) {
+      if (isConditioningSession(s)) {
+        totalConditioningMinutes += Math.max(0, Math.round(Number(s.durationMinutes) || 0));
+      } else {
+        totalTonnageKg += Math.max(0, Number(s.totalVolumeLoadKg) || 0);
+      }
+    }
+    return { totalTonnageKg, totalConditioningMinutes };
+  }, [filteredSessions]);
 
   const visibleSessions = useMemo(
     () => filteredSessions.slice(0, visibleCount),
@@ -98,26 +133,29 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn"
+      aria-labelledby={titleId}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm animate-fadeIn"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
-        className="bg-[#101828] border border-[#1e2c45] rounded-3xl w-full max-w-2xl h-[85vh] flex flex-col shadow-2xl relative"
+        className="bg-[#101828] border border-b-0 sm:border-b border-[#1e2c45] rounded-t-3xl sm:rounded-3xl w-full max-w-2xl h-[90dvh] sm:h-[85dvh] flex flex-col shadow-2xl relative overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0"
+        style={sheetStyle}
         onClick={(e) => e.stopPropagation()}
       >
+        <ModalDragHandle {...sheetDragProps} />
         {/* Header */}
         <div className="p-5 border-b border-slate-800 flex flex-col gap-3 shrink-0">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
               <div className="p-2 rounded-xl bg-slate-800 text-slate-300">
-                <Calendar className="w-5 h-5 text-sky-400" />
+                <Calendar className="w-5 h-5 text-emerald-400" />
               </div>
               <div>
-                <h3 className="text-base font-bold text-white tracking-tight">
+                <h2 id={titleId} className="text-base font-bold text-white tracking-tight">
                   {t.modals.historyModalTitle}
-                </h3>
+                </h2>
                 <p className="text-xs text-slate-400">
                   {filteredSessions.length} / {sessions.length}{' '}
                   {sessions.length === 1 ? t.home.workoutSingular : t.home.workoutPlural}
@@ -127,11 +165,64 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+              className="w-10 h-10 flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0 touch-manipulation"
+              aria-label={t.common.close}
             >
               <X className="w-5 h-5" />
             </button>
           </div>
+
+          {sessions.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                {([
+                  { id: 'all', label: tr('Todos', 'All', 'Todos'), count: sessionTypeCounts.all },
+                  { id: 'strength', label: tr('Força', 'Strength', 'Fuerza'), count: sessionTypeCounts.strength },
+                  { id: 'conditioning', label: tr('Cardio & HIIT', 'Cardio & HIIT', 'Cardio y HIIT'), count: sessionTypeCounts.conditioning },
+                ] as const).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setTypeFilter(tab.id)}
+                    aria-pressed={typeFilter === tab.id}
+                    className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
+                      typeFilter === tab.id
+                        ? tab.id === 'conditioning'
+                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                          : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                        : 'bg-[#0a101d] text-slate-400 border-slate-800 hover:text-white'
+                    }`}
+                  >
+                    {tab.label} <span className="font-mono opacity-80">({tab.count})</span>
+                  </button>
+                ))}
+              </div>
+
+              {filteredSessions.length > 0 && (
+                <div className="text-[11px] font-mono text-slate-400">
+                  {typeFilter === 'conditioning' ? (
+                    <span className="text-orange-300 font-bold">
+                      {filteredStats.totalConditioningMinutes} min
+                    </span>
+                  ) : (
+                    <span>
+                      <strong className="text-emerald-400">
+                        {filteredStats.totalTonnageKg.toLocaleString(dateLocale)} kg
+                      </strong>
+                      {filteredStats.totalConditioningMinutes > 0 && (
+                        <>
+                          {' · '}
+                          <strong className="text-orange-300">
+                            {filteredStats.totalConditioningMinutes} min HIIT
+                          </strong>
+                        </>
+                      )}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           {sessions.length > 2 && (
             <div className="relative">
@@ -141,7 +232,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={t.common.search}
-                className="w-full bg-[#0a101d] border border-slate-800 rounded-xl pl-9 pr-8 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500"
+                className="w-full min-h-[40px] bg-[#0a101d] border border-slate-800 rounded-xl pl-9 pr-8 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
               />
               {searchQuery && (
                 <button
@@ -172,32 +263,37 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
         {/* Progressive Scrollable Content with CSS content-visibility */}
         <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-3">
           {filteredSessions.length === 0 ? (
-            <div className="h-full flex flex-col items-center justify-center py-12 text-center text-slate-400 text-xs gap-3">
-              <Dumbbell className="w-8 h-8 mx-auto opacity-40 text-slate-400" />
+            <div className="h-full flex items-center justify-center">
               {sessions.length === 0 ? (
-                <p>{t.modals.historyEmpty}</p>
+                <EmptyState
+                  icon={<Dumbbell className="w-5 h-5" />}
+                  title={t.historyEmptyTitle}
+                  description={t.modals.historyEmpty}
+                  compact
+                />
               ) : (
-                <>
-                  <p>
-                    {tr(
-                      'Nenhum treino encontrado para essa busca.',
-                      'No workouts matched your search.',
-                      'No se encontraron entrenos para esa búsqueda.'
-                    )}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    className="min-h-[38px] px-4 py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 font-bold text-xs cursor-pointer transition-colors"
-                  >
-                    {t.common.clearFilters}
-                  </button>
-                </>
+                <EmptyState
+                  icon={<Search className="w-5 h-5" />}
+                  title={tr('Nenhum treino encontrado', 'No workouts found', 'No se encontraron entrenos')}
+                  description={tr(
+                    'Nenhum treino corresponde à busca ou ao filtro selecionado.',
+                    'No workouts matched your search or selected filter.',
+                    'Ningún entreno coincide con tu búsqueda o filtro.'
+                  )}
+                  actionLabel={t.common.clearFilters}
+                  onAction={() => {
+                    setSearchQuery('');
+                    setTypeFilter('all');
+                  }}
+                  compact
+                />
               )}
             </div>
           ) : (
             <div className="space-y-3.5">
-              {visibleSessions.map((sess) => (
+              {visibleSessions.map((sess) => {
+                const isCond = isConditioningSession(sess);
+                return (
                 <div
                   key={sess.id}
                   style={{ contentVisibility: 'auto', containIntrinsicSize: '0 170px' }}
@@ -205,8 +301,15 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                   <div className="bg-[#0c1220] border border-slate-800/80 rounded-2xl p-4 transition-all hover:border-slate-700">
                     <div className="flex items-center justify-between mb-2 pb-2 border-b border-slate-800/60 flex-wrap gap-2">
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-sky-400 bg-sky-500/10 px-2 py-0.5 rounded border border-sky-500/20">
-                          {sess.splitName}
+                        <span
+                          className={`text-xs font-bold px-2 py-0.5 rounded border inline-flex items-center gap-1 ${
+                            isCond
+                              ? 'text-amber-300 bg-amber-500/15 border-amber-500/30'
+                              : 'text-emerald-300 bg-emerald-500/10 border-emerald-500/25'
+                          }`}
+                        >
+                          {isCond && <Flame className="w-3 h-3" />}
+                          <span>{sess.splitName}</span>
                         </span>
                         <span className="text-xs text-slate-400 font-mono">
                           {(() => {
@@ -226,13 +329,22 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                       </div>
 
                       <div className="flex items-center gap-2 text-xs flex-wrap">
-                        <span className="text-slate-400 font-mono">
-                          {sess.totalSets} {tr('séries', 'sets', 'series')}
-                        </span>
-                        <span className="text-emerald-400 font-bold font-mono bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 flex items-center gap-1">
-                          <Award className="w-3 h-3" />
-                          {(sess.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} kg {tr('tonelagem', 'tonnage', 'tonelaje')}
-                        </span>
+                        {isCond ? (
+                          <span className="text-orange-300 font-bold font-mono bg-orange-500/10 px-2 py-0.5 rounded border border-orange-500/25 flex items-center gap-1">
+                            <Timer className="w-3 h-3" />
+                            {sess.durationMinutes ? `${sess.durationMinutes} min` : tr('Cardio & HIIT', 'Cardio & HIIT', 'Cardio y HIIT')}
+                          </span>
+                        ) : (
+                          <>
+                            <span className="text-slate-400 font-mono">
+                              {sess.totalSets} {tr('séries', 'sets', 'series')}
+                            </span>
+                            <span className="text-emerald-400 font-bold font-mono bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 flex items-center gap-1">
+                              <Award className="w-3 h-3" />
+                              {(sess.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} kg {tr('tonelagem', 'tonnage', 'tonelaje')}
+                            </span>
+                          </>
+                        )}
                         <button
                           type="button"
                           onClick={async () => {
@@ -252,20 +364,20 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                               );
                             }
                           }}
-                          className="px-2 py-0.5 rounded bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                          className="min-h-[32px] px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
                           title={tr('Baixar relatório desta sessão em PDF A4', 'Download this session report as A4 PDF', 'Descargar informe de esta sesión en PDF A4')}
                         >
-                          <FileDown className="w-3 h-3 text-emerald-400" />
+                          <FileDown className="w-3.5 h-3.5 text-emerald-400" />
                           <span>PDF</span>
                         </button>
                         {onEditSession && (
                           <button
                             type="button"
                             onClick={() => onEditSession(sess)}
-                            className="px-2 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/35 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/35 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
                             title={tr('Editar cargas, séries ou notas', 'Edit loads, sets, or notes', 'Editar cargas, series o notas')}
                           >
-                            <Pencil className="w-3 h-3" />
+                            <Pencil className="w-3.5 h-3.5" />
                             <span className="hidden sm:inline">{tr('Editar', 'Edit', 'Editar')}</span>
                           </button>
                         )}
@@ -273,10 +385,10 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                           <button
                             type="button"
                             onClick={() => onViewSummary(sess)}
-                            className="px-2 py-0.5 rounded bg-sky-500/10 hover:bg-sky-500/20 text-sky-400 border border-sky-500/30 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
                             title={tr('Ver Resumo e Compartilhar', 'View Summary & Share', 'Ver Resumen y Compartir')}
                           >
-                            <Share2 className="w-3 h-3" />
+                            <Share2 className="w-3.5 h-3.5 text-emerald-400" />
                             <span className="hidden sm:inline">{tr('Resumo', 'Summary', 'Resumen')}</span>
                           </button>
                         )}
@@ -284,7 +396,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                           <button
                             type="button"
                             onClick={() => onDeleteSession(sess.id)}
-                            className="p-1 rounded bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/25 transition-colors cursor-pointer"
+                            className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/25 transition-colors cursor-pointer"
                             title={tr('Excluir esta sessão', 'Delete this session', 'Eliminar esta sesión')}
                             aria-label={tr(
                               `Excluir sessão ${sess.splitName}`,
@@ -300,10 +412,10 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
 
                     {/* Session Notes if available */}
                     {sess.notes && (
-                      <div className="mb-3 p-2.5 rounded-xl bg-[#080d18] border border-purple-500/20 text-xs text-slate-300 flex items-start gap-2">
-                        <FileText className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                      <div className="mb-3 p-2.5 rounded-xl bg-[#080d18] border border-slate-700/80 text-xs text-slate-300 flex items-start gap-2">
+                        <FileText className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
                         <div>
-                          <strong className="text-[10px] uppercase font-bold text-purple-400 block tracking-wider mb-0.5">
+                          <strong className="text-[11px] uppercase font-bold text-slate-400 block tracking-wider mb-0.5">
                             {tr('Notas da Sessão:', 'Session Notes:', 'Notas de la Sesión:')}
                           </strong>
                           <p className="text-slate-300 italic">{sess.notes}</p>
@@ -313,7 +425,9 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
 
                     {/* Exercises list */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-300">
-                      {(sess.completedExercises || []).map((ex, idx) => (
+                      {(sess.completedExercises || []).map((ex, idx) => {
+                        const exCond = isConditioningExercise(ex);
+                        return (
                         <div
                           key={idx}
                           className="bg-[#101828] p-2.5 rounded-xl border border-slate-800 flex flex-col justify-between gap-1.5"
@@ -323,32 +437,42 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                               <span className="font-semibold text-white truncate block">
                                 {ex.name}
                               </span>
-                              <span className="text-[10px] text-slate-400">
+                              <span className="text-[11px] text-slate-400">
                                 {ex.muscleGroup}
                               </span>
                             </div>
                             <span className="font-mono text-slate-400 text-[11px] shrink-0 font-bold">
-                              {(ex.sets || []).length} {(ex.sets || []).length === 1 ? tr('série', 'set', 'serie') : tr('séries', 'sets', 'series')}
+                              {exCond
+                                ? sess.durationMinutes
+                                  ? `${sess.durationMinutes} min`
+                                  : `${(ex.sets || []).reduce((acc, st) => acc + (st.reps || 0), 0)} ${tr('rounds', 'rounds', 'rondas')}`
+                                : `${(ex.sets || []).length} ${(ex.sets || []).length === 1 ? tr('série', 'set', 'serie') : tr('séries', 'sets', 'series')}`}
                             </span>
                           </div>
 
                           {/* Sets breakdown */}
-                          <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-800/60 font-mono text-[10px]">
+                          <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-800/60 font-mono text-[11px]">
                             {(ex.sets || []).map((s, sI) => (
                               <span
                                 key={sI}
                                 className="bg-[#0b1220] px-1.5 py-0.5 rounded text-slate-300 border border-slate-800"
                               >
-                                {s.weight}kg &times; {s.reps}
+                                {exCond
+                                  ? `${s.reps} ${s.reps === 1 ? tr('bloco', 'round', 'ronda') : tr('rounds', 'rounds', 'rondas')}`
+                                  : s.weight > 0
+                                    ? `${s.weight}kg × ${s.reps}`
+                                    : `${s.reps} reps`}
                               </span>
                             ))}
                           </div>
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
               {hasMoreSessions && (
                 <div ref={loadMoreRef} className="pt-1 pb-2 flex justify-center">
                   <button

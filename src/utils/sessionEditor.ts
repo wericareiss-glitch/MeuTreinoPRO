@@ -5,6 +5,7 @@
 
 import { MUSCLE_NAMES } from '../data/muscleNames';
 import { MuscleGroup, WorkoutSessionSummary } from '../types/workout';
+import { isConditioningExercise } from './conditioningFilter';
 
 const MUSCLE_NAME_TO_KEY: Record<string, MuscleGroup> = Object.entries(MUSCLE_NAMES).reduce(
   (acc, [key, label]) => {
@@ -87,6 +88,7 @@ export function recomputeWeeklyVolumeFromSessions(
     if (Number.isNaN(sessDate.getTime()) || sessDate < monday) continue;
 
     for (const ex of sess.completedExercises || []) {
+      if (isConditioningExercise(ex)) continue;
       const mKey = resolveExerciseMuscleKey(ex);
       if (mKey) {
         counts[mKey] = (counts[mKey] || 0) + (ex.sets?.length || 0);

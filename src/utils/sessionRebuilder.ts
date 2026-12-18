@@ -4,15 +4,16 @@
  */
 
 import {
+  Exercise,
   GeneratedWorkoutRoutine,
   MuscleGroup,
   WorkoutLogs,
   WorkoutSessionSummary,
 } from '../types/workout';
-import { EXERCISE_DATABASE } from '../data/exerciseDatabase';
-import { getStoredCustomExercises } from './exerciseFilters';
 import { resolveExerciseMuscleKey } from './sessionEditor';
-import { getStartOfCurrentWeekMs, parseDecimalNumber } from './storage';
+import { getStartOfCurrentWeekMs, parseDecimalNumber, safeStorage } from './storage';
+import { isConditioningExercise } from './conditioningFilter';
+import { lookupCatalogExerciseIdByName } from './exerciseNameRegistry';
 
 const FIRESTORE_ID_ALLOWED_RE = /^[a-zA-Z0-9_\-.:]+$/;
 
@@ -55,8 +56,20 @@ export function extractEventDateTimestamp(item: {
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
+function readStoredCustomExercisesLight(userId?: string | null): Exercise[] {
+  const uid = userId || safeStorage.get<string | null>('alex_active_user_id', null);
+  const key = uid ? `alex_u_${uid}_custom_exercises` : 'mtp_custom_exercises';
+  const list = safeStorage.get<Exercise[]>(key, []);
+  if (Array.isArray(list) && list.length > 0) return list;
+  if (key !== 'mtp_custom_exercises') {
+    const legacy = safeStorage.get<Exercise[]>('mtp_custom_exercises', []);
+    if (Array.isArray(legacy) && legacy.length > 0) return legacy;
+  }
+  return [];
+}
+
 /**
- * Resolves the canonical exercise ID from explicit exerciseId, user routines, custom exercises, or DB.
+ * Resolves the canonical exercise ID from explicit exerciseId, user routines, custom exercises, or loaded catalog.
  */
 function resolveExerciseIdForHistory(
   ex: { exerciseId?: string; name: string },
@@ -74,18 +87,14 @@ function resolveExerciseIdForHistory(
     }
   }
 
-  for (const customEx of getStoredCustomExercises(userId)) {
+  for (const customEx of readStoredCustomExercisesLight(userId)) {
     if (customEx.name.trim().toLowerCase() === normalizedName && customEx.id) {
       return customEx.id;
     }
   }
 
-  for (const muscleExercises of Object.values(EXERCISE_DATABASE)) {
-    const dbMatch = muscleExercises.find(
-      (entry) => entry.name.trim().toLowerCase() === normalizedName
-    );
-    if (dbMatch) return dbMatch.id;
-  }
+  const catalogMatch = lookupCatalogExerciseIdByName(normalizedName);
+  if (catalogMatch) return catalogMatch;
 
   return ex.name;
 }
@@ -109,6 +118,7 @@ export function rebuildHistoryLogsFromSessions(
     if (!session.completedExercises) continue;
     const sessionEventTs = extractEventDateTimestamp(session);
     for (const ex of session.completedExercises) {
+      if (isConditioningExercise(ex)) continue;
       if (!ex.sets || !Array.isArray(ex.sets)) continue;
       const resolvedId = resolveExerciseIdForHistory(ex, routines, userId);
       ex.sets.forEach((set, sIdx) => {
@@ -141,6 +151,7 @@ export function recalculateWeeklyVolumeFromSessions(
 
     if (session.completedExercises && Array.isArray(session.completedExercises)) {
       for (const ex of session.completedExercises) {
+        if (isConditioningExercise(ex)) continue;
         const muscleKey = resolveExerciseMuscleKey(ex);
         if (muscleKey) {
           const setsCount = ex.sets?.length || 0;

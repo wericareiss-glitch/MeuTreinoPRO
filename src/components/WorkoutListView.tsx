@@ -474,10 +474,12 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
 
   const handlePointerDownRoutineHandle = useCallback(
     (startVisualIdx: number, e: React.PointerEvent<HTMLButtonElement>) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       e.stopPropagation();
       activeDragCleanupRef.current?.();
       activeDragCleanupRef.current = null;
 
+      const activePointerId = e.pointerId;
       const startX = e.clientX;
       const startY = e.clientY;
       let dragUnlocked = false;
@@ -498,7 +500,7 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
         window.clearTimeout(holdTimer);
         window.removeEventListener('pointermove', handlePointerMove);
         window.removeEventListener('pointerup', handlePointerUp);
-        window.removeEventListener('pointercancel', handlePointerUp);
+        window.removeEventListener('pointercancel', handlePointerCancel);
         if (activeDragCleanupRef.current === cleanupListeners) {
           activeDragCleanupRef.current = null;
         }
@@ -506,6 +508,7 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
       };
 
       const handlePointerMove = (moveEvt: PointerEvent) => {
+        if (moveEvt.pointerId !== activePointerId) return;
         if (!dragUnlocked) {
           const dist = Math.hypot(moveEvt.clientX - startX, moveEvt.clientY - startY);
           if (dist > HOLD_MOVE_TOLERANCE_PX) {
@@ -543,7 +546,8 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
         }
       };
 
-      const handlePointerUp = () => {
+      const handlePointerUp = (upEvt: PointerEvent) => {
+        if (upEvt.pointerId !== activePointerId) return;
         cleanupListeners();
         setHoldingIdx(null);
         setDragOffset({ x: 0, y: 0 });
@@ -554,10 +558,19 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
         setDropTargetIdx(null);
       };
 
+      const handlePointerCancel = (cancelEvt: PointerEvent) => {
+        if (cancelEvt.pointerId !== activePointerId) return;
+        cleanupListeners();
+        setHoldingIdx(null);
+        setDragOffset({ x: 0, y: 0 });
+        setDraggingIdx(null);
+        setDropTargetIdx(null);
+      };
+
       activeDragCleanupRef.current = cleanupListeners;
       window.addEventListener('pointermove', handlePointerMove, { passive: false });
       window.addEventListener('pointerup', handlePointerUp);
-      window.addEventListener('pointercancel', handlePointerUp);
+      window.addEventListener('pointercancel', handlePointerCancel);
     },
     [handleReorderVisualCards]
   );

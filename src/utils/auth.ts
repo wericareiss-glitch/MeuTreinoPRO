@@ -797,6 +797,7 @@ export const authStorage = {
       `alex_u_${userId}_periodization_strategy`,
       `alex_u_${userId}_rest_seconds`,
       `alex_u_${userId}_deleted_tombstones`,
+      `alex_u_${userId}_dirty_sync_queue`,
       `alex_u_${userId}_custom_exercises`,
       `alex_reminder_cfg_${userId}`,
       `alex_quick_reminder_${userId}`,
@@ -806,7 +807,9 @@ export const authStorage = {
       `mtp_cardio_logs_${userId}`,
       `mtp_water_tracker_${userId}`,
       `mtp_deload_${userId}`,
+      `meutreino_local_only_photos_${userId}`,
       `firebase_last_sync_${userId}`,
+      `firebase_last_incremental_sync_${userId}`,
       `firebase_last_integrity_check_${userId}`,
       `firebase_last_integrity_report_${userId}`,
     ];
@@ -1383,6 +1386,27 @@ export const authStorage = {
       );
     }
 
+    // Migra fila offline de itens pendentes (mesclando listas se o destino já possuir itens)
+    const oldDirtyKey = `alex_u_${oldUserId}_dirty_sync_queue`;
+    const newDirtyKey = `alex_u_${newUserId}_dirty_sync_queue`;
+    const oldDirty = safeStorage.get<Partial<Record<'routines' | 'sessions' | 'measurements', string[]>> | null>(oldDirtyKey, null);
+    if (oldDirty && typeof oldDirty === 'object') {
+      const existingDirty = preserveExistingTarget
+        ? safeStorage.get<Partial<Record<'routines' | 'sessions' | 'measurements', string[]>> | null>(newDirtyKey, null)
+        : null;
+      const mergeBucket = (bucket: 'routines' | 'sessions' | 'measurements') => {
+        const a = Array.isArray(existingDirty?.[bucket]) ? existingDirty[bucket] : [];
+        const b = Array.isArray(oldDirty[bucket]) ? oldDirty[bucket] : [];
+        return Array.from(new Set([...a, ...b].filter((v): v is string => typeof v === 'string' && v.length > 0)));
+      };
+      safeStorage.set(newDirtyKey, {
+        routines: mergeBucket('routines'),
+        sessions: mergeBucket('sessions'),
+        measurements: mergeBucket('measurements'),
+      });
+      safeStorage.remove(oldDirtyKey);
+    }
+
     const singleKeys = [
       'alex_reminder_cfg_',
       'alex_quick_reminder_',
@@ -1392,6 +1416,7 @@ export const authStorage = {
       'mtp_cardio_logs_',
       'mtp_water_tracker_',
       'mtp_deload_',
+      'meutreino_local_only_photos_',
       'firebase_last_sync_',
       'firebase_last_integrity_check_',
       'firebase_last_integrity_report_',
@@ -1406,6 +1431,10 @@ export const authStorage = {
         safeStorage.remove(`${prefix}${oldUserId}`);
       }
     });
+
+    // Remove cursores incrementais após migração para garantir reconciliação completa na próxima sincronização
+    safeStorage.remove(`firebase_last_incremental_sync_${oldUserId}`);
+    safeStorage.remove(`firebase_last_incremental_sync_${newUserId}`);
 
     // Migra metas de 1RM, periodizações escopadas e aba ativa no sessionStorage
     try {

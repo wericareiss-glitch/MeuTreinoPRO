@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { Download, Smartphone, X, Check, Share2, ExternalLink } from 'lucide-react';
+import { Download, Smartphone, X, Check, Share2, ExternalLink, Info } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useI18n } from '../utils/i18n';
 
@@ -73,7 +73,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         <button
           type="button"
           onClick={handleInstallClick}
-          className={`flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 font-black text-xs sm:text-sm shadow-lg shadow-emerald-500/20 active:scale-95 transition-all cursor-pointer ${className}`}
+          className={`flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs sm:text-sm shadow-lg shadow-emerald-500/20 active:scale-95 transition-all cursor-pointer ${className}`}
         >
           <Smartphone className="w-4 h-4" />
           <span>{t.nav.installAppBtn}</span>
@@ -112,7 +112,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
                 aria-label={t.common.close}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer touch-manipulation"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -120,23 +120,23 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
             <div className="space-y-3 text-xs text-slate-300 leading-relaxed">
               <div className="flex items-start gap-2.5 bg-slate-950/60 p-3 rounded-2xl border border-slate-800">
-                <span className="w-5 h-5 rounded-full bg-emerald-500 text-slate-950 font-black flex items-center justify-center text-[10px] shrink-0 mt-0.5">
+                <span className="w-5 h-5 rounded-full bg-emerald-500 text-slate-950 font-black flex items-center justify-center text-[11px] shrink-0 mt-0.5">
                   1
                 </span>
                 <p>
-                  {t.nav.installIosStep1} <Share2 className="w-3 h-3 inline text-sky-400" />
+                  {t.nav.installIosStep1} <Share2 className="w-3.5 h-3.5 inline text-emerald-400" />
                 </p>
               </div>
 
               <div className="flex items-start gap-2.5 bg-slate-950/60 p-3 rounded-2xl border border-slate-800">
-                <span className="w-5 h-5 rounded-full bg-emerald-500 text-slate-950 font-black flex items-center justify-center text-[10px] shrink-0 mt-0.5">
+                <span className="w-5 h-5 rounded-full bg-emerald-500 text-slate-950 font-black flex items-center justify-center text-[11px] shrink-0 mt-0.5">
                   2
                 </span>
                 <p>{t.nav.installIosStep2}</p>
               </div>
 
               <div className="flex items-start gap-2.5 bg-slate-950/60 p-3 rounded-2xl border border-slate-800">
-                <span className="w-5 h-5 rounded-full bg-emerald-500 text-slate-950 font-black flex items-center justify-center text-[10px] shrink-0 mt-0.5">
+                <span className="w-5 h-5 rounded-full bg-emerald-500 text-slate-950 font-black flex items-center justify-center text-[11px] shrink-0 mt-0.5">
                   3
                 </span>
                 <p>{t.nav.installIosStep3}</p>
@@ -177,7 +177,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 type="button"
                 onClick={() => setShowBrowserGuide(false)}
                 aria-label={t.common.close}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+                className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer touch-manipulation"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -186,7 +186,10 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             <div className="space-y-3 text-xs text-slate-300 leading-relaxed">
               {isInIframe && (
                 <div className="p-3 rounded-2xl bg-amber-500/15 border border-amber-500/35 text-amber-200 space-y-2">
-                  <p className="font-semibold">💡 {t.nav.installIframeTip}</p>
+                  <p className="font-semibold flex items-center gap-1.5">
+                    <Info className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span>{t.nav.installIframeTip}</span>
+                  </p>
                   <p className="text-[11px] text-amber-100/90">{t.nav.installIframeDesc}</p>
                   <a
                     href={typeof window !== 'undefined' ? window.location.href : '/'}
@@ -202,13 +205,13 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
               <div className="bg-slate-950/60 p-3 rounded-2xl border border-slate-800 space-y-2.5">
                 <div className="flex items-start gap-2">
-                  <span className="w-5 h-5 rounded-full bg-emerald-500 text-slate-950 font-black flex items-center justify-center text-[10px] shrink-0 mt-0.5">
+                  <span className="w-5 h-5 rounded-full bg-emerald-500 text-slate-950 font-black flex items-center justify-center text-[11px] shrink-0 mt-0.5">
                     1
                   </span>
                   <p>{t.nav.installAndroidStep}</p>
                 </div>
                 <div className="flex items-start gap-2">
-                  <span className="w-5 h-5 rounded-full bg-emerald-500 text-slate-950 font-black flex items-center justify-center text-[10px] shrink-0 mt-0.5">
+                  <span className="w-5 h-5 rounded-full bg-emerald-500 text-slate-950 font-black flex items-center justify-center text-[11px] shrink-0 mt-0.5">
                     2
                   </span>
                   <p>

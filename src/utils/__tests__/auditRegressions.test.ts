@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   sanitizeFirestoreDocId,
   resolveCompletedSetForSave,
@@ -15,12 +15,16 @@ import {
   recordDirtySyncItem,
   readDirtySyncQueue,
   clearDirtySyncItem,
+  clearDirtySyncItems,
   recordDeletedTombstone,
   clearDeletedTombstone,
   readTombstones,
   clearAllDirtySyncQueue,
 } from '../syncQueue';
 import { ensureLanguageLoaded, getTranslations } from '../i18n';
+import { authStorage } from '../auth';
+import { safeStorage } from '../storage';
+import { soundManager } from '../audio';
 import { Exercise, WorkoutSessionSummary } from '../../types/workout';
 
 const sampleExercise: Exercise = {
@@ -246,6 +250,134 @@ describe('Audit Regression Suite', () => {
       const es = await ensureLanguageLoaded('es');
       expect(es.nav.goHomeTitle).toBeTruthy();
       expect(getTranslations('es')).toBe(es);
+    });
+  });
+
+  describe('Pass 2 Sync, Storage & Audio Regressions', () => {
+    it('clearDirtySyncItems only clears snapshotted IDs and preserves items queued mid-sync', () => {
+      const uid = 'test_mid_sync_dirty_user';
+      clearAllDirtySyncQueue(uid);
+
+      recordDirtySyncItem(uid, 'sessions', 'sess_before_sync');
+      const snapshot = readDirtySyncQueue(uid);
+
+      // Simulate a workout saved while commitBatchWrites is in flight
+      recordDirtySyncItem(uid, 'sessions', 'sess_during_sync');
+
+      // Clearing only the snapshotted items must preserve sess_during_sync
+      clearDirtySyncItems(uid, 'sessions', snapshot.sessions);
+      expect(readDirtySyncQueue(uid).sessions).toEqual(['sess_during_sync']);
+
+      clearAllDirtySyncQueue(uid);
+    });
+
+    it('authStorage.deleteUser removes dirty queue, local-only photo pref, and incremental sync cursor', () => {
+      const uid = 'test_delete_cleanup_user';
+      authStorage.saveUsers([
+        {
+          id: uid,
+          name: 'Temp User',
+          username: 'tempuser',
+          email: 'temp@example.com',
+          password: '',
+          weightKg: 75,
+          heightM: 1.75,
+          weeklyBudget: 80,
+          muscleBudgets: {} as Parameters<typeof authStorage.saveUsers>[0][number]['muscleBudgets'],
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+      recordDirtySyncItem(uid, 'sessions', 'sess_1');
+      safeStorage.set(`meutreino_local_only_photos_${uid}`, true);
+      safeStorage.set(`firebase_last_incremental_sync_${uid}`, '2026-04-01T10:00:00.000Z');
+
+      authStorage.deleteUser(uid);
+
+      expect(safeStorage.get(`alex_u_${uid}_dirty_sync_queue`, null)).toBeNull();
+      expect(safeStorage.get(`meutreino_local_only_photos_${uid}`, null)).toBeNull();
+      expect(safeStorage.get(`firebase_last_incremental_sync_${uid}`, null)).toBeNull();
+    });
+
+    it('authStorage.migrateUserData merges dirty queues, moves photo pref, and resets incremental sync cursors', () => {
+      const oldUid = 'user_guest_old_migrate';
+      const newUid = 'uid_cloud_target_migrate';
+      clearAllDirtySyncQueue(oldUid);
+      clearAllDirtySyncQueue(newUid);
+
+      recordDirtySyncItem(oldUid, 'sessions', 'sess_guest_1');
+      recordDirtySyncItem(newUid, 'sessions', 'sess_cloud_1');
+      safeStorage.set(`meutreino_local_only_photos_${oldUid}`, true);
+      safeStorage.set(`firebase_last_incremental_sync_${oldUid}`, '2026-04-01T10:00:00.000Z');
+      safeStorage.set(`firebase_last_incremental_sync_${newUid}`, '2026-04-02T10:00:00.000Z');
+
+      authStorage.migrateUserData(oldUid, newUid, true);
+
+      const mergedDirty = readDirtySyncQueue(newUid);
+      expect(mergedDirty.sessions).toContain('sess_cloud_1');
+      expect(mergedDirty.sessions).toContain('sess_guest_1');
+      expect(safeStorage.get(`alex_u_${oldUid}_dirty_sync_queue`, null)).toBeNull();
+      expect(safeStorage.get(`meutreino_local_only_photos_${newUid}`, false)).toBe(true);
+      expect(safeStorage.get(`meutreino_local_only_photos_${oldUid}`, null)).toBeNull();
+      expect(safeStorage.get(`firebase_last_incremental_sync_${oldUid}`, null)).toBeNull();
+      expect(safeStorage.get(`firebase_last_incremental_sync_${newUid}`, null)).toBeNull();
+
+      clearAllDirtySyncQueue(newUid);
+      safeStorage.remove(`meutreino_local_only_photos_${newUid}`);
+    });
+
+    it('soundManager pauses keep-alive audio if stopBackgroundKeepAlive is called before play() resolves', async () => {
+      let resolvePlay!: () => void;
+      const playMock = vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            resolvePlay = resolve;
+          })
+      );
+      const pauseMock = vi.fn();
+
+      class MockAudio {
+        loop = false;
+        volume = 1;
+        currentTime = 0;
+        play = playMock;
+        pause = pauseMock;
+      }
+
+      const hadWindow = 'window' in globalThis;
+      const originalWindow = (globalThis as { window?: unknown }).window;
+      const originalAudio = globalThis.Audio;
+      const originalCreateObjectURL = URL.createObjectURL;
+
+      if (!hadWindow || typeof window === 'undefined') {
+        (globalThis as { window?: unknown }).window = globalThis;
+      }
+      URL.createObjectURL = vi.fn(() => 'blob:mock-silent-wav');
+      globalThis.Audio = MockAudio as unknown as typeof Audio;
+
+      try {
+        soundManager.stopBackgroundKeepAlive();
+        soundManager.startBackgroundKeepAlive();
+        expect(playMock).toHaveBeenCalledTimes(1);
+
+        // Stop before the pending play() promise resolves
+        soundManager.stopBackgroundKeepAlive();
+        const pausesBeforeResolve = pauseMock.mock.calls.length;
+
+        resolvePlay();
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(pauseMock.mock.calls.length).toBeGreaterThan(pausesBeforeResolve);
+      } finally {
+        soundManager.stopBackgroundKeepAlive();
+        globalThis.Audio = originalAudio;
+        URL.createObjectURL = originalCreateObjectURL;
+        if (!hadWindow) {
+          delete (globalThis as { window?: unknown }).window;
+        } else {
+          (globalThis as { window?: unknown }).window = originalWindow;
+        }
+      }
     });
   });
 });

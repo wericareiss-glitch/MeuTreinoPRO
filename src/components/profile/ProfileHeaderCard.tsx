@@ -84,7 +84,7 @@ export const ProfileHeaderCard: React.FC<ProfileHeaderCardProps> = ({
         <button
           type="button"
           onClick={() => setShowProfileMenu(true)}
-          className="w-9 h-9 rounded-xl bg-transparent hover:bg-slate-800/60 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer active:scale-95"
+          className="w-10 h-10 rounded-xl bg-transparent hover:bg-slate-800/60 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer active:scale-95 touch-manipulation"
           title={tr('Opções do perfil', 'Profile options', 'Opciones de perfil')}
           aria-label={tr('Opções do perfil', 'Profile options', 'Opciones de perfil')}
         >
@@ -105,7 +105,7 @@ export const ProfileHeaderCard: React.FC<ProfileHeaderCardProps> = ({
                 setShowProfileMenu(false);
                 onOpenDonation();
               }}
-              icon={<Heart className="w-5 h-5 text-pink-400" />}
+              icon={<Heart className="w-5 h-5 text-rose-400" />}
               title={tr('Apoiar o Projeto (PIX)', 'Support the Project (PIX)', 'Apoyar el Proyecto (PIX)')}
               description={tr(
                 'Contribuição voluntária para manter o app no ar e sem anúncios',
@@ -133,7 +133,7 @@ export const ProfileHeaderCard: React.FC<ProfileHeaderCardProps> = ({
 
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pr-11">
         <div className="flex items-center gap-3.5">
-          <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-400 text-slate-950 font-black text-xl sm:text-2xl flex items-center justify-center shadow-md shadow-emerald-500/20 shrink-0">
+          <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-emerald-500 text-slate-950 font-black text-xl sm:text-2xl flex items-center justify-center shadow-md shadow-emerald-500/20 shrink-0">
             {user.name.charAt(0).toUpperCase()}
           </div>
           <div className="min-w-0">
@@ -146,8 +146,8 @@ export const ProfileHeaderCard: React.FC<ProfileHeaderCardProps> = ({
           </div>
         </div>
 
-        {/* Action Zone: Theme Toggle */}
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        {/* Action Zone: Theme Toggle (apenas desktop/tablet — no mobile o Header fixo já tem alternador 1-toque) */}
+        <div className="hidden md:flex items-center gap-2 self-start sm:self-auto">
           <ThemeToggle variant="segmented" />
         </div>
       </div>

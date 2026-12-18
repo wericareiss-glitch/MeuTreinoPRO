@@ -75,6 +75,24 @@ export function recordDirtySyncItem(userId: string, bucket: SyncBucket, id: stri
   recordDirtySyncItems(userId, bucket, [id]);
 }
 
+export const SYNC_QUEUE_CHANGED_EVENT = 'meutreino:sync-queue-changed';
+
+export function getPendingSyncCount(userId: string): number {
+  if (!userId) return 0;
+  const q = readDirtySyncQueue(userId);
+  return q.routines.length + q.sessions.length + q.measurements.length;
+}
+
+function emitSyncQueueChanged(userId: string, queue: DirtySyncQueue): void {
+  if (typeof window === 'undefined') return;
+  const pendingCount = queue.routines.length + queue.sessions.length + queue.measurements.length;
+  window.dispatchEvent(
+    new CustomEvent(SYNC_QUEUE_CHANGED_EVENT, {
+      detail: { userId, pendingCount },
+    })
+  );
+}
+
 export function recordDirtySyncItems(userId: string, bucket: SyncBucket, ids: string[]): void {
   if (!userId || !ids.length) return;
   const queue = readDirtySyncQueue(userId);
@@ -91,6 +109,7 @@ export function recordDirtySyncItems(userId: string, bucket: SyncBucket, ids: st
   if (changed) {
     queue[bucket] = Array.from(nextSet);
     safeStorage.set(getDirtyQueueKey(userId), queue);
+    emitSyncQueueChanged(userId, queue);
   }
 }
 
@@ -108,10 +127,12 @@ export function clearDirtySyncItems(userId: string, bucket: SyncBucket, ids: str
   if (filtered.length !== queue[bucket].length) {
     queue[bucket] = filtered;
     safeStorage.set(getDirtyQueueKey(userId), queue);
+    emitSyncQueueChanged(userId, queue);
   }
 }
 
 export function clearAllDirtySyncQueue(userId: string): void {
   if (!userId) return;
   safeStorage.remove(getDirtyQueueKey(userId));
+  emitSyncQueueChanged(userId, { routines: [], sessions: [], measurements: [] });
 }

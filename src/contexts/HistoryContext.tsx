@@ -92,6 +92,8 @@ export const HistoryProvider: React.FC<{
   const [summaryModalSession, setSummaryModalSession] = useState<WorkoutSessionSummary | null>(null);
   const [summaryInitialEditMode, setSummaryInitialEditMode] = useState(false);
 
+  const uidRef = useRef<string | undefined>(uid);
+  uidRef.current = uid;
   const sessionsRef = useRef<WorkoutSessionSummary[]>(sessions);
   sessionsRef.current = sessions;
   const historyRef = useRef<WorkoutLogs>(history);
@@ -306,7 +308,7 @@ export const HistoryProvider: React.FC<{
         actionLabel: pickLang(lang, 'Desfazer', 'Undo', 'Deshacer'),
         durationMs: 5000,
         onAction: () => {
-          if (undoApplied) return;
+          if (undoApplied || uidRef.current !== deleteUid) return;
           undoApplied = true;
 
           const pending = pendingMeasurementDeletesRef.current.get(id);
@@ -410,7 +412,7 @@ export const HistoryProvider: React.FC<{
         actionLabel: pickLang(lang, 'Desfazer', 'Undo', 'Deshacer'),
         durationMs: 5000,
         onAction: () => {
-          if (undoApplied) return;
+          if (undoApplied || uidRef.current !== deleteUid) return;
           undoApplied = true;
 
           const pending = pendingSessionDeletesRef.current.get(sessionId);

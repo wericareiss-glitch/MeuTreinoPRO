@@ -51,6 +51,8 @@ export const BiometricSettingsCard: React.FC<BiometricSettingsCardProps> = ({
 }) => {
   const { tr, dateLocale } = useI18n();
   const isMountedRef = useRef(true);
+  const activeUserIdRef = useRef(user.id);
+  activeUserIdRef.current = user.id;
   const [availability, setAvailability] = useState<BiometricAvailability>({
     isWebAuthnSupported: false,
     isPlatformAuthenticatorAvailable: false,
@@ -92,14 +94,23 @@ export const BiometricSettingsCard: React.FC<BiometricSettingsCardProps> = ({
     };
   }, [refreshState]);
 
+  useEffect(() => {
+    setPinDraft('');
+    setPinConfirm('');
+    setShowPinForm(false);
+    setStatusMsg(null);
+    setIsBusy(false);
+  }, [user.id]);
+
   const isEnrolled = credentials.length > 0;
   const hasAnyLockMethod = isEnrolled || hasPin;
 
   const handleEnrollBiometrics = async () => {
+    const targetUserId = user.id;
     setIsBusy(true);
     setStatusMsg(null);
     const res = await registerBiometricCredential(user);
-    if (!isMountedRef.current) return;
+    if (!isMountedRef.current || activeUserIdRef.current !== targetUserId) return;
     setIsBusy(false);
 
     if (!res.success) {
@@ -122,10 +133,11 @@ export const BiometricSettingsCard: React.FC<BiometricSettingsCardProps> = ({
   };
 
   const handleTestBiometrics = async () => {
+    const targetUserId = user.id;
     setIsBusy(true);
     setStatusMsg(null);
-    const res = await authenticateWithBiometrics({ userId: user.id });
-    if (!isMountedRef.current) return;
+    const res = await authenticateWithBiometrics({ userId: targetUserId });
+    if (!isMountedRef.current || activeUserIdRef.current !== targetUserId) return;
     setIsBusy(false);
 
     if (!res.success) {
@@ -169,9 +181,10 @@ export const BiometricSettingsCard: React.FC<BiometricSettingsCardProps> = ({
       });
       return;
     }
+    const targetUserId = user.id;
     setIsBusy(true);
-    const res = await setUserPin(user.id, pinDraft);
-    if (!isMountedRef.current) return;
+    const res = await setUserPin(targetUserId, pinDraft);
+    if (!isMountedRef.current || activeUserIdRef.current !== targetUserId) return;
     setIsBusy(false);
     if (!res.success) {
       setStatusMsg({
@@ -254,7 +267,7 @@ export const BiometricSettingsCard: React.FC<BiometricSettingsCardProps> = ({
               <span className="text-xs font-extrabold text-white block">
                 {tr('Acesso Rápido por', 'Quick Access via', 'Acceso Rápido con')} {availability.biometricLabel}
               </span>
-              <span className="text-[10px] text-slate-400 block">
+              <span className="text-[11px] text-slate-400 block">
                 {isEnrolled
                   ? tr('Biometria ativa neste aparelho — Entre sem digitar senha', 'Biometrics active on this device — Sign in without a password', 'Biometría activa en este dispositivo — Entra sin contraseña')
                   : tr('Desbloqueie o app usando seu rosto ou impressão digital', 'Unlock the app using your face or fingerprint', 'Desbloquea la app usando tu rostro o huella digital')}
@@ -263,7 +276,7 @@ export const BiometricSettingsCard: React.FC<BiometricSettingsCardProps> = ({
           </div>
 
           {isEnrolled ? (
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">
+            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">
               {tr('Ativo', 'Active', 'Activo')}
             </span>
           ) : (
@@ -314,7 +327,7 @@ export const BiometricSettingsCard: React.FC<BiometricSettingsCardProps> = ({
               <button
                 type="button"
                 onClick={handleLockImmediately}
-                className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 transition-colors cursor-pointer"
+                className="min-h-[34px] px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors cursor-pointer"
               >
                 {tr('Bloquear Agora', 'Lock Now', 'Bloquear Ahora')}
               </button>
@@ -348,7 +361,7 @@ export const BiometricSettingsCard: React.FC<BiometricSettingsCardProps> = ({
                 {tr('Biometria, PIN e Bloqueio Automático', 'Biometrics, PIN & Auto-Lock', 'Biometría, PIN y Bloqueo Automático')}
               </h2>
               <span
-                className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border ${
+                className={`text-[11px] font-bold uppercase px-2 py-0.5 rounded-full border ${
                   hasAnyLockMethod
                     ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/35'
                     : 'bg-slate-800 text-slate-400 border-slate-700'
@@ -393,7 +406,7 @@ export const BiometricSettingsCard: React.FC<BiometricSettingsCardProps> = ({
             <button
               type="button"
               onClick={handleLockImmediately}
-              className="min-h-[40px] px-3 py-2 rounded-xl font-bold text-xs bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
+              className="min-h-[40px] px-3 py-2 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
             >
               <Lock className="w-3.5 h-3.5" />
               <span>{tr('Bloquear Agora', 'Lock Now', 'Bloquear Ahora')}</span>
@@ -472,7 +485,7 @@ export const BiometricSettingsCard: React.FC<BiometricSettingsCardProps> = ({
         {/* Card 2: PIN Local de Acesso (Alternativa à Biometria) */}
         <div className="p-4 rounded-2xl bg-[#0a101d] border border-slate-800 flex flex-col justify-between gap-3">
           <div className="flex items-start gap-3">
-            <div className="p-2 rounded-xl bg-sky-500/10 text-sky-400 border border-sky-500/20 shrink-0">
+            <div className="p-2 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20 shrink-0">
               <Hash className="w-4 h-4" />
             </div>
             <div className="min-w-0">

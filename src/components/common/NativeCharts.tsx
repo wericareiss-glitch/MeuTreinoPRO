@@ -334,8 +334,8 @@ export function NativeLineChart<T>({
     });
   }, [data, series, scale.min, scale.max, innerWidth, innerHeight, margin.left, margin.top]);
 
-  const handlePointerMove = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (data.length === 0) return;
+  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.pointerType === 'touch' || data.length === 0) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const relX = e.clientX - rect.left;
     if (data.length === 1) {
@@ -365,7 +365,11 @@ export function NativeLineChart<T>({
               )
             )
           );
-    setPinnedIndex((prev) => (prev === idx ? null : idx));
+    const nextPinned = pinnedIndex === idx ? null : idx;
+    setPinnedIndex(nextPinned);
+    if (nextPinned === null) {
+      setActiveIndex(null);
+    }
   };
 
   const gridStroke = isLight ? '#e2e8f0' : '#1f293d';
@@ -404,8 +408,10 @@ export function NativeLineChart<T>({
           role="img"
           aria-label={ariaLabel}
           className="block w-full h-full overflow-visible cursor-crosshair"
-          onMouseMove={handlePointerMove}
-          onMouseLeave={() => setActiveIndex(null)}
+          onPointerMove={handlePointerMove}
+          onPointerLeave={(e) => {
+            if (e.pointerType !== 'touch') setActiveIndex(null);
+          }}
           onClick={handlePointerClick}
         >
           <defs>
@@ -583,8 +589,8 @@ export function NativeLineChart<T>({
             className="pointer-events-none absolute top-2 z-20 transition-all duration-100"
             style={
               tooltipOnRight
-                ? { left: Math.min(width - 210, Math.max(margin.left, activeX + 12)) }
-                : { right: Math.min(width - 210, Math.max(8, width - activeX + 12)) }
+                ? { left: Math.min(Math.max(8, width - 210), Math.max(margin.left, activeX + 12)) }
+                : { right: Math.min(Math.max(8, width - 210), Math.max(8, width - activeX + 12)) }
             }
           >
             {renderTooltip(activeDatum, currentIndex)}
@@ -683,7 +689,9 @@ export function NativeBarChart<T>({
           role="img"
           aria-label={ariaLabel}
           className="block w-full h-full overflow-visible"
-          onMouseLeave={() => setActiveIndex(null)}
+          onPointerLeave={(e) => {
+            if (e.pointerType !== 'touch') setActiveIndex(null);
+          }}
         >
           <defs>
             <linearGradient id={`${baseId}-bar`} x1="0" y1="0" x2="0" y2="1">
@@ -744,8 +752,16 @@ export function NativeBarChart<T>({
               <g
                 key={idx}
                 className="cursor-pointer"
-                onMouseEnter={() => setActiveIndex(idx)}
-                onClick={() => setPinnedIndex((prev) => (prev === idx ? null : idx))}
+                onPointerEnter={(e) => {
+                  if (e.pointerType !== 'touch') setActiveIndex(idx);
+                }}
+                onClick={() => {
+                  const nextPinned = pinnedIndex === idx ? null : idx;
+                  setPinnedIndex(nextPinned);
+                  if (nextPinned === null) {
+                    setActiveIndex(null);
+                  }
+                }}
               >
                 {/* Invisible full-height hover column */}
                 <rect
@@ -785,8 +801,8 @@ export function NativeBarChart<T>({
             className="pointer-events-none absolute top-2 z-20 transition-all duration-100"
             style={
               tooltipOnRight
-                ? { left: Math.min(width - 210, Math.max(margin.left, activeCenterX + 12)) }
-                : { right: Math.min(width - 210, Math.max(8, width - activeCenterX + 12)) }
+                ? { left: Math.min(Math.max(8, width - 210), Math.max(margin.left, activeCenterX + 12)) }
+                : { right: Math.min(Math.max(8, width - 210), Math.max(8, width - activeCenterX + 12)) }
             }
           >
             {renderTooltip(activeDatum, currentIndex)}

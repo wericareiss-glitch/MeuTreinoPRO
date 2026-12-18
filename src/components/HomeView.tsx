@@ -22,6 +22,7 @@ import {
   GeneratedWorkoutRoutine,
 } from '../types/workout';
 import { useI18n } from '../utils/i18n';
+import { useExperienceMode } from '../utils/experienceMode';
 import { safeStorage } from '../utils/storage';
 import { computeWeeklyConditioningStats } from '../utils/conditioningFilter';
 import { RecentSessionsList } from './home/RecentSessionsList';
@@ -46,6 +47,7 @@ import {
   saveReminderConfig,
   checkAndTriggerScheduledNotification,
   getNotificationPermissionStatus,
+  isValidTimeString,
   normalizeReminderTimes,
   getNextScheduledReminderInfo,
   DailyReminderConfig,
@@ -89,6 +91,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onOpenMeasurements,
 }) => {
   const { t, tr, language } = useI18n();
+  const { isEssential } = useExperienceMode();
 
   // Sugere automaticamente o próximo treino na sequência (rotação após o último concluído)
   const suggestedNextRoutine = useMemo<GeneratedWorkoutRoutine | null>(() => {
@@ -156,6 +159,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
     setActiveSubTab(tab);
     safeStorage.set('meutreino_home_subtab', tab);
   };
+
+  useEffect(() => {
+    if (isEssential && (activeSubTab === 'volume' || activeSubTab === 'analytics')) {
+      setActiveSubTab('historico');
+    }
+  }, [isEssential, activeSubTab]);
 
   const [notifStatus, setNotifStatus] = useState<'idle' | 'success' | 'blocked'>('idle');
   const [permStatus, setPermStatus] = useState<NotificationPermission>(() =>
@@ -259,9 +268,11 @@ export const HomeView: React.FC<HomeViewProps> = ({
   };
 
   const handleUpdatePrimaryTime = (index: number, newTime: string) => {
-    if (!user || !newTime) return;
+    if (!user) return;
+    const trimmed = (newTime || '').trim();
+    if (!isValidTimeString(trimmed)) return;
     const currentList = [...configuredTimes];
-    currentList[index] = newTime;
+    currentList[index] = trimmed;
     const nextTimes = Array.from(new Set(currentList)).sort();
     const nextConfig: DailyReminderConfig = {
       ...reminderConfig,
@@ -275,7 +286,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const handleAddReminderTime = (timeToAdd?: string) => {
     if (!user) return;
     const target = (timeToAdd || '07:00').trim();
-    if (!/^\d{2}:\d{2}$/.test(target)) return;
+    if (!isValidTimeString(target)) return;
     const nextTimes = Array.from(new Set([...configuredTimes, target])).sort();
     const nextConfig: DailyReminderConfig = {
       ...reminderConfig,
@@ -455,24 +466,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </div>
 
-        {/* Barra de Atalhos Rápidos */}
-        <div className="grid grid-cols-3 gap-2 pt-3 border-t border-slate-800/75">
-          <button
-            type="button"
-            onClick={() => (onOpenAnalytics ? onOpenAnalytics() : handleChangeSubTab('analytics'))}
-            className="min-h-[44px] px-3 rounded-xl bg-[#090f1d]/90 hover:bg-[#131f37] border border-slate-800/80 hover:border-slate-700 flex items-center justify-center gap-2 text-xs font-semibold text-slate-200 transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap"
-          >
-            <TrendingUp className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span className="truncate">{t.home.exerciseAnalyticsBtn}</span>
-          </button>
-
+        {/* Barra de Atalhos Rápidos (2 ações sem redundância com a aba Evolução) */}
+        <div className="grid grid-cols-2 gap-2 pt-3 border-t border-slate-800/75">
           <button
             type="button"
             onClick={() => onOpenMeasurements?.()}
             disabled={!onOpenMeasurements}
             className="min-h-[44px] px-3 rounded-xl bg-[#090f1d]/90 hover:bg-[#131f37] border border-slate-800/80 hover:border-slate-700 flex items-center justify-center gap-2 text-xs font-semibold text-slate-200 transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap disabled:opacity-50"
           >
-            <Camera className="w-4 h-4 text-teal-400 shrink-0" />
+            <Camera className="w-4 h-4 text-emerald-400 shrink-0" />
             <span className="truncate">{t.home.bodyMeasurementsBtn}</span>
           </button>
 
@@ -522,39 +524,39 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
       {/* 2. Painel Unificado de Métricas + Microciclo Semanal (enxuto para telas menores) */}
       <section className="bg-[#0e1628] border border-slate-800/80 rounded-2xl p-3.5 sm:p-4 shadow-sm space-y-3">
-        <div className="grid grid-cols-4 divide-x divide-slate-800/75 text-center">
-          <div className="px-1.5 py-0.5 min-w-0">
-            <span className="text-[10.5px] sm:text-xs font-medium text-slate-400 block truncate">
+        <div className="grid grid-cols-2 sm:grid-cols-4 text-center">
+          <div className="px-2 py-2 sm:px-1.5 sm:py-0.5 min-w-0 border-r border-b sm:border-b-0 border-slate-800/75">
+            <span className="text-[11px] sm:text-xs font-medium text-slate-400 block truncate">
               {t.kpiCompletedWorkouts}
             </span>
-            <strong className="text-base sm:text-xl font-extrabold font-mono text-white tabular-nums tracking-tight mt-0.5 block">
+            <strong className="text-lg sm:text-xl font-extrabold font-mono text-white tabular-nums tracking-tight mt-0.5 block">
               {sessions.length}
             </strong>
           </div>
 
-          <div className="px-1.5 py-0.5 min-w-0">
-            <span className="text-[10.5px] sm:text-xs font-medium text-slate-400 block truncate">
+          <div className="px-2 py-2 sm:px-1.5 sm:py-0.5 min-w-0 border-b sm:border-b-0 sm:border-r border-slate-800/75">
+            <span className="text-[11px] sm:text-xs font-medium text-slate-400 block truncate">
               {t.kpiTotalTonnage}
             </span>
-            <strong className="text-base sm:text-xl font-extrabold font-mono text-emerald-400 tabular-nums tracking-tight mt-0.5 block truncate">
+            <strong className="text-lg sm:text-xl font-extrabold font-mono text-emerald-400 tabular-nums tracking-tight mt-0.5 block truncate">
               {formattedTonnage}
             </strong>
           </div>
 
-          <div className="px-1.5 py-0.5 min-w-0">
-            <span className="text-[10.5px] sm:text-xs font-medium text-slate-400 block truncate">
+          <div className="px-2 py-2 sm:px-1.5 sm:py-0.5 min-w-0 border-r border-slate-800/75">
+            <span className="text-[11px] sm:text-xs font-medium text-slate-400 block truncate">
               {t.kpiWeeklyTarget}
             </span>
-            <strong className="text-base sm:text-xl font-extrabold font-mono text-slate-100 tabular-nums tracking-tight mt-0.5 block">
+            <strong className="text-lg sm:text-xl font-extrabold font-mono text-slate-100 tabular-nums tracking-tight mt-0.5 block">
               {stats.weeklyPercent}%
             </strong>
           </div>
 
-          <div className="px-1.5 py-0.5 min-w-0">
-            <span className="text-[10.5px] sm:text-xs font-medium text-slate-400 block truncate">
+          <div className="px-2 py-2 sm:px-1.5 sm:py-0.5 min-w-0">
+            <span className="text-[11px] sm:text-xs font-medium text-slate-400 block truncate">
               {t.kpiMaxLoadPR}
             </span>
-            <strong className="text-base sm:text-xl font-extrabold font-mono text-amber-300 tabular-nums tracking-tight mt-0.5 block">
+            <strong className="text-lg sm:text-xl font-extrabold font-mono text-amber-300 tabular-nums tracking-tight mt-0.5 block">
               {stats.highestWeight}kg
             </strong>
           </div>
@@ -613,15 +615,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
       <div
         role="tablist"
         aria-label={t.home.tabOverview}
-        className="flex items-center gap-1 p-1 rounded-2xl bg-[#0c1322] border border-slate-800/80 overflow-x-auto no-scrollbar"
+        className={`grid ${isEssential ? 'grid-cols-2' : 'grid-cols-4'} sm:flex items-center gap-1 p-1 rounded-2xl bg-[#0c1322] border border-slate-800/80`}
       >
         {(
-          [
-            { id: 'historico', label: `${t.historyBtn} (${sessions.length})`, icon: History },
-            { id: 'volume', label: t.home.weeklyVolumeBtn, icon: BarChart3 },
-            { id: 'analytics', label: t.home.tabAnalytics, icon: TrendingUp },
-            { id: 'consistencia', label: t.home.tabCalendar, icon: CalendarDays },
-          ] as const
+          isEssential
+            ? ([
+                { id: 'historico', label: t.historyBtn, count: sessions.length, icon: History },
+                { id: 'consistencia', label: t.home.tabCalendar, count: null, icon: CalendarDays },
+              ] as const)
+            : ([
+                { id: 'historico', label: t.historyBtn, count: sessions.length, icon: History },
+                { id: 'volume', label: t.home.weeklyVolumeBtn, count: null, icon: BarChart3 },
+                { id: 'analytics', label: t.home.tabAnalytics, count: null, icon: TrendingUp },
+                { id: 'consistencia', label: t.home.tabCalendar, count: null, icon: CalendarDays },
+              ] as const)
         ).map((tab) => {
           const Icon = tab.icon;
           const isActive = activeSubTab === tab.id;
@@ -632,14 +639,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
               role="tab"
               aria-selected={isActive}
               onClick={() => handleChangeSubTab(tab.id)}
-              className={`min-h-[40px] flex-1 px-3.5 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 active:scale-[0.98] ${
+              className={`min-h-[44px] sm:min-h-[40px] sm:flex-1 px-1 sm:px-3.5 py-1.5 sm:py-0 rounded-xl text-[11px] sm:text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition-all cursor-pointer active:scale-[0.98] touch-manipulation min-w-0 ${
                 isActive
                   ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm'
                   : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
               }`}
             >
               <Icon className="w-3.5 h-3.5 shrink-0" />
-              <span>{tab.label}</span>
+              <span className="truncate max-w-full">
+                {tab.label}
+                {tab.count !== null && (
+                  <span className="hidden sm:inline"> ({tab.count})</span>
+                )}
+              </span>
             </button>
           );
         })}

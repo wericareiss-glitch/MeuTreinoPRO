@@ -4,6 +4,7 @@
  */
 
 import { Exercise, MuscleGroup } from '../types/workout';
+import { registerExerciseCatalog } from '../utils/exerciseNameRegistry';
 export { MUSCLE_NAMES, SPLIT_MUSCLES } from './muscleNames';
 
 export const EXERCISE_DATABASE: Record<MuscleGroup, Exercise[]> = {
@@ -1600,6 +1601,8 @@ export const EXERCISE_DATABASE: Record<MuscleGroup, Exercise[]> = {
     },
   ],
 };
+
+registerExerciseCatalog(EXERCISE_DATABASE);
 
 // Exercícios customizados agora são carregados de forma isolada por usuário em exerciseFilters.ts
 // Mantemos este export como no-op apenas por compatibilidade.

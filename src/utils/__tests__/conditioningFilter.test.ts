@@ -105,4 +105,48 @@ describe('conditioningFilter', () => {
       totalMinutes: 37,
     });
   });
+
+  it('excludes conditioning sessions when rebuilding strength load history logs', async () => {
+    const { rebuildHistoryLogsFromSessions } = await import('../sessionRebuilder');
+    const sessions: WorkoutSessionSummary[] = [
+      {
+        id: 'hiit_1',
+        date: '2026-04-07T10:00:00.000Z',
+        splitName: 'HIIT Tabata',
+        durationMinutes: 12,
+        totalSets: 1,
+        totalVolumeLoadKg: 0,
+        completedExercises: [
+          {
+            exerciseId: 'conditioning_tabata',
+            name: 'HIIT Tabata',
+            muscleGroup: 'Cardio & Condicionamento',
+            sets: [{ weight: 0, reps: 8 }],
+          },
+        ],
+      },
+      {
+        id: 'str_1',
+        date: '2026-04-08T10:00:00.000Z',
+        splitName: 'Upper A',
+        durationMinutes: 45,
+        totalSets: 2,
+        totalVolumeLoadKg: 800,
+        completedExercises: [
+          {
+            exerciseId: 'chest_bench',
+            name: 'Supino Reto',
+            muscleKey: 'chest',
+            muscleGroup: 'Peito',
+            sets: [{ weight: 80, reps: 10 }],
+          },
+        ],
+      },
+    ];
+
+    const rebuilt = rebuildHistoryLogsFromSessions(sessions);
+    expect(rebuilt['conditioning_tabata_1']).toBeUndefined();
+    expect(rebuilt['chest_bench_1']?.weight).toBe('80');
+    expect(rebuilt['chest_bench_1']?.reps).toBe('10');
+  });
 });

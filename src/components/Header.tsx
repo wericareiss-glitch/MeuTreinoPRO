@@ -207,14 +207,14 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="flex items-center gap-2 shrink-0">
           {activeTab === 'treino_ativo' ? (
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-amber-300/90 tracking-tight px-2 hidden xs:inline whitespace-nowrap">
+              <span className="text-xs font-semibold text-amber-300/90 tracking-tight px-2 hidden sm:inline whitespace-nowrap">
                 {t.nav.focusMode}
               </span>
 
               <button
                 type="button"
                 onClick={onToggleMute}
-                className={`min-h-[38px] min-w-[38px] p-2 rounded-xl border transition-colors cursor-pointer active:scale-95 flex items-center justify-center ${
+                className={`min-h-[40px] min-w-[40px] p-2 rounded-xl border transition-colors cursor-pointer active:scale-95 flex items-center justify-center touch-manipulation ${
                   isMuted
                     ? 'bg-red-500/10 text-red-400 border-red-500/30 hover:bg-red-500/20'
                     : 'bg-slate-800/80 text-emerald-400 border-slate-700/80 hover:border-emerald-500/40'
@@ -225,15 +225,18 @@ export const Header: React.FC<HeaderProps> = ({
                 {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
               </button>
 
-              <ThemeToggle variant="compact" />
+              <div className="hidden sm:block">
+                <ThemeToggle variant="compact" />
+              </div>
 
               <button
                 type="button"
                 onClick={() => onSelectTab('treino')}
-                className="min-h-[38px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-100 border border-slate-700/80 text-xs font-semibold transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-100 border border-slate-700/80 text-xs font-semibold transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0 touch-manipulation"
                 title={t.nav.pauseWorkoutTitle}
+                aria-label={t.nav.pauseWorkout}
               >
-                <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                <ArrowLeft className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
                 <span className="hidden sm:inline">{t.nav.pauseWorkout}</span>
               </button>
             </div>
@@ -272,7 +275,7 @@ export const Header: React.FC<HeaderProps> = ({
                   title={t.nav.profileMenu}
                   aria-label={t.nav.profileMenu}
                 >
-                  <div className="w-5 h-5 rounded-lg bg-slate-700 text-slate-200 border border-slate-600 flex items-center justify-center font-black text-[10px] shrink-0">
+                  <div className="w-5 h-5 rounded-lg bg-slate-700 text-slate-200 border border-slate-600 flex items-center justify-center font-bold text-[11px] shrink-0">
                     {user.name.charAt(0).toUpperCase()}
                   </div>
                   <span className="truncate max-w-[100px]">{user.name.split(' ')[0]}</span>
@@ -280,82 +283,57 @@ export const Header: React.FC<HeaderProps> = ({
                 </button>
 
                 {profileMenuOpen && (
-                  <div 
-                    className="absolute top-full mt-2 right-0 w-80 menu-dropdown-surface border border-theme-menu rounded-2xl shadow-2xl p-3 z-50 animate-fadeIn space-y-3"
+                  <div
+                    className="absolute top-full mt-2 right-0 w-72 menu-dropdown-surface border border-theme-menu rounded-2xl shadow-2xl p-3 z-50 animate-fadeIn space-y-2.5"
                     style={{ overscrollBehavior: 'contain' }}
                   >
-                    {/* Header do Perfil */}
-                    <div className="flex items-center justify-between pb-2 border-b border-theme-menu-subtle">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-9 h-9 rounded-xl bg-theme-surface-secondary text-theme-heading border border-theme-subtle flex items-center justify-center font-black text-sm">
-                          {user.name.charAt(0).toUpperCase()}
+                    {/* Header & Resumo limpo do Perfil */}
+                    <div className="pb-2.5 border-b border-theme-menu-subtle space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-9 h-9 rounded-xl bg-theme-surface-secondary text-theme-heading border border-theme-subtle flex items-center justify-center font-bold text-sm shrink-0">
+                            {user.name.charAt(0).toUpperCase()}
+                          </div>
+                          <div className="min-w-0">
+                            <h4 className="font-bold text-xs text-theme-heading truncate">{user.name}</h4>
+                            <p className="text-[11px] text-theme-menu-muted font-mono truncate">@{user.username}</p>
+                          </div>
                         </div>
-                        <div className="min-w-0">
-                          <h4 className="font-extrabold text-xs text-theme-heading truncate">{user.name}</h4>
-                          <p className="text-[10px] text-theme-menu-muted font-mono truncate">@{user.username}</p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setProfileMenuOpen(false)}
-                        className="p-1 rounded-lg menu-item-btn"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    {/* Dados do Perfil */}
-                    <div className="space-y-1.5">
-                      <span className="text-[10px] font-bold text-theme-menu-muted uppercase tracking-wider block">
-                        {t.nav.profileData}
-                      </span>
-                      <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-                        <div className="p-2 rounded-xl bg-theme-surface-secondary border border-theme-subtle">
-                          <span className="text-[9px] text-theme-menu-muted block">{t.nav.biologicalSex}</span>
-                          <span className="font-bold text-theme-heading">
-                            {user.gender === 'male' ? `👨 ${t.nav.male}` : `👩 ${t.nav.female}`}
-                          </span>
-                        </div>
-                        <div className="p-2 rounded-xl bg-theme-surface-secondary border border-theme-subtle">
-                          <span className="text-[9px] text-theme-menu-muted block">{t.nav.level}</span>
-                          <span className="font-bold text-theme-heading capitalize">
-                            {user.level === 'beginner'
-                              ? t.nav.levelBeginner
-                              : user.level === 'intermediate'
-                              ? t.nav.levelIntermediate
-                              : t.nav.levelAdvanced}
-                          </span>
-                        </div>
-                        <div className="p-2 rounded-xl bg-theme-surface-secondary border border-theme-subtle">
-                          <span className="text-[9px] text-theme-menu-muted block">{t.nav.trainingFocus}</span>
-                          <span className="font-bold text-theme-heading truncate block">
-                            {user.focus === 'glutes'
-                              ? `🍑 ${t.nav.focusGlutes}`
-                              : user.focus === 'strength'
-                              ? `🏋️ ${t.nav.focusStrength}`
-                              : user.focus === 'v_taper'
-                              ? `🔱 ${t.nav.focusVTaper}`
-                              : `⚖️ ${t.nav.focusBalanced}`}
-                          </span>
-                        </div>
-                        <div className="p-2 rounded-xl bg-theme-surface-secondary border border-theme-subtle">
-                          <span className="text-[9px] text-theme-menu-muted block">{t.nav.frequency}</span>
-                          <span className="font-bold text-theme-heading">
-                            {user.frequency || 4}x / {t.nav.perWeek}
-                          </span>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setProfileMenuOpen(false)}
+                          aria-label={t.common.close}
+                          className="p-1.5 rounded-lg menu-item-btn shrink-0 cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
                       </div>
 
-                      <div className="flex items-center justify-between p-2 rounded-xl bg-theme-surface-secondary border border-theme-subtle text-xs">
-                        <span className="text-theme-menu-muted">{t.nav.weightAndHeight}</span>
-                        <span className="font-mono font-bold text-theme-heading">
+                      <div className="text-[11px] text-theme-menu-muted space-y-0.5 pl-0.5">
+                        <p className="truncate">
+                          {user.level === 'beginner'
+                            ? t.nav.levelBeginner
+                            : user.level === 'intermediate'
+                            ? t.nav.levelIntermediate
+                            : t.nav.levelAdvanced}{' '}
+                          ·{' '}
+                          {user.focus === 'glutes'
+                            ? t.nav.focusGlutes
+                            : user.focus === 'strength'
+                            ? t.nav.focusStrength
+                            : user.focus === 'v_taper'
+                            ? t.nav.focusVTaper
+                            : t.nav.focusBalanced}{' '}
+                          · {user.frequency || 4}x/{t.nav.perWeek}
+                        </p>
+                        <p className="font-mono tabular-nums text-theme-heading font-semibold">
                           {user.weightKg} kg · {user.heightM > 3 ? Math.round(user.heightM) : Math.round(user.heightM * 100)} cm
-                        </span>
+                        </p>
                       </div>
                     </div>
 
                     {/* Ações do Menu de Perfil */}
-                    <div className="pt-2 border-t border-theme-menu-subtle space-y-1">
+                    <div className="space-y-1">
                       <button
                         type="button"
                         onClick={() => {
@@ -412,16 +390,17 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
 
               {toolsMenuOpen && (
-                <div 
-                  className="absolute top-full mt-2 right-0 w-80 max-w-[calc(100vw-20px)] menu-dropdown-surface border border-theme-menu rounded-2xl shadow-2xl p-2.5 z-50 animate-fadeIn space-y-2 max-h-[82vh] overflow-y-auto"
+                <div
+                  className="absolute top-full mt-2 right-0 w-80 max-w-[calc(100vw-20px)] menu-dropdown-surface border border-theme-menu rounded-2xl shadow-2xl p-2.5 z-50 animate-fadeIn space-y-2 max-h-[82dvh] overflow-y-auto"
                   style={{ overscrollBehavior: 'contain' }}
                 >
-                  <div className="px-2 py-1 border-b border-theme-menu-subtle flex items-center justify-between text-xs font-bold text-theme-menu-muted uppercase tracking-wider">
+                  <div className="px-2 py-1 border-b border-theme-menu-subtle flex items-center justify-between text-[11px] font-bold text-theme-menu-muted uppercase tracking-wider">
                     <span>{t.nav.toolsAndFeatures}</span>
                     <button
                       type="button"
                       onClick={() => setToolsMenuOpen(false)}
-                      className="p-1 rounded-lg menu-item-btn"
+                      aria-label={t.common.close}
+                      className="p-1 rounded-lg menu-item-btn cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -429,7 +408,7 @@ export const Header: React.FC<HeaderProps> = ({
 
                   {/* Análise & Acompanhamento */}
                   <div className="space-y-1">
-                    <span className="text-[10px] font-bold text-theme-menu-muted uppercase tracking-wider px-2">
+                    <span className="text-[11px] font-semibold text-theme-menu-muted px-2 block">
                       {t.nav.analysisAndTracking}
                     </span>
 
@@ -443,11 +422,11 @@ export const Header: React.FC<HeaderProps> = ({
                         className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold menu-item-btn text-left cursor-pointer group"
                       >
                         <TrendingUp className="w-4 h-4 menu-item-icon shrink-0" />
-                        <div className="flex-1">
+                        <div className="flex-1 min-w-0">
                           <span className="block font-bold">{t.nav.evolutionCharts}</span>
-                          <span className="block text-[10px] text-theme-menu-muted">{t.nav.evolutionChartsDesc}</span>
+                          <span className="block text-[11px] text-theme-menu-muted truncate">{t.nav.evolutionChartsDesc}</span>
                         </div>
-                        <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+                        <ChevronRight className="w-3.5 h-3.5 opacity-60 shrink-0" />
                       </button>
                     )}
 
@@ -461,18 +440,18 @@ export const Header: React.FC<HeaderProps> = ({
                         className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold menu-item-btn text-left cursor-pointer group"
                       >
                         <Activity className="w-4 h-4 menu-item-icon shrink-0" />
-                        <div className="flex-1">
+                        <div className="flex-1 min-w-0">
                           <span className="block font-bold">{t.nav.bodyMeasurements}</span>
-                          <span className="block text-[10px] text-theme-menu-muted">{t.nav.bodyMeasurementsDesc}</span>
+                          <span className="block text-[11px] text-theme-menu-muted truncate">{t.nav.bodyMeasurementsDesc}</span>
                         </div>
-                        <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+                        <ChevronRight className="w-3.5 h-3.5 opacity-60 shrink-0" />
                       </button>
                     )}
                   </div>
 
                   {/* Treino & Utilitários */}
                   <div className="pt-1.5 border-t border-theme-menu-subtle space-y-1">
-                    <span className="text-[10px] font-bold text-theme-menu-muted uppercase tracking-wider px-2">
+                    <span className="text-[11px] font-semibold text-theme-menu-muted px-2 block">
                       {t.nav.workoutAndLoads}
                     </span>
 
@@ -486,18 +465,18 @@ export const Header: React.FC<HeaderProps> = ({
                         className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold menu-item-btn text-left cursor-pointer group"
                       >
                         <Calendar className="w-4 h-4 menu-item-icon shrink-0" />
-                        <div className="flex-1">
+                        <div className="flex-1 min-w-0">
                           <span className="block font-bold">{t.nav.workoutHistory}</span>
-                          <span className="block text-[10px] text-theme-menu-muted">{t.nav.workoutHistoryDesc}</span>
+                          <span className="block text-[11px] text-theme-menu-muted truncate">{t.nav.workoutHistoryDesc}</span>
                         </div>
-                        <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+                        <ChevronRight className="w-3.5 h-3.5 opacity-60 shrink-0" />
                       </button>
                     )}
                   </div>
 
                   {/* Preferências */}
                   <div className="pt-1.5 border-t border-theme-menu-subtle space-y-1">
-                    <span className="text-[10px] font-bold text-theme-menu-muted uppercase tracking-wider px-2">
+                    <span className="text-[11px] font-semibold text-theme-menu-muted px-2 block">
                       {t.nav.preferences}
                     </span>
 
@@ -512,7 +491,7 @@ export const Header: React.FC<HeaderProps> = ({
                         {isMuted ? <VolumeX className="w-4 h-4 menu-item-icon" /> : <Volume2 className="w-4 h-4 menu-item-icon" />}
                         <span>{t.nav.soundEffects}</span>
                       </div>
-                      <span className="text-[10px] font-mono font-bold text-theme-menu-muted">
+                      <span className="text-[11px] font-mono font-bold text-theme-menu-muted">
                         {isMuted ? t.nav.offLabel : t.nav.onLabel}
                       </span>
                     </button>
@@ -605,7 +584,6 @@ export const Header: React.FC<HeaderProps> = ({
           onClick={() => onToggleMute()}
           icon={isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           title={t.nav.soundEffects}
-          description={isMuted ? t.nav.offLabel : t.nav.onLabel}
           badge={isMuted ? t.nav.offLabel : t.nav.onLabel}
         />
 

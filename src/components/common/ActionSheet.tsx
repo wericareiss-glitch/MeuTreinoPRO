@@ -3,11 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { getCurrentLanguage, pickLang } from '../../utils/i18n';
 import { useModalBodyLock } from '../../hooks/useModalBodyLock';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 
 export interface ActionSheetProps {
   isOpen: boolean;
@@ -34,31 +35,22 @@ export const ActionSheet: React.FC<ActionSheetProps> = ({
   const [isDragging, setIsDragging] = useState(false);
   const dragStartYRef = useRef<number | null>(null);
   const dragStartTimeRef = useRef<number>(0);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
+  const titleId = useId();
 
   const defaultCloseLabel = pickLang(getCurrentLanguage(), 'Fechar', 'Close', 'Cerrar');
   const resolvedCloseLabel = closeLabel || defaultCloseLabel;
 
-  useModalBodyLock(isOpen);
+  useModalBodyLock(isOpen, { trapFocus: false });
+  useFocusTrap(sheetRef, isOpen, { onClose });
 
   useEffect(() => {
     if (!isOpen) {
       setDragOffsetY(0);
       setIsDragging(false);
       dragStartYRef.current = null;
-      return;
     }
-
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   const handleDragPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     dragStartYRef.current = e.clientY;
@@ -107,7 +99,9 @@ export const ActionSheet: React.FC<ActionSheetProps> = ({
 
       {/* Página / Bottom Sheet de Opções otimizada para uso mobile com uma mão */}
       <div
-        className={`relative z-10 w-full sm:max-w-md bg-theme-surface border-t sm:border border-theme-menu rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[85dvh] overflow-hidden ${
+        ref={sheetRef}
+        tabIndex={-1}
+        className={`relative z-10 w-full sm:max-w-md bg-theme-surface border-t sm:border border-theme-menu rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col max-h-[85dvh] overflow-hidden focus:outline-none ${
           isDragging ? '' : 'animate-sheetSlideUp transition-transform duration-200 ease-out'
         }`}
         style={{
@@ -116,6 +110,7 @@ export const ActionSheet: React.FC<ActionSheetProps> = ({
         }}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={titleId}
       >
         {/* Barra puxador (drag handle) para mobile */}
         <div
@@ -138,11 +133,11 @@ export const ActionSheet: React.FC<ActionSheetProps> = ({
             )}
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h3 className="text-base font-extrabold text-theme-heading truncate">
+                <h3 id={titleId} className="text-base font-extrabold text-theme-heading truncate">
                   {title}
                 </h3>
                 {badge && (
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
                     {badge}
                   </span>
                 )}
@@ -158,27 +153,16 @@ export const ActionSheet: React.FC<ActionSheetProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 rounded-xl bg-transparent hover:bg-black/5 dark:hover:bg-white/10 text-theme-muted hover:text-theme-heading flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            className="w-10 h-10 rounded-xl bg-transparent hover:bg-black/5 dark:hover:bg-white/10 text-theme-muted hover:text-theme-heading flex items-center justify-center transition-colors cursor-pointer shrink-0 touch-manipulation"
             aria-label={resolvedCloseLabel}
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Lista de Opções (Amplas e fáceis de tocar com o polegar) */}
-        <div className="p-4 space-y-2 overflow-y-auto max-h-[60dvh] overscroll-contain">
+        {/* Lista de Opções (Amplas e fáceis de tocar com o polegar + safe-area iOS) */}
+        <div className="p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pb-4 space-y-2 overflow-y-auto max-h-[72dvh] overscroll-contain">
           {children}
-        </div>
-
-        {/* Botão de Fechar no rodapé (alcance imediato do polegar + safe-area iOS) */}
-        <div className="px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-theme-menu-subtle bg-theme-surface">
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-full py-3 rounded-2xl bg-theme-surface-secondary hover:bg-black/5 dark:hover:bg-white/10 text-theme-muted hover:text-theme-heading font-bold text-xs uppercase tracking-wider transition-colors cursor-pointer active:scale-[0.99] border border-theme-menu-subtle"
-          >
-            {resolvedCloseLabel}
-          </button>
         </div>
       </div>
     </div>,
@@ -238,7 +222,7 @@ export const ActionSheetItem: React.FC<ActionSheetItemProps> = ({
               {title}
             </span>
             {badge && (
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-400">
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-400">
                 {badge}
               </span>
             )}

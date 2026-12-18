@@ -26,6 +26,7 @@ import { generatePixPayload } from '../utils/pixPayload';
 import { useI18n } from '../utils/i18n';
 import { soundManager } from '../utils/audio';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
+import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 
 export interface DonationModalProps {
   isOpen: boolean;
@@ -48,6 +49,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
 }) => {
   const { t, tr } = useI18n();
   useModalBodyLock(isOpen);
+  const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const presets: DonationPreset[] = [
     {
       value: 5,
@@ -302,22 +304,25 @@ export const DonationModal: React.FC<DonationModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[999] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-xs animate-fadeIn"
+      className="fixed inset-0 z-[999] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-xs animate-fadeIn"
       onClick={onClose}
     >
       <div
-        className="menu-dropdown-surface border border-theme-menu rounded-3xl w-full max-w-lg max-h-[92vh] flex flex-col shadow-2xl relative overflow-hidden"
+        className="menu-dropdown-surface border border-b-0 sm:border-b border-theme-menu rounded-t-3xl sm:rounded-3xl w-full max-w-lg max-h-[92dvh] flex flex-col shadow-2xl relative overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0"
+        style={sheetStyle}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
       >
         {/* Glow de fundo */}
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-80 h-80 bg-gradient-to-b from-pink-500/15 via-rose-500/10 to-transparent rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-80 h-80 bg-rose-500/10 rounded-full blur-3xl pointer-events-none" />
+
+        <ModalDragHandle {...dragHandleProps} className="relative z-10" />
 
         {/* Header */}
         <div className="p-4 sm:p-5 border-b border-theme-menu-subtle flex items-start justify-between gap-3 relative z-10">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-pink-500 via-rose-500 to-amber-500 text-white flex items-center justify-center shadow-lg shadow-pink-500/20 shrink-0">
+            <div className="w-11 h-11 rounded-2xl bg-rose-500 text-white flex items-center justify-center shadow-lg shadow-rose-500/20 shrink-0">
               <Heart className="w-5 h-5 fill-white" />
             </div>
             <div>
@@ -325,7 +330,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
                 <h3 className="text-base sm:text-lg font-black text-theme-heading">
                   {t.modals.donationTitle}
                 </h3>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-pink-500/20 text-pink-300 border border-pink-500/30">
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/30">
                   PIX
                 </span>
               </div>
@@ -338,7 +343,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-9 h-9 rounded-xl bg-transparent hover:bg-black/5 dark:hover:bg-white/10 text-theme-muted hover:text-theme-heading flex items-center justify-center transition-colors cursor-pointer"
+            className="w-10 h-10 rounded-xl bg-transparent hover:bg-black/5 dark:hover:bg-white/10 text-theme-muted hover:text-theme-heading flex items-center justify-center transition-colors cursor-pointer shrink-0 touch-manipulation"
             aria-label={t.common.close}
           >
             <X className="w-5 h-5" />
@@ -371,18 +376,18 @@ export const DonationModal: React.FC<DonationModalProps> = ({
                     onClick={() => handleSelectPreset(preset.value)}
                     className={`p-2.5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between min-h-[78px] ${
                       isSelected
-                        ? 'bg-pink-500/15 border-pink-500 text-theme-heading shadow-md shadow-pink-500/15 ring-1 ring-pink-500/30'
-                        : 'bg-theme-surface-secondary border-theme-subtle text-theme-muted hover:border-pink-500/40'
+                        ? 'bg-emerald-500/15 border-emerald-500 text-theme-heading shadow-md shadow-emerald-500/15 ring-1 ring-emerald-500/30'
+                        : 'bg-theme-surface-secondary border-theme-subtle text-theme-muted hover:border-emerald-500/40'
                     }`}
                   >
                     <div className="flex items-center justify-between w-full">
                       <div className="flex items-center gap-1.5">
                         {preset.icon}
-                        <span className="text-[10px] font-bold">{preset.badge}</span>
+                        <span className="text-[11px] font-bold">{preset.badge}</span>
                       </div>
-                      <span className="text-xs font-mono font-black text-pink-400">{preset.label}</span>
+                      <span className="text-xs font-mono font-black text-emerald-400">{preset.label}</span>
                     </div>
-                    <p className="text-[10px] text-theme-muted leading-tight mt-1 line-clamp-1">{preset.desc}</p>
+                    <p className="text-[11px] text-theme-muted leading-tight mt-1 line-clamp-1">{preset.desc}</p>
                   </button>
                 );
               })}
@@ -396,7 +401,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
             </label>
             <div className="flex items-center gap-2">
               <div className="relative flex-1">
-                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono font-black text-sm text-pink-400">
+                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono font-black text-sm text-emerald-400">
                   R$
                 </span>
                 <input
@@ -404,7 +409,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
                   value={customValue}
                   onChange={handleCustomChange}
                   placeholder="0,00"
-                  className="w-full pl-10 pr-3 py-2 rounded-xl bg-theme-surface-secondary border border-theme-subtle text-theme-heading font-mono font-bold text-sm focus:outline-none focus:border-pink-500 transition-colors"
+                  className="w-full min-h-[40px] pl-10 pr-3 py-2 rounded-xl bg-theme-surface-secondary border border-theme-subtle text-theme-heading font-mono font-bold text-sm focus:outline-none focus:border-emerald-500 transition-colors"
                 />
               </div>
               <div className="flex items-center gap-1">
@@ -437,7 +442,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
                 <QrCode className="w-4 h-4 text-emerald-400" />
                 <span>{tr('QR Code Automático', 'Automatic QR Code', 'Código QR Automático')}</span>
               </span>
-              <span className="text-xs font-mono font-black px-2 py-0.5 rounded-lg bg-pink-500/20 text-pink-300 border border-pink-500/30">
+              <span className="text-xs font-mono font-black px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
                 {numericAmount > 0 ? `R$ ${numericAmount.toFixed(2).replace('.', ',')}` : tr('Valor Livre', 'Custom Amount', 'Monto Libre')}
               </span>
             </div>
@@ -493,7 +498,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
           <div className="p-3.5 rounded-2xl bg-theme-surface-secondary border border-theme-subtle space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-bold text-theme-muted uppercase tracking-wider flex items-center gap-1.5">
-                <Lock className="w-3.5 h-3.5 text-pink-400" />
+                <Lock className="w-3.5 h-3.5 text-emerald-400" />
                 <span>{tr('Chave PIX (Protegida)', 'PIX Key (Protected)', 'Clave PIX (Protegida)')}</span>
               </span>
 
@@ -540,7 +545,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
               </button>
             </div>
 
-            <div className="flex items-center gap-1.5 text-[10px] text-theme-muted pt-0.5">
+            <div className="flex items-center gap-1.5 text-[11px] text-theme-muted pt-0.5">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               <span>{tr('Destinatário:', 'Recipient:', 'Destinatario:')} {getMaskedCreatorName()}</span>
             </div>

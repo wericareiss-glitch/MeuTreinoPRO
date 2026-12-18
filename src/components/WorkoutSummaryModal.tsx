@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useId, useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { 
   Trophy, 
   Share2, 
@@ -24,14 +24,17 @@ import {
   Plus,
   Trash2,
   Save,
-  AlertTriangle
+  AlertTriangle,
+  Timer
 } from 'lucide-react';
 import { MuscleGroup, WorkoutSessionSummary } from '../types/workout';
 import { generateWorkoutCardImage } from '../utils/generateWorkoutCardImage';
 import { extractSessionPRs, estimate1RM } from '../utils/prEngine';
 import { recalculateSessionSummary } from '../utils/sessionEditor';
+import { isConditioningExercise, isConditioningSession } from '../utils/conditioningFilter';
 import { useI18n } from '../utils/i18n';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
+import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 
 const WorkoutPdfExportModal = React.lazy(() =>
   import('./WorkoutPdfExportModal').then((m) => ({ default: m.WorkoutPdfExportModal }))
@@ -53,6 +56,12 @@ interface ExercisePerformanceHistoryEntry {
   currentSessionLabel: string;
   setSingularLabel: string;
   setPluralLabel: string;
+  isConditioning: boolean;
+  isBodyweightOnly: boolean;
+  durationMinutes?: number;
+  bodyweightLabel: string;
+  roundsLabel: string;
+  repsLabel: string;
 }
 
 const HISTORY_PAGE_SIZE = 20;
@@ -61,52 +70,67 @@ const ExerciseHistoryRow = React.memo(
   ({ entry }: { entry: ExercisePerformanceHistoryEntry }) => {
     return (
       <div
-        className="px-1"
+        className="py-2.5 px-2.5 flex items-center justify-between gap-2.5 transition-colors rounded-xl"
         style={{
           contentVisibility: 'auto',
-          containIntrinsicSize: 'auto 68px',
+          containIntrinsicSize: 'auto 60px',
+          backgroundColor: entry.isCurrentSession ? 'rgba(16, 185, 129, 0.08)' : undefined,
         }}
       >
-        <div
-          className={`px-3 py-2 rounded-xl border flex items-center justify-between gap-2.5 transition-colors ${
-            entry.isCurrentSession
-              ? 'bg-emerald-950/35 border-emerald-500/45 shadow-sm'
-              : 'bg-[#090f1d] border-slate-800/90 hover:border-slate-700'
-          }`}
-        >
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-[11px] font-bold text-white flex items-center gap-1">
-                <Calendar className="w-3 h-3 text-sky-400 shrink-0" />
-                <span>{entry.formattedDate}</span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-xs font-semibold text-white inline-flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+              <span>{entry.formattedDate}</span>
+            </span>
+            {entry.isCurrentSession && (
+              <span className="text-[11px] font-bold text-emerald-400">
+                · {entry.currentSessionLabel}
               </span>
-              {entry.isCurrentSession && (
-                <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                  {entry.currentSessionLabel}
+            )}
+            <span className="text-[11px] text-slate-400 truncate max-w-[140px]">
+              · {entry.splitName}
+            </span>
+          </div>
+
+          <div className="text-[11px] text-slate-400 font-mono truncate mt-0.5 tabular-nums">
+            {entry.setsCount} {entry.setsCount === 1 ? entry.setSingularLabel : entry.setPluralLabel}: {entry.setsDetail}
+          </div>
+        </div>
+
+        <div className="text-right shrink-0 font-mono tabular-nums">
+          {entry.isConditioning ? (
+            <>
+              <div className="text-xs font-bold text-amber-300">
+                {entry.durationMinutes ? `${entry.durationMinutes} min` : `${entry.topReps} ${entry.roundsLabel}`}
+              </div>
+              <div className="text-[11px] text-slate-400">
+                {entry.topReps} {entry.roundsLabel}
+              </div>
+            </>
+          ) : entry.isBodyweightOnly ? (
+            <>
+              <div className="text-xs font-bold text-emerald-400">
+                {entry.topReps} {entry.repsLabel}
+              </div>
+              <div className="text-[11px] text-slate-400">
+                {entry.bodyweightLabel}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="text-xs font-bold text-emerald-400">
+                {entry.topWeight} kg &times; {entry.topReps}
+              </div>
+              <div className="text-[11px] text-slate-400 flex items-center justify-end gap-1.5">
+                <span>1RM ~{entry.estimated1RM}kg</span>
+                <span>·</span>
+                <span className="text-slate-300 font-semibold">
+                  {entry.volumeLoadKg.toLocaleString(entry.dateLocale)}kg
                 </span>
-              )}
-              <span className="text-[10px] text-slate-400 truncate max-w-[140px]">
-                · {entry.splitName}
-              </span>
-            </div>
-
-            <div className="text-[10px] text-slate-400 font-mono truncate mt-0.5">
-              {entry.setsCount} {entry.setsCount === 1 ? entry.setSingularLabel : entry.setPluralLabel}: {entry.setsDetail}
-            </div>
-          </div>
-
-          <div className="text-right shrink-0 font-mono">
-            <div className="text-xs font-black text-emerald-400">
-              {entry.topWeight} kg &times; {entry.topReps}
-            </div>
-            <div className="text-[10px] text-slate-400 flex items-center justify-end gap-1.5">
-              <span>1RM ~{entry.estimated1RM}kg</span>
-              <span>·</span>
-              <span className="text-sky-400 font-bold">
-                {entry.volumeLoadKg.toLocaleString(entry.dateLocale)}kg
-              </span>
-            </div>
-          </div>
+              </div>
+            </>
+          )}
         </div>
       </div>
     );
@@ -141,7 +165,9 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
   initialEditMode = false,
 }) => {
   const { t, tr, dateLocale } = useI18n();
+  const summaryTitleId = useId();
   useModalBodyLock(isOpen);
+  const { handleProps: sheetDragProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const [copied, setCopied] = useState(false);
   const [copiedImage, setCopiedImage] = useState(false);
   const [activeTab, setActiveTab] = useState<'details' | 'image_card'>('details');
@@ -342,8 +368,16 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
             year: '2-digit',
           });
 
+      const isCondEntry = matchedExercises.every((ex) => isConditioningExercise(ex));
+      const isBwOnly = !isCondEntry && topWeight <= 0;
+      const roundsLabel = tr('rounds', 'rounds', 'rondas');
+      const repsLabel = tr('reps', 'reps', 'reps');
       const setsDetail = allSets
-        .map((st) => `${st.weight || 0}kg×${st.reps || 0}`)
+        .map((st) => {
+          if (isCondEntry) return `${st.reps || 0} ${roundsLabel}`;
+          const w = Number(st.weight) || 0;
+          return w > 0 ? `${w}kg×${st.reps || 0}` : `${st.reps || 0} ${repsLabel}`;
+        })
         .join(' · ');
 
       entries.push({
@@ -362,6 +396,12 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
         currentSessionLabel: tr('Sessão Atual', 'Current Session', 'Sesión Actual'),
         setSingularLabel: tr('série', 'set', 'serie'),
         setPluralLabel: tr('séries', 'sets', 'series'),
+        isConditioning: isCondEntry,
+        isBodyweightOnly: isBwOnly,
+        durationMinutes: sess.durationMinutes,
+        bodyweightLabel: tr('Peso corporal', 'Bodyweight', 'Peso corporal'),
+        roundsLabel,
+        repsLabel,
       });
     }
 
@@ -535,6 +575,12 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
     });
   });
 
+  const isCardioHiitSession = isConditioningSession(session);
+  const conditioningTotalRounds = safeCompletedExercises.reduce(
+    (acc, ex) => acc + (ex.sets || []).reduce((sum, st) => sum + (Number(st.reps) || 0), 0),
+    0
+  );
+
   // Build clean text summary
   const buildShareText = () => {
     const lines = [
@@ -543,12 +589,23 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
       `👤 ${tr('Atleta', 'Athlete', 'Atleta')}: *${athleteName}*`,
       `📅 ${sessionDate}`,
       `💪 ${tr('Divisão', 'Split', 'División')}: *${session.splitName}*`,
-      `🏋️‍♂️ ${tr('Tonelagem Total', 'Total Tonnage', 'Tonelaje Total')}: *${(session.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} kg*`,
-      `🔥 ${tr('Séries Efetivas Concluídas', 'Completed Working Sets', 'Series Efectivas Completadas')}: *${session.totalSets || 0}*`,
     ];
 
-    if (maxLift > 0) {
-      lines.push(`⚡ ${tr('Carga Máxima da Sessão', 'Session Max Load', 'Carga Máxima de la Sesión')}: *${maxLift} kg*`);
+    if (isCardioHiitSession) {
+      if (session.durationMinutes) {
+        lines.push(`⏱️ ${tr('Duração Total', 'Total Duration', 'Duración Total')}: *${session.durationMinutes} min*`);
+      }
+      if (conditioningTotalRounds > 0) {
+        lines.push(`🔥 ${tr('Rounds / Blocos Concluídos', 'Completed Rounds', 'Rondas Completadas')}: *${conditioningTotalRounds}*`);
+      }
+    } else {
+      lines.push(
+        `🏋️‍♂️ ${tr('Tonelagem Total', 'Total Tonnage', 'Tonelaje Total')}: *${(session.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} kg*`,
+        `🔥 ${tr('Séries Efetivas Concluídas', 'Completed Working Sets', 'Series Efectivas Completadas')}: *${session.totalSets || 0}*`
+      );
+      if (maxLift > 0) {
+        lines.push(`⚡ ${tr('Carga Máxima da Sessão', 'Session Max Load', 'Carga Máxima de la Sesión')}: *${maxLift} kg*`);
+      }
     }
 
     if (sessionPRs.length > 0) {
@@ -578,7 +635,20 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
         }
       });
 
-      lines.push(`${idx + 1}. *${ex.name}* (${sets.length} ${tr('séries', 'sets', 'series')}) · Top: *${maxSet?.weight || 0}kg x ${maxSet?.reps || 0}*`);
+      if (isConditioningExercise(ex)) {
+        const rounds = sets.reduce((sum, st) => sum + (Number(st.reps) || 0), 0);
+        lines.push(
+          `${idx + 1}. *${ex.name}* · ${session.durationMinutes ? `${session.durationMinutes} min` : `${rounds} ${tr('rounds', 'rounds', 'rondas')}`}`
+        );
+      } else if ((maxSet?.weight || 0) <= 0) {
+        lines.push(
+          `${idx + 1}. *${ex.name}* (${sets.length} ${tr('séries', 'sets', 'series')}) · Top: *${maxSet?.reps || 0} reps (${tr('Peso corporal', 'Bodyweight', 'Peso corporal')})*`
+        );
+      } else {
+        lines.push(
+          `${idx + 1}. *${ex.name}* (${sets.length} ${tr('séries', 'sets', 'series')}) · Top: *${maxSet?.weight || 0}kg x ${maxSet?.reps || 0}*`
+        );
+      }
     });
 
     lines.push('');
@@ -744,65 +814,67 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn"
+      aria-labelledby={summaryTitleId}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isPdfPreviewOpen) onClose();
       }}
     >
       <div
-        className="bg-[#101828] border border-emerald-500/30 rounded-3xl w-full max-w-xl max-h-[94vh] flex flex-col shadow-2xl shadow-emerald-500/10 relative overflow-hidden ring-1 ring-emerald-500/20"
+        className="bg-[#0e1628] border border-b-0 sm:border-b border-slate-800 rounded-t-3xl sm:rounded-3xl w-full max-w-xl max-h-[94dvh] flex flex-col shadow-2xl relative overflow-hidden"
+        style={sheetStyle}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Glow effect */}
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-80 h-80 bg-gradient-to-b from-emerald-500/20 via-teal-500/10 to-transparent rounded-full blur-3xl pointer-events-none" />
-
+        <ModalDragHandle {...sheetDragProps} className="bg-[#0b1220]" />
         {/* Modal Header */}
-        <div className="p-4 sm:p-5 text-center relative z-10 border-b border-slate-800/80 bg-[#0d1424]/90">
-          <button
-            type="button"
-            onClick={onClose}
-            className="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
+        <div className="p-4 sm:p-5 relative border-b border-slate-800/80 bg-[#0b1220] space-y-3.5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-500/25 flex items-center justify-center text-amber-400 shrink-0">
+                <Trophy className="w-5 h-5 stroke-[2.2]" />
+              </div>
+              <div className="min-w-0">
+                <h2 id={summaryTitleId} className="text-lg sm:text-xl font-extrabold text-white tracking-tight truncate">
+                  {tr('Parabéns', 'Congrats', '¡Felicidades')}, {athleteName}
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5 flex items-center gap-1.5 truncate">
+                  <span className="text-emerald-400 font-semibold truncate">
+                    {tr('Sessão concluída', 'Workout completed', 'Sesión completada')}
+                  </span>
+                  <span aria-hidden="true" className="text-slate-600">·</span>
+                  <span className="text-slate-300 font-semibold truncate">
+                    {session.splitName}
+                  </span>
+                </p>
+              </div>
+            </div>
 
-          {/* Trophy Badge */}
-          <div className="relative inline-block mb-2">
-            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-gradient-to-tr from-amber-400 via-amber-300 to-yellow-500 flex items-center justify-center text-slate-950 shadow-xl shadow-amber-400/25">
-              <Trophy className="w-8 h-8 stroke-[2.5]" />
-            </div>
-            <div className="absolute -top-1 -right-1 p-1 rounded-full bg-emerald-500 text-slate-950">
-              <Sparkles className="w-3.5 h-3.5 stroke-[3]" />
-            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label={t.common.close}
+              className="w-10 h-10 flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0 touch-manipulation"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
 
-          <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
-            {tr('Parabéns', 'Congrats', '¡Felicidades')}, {athleteName}! 🏆
-          </h2>
-          <p className="text-xs sm:text-sm text-emerald-400 font-bold mt-1 flex items-center justify-center gap-1.5">
-            <span>{tr('Sessão Concluída com Sucesso', 'Workout Completed Successfully', 'Sesión Completada con Éxito')}</span>
-            <span className="text-slate-400 font-normal">·</span>
-            <span className="text-slate-300 uppercase tracking-wider text-[11px] font-extrabold bg-slate-800 px-2 py-0.5 rounded">
-              {session.splitName}
-            </span>
-          </p>
-
-          {/* Tabs: Detalhes vs Cartão Imagem vs Editar Registro */}
-          <div className="flex items-center justify-center flex-wrap gap-2 mt-3">
+          {/* Segmented Navigation: Resumo · Cartão PNG · Editar */}
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-[#080d19] border border-slate-800/80">
             <button
               type="button"
               onClick={() => {
                 if (isEditing) handleCancelEdit();
                 setActiveTab('details');
               }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+              className={`flex-1 min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
                 !isEditing && activeTab === 'details'
-                  ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 shadow-sm'
-                  : 'bg-slate-800/60 text-slate-400 hover:text-slate-200 border border-transparent'
+                  ? 'bg-emerald-500 text-slate-950 font-bold'
+                  : 'text-slate-400 hover:text-slate-100'
               }`}
             >
-              <Eye className="w-3.5 h-3.5" />
-              <span>{tr('Resumo & Métricas', 'Summary & Metrics', 'Resumen y Métricas')}</span>
+              <Eye className="w-3.5 h-3.5 shrink-0" />
+              <span>{tr('Resumo', 'Summary', 'Resumen')}</span>
             </button>
 
             <button
@@ -811,33 +883,32 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                 if (isEditing) handleCancelEdit();
                 setActiveTab('image_card');
               }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+              className={`flex-1 min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
                 !isEditing && activeTab === 'image_card'
-                  ? 'bg-sky-500/20 text-sky-400 border border-sky-500/40 shadow-sm'
-                  : 'bg-slate-800/60 text-slate-400 hover:text-slate-200 border border-transparent'
+                  ? 'bg-emerald-500 text-slate-950 font-bold'
+                  : 'text-slate-400 hover:text-slate-100'
               }`}
             >
-              <ImageIcon className="w-3.5 h-3.5" />
-              <span>{tr('Cartão de Imagem (PNG)', 'Image Card (PNG)', 'Tarjeta de Imagen (PNG)')}</span>
               {isGenerating ? (
-                <Loader2 className="w-3 h-3 animate-spin text-sky-400" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
               ) : (
-                <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                <ImageIcon className="w-3.5 h-3.5 shrink-0" />
               )}
+              <span>{tr('Cartão PNG', 'PNG Card', 'Tarjeta PNG')}</span>
             </button>
 
             {onUpdateSession && (
               <button
                 type="button"
                 onClick={isEditing ? handleCancelEdit : handleEnterEditMode}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+                className={`flex-1 min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
                   isEditing
-                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-sm'
-                    : 'bg-slate-800/60 text-amber-300 hover:bg-amber-500/15 border border-amber-500/25'
+                    ? 'bg-emerald-500 text-slate-950 font-bold'
+                    : 'text-slate-400 hover:text-slate-100'
                 }`}
               >
-                <Pencil className="w-3.5 h-3.5" />
-                <span>{isEditing ? tr('Editando Registro', 'Editing Record', 'Editando Registro') : tr('Editar Sessão', 'Edit Session', 'Editar Sesión')}</span>
+                <Pencil className="w-3.5 h-3.5 shrink-0" />
+                <span>{isEditing ? tr('Editando', 'Editing', 'Editando') : tr('Editar', 'Edit', 'Editar')}</span>
               </button>
             )}
           </div>
@@ -846,40 +917,40 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
         {/* Modo Edição de Sessão Concluída */}
         {isEditing && liveDraftSummary && (
           <div className="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1">
-            {/* Prévia em tempo real das métricas recalculadas */}
-            <div className="grid grid-cols-2 gap-2.5">
-              <div className="bg-[#0b1220] p-3 rounded-2xl border border-emerald-500/30 text-center">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-400 block">
-                  {tr('Tonelagem Recalculada', 'Recalculated Tonnage', 'Tonelaje Recalculado')}
+            {/* Prévia unificada das métricas recalculadas */}
+            <div className="grid grid-cols-2 divide-x divide-slate-800/75 bg-[#090f1d] border border-slate-800/80 rounded-2xl py-3 px-2 text-center">
+              <div className="px-2">
+                <span className="text-[11px] font-medium text-slate-400 block">
+                  {tr('Tonelagem recalculada', 'Recalculated tonnage', 'Tonelaje recalculado')}
                 </span>
-                <div className="text-lg font-black font-mono text-white mt-0.5">
+                <div className="text-lg font-extrabold font-mono text-emerald-400 mt-0.5 tabular-nums">
                   {liveDraftSummary.totalVolumeLoadKg.toLocaleString(dateLocale)}{' '}
-                  <span className="text-[10px] font-normal text-slate-400">kg</span>
+                  <span className="text-xs font-normal text-slate-400">kg</span>
                 </div>
               </div>
-              <div className="bg-[#0b1220] p-3 rounded-2xl border border-sky-500/30 text-center">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-sky-400 block">
-                  {tr('Séries Válidas', 'Valid Sets', 'Series Válidas')}
+              <div className="px-2">
+                <span className="text-[11px] font-medium text-slate-400 block">
+                  {tr('Séries válidas', 'Valid sets', 'Series válidas')}
                 </span>
-                <div className="text-lg font-black font-mono text-sky-400 mt-0.5">
+                <div className="text-lg font-extrabold font-mono text-white mt-0.5 tabular-nums">
                   {liveDraftSummary.totalSets}
                 </div>
               </div>
             </div>
 
             {editError && (
-              <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-300 text-xs font-semibold text-center">
+              <div className="p-3 rounded-xl bg-rose-500/12 border border-rose-500/30 text-rose-300 text-xs font-semibold text-center">
                 {editError}
               </div>
             )}
 
             {/* Notas da Sessão */}
-            <div className="bg-[#0b1220] border border-slate-800 rounded-2xl p-3 space-y-1.5">
+            <div className="space-y-1.5">
               <label
                 htmlFor="edit-session-notes"
-                className="text-[10px] font-bold uppercase tracking-wider text-purple-400 flex items-center gap-1.5"
+                className="text-xs font-semibold text-slate-300 flex items-center gap-1.5"
               >
-                <FileText className="w-3.5 h-3.5" />
+                <FileText className="w-3.5 h-3.5 text-slate-400" />
                 <span>{tr('Notas da Sessão', 'Session Notes', 'Notas de la Sesión')}</span>
               </label>
               <textarea
@@ -888,7 +959,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                 onChange={(e) => setDraftNotes(e.target.value)}
                 rows={2}
                 placeholder={tr('Ex.: Boa execução, carga controlada, aumentar 2kg na próxima...', 'E.g.: Solid form, controlled load, add 2kg next time...', 'Ej.: Buena técnica, carga controlada, subir 2kg la próxima...')}
-                className="w-full bg-[#070b14] border border-slate-800 focus:border-emerald-500 rounded-xl p-2.5 text-xs text-white placeholder-slate-500 focus:outline-none resize-none"
+                className="w-full bg-[#090f1d] border border-slate-800 focus:border-emerald-500 rounded-xl p-2.5 text-xs text-white placeholder-slate-500 focus:outline-none resize-none"
               />
             </div>
 
@@ -897,21 +968,21 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
               {draftExercises.map((ex, exIdx) => (
                 <div
                   key={`${ex.name}_${exIdx}`}
-                  className="bg-[#0b1220] border border-slate-800/90 rounded-2xl p-3 space-y-2.5"
+                  className="bg-[#090f1d] border border-slate-800/80 rounded-2xl p-3.5 space-y-2.5"
                 >
-                  <div className="flex items-center justify-between gap-2 border-b border-slate-800/80 pb-2">
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-800/75 pb-2">
                     <div className="min-w-0">
-                      <span className="text-[10px] font-bold uppercase text-sky-400 block">
+                      <span className="text-[11px] font-medium text-slate-400 block">
                         {ex.muscleGroup}
                       </span>
-                      <h4 className="text-xs sm:text-sm font-extrabold text-white truncate">
+                      <h4 className="text-xs sm:text-sm font-bold text-white truncate">
                         {ex.name}
                       </h4>
                     </div>
                     <button
                       type="button"
                       onClick={() => handleAddDraftSet(exIdx)}
-                      className="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer active:scale-95 transition-all"
+                      className="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-semibold flex items-center gap-1 shrink-0 cursor-pointer active:scale-95 transition-colors"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>{tr('Série', 'Set', 'Serie')}</span>
@@ -919,7 +990,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                   </div>
 
                   {ex.sets.length === 0 ? (
-                    <p className="text-[11px] text-slate-500 italic py-1">
+                    <p className="text-xs text-slate-500 italic py-1">
                       {tr(
                         'Nenhuma série restante (este exercício será removido ao salvar).',
                         'No sets remaining (this exercise will be removed when saving).',
@@ -927,17 +998,17 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                       )}
                     </p>
                   ) : (
-                    <div className="space-y-2">
+                    <div className="divide-y divide-slate-800/60">
                       {ex.sets.map((st, sIdx) => (
                         <div
                           key={sIdx}
-                          className="grid grid-cols-[auto_1fr_1fr_auto] items-center gap-2 bg-[#070b14] border border-slate-800/80 rounded-xl p-2"
+                          className="grid grid-cols-[auto_1fr_1fr_auto] items-center gap-2 py-2 first:pt-0 last:pb-0"
                         >
-                          <span className="text-[11px] font-mono font-black text-slate-400 px-1.5">
+                          <span className="text-xs font-mono font-bold text-slate-400 px-1 tabular-nums">
                             S{sIdx + 1}
                           </span>
                           <div>
-                            <label className="text-[9px] font-bold uppercase text-slate-500 block mb-0.5">
+                            <label className="text-[11px] font-medium text-slate-400 block mb-0.5">
                               {tr('Carga (kg)', 'Load (kg)', 'Carga (kg)')}
                             </label>
                             <input
@@ -954,11 +1025,11 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                                 `Weight for set ${sIdx + 1} of ${ex.name}`,
                                 `Carga de la serie ${sIdx + 1} de ${ex.name}`
                               )}
-                              className="w-full bg-[#0f172a] border border-slate-700 focus:border-emerald-500 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-white focus:outline-none"
+                              className="w-full bg-[#0e1628] border border-slate-700 focus:border-emerald-500 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-white focus:outline-none"
                             />
                           </div>
                           <div>
-                            <label className="text-[9px] font-bold uppercase text-slate-500 block mb-0.5">
+                            <label className="text-[11px] font-medium text-slate-400 block mb-0.5">
                               Reps
                             </label>
                             <input
@@ -975,7 +1046,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                                 `Reps for set ${sIdx + 1} of ${ex.name}`,
                                 `Repeticiones de la serie ${sIdx + 1} de ${ex.name}`
                               )}
-                              className="w-full bg-[#0f172a] border border-slate-700 focus:border-sky-500 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-white focus:outline-none"
+                              className="w-full bg-[#0e1628] border border-slate-700 focus:border-emerald-500 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-white focus:outline-none"
                             />
                           </div>
                           <button
@@ -1013,86 +1084,100 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
         {/* Tab 1: Detailed Interactive View */}
         {!isEditing && activeTab === 'details' && (
           <div className="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1">
-            {/* Key KPI Stats Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              {/* Tonelagem Total */}
-              <div className="bg-[#0b1220] p-3 rounded-2xl border border-emerald-500/30 text-center">
-                <div className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase tracking-wider text-emerald-400 mb-0.5">
-                  <Dumbbell className="w-3.5 h-3.5" />
-                  <span>{tr('Tonelagem Total', 'Total Tonnage', 'Tonelaje Total')}</span>
+            {/* Faixa Unificada de KPIs */}
+            {isCardioHiitSession ? (
+              <div className="grid grid-cols-3 divide-x divide-slate-800/75 bg-[#090f1d] border border-slate-800/80 rounded-2xl py-3 px-1.5 text-center">
+                <div className="px-2 min-w-0">
+                  <span className="text-[11px] font-medium text-slate-400 block truncate">
+                    {tr('Duração', 'Duration', 'Duración')}
+                  </span>
+                  <strong className="text-base sm:text-lg font-extrabold font-mono text-white tabular-nums mt-0.5 block">
+                    {session.durationMinutes || 0} min
+                  </strong>
                 </div>
-                <div className="text-lg sm:text-xl font-black font-mono text-white">
-                  {(session.totalVolumeLoadKg || 0).toLocaleString(dateLocale)}{' '}
-                  <span className="text-[10px] font-normal text-slate-400">kg</span>
-                </div>
-                <span className="text-[9px] text-slate-400">{tr('volume de carga pura', 'total volume load', 'volumen de carga pura')}</span>
-              </div>
 
-              {/* Total de Séries */}
-              <div className="bg-[#0b1220] p-3 rounded-2xl border border-sky-500/30 text-center">
-                <div className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase tracking-wider text-sky-400 mb-0.5">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>{tr('Séries Válidas', 'Valid Sets', 'Series Válidas')}</span>
+                <div className="px-2 min-w-0">
+                  <span className="text-[11px] font-medium text-slate-400 block truncate">
+                    {tr('Rounds', 'Rounds', 'Rondas')}
+                  </span>
+                  <strong className="text-base sm:text-lg font-extrabold font-mono text-amber-300 tabular-nums mt-0.5 block">
+                    {conditioningTotalRounds || session.totalSets || 0}
+                  </strong>
                 </div>
-                <div className="text-lg sm:text-xl font-black font-mono text-sky-400">
-                  {session.totalSets || 0}
-                </div>
-                <span className="text-[9px] text-slate-400">{tr('estímulos efetivos', 'effective sets', 'estímulos efectivos')}</span>
-              </div>
 
-              {/* Carga Máxima */}
-              <div className="bg-[#0b1220] p-3 rounded-2xl border border-amber-500/30 text-center col-span-2 sm:col-span-1">
-                <div className="flex items-center justify-center gap-1 text-[10px] font-bold uppercase tracking-wider text-amber-400 mb-0.5">
-                  <Flame className="w-3.5 h-3.5" />
-                  <span>{tr('Carga Máxima', 'Max Load', 'Carga Máxima')}</span>
+                <div className="px-2 min-w-0">
+                  <span className="text-[11px] font-medium text-slate-400 block truncate">
+                    {tr('Protocolo', 'Protocol', 'Protocolo')}
+                  </span>
+                  <strong className="text-xs sm:text-sm font-bold text-slate-200 truncate mt-1 block">
+                    {safeCompletedExercises[0]?.name || session.splitName}
+                  </strong>
                 </div>
-                <div className="text-lg sm:text-xl font-black font-mono text-amber-300">
-                  {maxLift > 0 ? `${maxLift} kg` : `${safeCompletedExercises.length} ${tr('exerc.', 'exer.', 'ejerc.')}`}
-                </div>
-                <span className="text-[9px] text-slate-400">{tr('pico de sobrecarga', 'peak overload', 'pico de sobrecarga')}</span>
               </div>
-            </div>
+            ) : (
+              <div className="grid grid-cols-3 divide-x divide-slate-800/75 bg-[#090f1d] border border-slate-800/80 rounded-2xl py-3 px-1.5 text-center">
+                <div className="px-2 min-w-0">
+                  <span className="text-[11px] font-medium text-slate-400 block truncate">
+                    {tr('Tonelagem', 'Tonnage', 'Tonelaje')}
+                  </span>
+                  <strong className="text-base sm:text-lg font-extrabold font-mono text-emerald-400 tabular-nums mt-0.5 block truncate">
+                    {(session.totalVolumeLoadKg || 0).toLocaleString(dateLocale)}kg
+                  </strong>
+                </div>
+
+                <div className="px-2 min-w-0">
+                  <span className="text-[11px] font-medium text-slate-400 block truncate">
+                    {tr('Séries', 'Sets', 'Series')}
+                  </span>
+                  <strong className="text-base sm:text-lg font-extrabold font-mono text-white tabular-nums mt-0.5 block">
+                    {session.totalSets || 0}
+                  </strong>
+                </div>
+
+                <div className="px-2 min-w-0">
+                  <span className="text-[11px] font-medium text-slate-400 block truncate">
+                    {tr('Carga Máx.', 'Max Load', 'Carga Máx.')}
+                  </span>
+                  <strong className="text-base sm:text-lg font-extrabold font-mono text-amber-300 tabular-nums mt-0.5 block">
+                    {maxLift > 0 ? `${maxLift}kg` : `${safeCompletedExercises.length} ex.`}
+                  </strong>
+                </div>
+              </div>
+            )}
 
             {/* Novos Recordes Pessoais (PRs) Batidos nesta Sessão */}
             {sessionPRs.length > 0 && (
-              <div className="bg-gradient-to-br from-[#1a1307] via-[#140e04] to-[#0c0902] border border-amber-500/40 rounded-2xl p-3.5 sm:p-4 space-y-2.5 shadow-xl shadow-amber-500/10 animate-fadeIn">
-                <div className="flex items-center justify-between gap-2 border-b border-amber-500/30 pb-2">
-                  <div className="flex items-center gap-2">
-                    <div className="p-1.5 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30">
-                      <Flame className="w-4 h-4 fill-amber-400" />
-                    </div>
-                    <div>
-                      <h4 className="text-xs sm:text-sm font-black text-amber-300">
-                        🔥 {tr('Novos Recordes Pessoais (PRs) Batidos!', 'New Personal Records (PRs) Broken!', '¡Nuevos Récords Personales (PRs)!')}
-                      </h4>
-                      <span className="text-[10px] text-amber-400/80 font-mono">
-                        {sessionPRs.length} {tr('superação(ões) histórica(s) nesta sessão', 'all-time PR(s) in this session', 'récord(s) histórico(s) en esta sesión')}
-                      </span>
-                    </div>
+              <div className="bg-amber-500/8 border border-amber-500/25 rounded-2xl p-3.5 space-y-2.5 animate-fadeIn">
+                <div className="flex items-center justify-between gap-2 pb-2 border-b border-amber-500/20">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Flame className="w-4 h-4 text-amber-400 shrink-0" />
+                    <h4 className="text-xs sm:text-sm font-bold text-amber-300 truncate">
+                      {tr('Novos Recordes Pessoais', 'New Personal Records', 'Nuevos Récords Personales')}
+                    </h4>
                   </div>
-                  <span className="text-[10px] font-black uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded-full">
-                    {tr('Novo Pico', 'New Peak', 'Nuevo Pico')}
+                  <span className="text-[11px] font-mono font-bold text-amber-300 shrink-0 tabular-nums">
+                    {sessionPRs.length} {sessionPRs.length === 1 ? 'PR' : 'PRs'}
                   </span>
                 </div>
 
-                <div className="space-y-1.5">
+                <div className="divide-y divide-amber-500/15">
                   {sessionPRs.map((pr, pIdx) => (
                     <div
                       key={pIdx}
-                      className="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-950/70 border border-amber-500/25 text-xs"
+                      className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0 text-xs"
                     >
                       <div className="min-w-0">
-                        <span className="font-extrabold text-white block truncate">{pr.exerciseName}</span>
-                        <span className="text-[10px] text-slate-400 font-mono">
-                          {pr.weight}kg × {pr.reps} reps
+                        <span className="font-bold text-white block truncate">{pr.exerciseName}</span>
+                        <span className="text-[11px] text-slate-400 font-mono tabular-nums">
+                          {pr.weight}kg &times; {pr.reps} reps
                         </span>
                       </div>
                       <div className="text-right shrink-0">
-                        <span className="font-mono font-black text-amber-400 block text-xs sm:text-sm">
-                          +{pr.isWeightPR ? `${pr.diffWeight}kg ${tr('na carga', 'load', 'carga')}` : `${pr.diff1RM}kg ${tr('no 1RM', '1RM', '1RM')}`}
+                        <span className="font-mono font-bold text-amber-300 block text-xs sm:text-sm tabular-nums">
+                          +{pr.isWeightPR ? `${pr.diffWeight}kg` : `${pr.diff1RM}kg 1RM`}
                         </span>
-                        <span className="text-[9px] text-amber-300/80 font-bold uppercase">
-                          {pr.isWeightPR ? tr('Carga Máxima', 'Max Load', 'Carga Máxima') : tr('1RM Estimado', 'Est. 1RM', '1RM Estimado')}
+                        <span className="text-[11px] text-slate-400">
+                          {pr.isWeightPR ? tr('Carga máxima', 'Max load', 'Carga máxima') : tr('1RM estimado', 'Est. 1RM', '1RM estimado')}
                         </span>
                       </div>
                     </div>
@@ -1103,32 +1188,31 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
 
             {/* Session Notes if provided */}
             {session.notes && (
-              <div className="bg-[#080e1b] border border-purple-500/25 rounded-2xl p-3 sm:p-3.5 flex items-start gap-2.5">
-                <FileText className="w-4 h-4 text-purple-400 shrink-0 mt-0.5" />
-                <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-purple-400 block mb-0.5">
-                    {tr('Notas Registradas na Sessão:', 'Logged Session Notes:', 'Notas Registradas en la Sesión:')}
+              <div className="bg-[#090f1d] border border-slate-800/80 rounded-2xl p-3.5 flex items-start gap-2.5">
+                <FileText className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+                <div className="min-w-0">
+                  <span className="text-[11px] font-semibold text-slate-400 block mb-0.5">
+                    {tr('Notas da sessão', 'Session notes', 'Notas de la sesión')}
                   </span>
-                  <p className="text-xs text-slate-200 italic font-medium">
+                  <p className="text-xs text-slate-200 leading-relaxed">
                     &ldquo;{session.notes}&rdquo;
                   </p>
                 </div>
               </div>
             )}
 
-            {/* Exercise-by-Exercise Highlights (Clicáveis para ver o histórico de performance) */}
+            {/* Exercise-by-Exercise Highlights (lista limpa com divisores sutis) */}
             <div>
-              <div className="flex items-center justify-between gap-2 mb-2.5">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-300 uppercase tracking-wider">
-                  <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>{tr('Desempenho dos Exercícios', 'Exercise Performance', 'Rendimiento de Ejercicios')}</span>
-                </div>
-                <span className="text-[10px] text-slate-400">
-                  {tr('Toque em um exercício para ver seu histórico', 'Tap an exercise to view its history', 'Toca un ejercicio para ver su historial')}
+              <div className="flex items-center justify-between gap-2 mb-2 px-0.5">
+                <span className="text-xs font-bold text-slate-200">
+                  {tr('Desempenho dos exercícios', 'Exercise performance', 'Rendimiento de ejercicios')}
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  {tr('Toque para ver histórico', 'Tap to view history', 'Toca para ver historial')}
                 </span>
               </div>
 
-              <div className="space-y-2">
+              <div className="bg-[#090f1d] border border-slate-800/80 rounded-2xl divide-y divide-slate-800/60 overflow-hidden">
                 {safeCompletedExercises.map((ex, idx) => {
                   const sets = ex.sets || [];
                   let topSet = sets[0];
@@ -1142,40 +1226,48 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                     }
                   });
                   const isSelected = selectedExerciseName === ex.name;
+                  const exIsConditioning = isConditioningExercise(ex);
+                  const exIsBodyweightOnly = !exIsConditioning && (topSet?.weight || 0) <= 0;
+                  const exTotalRounds = sets.reduce((sum, st) => sum + (Number(st.reps) || 0), 0);
 
                   return (
                     <button
                       key={idx}
                       type="button"
                       onClick={() => handleSelectExercise(ex.name)}
-                      className={`w-full text-left p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition-all cursor-pointer ${
+                      className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
                         isSelected
-                          ? 'bg-emerald-950/25 border-emerald-500/60 ring-1 ring-emerald-500/30 shadow-md'
-                          : 'bg-[#0b1220] border-slate-800/80 hover:border-slate-700'
+                          ? 'bg-emerald-500/10'
+                          : 'hover:bg-slate-800/35'
                       }`}
                     >
-                      <div>
-                        <div className="flex items-center gap-2 mb-0.5">
-                          <span className="text-[10px] font-bold uppercase text-sky-400 bg-sky-500/10 px-1.5 py-0.2 rounded border border-sky-500/20">
-                            {ex.muscleGroup}
-                          </span>
-                          <span className="text-xs font-bold text-white">
-                            {ex.name}
-                          </span>
-                        </div>
-                        <span className="text-[11px] text-slate-400">
-                          {sets.length} {sets.length === 1 ? 'série completada' : 'séries completadas'}
+                      <div className="min-w-0">
+                        <span className={`text-xs sm:text-[13px] font-semibold block truncate ${isSelected ? 'text-emerald-300' : 'text-white'}`}>
+                          {ex.name}
+                        </span>
+                        <span className="text-[11px] text-slate-400 block truncate mt-0.5">
+                          {ex.muscleGroup} ·{' '}
+                          {exIsConditioning
+                            ? `${exTotalRounds} ${exTotalRounds === 1 ? tr('bloco', 'round', 'ronda') : tr('rounds', 'rounds', 'rondas')}`
+                            : `${sets.length} ${sets.length === 1 ? tr('série', 'set', 'serie') : tr('séries', 'sets', 'series')}`}
                         </span>
                       </div>
 
-                      {/* Top Set Pill */}
-                      <div className="bg-[#121c2e] px-2.5 py-1.5 rounded-lg border border-slate-700 flex items-center gap-2 self-start sm:self-auto font-mono text-xs">
-                        <span className="text-[10px] uppercase font-bold text-slate-400">
-                          Top Set:
-                        </span>
-                        <strong className="text-emerald-400 font-black">
-                          {topSet?.weight || 0} kg &times; {topSet?.reps || 0}
-                        </strong>
+                      <div className="text-right shrink-0 font-mono text-xs tabular-nums">
+                        {exIsConditioning ? (
+                          <strong className="text-amber-300 font-bold inline-flex items-center gap-1">
+                            <Timer className="w-3.5 h-3.5 text-amber-400" />
+                            {session.durationMinutes ? `${session.durationMinutes} min` : `${exTotalRounds} ${tr('rounds', 'rounds', 'rondas')}`}
+                          </strong>
+                        ) : exIsBodyweightOnly ? (
+                          <strong className="text-emerald-400 font-bold">
+                            {topSet?.reps || 0} reps
+                          </strong>
+                        ) : (
+                          <strong className="text-emerald-400 font-bold">
+                            {topSet?.weight || 0}kg &times; {topSet?.reps || 0}
+                          </strong>
+                        )}
                       </div>
                     </button>
                   );
@@ -1183,19 +1275,17 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
               </div>
             </div>
 
-            {/* Histórico de Performance Virtualizado (react-window) para o Exercício Selecionado */}
+            {/* Histórico de Performance para o Exercício Selecionado */}
             {selectedExerciseName && (
-              <div className="bg-[#0b1220] border border-slate-800/90 rounded-2xl p-3.5 space-y-2.5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800/80 pb-2.5">
+              <div className="bg-[#090f1d] border border-slate-800/80 rounded-2xl p-3.5 space-y-2.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800/75 pb-2.5">
                   <div className="flex items-center gap-2 min-w-0">
-                    <div className="p-1.5 rounded-xl bg-sky-500/15 text-sky-400 border border-sky-500/30 shrink-0">
-                      <History className="w-4 h-4" />
-                    </div>
+                    <History className="w-4 h-4 text-slate-400 shrink-0" />
                     <div className="min-w-0">
-                      <h4 className="text-xs font-black text-white truncate">
-                        {tr('Histórico de Performance', 'Performance History', 'Historial de Rendimiento')}: {selectedExerciseName}
+                      <h4 className="text-xs font-bold text-white truncate">
+                        {tr('Histórico', 'History', 'Historial')}: {selectedExerciseName}
                       </h4>
-                      <span className="text-[10px] text-slate-400 block">
+                      <span className="text-[11px] text-slate-400 block">
                         {selectedExerciseHistory.length}{' '}
                         {selectedExerciseHistory.length === 1
                           ? tr('registro encontrado', 'record found', 'registro encontrado')
@@ -1204,7 +1294,6 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                     </div>
                   </div>
 
-                  {/* Seletor rápido de exercício caso haja mais de 1 exercício na sessão */}
                   {safeCompletedExercises.length > 1 && (
                     <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5">
                       {safeCompletedExercises.map((ex, i) => {
@@ -1214,10 +1303,10 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                             key={i}
                             type="button"
                             onClick={() => handleSelectExercise(ex.name)}
-                            className={`px-2 py-1 rounded-lg text-[10px] font-bold shrink-0 transition-all cursor-pointer ${
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 transition-colors cursor-pointer ${
                               active
-                                ? 'bg-emerald-500 text-slate-950 font-black shadow-sm'
-                                : 'bg-slate-900 text-slate-400 hover:text-white border border-slate-800'
+                                ? 'bg-emerald-500 text-slate-950 font-bold'
+                                : 'bg-slate-800/70 text-slate-400 hover:text-white'
                             }`}
                           >
                             {ex.name}
@@ -1230,26 +1319,28 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
 
                 <div className="w-full">
                   {selectedExerciseHistory.length > 0 ? (
-                    <div className="max-h-[304px] overflow-y-auto theme-scrollbar space-y-1.5 pr-0.5">
+                    <div className="max-h-[280px] overflow-y-auto theme-scrollbar divide-y divide-slate-800/60 pr-0.5">
                       {selectedExerciseHistory.slice(0, visibleHistoryCount).map((entry) => (
                         <ExerciseHistoryRow key={`${entry.sessionId}_${entry.dateIso}`} entry={entry} />
                       ))}
                       {selectedExerciseHistory.length > visibleHistoryCount && (
-                        <button
-                          type="button"
-                          onClick={() => setVisibleHistoryCount((c) => c + HISTORY_PAGE_SIZE)}
-                          className="w-full py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-xs font-bold text-slate-200 transition-colors cursor-pointer"
-                        >
-                          {tr(
-                            `Carregar mais (${selectedExerciseHistory.length - visibleHistoryCount} restantes)`,
-                            `Load more (${selectedExerciseHistory.length - visibleHistoryCount} left)`,
-                            `Cargar más (${selectedExerciseHistory.length - visibleHistoryCount} restantes)`
-                          )}
-                        </button>
+                        <div className="pt-2">
+                          <button
+                            type="button"
+                            onClick={() => setVisibleHistoryCount((c) => c + HISTORY_PAGE_SIZE)}
+                            className="w-full py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
+                          >
+                            {tr(
+                              `Carregar mais (${selectedExerciseHistory.length - visibleHistoryCount} restantes)`,
+                              `Load more (${selectedExerciseHistory.length - visibleHistoryCount} left)`,
+                              `Cargar más (${selectedExerciseHistory.length - visibleHistoryCount} restantes)`
+                            )}
+                          </button>
+                        </div>
                       )}
                     </div>
                   ) : (
-                    <div className="py-6 text-center text-xs text-slate-400">
+                    <div className="py-5 text-center text-xs text-slate-400">
                       {tr(
                         'Nenhum histórico anterior registrado para este exercício.',
                         'No previous history recorded for this exercise.',
@@ -1267,51 +1358,51 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
         {!isEditing && activeTab === 'image_card' && (
           <div className="p-4 sm:p-5 overflow-y-auto space-y-3 flex-1 flex flex-col items-center">
             {/* Format Selector: Story do Instagram (9:16) vs Feed */}
-            <div className="flex items-center gap-1.5 bg-[#0b1220] p-1 rounded-xl border border-slate-800">
+            <div className="flex items-center gap-1 bg-[#090f1d] p-1 rounded-xl border border-slate-800">
               <button
                 type="button"
                 onClick={() => setCardFormat('story')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
                   cardFormat === 'story'
-                    ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                    ? 'bg-emerald-500 text-slate-950 font-bold'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
                 <Sparkles className="w-3.5 h-3.5" />
-                <span>{tr('Story do Instagram (9:16)', 'Instagram Story (9:16)', 'Story de Instagram (9:16)')}</span>
+                <span>{tr('Story (9:16)', 'Story (9:16)', 'Story (9:16)')}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setCardFormat('post')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
                   cardFormat === 'post'
-                    ? 'bg-emerald-500 text-slate-950 font-black shadow-sm'
+                    ? 'bg-emerald-500 text-slate-950 font-bold'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
                 <ImageIcon className="w-3.5 h-3.5" />
-                <span>{tr('Card Compacto (Feed)', 'Compact Card (Feed)', 'Tarjeta Compacta (Feed)')}</span>
+                <span>{tr('Feed compacto', 'Compact feed', 'Feed compacto')}</span>
               </button>
             </div>
 
             {isGenerating ? (
               <div className="py-16 text-center text-slate-400 flex flex-col items-center justify-center gap-3">
-                <Loader2 className="w-8 h-8 animate-spin text-sky-400" />
-                <p className="text-xs font-semibold">
+                <Loader2 className="w-7 h-7 animate-spin text-emerald-400" />
+                <p className="text-xs font-medium">
                   {tr(
-                    'Renderizando Story gráfico em alta resolução...',
-                    'Rendering high-resolution graphic Story...',
-                    'Renderizando Story gráfico en alta resolución...'
+                    'Renderizando cartão em alta resolução...',
+                    'Rendering high-resolution card...',
+                    'Renderizando tarjeta en alta resolución...'
                   )}
                 </p>
               </div>
             ) : cardImage ? (
               <div className="w-full flex flex-col items-center gap-3">
-                <div className="relative group rounded-2xl overflow-hidden border border-slate-700 shadow-2xl bg-black max-h-[46vh] flex items-center justify-center">
+                <div className="relative group rounded-2xl overflow-hidden border border-slate-800 shadow-lg bg-black max-h-[46dvh] flex items-center justify-center">
                   <img
                     src={cardImage.dataUrl}
                     alt={tr('Cartão de Treino Concluído', 'Completed Workout Card', 'Tarjeta de Entreno Completado')}
-                    className="max-h-[46vh] w-auto object-contain rounded-2xl"
+                    className="max-h-[46dvh] w-auto object-contain rounded-2xl"
                   />
                   <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
                     <button
@@ -1320,7 +1411,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                       className="px-3 py-1.5 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-lg cursor-pointer"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      <span>{tr('Baixar Story PNG', 'Download Story PNG', 'Descargar Story PNG')}</span>
+                      <span>{tr('Baixar PNG', 'Download PNG', 'Descargar PNG')}</span>
                     </button>
                   </div>
                 </div>
@@ -1330,41 +1421,38 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                   <button
                     type="button"
                     onClick={handleDownloadImage}
-                    className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-400 border border-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="px-3.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
-                    <Download className="w-4 h-4" />
-                    <span>{tr('Baixar Imagem PNG', 'Download PNG Image', 'Descargar Imagen PNG')}</span>
+                    <Download className="w-4 h-4 text-emerald-400" />
+                    <span>{tr('Baixar PNG', 'Download PNG', 'Descargar PNG')}</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={handleCopyImage}
-                    className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                    className="px-3.5 py-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     {copiedImage ? (
                       <>
                         <Check className="w-4 h-4 text-emerald-400" />
-                        <span className="text-emerald-400">{tr('Imagem Copiada!', 'Image Copied!', '¡Imagen Copiada!')}</span>
+                        <span className="text-emerald-400">{tr('Imagem copiada', 'Image copied', 'Imagen copiada')}</span>
                       </>
                     ) : (
                       <>
-                        <Copy className="w-4 h-4" />
-                        <span>{tr('Copiar Imagem', 'Copy Image', 'Copiar Imagen')}</span>
+                        <Copy className="w-4 h-4 text-slate-400" />
+                        <span>{tr('Copiar imagem', 'Copy image', 'Copiar imagen')}</span>
                       </>
                     )}
                   </button>
                 </div>
 
-                <div className="text-[11px] text-slate-400 bg-slate-900/80 px-3 py-1.5 rounded-xl border border-slate-800 text-center flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>
-                    {tr(
-                      'Pronto para publicar no Instagram Stories, WhatsApp Status ou enviar para seu treinador!',
-                      'Ready to post on Instagram Stories, WhatsApp Status, or send to your coach!',
-                      '¡Listo para publicar en Instagram Stories, Estado de WhatsApp o enviar a tu entrenador!'
-                    )}
-                  </span>
-                </div>
+                <p className="text-xs text-slate-400 text-center">
+                  {tr(
+                    'Pronto para Stories, WhatsApp Status ou enviar ao seu treinador.',
+                    'Ready for Stories, WhatsApp Status, or sending to your coach.',
+                    'Listo para Stories, WhatsApp o enviar a tu entrenador.'
+                  )}
+                </p>
               </div>
             ) : (
               <div className="py-12 text-center text-rose-400 text-xs">
@@ -1383,8 +1471,8 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
           <div
             className={`mx-4 mb-2 p-2.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 animate-fadeIn ${
               shareFeedback.type === 'error'
-                ? 'bg-rose-500/20 border-rose-500/40 text-rose-300'
-                : 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
+                ? 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+                : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
             }`}
           >
             {shareFeedback.type === 'error' ? (
@@ -1398,11 +1486,11 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
 
         {/* Modal Footer: Action Buttons */}
         {isEditing ? (
-          <div className="p-4 sm:p-5 border-t border-slate-800 bg-[#0d1424] flex items-center justify-between gap-2.5">
+          <div className="p-4 sm:p-5 border-t border-slate-800 bg-[#0b1220] flex items-center justify-between gap-2.5">
             <button
               type="button"
               onClick={handleCancelEdit}
-              className="py-3 px-4 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer"
+              className="py-2.5 px-4 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer"
             >
               {t.common.cancel}
             </button>
@@ -1410,44 +1498,54 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
             <button
               type="button"
               onClick={handleSaveEditedSession}
-              className="flex-1 py-3 px-5 rounded-xl font-black text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/25 transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
+              className="flex-1 py-2.5 px-5 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
             >
-              <Save className="w-4 h-4 stroke-[2.5]" />
-              <span>{tr('Salvar Alterações da Sessão', 'Save Session Changes', 'Guardar Cambios de la Sesión')}</span>
+              <Save className="w-4 h-4 stroke-[2.2]" />
+              <span>{tr('Salvar Alterações', 'Save Changes', 'Guardar Cambios')}</span>
             </button>
           </div>
         ) : (
-          <div className="p-4 sm:p-5 border-t border-slate-800 bg-[#0d1424] flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-            <div className="flex flex-wrap items-center gap-2 flex-1">
+          <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5 border-t border-slate-800 bg-[#0b1220] space-y-2.5">
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={handleShare}
                 disabled={isGenerating}
-                className="w-full sm:w-auto sm:flex-1 min-w-[180px] py-3 px-4 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 shadow-lg shadow-emerald-500/25 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                className="flex-1 min-h-[42px] py-2.5 px-4 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 transition-colors flex items-center justify-center gap-2 cursor-pointer"
               >
-                <Share2 className="w-4 h-4 stroke-[2.5]" />
-                <span>{tr('Compartilhar Treino + Imagem', 'Share Workout + Image', 'Compartir Entreno + Imagen')}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleDownloadImage}
-                disabled={!cardImage}
-                className="py-3 px-3 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-sky-400 border border-slate-700 transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
-                title={tr('Baixar Cartão em PNG', 'Download PNG Card', 'Descargar Tarjeta PNG')}
-              >
-                <Download className="w-4 h-4" />
-                <span className="hidden xs:inline">{tr('Baixar Card', 'Download', 'Descargar')}</span>
+                <Share2 className="w-4 h-4 stroke-[2.2]" />
+                <span>{tr('Compartilhar Treino', 'Share Workout', 'Compartir Entreno')}</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleWhatsAppShare}
-                className="py-3 px-3 rounded-xl font-bold text-xs bg-emerald-600/90 hover:bg-emerald-500 text-white border border-emerald-500/40 transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer shadow-sm"
+                className="min-h-[42px] py-2.5 px-3.5 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700/80 transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
                 title={tr('Compartilhar no WhatsApp com formatação', 'Share formatted summary on WhatsApp', 'Compartir en WhatsApp con formato')}
               >
-                <MessageCircle className="w-4 h-4 fill-white text-emerald-600" />
+                <MessageCircle className="w-4 h-4 text-emerald-400" />
                 <span className="hidden xs:inline">WhatsApp</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-[42px] py-2.5 px-4 rounded-xl font-semibold text-xs bg-slate-800/70 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer shrink-0"
+              >
+                {t.common.close}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleDownloadImage}
+                disabled={!cardImage}
+                className="py-2 px-3 rounded-lg font-semibold text-xs bg-slate-800/70 hover:bg-slate-800 disabled:opacity-40 text-slate-300 border border-slate-800 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
+                title={tr('Baixar Cartão em PNG', 'Download PNG Card', 'Descargar Tarjeta PNG')}
+              >
+                <Download className="w-3.5 h-3.5 text-slate-400" />
+                <span>PNG</span>
               </button>
 
               <button
@@ -1466,60 +1564,52 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                     );
                   }
                 }}
-                className="py-3 px-3 rounded-xl font-bold text-xs bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/40 transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer shadow-sm"
+                className="py-2 px-3 rounded-lg font-semibold text-xs bg-slate-800/70 hover:bg-slate-800 text-slate-300 border border-slate-800 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
                 title={tr('Baixar relatório completo da sessão concluída em PDF A4', 'Download full A4 PDF report', 'Descargar informe completo en PDF A4')}
               >
-                <FileDown className="w-4 h-4 text-sky-400" />
+                <FileDown className="w-3.5 h-3.5 text-slate-400" />
                 <span>PDF</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setIsPdfPreviewOpen(true)}
-                className="py-3 px-2.5 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors flex items-center justify-center gap-1 shrink-0 cursor-pointer"
+                className="py-2 px-3 rounded-lg font-semibold text-xs bg-slate-800/70 hover:bg-slate-800 text-slate-300 border border-slate-800 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
                 title={tr('Visualizar e imprimir folha A4', 'Preview and print A4 sheet', 'Previsualizar e imprimir hoja A4')}
               >
-                <Eye className="w-4 h-4 text-sky-400" />
-                <span className="hidden md:inline">{tr('Ver A4', 'View A4', 'Ver A4')}</span>
+                <Eye className="w-3.5 h-3.5 text-slate-400" />
+                <span>{tr('Ver A4', 'View A4', 'Ver A4')}</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleExportSessionCSV}
-                className="py-3 px-3 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+                className="py-2 px-3 rounded-lg font-semibold text-xs bg-slate-800/70 hover:bg-slate-800 text-slate-300 border border-slate-800 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
                 title={tr('Exportar dados desta sessão em CSV', 'Export session data to CSV', 'Exportar datos de esta sesión a CSV')}
               >
-                <FileSpreadsheet className="w-4 h-4 text-emerald-400" />
-                <span className="hidden xs:inline">CSV</span>
+                <FileSpreadsheet className="w-3.5 h-3.5 text-slate-400" />
+                <span>CSV</span>
               </button>
 
               <button
                 type="button"
                 onClick={handleCopy}
-                className="py-3 px-3 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
+                className="py-2 px-3 rounded-lg font-semibold text-xs bg-slate-800/70 hover:bg-slate-800 text-slate-300 border border-slate-800 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
                 title={tr('Copiar texto para colar', 'Copy text to clipboard', 'Copiar texto al portapapeles')}
               >
                 {copied ? (
                   <>
-                    <Check className="w-4 h-4 text-emerald-400" />
-                    <span className="text-emerald-400">{tr('Copiado!', 'Copied!', '¡Copiado!')}</span>
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    <span className="text-emerald-400">{tr('Copiado', 'Copied', 'Copiado')}</span>
                   </>
                 ) : (
                   <>
-                    <Copy className="w-4 h-4" />
-                    <span className="hidden xs:inline">{tr('Texto', 'Text', 'Texto')}</span>
+                    <Copy className="w-3.5 h-3.5 text-slate-400" />
+                    <span>{tr('Texto', 'Text', 'Texto')}</span>
                   </>
                 )}
               </button>
             </div>
-
-            <button
-              type="button"
-              onClick={onClose}
-              className="py-3 px-5 rounded-xl font-bold text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer"
-            >
-              {t.common.close}
-            </button>
           </div>
         )}
       </div>

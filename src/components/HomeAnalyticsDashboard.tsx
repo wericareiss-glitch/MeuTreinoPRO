@@ -92,7 +92,14 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
 
   // Atualiza exercício selecionado se a lista mudar e o atual não existir
   React.useEffect(() => {
-    if (loggedExercises.length > 0 && !loggedExercises.includes(selectedExercise) && !showDemoData) {
+    if (showDemoData) return;
+    if (loggedExercises.length === 0) {
+      if (selectedExercise !== 'Supino Reto com Barra') {
+        setSelectedExercise('Supino Reto com Barra');
+      }
+      return;
+    }
+    if (!loggedExercises.includes(selectedExercise)) {
       setSelectedExercise(loggedExercises[0]);
     }
   }, [loggedExercises, selectedExercise, showDemoData]);
@@ -305,7 +312,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
     if (isPlateau) {
       return {
         status: 'plateau' as const,
-        badgeTitle: tr('⚠️ Estagnação de Força Detectada', '⚠️ Strength Plateau Detected', '⚠️ Estancamiento de Fuerza Detectado'),
+        badgeTitle: tr('Estagnação de Força Detectada', 'Strength Plateau Detected', 'Estancamiento de Fuerza Detectado'),
         message: tr(
           `Carga travada em ${last.maxWeight}kg nas últimas ${recent.length} sessões sem aumento de repetições. Intervenção sugerida: realize um microciclo de deload (-10% a -15% volume), alterne para uma faixa de repetições mais baixa ou varie o ângulo de pegada.`,
           `Load stalled at ${last.maxWeight}kg for the last ${recent.length} sessions with no rep increase. Suggested action: run a deload week (-10% to -15% volume), switch to a lower rep range, or vary grip/angle.`,
@@ -324,7 +331,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
     if (weightGain > 0) {
       return {
         status: 'progressing' as const,
-        badgeTitle: tr('🚀 Sobrecarga Progressiva Ativa', '🚀 Active Progressive Overload', '🚀 Sobrecarga Progresiva Activa'),
+        badgeTitle: tr('Sobrecarga Progressiva Ativa', 'Active Progressive Overload', 'Sobrecarga Progresiva Activa'),
         message: tr(
           `Evolução sólida de +${weightGain}kg (+${growthPercent}%) desde o início. O estímulo adaptativo está ocorrendo conforme o planejado. Continue incrementando 2.5% a 5% ao atingir o teto de repetições.`,
           `Solid gain of +${weightGain}kg (+${growthPercent}%) since start. Adaptation is on track. Keep adding 2.5%–5% when you hit the top of your rep range.`,
@@ -341,13 +348,13 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
 
     return {
       status: 'consolidating' as const,
-      badgeTitle: tr('⚡ Adaptação Neural & Consolidando Cargas', '⚡ Neural Adaptation & Load Consolidation', '⚡ Adaptación Neural y Consolidación'),
+      badgeTitle: tr('Adaptação Neural & Consolidação', 'Neural Adaptation & Consolidation', 'Adaptación Neural y Consolidación'),
       message: tr(
         'Carga estável com acúmulo de repetições e volume. Busque adicionar +1 repetição na primeira série para engatilhar a próxima sobrecarga.',
         'Stable load while building reps and volume. Aim to add +1 rep on the first set to trigger your next progression.',
         'Carga estable acumulando repeticiones y volumen. Busca añadir +1 repetición en la primera serie para activar la próxima sobrecarga.'
       ),
-      color: 'teal',
+      color: 'emerald',
       prWeight,
       pr1RM,
       totalVolume,
@@ -359,48 +366,40 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
   const hasRealData = loggedExercises.length > 0;
 
   return (
-    <div className="bg-[#0f172a]/95 border border-[#1f2b42] rounded-3xl p-5 sm:p-7 shadow-2xl space-y-6">
+    <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl p-4 sm:p-6 shadow-sm space-y-5">
       {/* Header do Dashboard de Analytics */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-800">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="p-2.5 rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-400 text-slate-950 font-black shadow-lg shadow-emerald-500/20">
-              <TrendingUp className="w-5 h-5 stroke-[2.5]" />
-            </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-extrabold text-white tracking-tight">
-                {t.analytics.tonnageEvolutionTitle}
-              </h2>
-              <p className="text-xs text-slate-400 mt-0.5">
-                {t.analytics.tonnageEvolutionDesc}
-              </p>
-            </div>
-          </div>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800/75">
+        <div className="min-w-0">
+          <h2 className="text-base sm:text-lg font-extrabold text-white tracking-tight">
+            {t.analytics.tonnageEvolutionTitle}
+          </h2>
+          <p className="text-xs text-slate-400 mt-0.5">
+            {t.analytics.tonnageEvolutionDesc}
+          </p>
         </div>
 
-        {/* Controles de Demonstração / Ação rápida */}
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap shrink-0">
           {!hasRealData && (
             <button
               type="button"
               onClick={() => setShowDemoData(!showDemoData)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all border cursor-pointer ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors border cursor-pointer ${
                 showDemoData
-                  ? 'bg-amber-500 text-slate-950 border-amber-400 font-extrabold shadow-md shadow-amber-500/20'
-                  : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+                  ? 'bg-amber-500 text-slate-950 border-amber-400 font-bold'
+                  : 'bg-slate-800/80 text-slate-300 border-slate-700 hover:bg-slate-700'
               }`}
             >
               {showDemoData
                 ? language === 'en'
-                  ? 'Demo Mode (Active)'
+                  ? 'Demo Active'
                   : language === 'es'
-                  ? 'Modo Demo (Activo)'
-                  : 'Modo Demonstração (Ativo)'
+                  ? 'Demo Activo'
+                  : 'Demo Ativo'
                 : language === 'en'
                 ? 'View Sample Data'
                 : language === 'es'
                 ? 'Ver Datos de Ejemplo'
-                : 'Ver Dados Exemplo'}
+                : 'Ver Exemplo'}
             </button>
           )}
 
@@ -408,16 +407,16 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
             <button
               type="button"
               onClick={() => onOpenAnalyticsModal(selectedExercise)}
-              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-[#142036] hover:bg-[#1a2d4f] text-sky-300 border border-sky-500/30 flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 flex items-center gap-1.5 transition-colors cursor-pointer"
               title={t.modals.exerciseAnalyticsTitle}
             >
-              <ArrowUpRight className="w-3.5 h-3.5" />
+              <ArrowUpRight className="w-3.5 h-3.5 text-emerald-400" />
               <span>
                 {language === 'en'
-                  ? 'Detailed Modal'
+                  ? 'Detailed View'
                   : language === 'es'
                   ? 'Vista Detallada'
-                  : 'Modal Detalhado'}
+                  : 'Análise Completa'}
               </span>
             </button>
           )}
@@ -425,43 +424,38 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
       </div>
 
       {/* Seletor de Exercício e Alternador de Gráficos */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        {/* Dropdown do Exercício */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div className="flex-1 sm:max-w-md">
-          <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5 flex items-center gap-1.5">
-            <Dumbbell className="w-3.5 h-3.5 text-emerald-400" />
-            <span>{t.modals.exerciseAnalyticsSelect}</span>
+          <label className="text-[11px] font-semibold text-slate-400 block mb-1.5">
+            {t.modals.exerciseAnalyticsSelect}
           </label>
-          <div className="relative">
-            <select
-              value={selectedExercise}
-              onChange={(e) => setSelectedExercise(e.target.value)}
-              disabled={!hasRealData && !showDemoData}
-              className="w-full bg-[#090f1d] border border-slate-700 hover:border-slate-600 focus:border-emerald-500 rounded-2xl px-3.5 py-2.5 text-xs sm:text-sm font-bold text-white focus:outline-none transition-all cursor-pointer shadow-inner"
-            >
-              {hasRealData ? (
-                loggedExercises.map((name) => (
-                  <option key={name} value={name} className="bg-slate-900 text-white">
-                    {name}
-                  </option>
-                ))
-              ) : (
-                <option value="Supino Reto com Barra" className="bg-slate-900 text-white">
-                  {tr('Supino Reto com Barra (Exemplo)', 'Barbell Bench Press (Sample)', 'Press de Banca con Barra (Ejemplo)')}
+          <select
+            value={selectedExercise}
+            onChange={(e) => setSelectedExercise(e.target.value)}
+            disabled={!hasRealData && !showDemoData}
+            className="w-full bg-[#090f1d] border border-slate-700 hover:border-slate-600 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-white focus:outline-none transition-colors cursor-pointer"
+          >
+            {hasRealData ? (
+              loggedExercises.map((name) => (
+                <option key={name} value={name} className="bg-slate-900 text-white">
+                  {name}
                 </option>
-              )}
-            </select>
-          </div>
+              ))
+            ) : (
+              <option value="Supino Reto com Barra" className="bg-slate-900 text-white">
+                {tr('Supino Reto com Barra (Exemplo)', 'Barbell Bench Press (Sample)', 'Press de Banca con Barra (Ejemplo)')}
+              </option>
+            )}
+          </select>
         </div>
 
-        {/* Toggle Tipo de Gráfico */}
-        <div className="flex flex-wrap items-center gap-1 bg-[#090f1d] p-1 rounded-2xl border border-slate-800 self-start sm:self-end">
+        <div className="flex items-center gap-1 bg-[#090f1d] p-1 rounded-xl border border-slate-800 self-start sm:self-end">
           <button
             type="button"
             onClick={() => setActiveChartType('progression')}
-            className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
               activeChartType === 'progression'
-                ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 font-black shadow-md shadow-emerald-500/20'
+                ? 'bg-emerald-500 text-slate-950 font-bold'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
@@ -478,165 +472,128 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
           <button
             type="button"
             onClick={() => setActiveChartType('monthly')}
-            className={`px-3 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
               activeChartType === 'monthly'
-                ? 'bg-gradient-to-r from-teal-500 to-sky-500 text-slate-950 font-black shadow-md shadow-teal-500/20'
+                ? 'bg-emerald-500 text-slate-950 font-bold'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
             <BarChart3 className="w-3.5 h-3.5" />
             <span>
               {language === 'en'
-                ? 'Monthly Volume (kg)'
+                ? 'Monthly Volume'
                 : language === 'es'
-                ? 'Volumen Mensual (kg)'
-                : 'Volume Mensal (kg)'}
+                ? 'Volumen Mensual'
+                : 'Volume Mensal'}
             </span>
           </button>
         </div>
       </div>
 
-      {/* Cartões de KPIs Rápidos do Exercício Selecionado */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-[#090f1d] p-3.5 rounded-2xl border border-slate-800 shadow-sm">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
+      {/* Faixa Unificada de KPIs do Exercício Selecionado */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-800/75 bg-[#090f1d] border border-slate-800/80 rounded-2xl py-3 px-2 text-center">
+        <div className="px-2 py-1 min-w-0">
+          <span className="text-[11px] font-medium text-slate-400 block truncate">
             {t.modals.exerciseAnalyticsPR}
           </span>
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-xl sm:text-2xl font-black font-mono text-emerald-400">
-              {diagnosis.prWeight}
-            </span>
-            <span className="text-xs text-slate-400 font-mono">kg</span>
-          </div>
-          <span className="text-[10px] text-slate-500 block mt-0.5">
-            {t.analytics.maxLoadLabel}
-          </span>
+          <strong className="text-lg sm:text-xl font-extrabold font-mono text-emerald-400 tabular-nums mt-0.5 block">
+            {diagnosis.prWeight}kg
+          </strong>
         </div>
 
-        <div className="bg-[#090f1d] p-3.5 rounded-2xl border border-slate-800 shadow-sm">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
+        <div className="px-2 py-1 min-w-0">
+          <span className="text-[11px] font-medium text-slate-400 block truncate">
             {t.modals.exerciseAnalyticsEst1RM}
           </span>
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-xl sm:text-2xl font-black font-mono text-sky-400">
-              {diagnosis.pr1RM}
-            </span>
-            <span className="text-xs text-slate-400 font-mono">kg</span>
-          </div>
-          <span className="text-[10px] text-slate-500 block mt-0.5">
-            1RM (1 rep)
-          </span>
+          <strong className="text-lg sm:text-xl font-extrabold font-mono text-white tabular-nums mt-0.5 block">
+            {diagnosis.pr1RM}kg
+          </strong>
         </div>
 
-        <div className="bg-[#090f1d] p-3.5 rounded-2xl border border-slate-800 shadow-sm">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
+        <div className="px-2 py-1 min-w-0">
+          <span className="text-[11px] font-medium text-slate-400 block truncate">
             {t.modals.exerciseAnalyticsTotalVol}
           </span>
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-xl sm:text-2xl font-black font-mono text-teal-300">
-              {diagnosis.totalVolume.toLocaleString(dateLocale)}
-            </span>
-            <span className="text-xs text-slate-400 font-mono">kg</span>
-          </div>
-          <span className="text-[10px] text-slate-500 block mt-0.5">
-            {t.analytics.setsSeriesLabel} × {t.colReps} × kg
-          </span>
+          <strong className="text-lg sm:text-xl font-extrabold font-mono text-slate-100 tabular-nums mt-0.5 block truncate">
+            {diagnosis.totalVolume.toLocaleString(dateLocale)}kg
+          </strong>
         </div>
 
-        <div className="bg-[#090f1d] p-3.5 rounded-2xl border border-slate-800 shadow-sm">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block mb-1">
-            {language === 'en'
-              ? 'Load Progression'
-              : language === 'es'
-              ? 'Evolución de Carga'
-              : 'Evolução de Carga'}
+        <div className="px-2 py-1 min-w-0">
+          <span className="text-[11px] font-medium text-slate-400 block truncate">
+            {language === 'en' ? 'Progression' : language === 'es' ? 'Evolución' : 'Evolução'}
           </span>
-          <div className="flex items-baseline gap-1.5">
-            <span className={`text-xl sm:text-2xl font-black font-mono ${
-              diagnosis.growthPercent > 0 ? 'text-emerald-400' : 'text-slate-300'
-            }`}>
-              {diagnosis.growthPercent > 0 ? `+${diagnosis.growthPercent}%` : `${diagnosis.growthPercent}%`}
-            </span>
-          </div>
-          <span className="text-[10px] text-slate-500 block mt-0.5">
-            {progressionData.length} {t.analytics.sessionsSeriesLabel.toLowerCase()}
-          </span>
+          <strong className={`text-lg sm:text-xl font-extrabold font-mono tabular-nums mt-0.5 block ${
+            diagnosis.growthPercent > 0 ? 'text-emerald-400' : 'text-slate-300'
+          }`}>
+            {diagnosis.growthPercent > 0 ? `+${diagnosis.growthPercent}%` : `${diagnosis.growthPercent}%`}
+          </strong>
         </div>
       </div>
 
       {/* Diagnóstico Biomecânico & Alerta de Estagnação */}
-      <div className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+      <div className={`p-3.5 rounded-2xl border flex items-start gap-3 ${
         diagnosis.isPlateau
-          ? 'bg-amber-950/20 border-amber-500/40 text-amber-200'
+          ? 'bg-amber-500/8 border-amber-500/30 text-amber-200'
           : diagnosis.status === 'progressing'
-          ? 'bg-emerald-950/20 border-emerald-500/40 text-emerald-200'
-          : 'bg-sky-950/20 border-sky-500/30 text-sky-200'
+          ? 'bg-emerald-500/8 border-emerald-500/25 text-emerald-100'
+          : 'bg-[#090f1d] border-slate-800/80 text-slate-200'
       }`}>
-        <div className="flex items-start gap-3">
-          <div className={`p-2 rounded-xl shrink-0 mt-0.5 ${
-            diagnosis.isPlateau
-              ? 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
-              : diagnosis.status === 'progressing'
-              ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-              : 'bg-sky-500/20 text-sky-400 border border-sky-500/30'
-          }`}>
-            {diagnosis.isPlateau ? (
-              <AlertTriangle className="w-5 h-5" />
-            ) : diagnosis.status === 'progressing' ? (
-              <Flame className="w-5 h-5 fill-emerald-400" />
-            ) : (
-              <Sparkles className="w-5 h-5" />
-            )}
-          </div>
-          <div>
-            <strong className="text-xs sm:text-sm font-black block mb-0.5">
-              {diagnosis.badgeTitle}
-            </strong>
-            <p className="text-xs leading-relaxed opacity-90">
-              {diagnosis.message}
-            </p>
-          </div>
+        <div className={`mt-0.5 shrink-0 ${
+          diagnosis.isPlateau
+            ? 'text-amber-400'
+            : diagnosis.status === 'progressing'
+            ? 'text-emerald-400'
+            : 'text-slate-400'
+        }`}>
+          {diagnosis.isPlateau ? (
+            <AlertTriangle className="w-4 h-4" />
+          ) : diagnosis.status === 'progressing' ? (
+            <Flame className="w-4 h-4" />
+          ) : (
+            <Sparkles className="w-4 h-4" />
+          )}
         </div>
-
-        {diagnosis.isPlateau && (
-          <div className="shrink-0">
-            <span className="text-[10px] font-mono font-extrabold uppercase px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40">
-              {tr('Intervenção Recomendada', 'Action Recommended', 'Intervención Recomendada')}
-            </span>
-          </div>
-        )}
+        <div className="min-w-0">
+          <strong className="text-xs sm:text-sm font-bold block mb-0.5">
+            {diagnosis.badgeTitle}
+          </strong>
+          <p className="text-xs leading-relaxed text-slate-300">
+            {diagnosis.message}
+          </p>
+        </div>
       </div>
 
       {/* ÁREA GRÁFICA INTERATIVA NATIVA (SVG) */}
-      <div className="bg-[#090f1d] border border-slate-800 rounded-2xl p-4 sm:p-5">
+      <div className="bg-[#090f1d] border border-slate-800/80 rounded-2xl p-4 sm:p-5">
         {!hasRealData && !showDemoData ? (
-          <div className="py-14 text-center px-4">
-            <div className="w-16 h-16 rounded-3xl bg-slate-800/60 border border-slate-700 flex items-center justify-center mx-auto mb-4 text-slate-500">
-              <TrendingUp className="w-8 h-8 opacity-60 text-slate-400" />
+          <div className="py-12 text-center px-4">
+            <div className="w-14 h-14 rounded-2xl bg-slate-800/60 border border-slate-700/80 flex items-center justify-center mx-auto mb-4 text-slate-400">
+              <TrendingUp className="w-7 h-7 opacity-70" />
             </div>
             <h3 className="text-base font-bold text-white mb-1.5">
               {tr('Nenhum dado de carga registrado ainda', 'No load data recorded yet', 'Aún no hay datos de carga registrados')}
             </h3>
-            <p className="text-xs sm:text-sm text-slate-400 max-w-md mx-auto leading-relaxed mb-6">
+            <p className="text-xs sm:text-sm text-slate-400 max-w-md mx-auto leading-relaxed mb-5">
               {tr(
                 'Inicie um treino para registrar cargas e repetições. A curva de progressão e análise de volume mensal serão traçadas automaticamente.',
                 'Start a workout to log weights and reps. Your progression curve and monthly volume analysis will be plotted automatically.',
                 'Inicia un entreno para registrar cargas y repeticiones. Tu curva de progresión y volumen mensual se trazarán automáticamente.'
               )}
             </p>
-            <div className="flex items-center justify-center gap-3">
+            <div className="flex items-center justify-center gap-2.5 flex-wrap">
               <button
                 type="button"
                 onClick={() => setShowDemoData(true)}
-                className="px-5 py-2.5 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer transition-colors"
+                className="px-4 py-2.5 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer transition-colors"
               >
-                {tr('Visualizar Gráficos de Exemplo', 'View Sample Charts', 'Ver Gráficos de Ejemplo')}
+                {tr('Visualizar Exemplo', 'View Sample', 'Ver Ejemplo')}
               </button>
               {onGoToWorkout && (
                 <button
                   type="button"
                   onClick={onGoToWorkout}
-                  className="px-5 py-2.5 rounded-xl font-bold text-xs bg-gradient-to-r from-emerald-500 to-teal-500 text-slate-950 shadow-md shadow-emerald-500/20 hover:scale-105 active:scale-95 transition-all cursor-pointer"
+                  className="px-4 py-2.5 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 active:scale-95 transition-colors cursor-pointer"
                 >
                   {tr('Iniciar Treino Agora', 'Start Workout Now', 'Iniciar Entreno Ahora')}
                 </button>
@@ -679,11 +636,11 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
                       key: 'max1RM',
                       label: `${t.modals.exerciseAnalyticsEst1RM} (kg)`,
                       getValue: (d) => d.max1RM,
-                      color: isLight ? '#0284c7' : '#38bdf8',
+                      color: isLight ? '#d97706' : '#f59e0b',
                       strokeWidth: 2.5,
                       dashed: true,
                       dotRadius: 3,
-                      dotStroke: isLight ? '#0369a1' : '#082f49',
+                      dotStroke: isLight ? '#b45309' : '#78350f',
                     },
                   ]}
                   renderTooltip={(data) => (
@@ -693,10 +650,10 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
                         <div className="text-emerald-400 font-bold">
                           {t.analytics.maxLoadLabel}: {data.maxWeight} kg ({data.reps} {t.common.repsShort})
                         </div>
-                        <div className="text-sky-400 font-bold">
+                        <div className="text-amber-400 font-bold">
                           {t.modals.exerciseAnalyticsEst1RM}: {data.max1RM} kg
                         </div>
-                        <div className="text-teal-300">
+                        <div className="text-slate-300">
                           {t.analytics.totalVolume}: {data.volume.toLocaleString(dateLocale)} kg
                         </div>
                       </div>
@@ -709,21 +666,21 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
                   getXLabel={(d) => d.month}
                   getValue={(d) => d.volume}
                   seriesLabel={`${t.analytics.totalVolume} (kg)`}
-                  barColor={isLight ? '#0d9488' : '#14b8a6'}
-                  barHoverColor={isLight ? '#0f766e' : '#2dd4bf'}
+                  barColor={isLight ? '#059669' : '#10b981'}
+                  barHoverColor={isLight ? '#047857' : '#34d399'}
                   isLight={isLight}
                   ariaLabel={tr(`Volume Total Mensal: ${selectedExercise}`, `Monthly Total Volume: ${selectedExercise}`, `Volumen Mensual Total: ${selectedExercise}`)}
                   renderTooltip={(data) => (
                     <div className="bg-[#0b1220] border border-slate-700 p-3 rounded-xl shadow-2xl text-xs font-mono min-w-[180px]">
                       <span className="text-slate-400 block mb-1 font-sans">{data.month}</span>
                       <div className="space-y-1">
-                        <div className="text-teal-400 font-bold">
+                        <div className="text-emerald-400 font-bold">
                           {t.analytics.totalVolume}: {data.volume.toLocaleString(dateLocale)} kg
                         </div>
                         <div className="text-slate-300">
                           {t.analytics.setsSeriesLabel}: {data.sets}
                         </div>
-                        <div className="text-sky-300">
+                        <div className="text-amber-300">
                           {t.analytics.sessionsSeriesLabel}: {data.sessionsCount}
                         </div>
                       </div>

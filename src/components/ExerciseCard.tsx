@@ -4,7 +4,7 @@
  */
 
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
-import { ChevronDown, Trophy, Copy, Trash2 } from 'lucide-react';
+import { ChevronDown, Trash2 } from 'lucide-react';
 import { WorkoutItem, WorkoutLogs, WorkoutSessionSummary } from '../types/workout';
 import { MUSCLE_NAMES } from '../data/muscleNames';
 import { safeStorage, parseDecimalNumber } from '../utils/storage';
@@ -12,11 +12,12 @@ import { getOptimalProgressionSuggestion } from '../utils/progressiveOverload';
 import { soundManager } from '../utils/audio';
 import { getExerciseHistoricalPR, checkSetPR } from '../utils/prEngine';
 import { useI18n } from '../utils/i18n';
-import { SmartTermTooltip } from './SmartTermTooltip';
-import { ActionSheet } from './common/ActionSheet';
+import { useExperienceMode } from '../utils/experienceMode';
 
 import { ExerciseCardProps, LocalSetLog } from './exerciseCard/types';
 import { ExerciseCardHeader } from './exerciseCard/ExerciseCardHeader';
+import { ExerciseCardToolbar } from './exerciseCard/ExerciseCardToolbar';
+import { ExerciseDeleteSheet } from './exerciseCard/ExerciseDeleteSheet';
 import { SetRow } from './exerciseCard/SetRow';
 import {
   getWorkoutSetLogKey,
@@ -144,6 +145,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
   onDragEndCard,
   onPointerDownDragHandle,
 }) => {
+  const { isEssential } = useExperienceMode();
   const [expandedSets, setExpandedSets] = useState<Record<string, boolean>>({});
   const [isCardCollapsed, setIsCardCollapsed] = useState<boolean>(false);
   const [weightStep, setWeightStep] = useState<number>(() => {
@@ -159,6 +161,11 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
     }
     soundManager.vibrate(10);
   }, []);
+
+  const handleCycleWeightStep = useCallback(() => {
+    const nextStep: 1 | 2.5 | 5 = weightStep === 1 ? 2.5 : weightStep === 2.5 ? 5 : 1;
+    handleSelectWeightStep(nextStep);
+  }, [weightStep, handleSelectWeightStep]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -504,6 +511,70 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
     [allWorkoutItems, ex.name, historicalPR, item, localLogs, logs, onToggleSet, onUpdateLog]
   );
 
+  const handleRepeatAndCompleteSet = useCallback(
+    (targetSetNum: number, sourceSetNum: number) => {
+      const sourceKey = getWorkoutSetLogKey(item, sourceSetNum);
+      const targetKey = getWorkoutSetLogKey(item, targetSetNum);
+      const src = localLogs[sourceKey] || getWorkoutSetLog(logs, item, sourceSetNum, allWorkoutItems);
+      if (!src || (!src.weight && !src.reps)) return;
+
+      const nextWeight = src.weight || (isBodyweight ? '0' : '0');
+      const nextReps = src.reps || targetMaxReps.toString();
+      handleCompleteSet(targetKey, nextWeight, nextReps);
+    },
+    [allWorkoutItems, handleCompleteSet, isBodyweight, item, localLogs, logs, targetMaxReps]
+  );
+
+  const canFillFromLastSession = useMemo(() => {
+    if (!prevSessionExercise || !Array.isArray(prevSessionExercise.sets) || prevSessionExercise.sets.length === 0) {
+      return false;
+    }
+    for (let s = 1; s <= item.sets; s++) {
+      const prevRec = prevSessionExercise.sets[s - 1];
+      if (!prevRec) continue;
+      const k = getWorkoutSetLogKey(item, s);
+      const existing = getWorkoutSetLog(logs, item, s, allWorkoutItems);
+      const local = localLogs[k];
+      const currW = local?.weight ?? existing?.weight ?? '';
+      const currR = local?.reps ?? existing?.reps ?? '';
+      if (!existing?.done && (!currW || !currR)) {
+        return true;
+      }
+    }
+    return false;
+  }, [allWorkoutItems, item, localLogs, logs, prevSessionExercise]);
+
+  const handleFillFromLastSession = useCallback(() => {
+    if (!prevSessionExercise || !Array.isArray(prevSessionExercise.sets) || prevSessionExercise.sets.length === 0) {
+      return;
+    }
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+
+    const localUpdates: Record<string, LocalSetLog> = {};
+    for (let s = 1; s <= item.sets; s++) {
+      const prevRec = prevSessionExercise.sets[s - 1];
+      if (!prevRec) continue;
+      const k = getWorkoutSetLogKey(item, s);
+      const existing = getWorkoutSetLog(logs, item, s, allWorkoutItems);
+      if (existing?.done) continue;
+
+      const nextWeight = String(Number(prevRec.weight) || 0);
+      const nextReps = String(Number(prevRec.reps) || targetMaxReps);
+      onUpdateLog(k, 'weight', nextWeight);
+      onUpdateLog(k, 'reps', nextReps);
+      localUpdates[k] = { weight: nextWeight, reps: nextReps };
+    }
+
+    if (Object.keys(localUpdates).length > 0) {
+      setLocalLogs((prev) => ({ ...prev, ...localUpdates }));
+      setAutoSaveStatus('idle');
+      soundManager.vibrate([25, 25, 25]);
+    }
+  }, [allWorkoutItems, item, logs, onUpdateLog, prevSessionExercise, targetMaxReps]);
+
   // Exclusão individual de uma série com reorganização sequencial consistente no estado global
   const handleDeleteIndividualSet = useCallback(
     (targetSetNum: number) => {
@@ -757,7 +828,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
             <button
               type="button"
               onClick={() => setIsCardCollapsed(false)}
-              className="px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 font-bold text-xs flex items-center gap-1 cursor-pointer active:scale-95"
+              className="min-h-[36px] px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 font-bold text-xs flex items-center gap-1 cursor-pointer active:scale-95 touch-manipulation"
             >
               <span>{tr('Expandir Séries', 'Expand Sets', 'Expandir Series')}</span>
               <ChevronDown className="w-3.5 h-3.5" />
@@ -766,76 +837,22 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
         ) : (
           <div className="p-2.5 sm:p-4 landscape:p-3 space-y-2.5 sm:space-y-3">
             {/* Barra Superior da Seção de Séries: PR Histórico, Passo de Carga & Replicar #1 */}
-            <div className="flex items-center justify-between gap-2 px-0.5 text-xs flex-wrap">
-              <div className="flex items-center gap-1.5 text-slate-400 text-[11px] min-w-0">
-                <Trophy className="w-3.5 h-3.5 text-amber-400/90 shrink-0" />
-                {historicalPR.maxWeight > 0 ? (
-                  <span className="inline-flex items-center gap-1 truncate tabular-nums">
-                    <SmartTermTooltip term="PR" align="left">
-                      <span>PR</span>
-                    </SmartTermTooltip>
-                    <strong className="text-slate-200 font-mono">{historicalPR.maxWeight}kg</strong>
-                    {historicalPR.best1RM > 0 && (
-                      <>
-                        <span aria-hidden="true" className="text-slate-600">·</span>
-                        <SmartTermTooltip term="1RM" align="left" showIcon={false}>
-                          <span className="text-slate-400 font-mono">1RM ~{historicalPR.best1RM}kg</span>
-                        </SmartTermTooltip>
-                      </>
-                    )}
-                  </span>
-                ) : (
-                  <span className="text-slate-500 truncate">
-                    {tr('Sem histórico anterior', 'No previous history', 'Sin historial previo')}
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center gap-1.5 shrink-0">
-                {/* Seletor de incremento de carga (±1 / ±2.5 / ±5 kg) */}
-                <div
-                  className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[#080d19] border border-slate-800"
-                  role="group"
-                  aria-label={tr('Incremento de carga', 'Weight increment', 'Incremento de carga')}
-                >
-                  {([1, 2.5, 5] as const).map((step) => (
-                    <button
-                      key={step}
-                      type="button"
-                      onClick={() => handleSelectWeightStep(step)}
-                      className={`px-1.5 py-0.5 rounded-md font-mono text-[10px] font-bold transition-colors cursor-pointer ${
-                        weightStep === step
-                          ? 'bg-emerald-500 text-slate-950'
-                          : 'text-slate-400 hover:text-slate-200'
-                      }`}
-                    >
-                      ±{step}
-                    </button>
-                  ))}
-                </div>
-
-                {item.sets > 1 && (
-                  <button
-                    type="button"
-                    onClick={handleReplicateFirstSetToAll}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-700 px-2 py-1 rounded-lg transition-colors cursor-pointer active:scale-95 whitespace-nowrap"
-                    title={tr(
-                      'Preenche todas as séries pendentes com o peso e reps da Série #1',
-                      'Fills all pending sets with Set #1 weight and reps',
-                      'Rellena todas las series pendientes con el peso y reps de la Serie #1'
-                    )}
-                  >
-                    <Copy className="w-3 h-3 text-slate-400" />
-                    <span>{tr('Copiar #1', 'Copy #1', 'Copiar #1')}</span>
-                  </button>
-                )}
-              </div>
-            </div>
+            <ExerciseCardToolbar
+              historicalPR={historicalPR}
+              isEssential={isEssential}
+              canFillFromLastSession={canFillFromLastSession}
+              onFillFromLastSession={handleFillFromLastSession}
+              weightStep={weightStep}
+              onCycleWeightStep={handleCycleWeightStep}
+              onSelectWeightStep={handleSelectWeightStep}
+              setsCount={item.sets}
+              onReplicateFirstSetToAll={handleReplicateFirstSetToAll}
+            />
 
             {/* CARD ÚNICO UNIFICADO COM TODAS AS SÉRIES DO EXERCÍCIO */}
             <div className="set-table-container bg-[#080d19] border border-slate-800/80 rounded-xl overflow-hidden">
               {/* Cabeçalho Único da Tabela de Séries */}
-              <div className="flex items-center justify-between gap-1.5 sm:grid sm:grid-cols-12 sm:gap-1 px-2.5 sm:px-3 py-2 bg-[#0c1426] border-b border-slate-800 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-500 text-center select-none w-full max-w-full">
+              <div className="flex items-center justify-between gap-1.5 sm:grid sm:grid-cols-12 sm:gap-1 px-2.5 sm:px-3 py-2 bg-[#0c1426] border-b border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-500 text-center select-none w-full max-w-full">
                 <div className="hidden sm:block sm:col-span-3">{t.colPrev}</div>
                 <div className="flex-1 sm:col-span-4">
                   {isBodyweight
@@ -844,7 +861,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
                     ? t.colWeight
                     : `${t.colWeight} (kg)`}
                 </div>
-                <div className="w-[116px] sm:w-auto sm:col-span-3">{t.colReps}</div>
+                <div className="w-[124px] sm:w-auto sm:col-span-3">{t.colReps}</div>
                 <div className="w-[42px] sm:w-auto sm:col-span-2">{t.colDone}</div>
               </div>
 
@@ -918,7 +935,9 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
                       onInputChange={handleInputChange}
                       onCompleteSet={handleCompleteSet}
                       onReplicateSet={handleReplicateSet}
+                      onRepeatAndCompleteSet={handleRepeatAndCompleteSet}
                       onDeleteSet={handleDeleteIndividualSet}
+                      simplifiedMode={isEssential}
                     />
                   );
                 })}
@@ -930,45 +949,15 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
 
       {/* Confirmação para evitar exclusão acidental de exercício no treino ativo */}
       {onDeleteExercise && (
-        <ActionSheet
-          isOpen={confirmDeleteMode !== null}
-          onClose={() => setConfirmDeleteMode(null)}
-          title={t.active.confirmDeleteExerciseTitle}
-          subtitle={ex.name}
-          icon={<Trash2 className="w-5 h-5 text-rose-400" />}
-          closeLabel={t.common.close}
-        >
-          <div className="p-2 sm:p-3 space-y-4">
-            <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30">
-              <p className="text-xs sm:text-sm font-medium text-theme-body leading-relaxed">
-                {confirmDeleteMode === 'last_set'
-                  ? t.active.confirmDeleteExerciseLastSetDesc.replace('{name}', ex.name)
-                  : t.active.confirmDeleteExerciseDesc.replace('{name}', ex.name)}
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => setConfirmDeleteMode(null)}
-                className="flex-1 py-3 rounded-xl text-xs font-bold bg-theme-surface-secondary hover:bg-black/5 dark:hover:bg-white/10 border border-theme-subtle text-theme-heading transition-colors cursor-pointer active:scale-[0.99]"
-              >
-                {t.common.cancel}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setConfirmDeleteMode(null);
-                  triggerSmoothDelete();
-                }}
-                className="flex-1 py-3 rounded-xl text-xs font-black bg-rose-600 hover:bg-rose-500 text-white transition-colors cursor-pointer shadow-lg shadow-rose-600/25 flex items-center justify-center gap-1.5 active:scale-[0.99]"
-              >
-                <Trash2 className="w-4 h-4" />
-                <span>{t.active.confirmDeleteExerciseBtn}</span>
-              </button>
-            </div>
-          </div>
-        </ActionSheet>
+        <ExerciseDeleteSheet
+          mode={confirmDeleteMode}
+          exerciseName={ex.name}
+          onCancel={() => setConfirmDeleteMode(null)}
+          onConfirm={() => {
+            setConfirmDeleteMode(null);
+            triggerSmoothDelete();
+          }}
+        />
       )}
     </div>
   );

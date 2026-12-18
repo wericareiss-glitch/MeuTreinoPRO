@@ -8,6 +8,7 @@ class SoundManager {
   private isMuted: boolean = false;
   private silentAudioEl: HTMLAudioElement | null = null;
   private isKeepAliveActive: boolean = false;
+  private wantsKeepAlive: boolean = false;
 
   private getContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -120,6 +121,7 @@ class SoundManager {
   public startBackgroundKeepAlive() {
     if (typeof window === 'undefined') return;
     if (this.isIOSDevice() && !this.getIOSKeepAliveEnabled()) return;
+    this.wantsKeepAlive = true;
     if (this.isKeepAliveActive && this.silentAudioEl) return;
 
     try {
@@ -136,25 +138,38 @@ class SoundManager {
       if (playPromise !== undefined) {
         playPromise
           .then(() => {
+            if (!this.wantsKeepAlive) {
+              try {
+                this.silentAudioEl?.pause();
+                if (this.silentAudioEl) this.silentAudioEl.currentTime = 0;
+              } catch {}
+              this.isKeepAliveActive = false;
+              return;
+            }
             this.isKeepAliveActive = true;
           })
           .catch(() => {
+            this.isKeepAliveActive = false;
             // Autoplay policy pode barrar até a 1ª interação do usuário
           });
+      } else {
+        this.isKeepAliveActive = this.wantsKeepAlive;
       }
     } catch {
+      this.isKeepAliveActive = false;
       // Ignora falhas se mídia desabilitada
     }
   }
 
   public stopBackgroundKeepAlive() {
+    this.wantsKeepAlive = false;
     if (this.silentAudioEl) {
       try {
         this.silentAudioEl.pause();
         this.silentAudioEl.currentTime = 0;
       } catch {}
-      this.isKeepAliveActive = false;
     }
+    this.isKeepAliveActive = false;
   }
 
   public playTone(freq: number, duration: number = 0.12, type: OscillatorType = 'sine') {

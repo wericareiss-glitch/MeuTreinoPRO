@@ -97,6 +97,10 @@ const ShareRoutineModal = React.lazy(() =>
 const HiitCardioModal = React.lazy(() =>
   import('./components/HiitCardioModal').then((m) => ({ default: m.HiitCardioModal }))
 );
+const QuickOnboardingModal = React.lazy(() =>
+  import('./components/QuickOnboardingModal').then((m) => ({ default: m.QuickOnboardingModal }))
+);
+import { hasCompletedOnboarding, markOnboardingCompleted } from './utils/onboarding';
 
 // Slots isolados para estado de alta frequência do treino ativo (evitam re-renders no AppContent e modais)
 const HeaderSlot: React.FC<{
@@ -424,6 +428,7 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
   const [backupDecryptError, setBackupDecryptError] = useState<string | null>(null);
   const [isDecryptingBackup, setIsDecryptingBackup] = useState(false);
   const [isHiitTimerOpen, setIsHiitTimerOpen] = useState(false);
+  const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [shareModalState, setShareModalState] = useState<{
     isOpen: boolean;
     routine: GeneratedWorkoutRoutine | null;
@@ -438,6 +443,8 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
   const [pendingUrlImportedRoutine, setPendingUrlImportedRoutine] =
     useState<GeneratedWorkoutRoutine | null>(null);
   const prevUidRef = useRef<string | undefined>(currentUser?.id);
+  const currentUserIdRef = useRef<string | undefined>(currentUser?.id);
+  currentUserIdRef.current = currentUser?.id;
   const activeRoutineIdRef = useRef<string | null>(activeRoutineId);
   activeRoutineIdRef.current = activeRoutineId;
 
@@ -469,11 +476,14 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
     if (urlAction === 'start-workout') {
       const targetTab: TabType = activeRoutineIdRef.current ? 'treino_ativo' : 'treino';
       setActiveTabState(targetTab);
-      persistActiveTab(targetTab, currentUser?.id);
+      persistActiveTab(targetTab, currentUserIdRef.current);
       url.searchParams.delete('action');
       shouldReplace = true;
     } else if (urlTab) {
-      persistActiveTab(urlTab === 'treino_ativo' && !activeRoutineIdRef.current ? 'treino' : urlTab, currentUser?.id);
+      persistActiveTab(
+        urlTab === 'treino_ativo' && !activeRoutineIdRef.current ? 'treino' : urlTab,
+        currentUserIdRef.current
+      );
       url.searchParams.delete('tab');
       shouldReplace = true;
     }
@@ -493,7 +503,6 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
     if (shouldReplace && window.history?.replaceState) {
       window.history.replaceState({}, '', url.pathname + url.search + url.hash);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Abre o preview de importação assim que houver um perfil ativo logado
@@ -528,6 +537,11 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
     if (prevUidRef.current === currentUser?.id) return;
     prevUidRef.current = currentUser?.id;
     setTimerResetKey((k) => k + 1);
+    setIsHiitTimerOpen(false);
+    setPendingEncryptedBackup(null);
+    setBackupDecryptPassword('');
+    setBackupDecryptError(null);
+    setShareModalState({ isOpen: false, routine: null, importedRoutine: null, mode: 'share' });
     if (!currentUser?.id) {
       setActiveTabState('inicio');
       return;
@@ -545,6 +559,24 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
       setActiveTab('treino');
     }
   }, [activeTab, activeRoutineId, setActiveTab]);
+
+  // Exibe onboarding rápido apenas na primeira experiência de usuários novos sem sessões salvas
+  useEffect(() => {
+    if (!currentUser || isAuthOpen || isBiometricLocked || activeRoutineId) {
+      setIsOnboardingOpen(false);
+      return;
+    }
+    if (sessions.length > 0) {
+      if (!hasCompletedOnboarding(currentUser.id)) {
+        markOnboardingCompleted(currentUser.id);
+      }
+      setIsOnboardingOpen(false);
+      return;
+    }
+    if (!hasCompletedOnboarding(currentUser.id)) {
+      setIsOnboardingOpen(true);
+    }
+  }, [currentUser, isAuthOpen, isBiometricLocked, activeRoutineId, sessions.length]);
 
   // Export and Share Helpers
   const buildExportText = () => {
@@ -662,9 +694,15 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
     }
     const blob = new Blob([outputPayload], { type: 'application/json;charset=utf-8' });
     const url = URL.createObjectURL(blob);
+    const now = new Date();
+    const localDateStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const safeUserSlug = (currentUser.username || 'atleta')
+      .replace(/[^a-zA-Z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 32) || 'atleta';
     const a = document.createElement('a');
     a.href = url;
-    a.download = `alex_team_${currentUser.username}_${new Date().toISOString().slice(0, 10)}${fileSuffix}.json`;
+    a.download = `alex_team_${safeUserSlug}_${localDateStr}${fileSuffix}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -736,9 +774,9 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
       const { decryptBackupEnvelope } = await import('./utils/backupCrypto');
       const plainJson = await decryptBackupEnvelope(pendingEncryptedBackup, backupDecryptPassword);
       const parsed = safeJsonParse<Record<string, unknown>>(plainJson);
+      await applyRestoredBackupObject(parsed);
       setPendingEncryptedBackup(null);
       setBackupDecryptPassword('');
-      await applyRestoredBackupObject(parsed);
     } catch (err: unknown) {
       setBackupDecryptError(
         (err instanceof Error ? err.message : '') ||
@@ -781,7 +819,7 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
       )}
 
       {/* Offline Connectivity Notification */}
-      <OfflineIndicator />
+      <OfflineIndicator userId={currentUser?.id} />
 
       {/* Header with Unified Desktop Navigation and Fast Tools */}
       <HeaderSlot
@@ -1195,6 +1233,39 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
                   '¡Sesión de Cardio y HIIT guardada en el historial!'
                 )
               );
+            }}
+          />
+        )}
+
+        {currentUser && isOnboardingOpen && (
+          <QuickOnboardingModal
+            isOpen={isOnboardingOpen}
+            athleteName={currentUser.name || tr('Atleta', 'Athlete', 'Atleta')}
+            initialLevel={currentUser.level}
+            onDismiss={() => {
+              markOnboardingCompleted(currentUser.id);
+              setIsOnboardingOpen(false);
+            }}
+            onComplete={({ level: chosenLevel, weeklyBudget: chosenBudget, startFirstWorkout }) => {
+              markOnboardingCompleted(currentUser.id);
+              setIsOnboardingOpen(false);
+              const updatedProfile: UserProfile = {
+                ...currentUser,
+                level: chosenLevel,
+                weeklyBudget: chosenBudget,
+              };
+              setLevel(chosenLevel);
+              setWeeklyBudget(chosenBudget);
+              updateUser(updatedProfile);
+              if (startFirstWorkout) {
+                const firstReady = routines[0];
+                if (firstReady) {
+                  handleStartWorkout(firstReady, () => setActiveTab('treino_ativo'));
+                } else {
+                  handleGenerateWeeklyRoutines(undefined, updatedProfile);
+                  setActiveTab('treino');
+                }
+              }
             }}
           />
         )}

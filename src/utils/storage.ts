@@ -444,7 +444,7 @@ async function migrateAndHydrateIndexedDB(): Promise<void> {
                   if (wasEncrypted && decoded !== rawVal) {
                     idbSet(keyStr, decoded).catch(() => {});
                   }
-                  const parsed = safeJsonParse<any>(decoded);
+                  const parsed = safeJsonParse<unknown>(decoded);
                   const hadLocalStorageCopy = keysFromLocalStorage.has(keyStr);
                   if (!memoryCache.has(keyStr)) {
                     memoryCache.set(keyStr, parsed);

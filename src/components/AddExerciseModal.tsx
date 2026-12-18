@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
-import { X, Plus, Search } from 'lucide-react';
+import React, { useId, useState, useEffect, useMemo } from 'react';
+import { Plus, Search } from 'lucide-react';
 import { EquipmentRequirement, Exercise, MuscleGroup, PeriodizationStrategy, WorkoutItem } from '../types/workout';
 import { EXERCISE_DATABASE, MUSCLE_NAMES } from '../data/exerciseDatabase';
 import { ALL_MUSCLE_GROUPS } from '../utils/auth';
@@ -12,6 +12,8 @@ import { getStoredCustomExercises, saveCustomExercise } from '../utils/exerciseF
 import { useI18n } from '../utils/i18n';
 import { useAuth } from '../contexts/AuthContext';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
+import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { ModalHeader } from './common/ModalHeader';
 
 interface AddExerciseModalProps {
   isOpen: boolean;
@@ -29,7 +31,9 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
   defaultRestSeconds = 90,
 }) => {
   const { t, tr } = useI18n();
+  const titleId = useId();
   useModalBodyLock(isOpen);
+  const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const { currentUser } = useAuth();
   const activeUserId = currentUser?.id;
   const resolvedDefaultReps =
@@ -181,48 +185,36 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/85 backdrop-blur-sm animate-fadeIn"
       onClick={onClose}
     >
       <div
-        className="bg-[#101828] border border-[#1e2c45] rounded-3xl w-full max-w-xl max-h-[85vh] flex flex-col shadow-2xl relative overflow-hidden"
+        className="bg-[#101828] border border-b-0 sm:border-b border-[#1e2c45] rounded-t-3xl sm:rounded-3xl w-full max-w-xl max-h-[90dvh] flex flex-col shadow-2xl relative overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0"
+        style={sheetStyle}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={titleId}
       >
-        {/* Header */}
-        <div className="p-5 border-b border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-              <Plus className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-white tracking-tight">
-                {tr('Adicionar Exercício ao Treino', 'Add Exercise to Workout', 'Añadir Ejercicio al Entreno')}
-              </h3>
-              <p className="text-xs text-slate-400">
-                {tr('Escolha da lista ou crie seu próprio exercício', 'Choose from the catalog or create your own', 'Elige de la lista o crea tu propio ejercicio')}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
-            aria-label={t.common.close}
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+        <ModalDragHandle {...dragHandleProps} className="bg-[#0b1220]" />
+
+        <ModalHeader
+          titleId={titleId}
+          title={tr('Adicionar Exercício ao Treino', 'Add Exercise to Workout', 'Añadir Ejercicio al Entreno')}
+          subtitle={tr('Escolha da lista ou crie seu próprio exercício', 'Choose from the catalog or create your own', 'Elige de la lista o crea tu propio ejercicio')}
+          icon={<Plus className="w-5 h-5" />}
+          closeLabel={t.common.close}
+          onClose={onClose}
+        />
 
         {/* Toggle Mode */}
         <div className="px-5 pt-4 flex items-center gap-2">
           <button
             type="button"
             onClick={() => setIsCustomMode(false)}
-            className={`flex-1 py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer ${
+            className={`flex-1 min-h-[40px] py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer ${
               !isCustomMode
-                ? 'bg-sky-500/20 border-sky-500/40 text-sky-300'
+                ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
                 : 'bg-[#0b1220] border-slate-800 text-slate-400 hover:text-white'
             }`}
           >
@@ -231,7 +223,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
           <button
             type="button"
             onClick={() => setIsCustomMode(true)}
-            className={`flex-1 py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer ${
+            className={`flex-1 min-h-[40px] py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer ${
               isCustomMode
                 ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300'
                 : 'bg-[#0b1220] border-slate-800 text-slate-400 hover:text-white'
@@ -246,13 +238,13 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
           <div className="p-5 flex flex-col flex-1 overflow-hidden space-y-3">
             {/* Search & Muscle Filters */}
             <div className="relative">
-              <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+              <Search className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
               <input
                 type="text"
                 placeholder={tr('Buscar por nome ou músculo...', 'Search by name or muscle...', 'Buscar por nombre o músculo...')}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full bg-[#0b1220] border border-slate-800 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-500"
+                className="w-full min-h-[40px] bg-[#0b1220] border border-slate-800 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
               />
             </div>
 
@@ -261,9 +253,9 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
               <button
                 type="button"
                 onClick={() => setSelectedMuscle('all')}
-                className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap text-xs transition-colors cursor-pointer ${
+                className={`min-h-[34px] px-3 py-1 rounded-lg font-medium whitespace-nowrap text-xs transition-colors cursor-pointer shrink-0 ${
                   selectedMuscle === 'all'
-                    ? 'bg-sky-500 text-slate-950 font-bold'
+                    ? 'bg-emerald-500 text-slate-950 font-bold'
                     : 'bg-[#0b1220] text-slate-400 hover:text-white border border-slate-800'
                 }`}
               >
@@ -274,9 +266,9 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
                   key={m}
                   type="button"
                   onClick={() => setSelectedMuscle(m)}
-                  className={`px-2.5 py-1 rounded-lg font-medium whitespace-nowrap text-xs transition-colors cursor-pointer ${
+                  className={`min-h-[34px] px-3 py-1 rounded-lg font-medium whitespace-nowrap text-xs transition-colors cursor-pointer shrink-0 ${
                     selectedMuscle === m
-                      ? 'bg-sky-500 text-slate-950 font-bold'
+                      ? 'bg-emerald-500 text-slate-950 font-bold'
                       : 'bg-[#0b1220] text-slate-400 hover:text-white border border-slate-800'
                   }`}
                 >
@@ -302,7 +294,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
                       setSearchQuery('');
                       setSelectedMuscle('all');
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 text-xs font-bold transition-colors cursor-pointer"
+                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-bold transition-colors cursor-pointer"
                   >
                     {tr('Limpar filtros', 'Clear filters', 'Limpiar filtros')}
                   </button>
@@ -316,22 +308,22 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
                   >
                     <div className="flex-1 truncate">
                       <div className="flex items-center gap-2 mb-0.5">
-                        <span className="text-[10px] font-bold uppercase text-sky-400">
+                        <span className="text-[11px] font-bold uppercase text-emerald-400">
                           {t.muscles[ex.muscleKey] || MUSCLE_NAMES[ex.muscleKey]}
                         </span>
-                        <span className="text-[10px] text-slate-400 font-medium">
+                        <span className="text-[11px] text-slate-400 font-medium">
                           · {ex.profile}
                         </span>
                       </div>
                       <span className="text-xs font-bold text-white group-hover:text-emerald-300 transition-colors truncate block">
                         {ex.name}
                       </span>
-                      <span className="text-[10px] text-slate-400 truncate block">
+                      <span className="text-[11px] text-slate-400 truncate block">
                         {ex.target}
                       </span>
                     </div>
 
-                    <div className="p-1.5 rounded-lg bg-slate-800 group-hover:bg-emerald-500 group-hover:text-slate-950 text-slate-400 transition-colors shrink-0">
+                    <div className="w-9 h-9 flex items-center justify-center rounded-lg bg-slate-800 group-hover:bg-emerald-500 group-hover:text-slate-950 text-slate-400 transition-colors shrink-0">
                       <Plus className="w-4 h-4 stroke-[2.5]" />
                     </div>
                   </div>

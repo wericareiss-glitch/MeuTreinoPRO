@@ -9,11 +9,10 @@ import {
   PERIODIZATION_PHASES,
 } from '../types/workout';
 import { wakeLockManager } from '../utils/wakeLock';
-import { generateJointWarmupRoutine } from '../utils/jointMobilityEngine';
 import { safeStorage, parseDecimalNumber } from '../utils/storage';
 import { authStorage } from '../utils/auth';
 import { soundManager } from '../utils/audio';
-import { useI18n } from '../utils/i18n';
+import { useExperienceMode } from '../utils/experienceMode';
 import {
   getWorkoutSetLog,
   getLegacySetLogKey,
@@ -66,7 +65,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   onDiscardSession,
   onBackToList,
 }) => {
-  const { language } = useI18n();
+  const { isEssential } = useExperienceMode();
   const [isMobilityOpen, setIsMobilityOpen] = useState(false);
   const [holdingIdx, setHoldingIdx] = useState<number | null>(null);
   const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
@@ -324,7 +323,9 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
 
   const handlePointerDownDragHandle = useCallback(
     (startIdx: number, e: React.PointerEvent<HTMLButtonElement>) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       e.stopPropagation();
+      const activePointerId = e.pointerId;
       const startX = e.clientX;
       const startY = e.clientY;
       let dragUnlocked = false;
@@ -346,7 +347,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
         window.clearTimeout(holdTimer);
         window.removeEventListener('pointermove', handlePointerMove);
         window.removeEventListener('pointerup', handlePointerUp);
-        window.removeEventListener('pointercancel', handlePointerUp);
+        window.removeEventListener('pointercancel', handlePointerCancel);
         if (activeDragCleanupRef.current === cleanupListeners) {
           activeDragCleanupRef.current = null;
         }
@@ -359,6 +360,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       activeDragCleanupRef.current = cleanupListeners;
 
       const handlePointerMove = (moveEvt: PointerEvent) => {
+        if (moveEvt.pointerId !== activePointerId) return;
         if (!dragUnlocked) {
           const dist = Math.hypot(moveEvt.clientX - startX, moveEvt.clientY - startY);
           if (dist > HOLD_MOVE_TOLERANCE_PX) {
@@ -396,7 +398,8 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
         }
       };
 
-      const handlePointerUp = () => {
+      const handlePointerUp = (upEvt: PointerEvent) => {
+        if (upEvt.pointerId !== activePointerId) return;
         cleanupListeners();
         setHoldingIdx(null);
         setDragOffsetY(0);
@@ -407,9 +410,18 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
         setDropTargetIdx(null);
       };
 
+      const handlePointerCancel = (cancelEvt: PointerEvent) => {
+        if (cancelEvt.pointerId !== activePointerId) return;
+        cleanupListeners();
+        setHoldingIdx(null);
+        setDragOffsetY(0);
+        setDraggingIdx(null);
+        setDropTargetIdx(null);
+      };
+
       window.addEventListener('pointermove', handlePointerMove, { passive: false });
       window.addEventListener('pointerup', handlePointerUp);
-      window.addEventListener('pointercancel', handlePointerUp);
+      window.addEventListener('pointercancel', handlePointerCancel);
     },
     [performReorder]
   );
@@ -490,11 +502,6 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     },
     [routine.id, onSelectPeriodizationStrategy]
   );
-
-  // Rotina de aquecimento articular dinâmica
-  const mobilityRoutine = useMemo(() => {
-    return generateJointWarmupRoutine(workoutItems, routine.name, language);
-  }, [workoutItems, routine.name, language]);
 
   // Debounced auto-save para as anotações do treino
   const [localNotes, setLocalNotes] = useState(workoutNotes);
@@ -660,7 +667,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   const progressPercent = totalSets > 0 ? Math.round((completedSets / totalSets) * 100) : 0;
 
   return (
-    <div className="space-y-4 animate-fadeIn pb-[max(8rem,calc(6.5rem+env(safe-area-inset-bottom)))] sm:pb-32 w-full max-w-4xl mx-auto min-w-0 touch-pan-y">
+    <div className="space-y-2.5 sm:space-y-4 animate-fadeIn pb-[max(8rem,calc(6.5rem+env(safe-area-inset-bottom)))] sm:pb-32 w-full max-w-4xl mx-auto min-w-0 touch-pan-y">
       {/* 1. Header do Treino Ativo */}
       <WorkoutHeaderBar
         routine={routine}
@@ -674,9 +681,6 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
         onNotesChange={handleNotesChange}
         onNotesBlur={handleNotesBlur}
         beatenSetsCount={beatenSetsCount}
-        onOpenMobility={() => setIsMobilityOpen(true)}
-        mobilityTotalExercises={mobilityRoutine.totalExercises}
-        mobilityTotalMinutes={mobilityRoutine.totalDurationMinutes}
         onFinishSession={handleFinishSessionSafely}
       />
 
@@ -684,7 +688,9 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       <WorkoutToolbar
         workoutItemsCount={workoutItems.length}
         activePhase={activePhase}
-        onSelectPeriodizationStrategy={onSelectPeriodizationStrategy ? handleSelectPhase : undefined}
+        onSelectPeriodizationStrategy={
+          !isEssential && onSelectPeriodizationStrategy ? handleSelectPhase : undefined
+        }
         onOpenMobility={() => setIsMobilityOpen(true)}
         onOpenAddExercise={onOpenAddExercise}
       />
@@ -834,7 +840,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
           <JointMobilityModal
             isOpen={isMobilityOpen}
             onClose={() => setIsMobilityOpen(false)}
-            routine={mobilityRoutine}
+            workoutItems={workoutItems}
             routineTitle={routine.name}
           />
         </Suspense>

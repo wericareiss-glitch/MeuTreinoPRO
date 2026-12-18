@@ -73,7 +73,7 @@ export const BeforeAfterPhotoSlider: React.FC<BeforeAfterPhotoSliderProps> = ({
           aria-pressed={showGrid}
           className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1.5 border transition-colors cursor-pointer shrink-0 ${
             showGrid
-              ? 'bg-teal-500/20 text-teal-300 border-teal-500/40'
+              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
               : 'bg-[#0b1322] text-slate-400 border-slate-800 hover:text-white'
           }`}
         >
@@ -134,12 +134,12 @@ export const BeforeAfterPhotoSlider: React.FC<BeforeAfterPhotoSliderProps> = ({
             <span className="text-xs font-mono font-extrabold text-white tabular-nums">{beforeMeta}</span>
           </div>
           {deltaLabel && (
-            <span className="text-xs font-mono font-black text-teal-300 tabular-nums shrink-0">
+            <span className="text-xs font-mono font-black text-emerald-300 tabular-nums shrink-0">
               {deltaLabel}
             </span>
           )}
           <div className="min-w-0 text-right">
-            <span className="text-[11px] font-bold text-teal-300 block">{afterLabel}</span>
+            <span className="text-[11px] font-bold text-emerald-300 block">{afterLabel}</span>
             <span className="text-xs font-mono font-extrabold text-white tabular-nums">{afterMeta}</span>
           </div>
         </div>
@@ -152,7 +152,7 @@ export const BeforeAfterPhotoSlider: React.FC<BeforeAfterPhotoSliderProps> = ({
           <div className="w-0.5 h-full bg-white/90 shadow-[0_0_12px_rgba(0,0,0,0.8)]" />
           <div
             className={`absolute w-11 h-11 rounded-full bg-slate-950/90 border-2 border-white text-white shadow-xl flex items-center justify-center transition-transform ${
-              isDragging ? 'scale-110 border-teal-400 text-teal-300' : ''
+              isDragging ? 'scale-110 border-emerald-400 text-emerald-300' : ''
             }`}
           >
             <ArrowRightLeft className="w-4 h-4" />

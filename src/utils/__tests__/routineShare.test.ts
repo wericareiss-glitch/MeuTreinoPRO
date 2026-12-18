@@ -88,4 +88,14 @@ describe('routineShare', () => {
     expect(decoded?.items).toHaveLength(2);
     expect(decoded?.isCustom).toBe(true);
   });
+
+  it('safely strips prototype-pollution keys from untrusted shared payloads', () => {
+    const maliciousJson = `{"__proto__":{"polluted":true},"v":1,"l":"B","n":"Treino B","i":[["${catalogEx.id}","","chest",3,"10-12",90]]}`;
+    const token = btoa(maliciousJson).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+    const decoded = decodeRoutineShareToken(token);
+    expect(decoded).not.toBeNull();
+    expect(decoded?.letter).toBe('B');
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(Object.prototype.hasOwnProperty.call(decoded, '__proto__')).toBe(false);
+  });
 });

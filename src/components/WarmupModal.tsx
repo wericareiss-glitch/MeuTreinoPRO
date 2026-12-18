@@ -3,11 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
-import { X, Flame, ShieldAlert, Zap } from 'lucide-react';
+import React, { useId, useState, useEffect } from 'react';
+import { Flame, ShieldAlert, Zap } from 'lucide-react';
 import { parseDecimalNumber } from '../utils/storage';
 import { useI18n } from '../utils/i18n';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
+import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { ModalHeader } from './common/ModalHeader';
 
 interface WarmupModalProps {
   isOpen: boolean;
@@ -22,8 +24,10 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
   exerciseName,
   initialWeight,
 }) => {
-  const { tr } = useI18n();
+  const { t, tr } = useI18n();
+  const titleId = useId();
   useModalBodyLock(isOpen);
+  const { handleProps: sheetDragProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const [targetWeightInput, setTargetWeightInput] = useState<string>(() => {
     const parsed = parseDecimalNumber(initialWeight);
     return Number.isFinite(parsed) && parsed > 0 ? String(parsed) : '60';
@@ -57,36 +61,27 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn"
+      aria-labelledby={titleId}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm animate-fadeIn"
       onClick={onClose}
     >
       <div
-        className="bg-[#101828] border border-[#1e2c45] rounded-3xl w-full max-w-lg p-5 sm:p-6 shadow-2xl relative"
+        className="bg-[#101828] border border-b-0 sm:border-b border-[#1e2c45] rounded-t-3xl sm:rounded-3xl w-full max-w-lg max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden relative pb-[env(safe-area-inset-bottom)] sm:pb-0"
+        style={sheetStyle}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between pb-3.5 border-b border-slate-800 mb-4">
-          <div className="flex items-center gap-2">
-            <div className="p-2 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20">
-              <Flame className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-white tracking-tight">
-                {tr('Aquecimento Específico & Rampa Neural', 'Specific Warm-up & Neural Ramp', 'Calentamiento Específico y Rampa Neural')}
-              </h3>
-              <p className="text-xs text-slate-400 truncate max-w-[280px]">
-                {exerciseName}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+        <ModalDragHandle {...sheetDragProps} className="bg-[#0b1220]" />
+        <ModalHeader
+          titleId={titleId}
+          title={tr('Aquecimento Específico & Rampa Neural', 'Specific Warm-up & Neural Ramp', 'Calentamiento Específico y Rampa Neural')}
+          subtitle={exerciseName}
+          icon={<Flame className="w-5 h-5" />}
+          iconAccentClass="bg-amber-500/12 text-amber-400 border-amber-500/25"
+          closeLabel={t.common.close}
+          onClose={onClose}
+        />
+
+        <div className="p-5 sm:p-6 overflow-y-auto">
 
         {/* Target Weight Input */}
         <div className="bg-[#0c1220] p-3.5 rounded-2xl border border-slate-800 mb-4 flex items-center justify-between gap-4">
@@ -136,10 +131,10 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
         {/* 3-Step Ramp */}
         <div className="space-y-2.5">
           {/* Step 1 */}
-          <div className="bg-[#0d1424] border border-sky-500/20 rounded-xl p-3.5">
+          <div className="bg-[#0d1424] border border-slate-700/80 rounded-xl p-3.5">
             <div className="flex items-center justify-between mb-1">
-              <span className="text-xs font-bold text-sky-400 flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-sky-400" />
+              <span className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-slate-400" />
                 {tr('Série 1 · Aquecimento Leve (50%)', 'Set 1 · Light Warm-up (50%)', 'Serie 1 · Calentamiento Ligero (50%)')}
               </span>
               <span className="text-sm font-black font-mono text-white">
@@ -212,10 +207,11 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
         <button
           type="button"
           onClick={onClose}
-          className="w-full mt-4 py-2.5 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors"
+          className="w-full min-h-[44px] mt-4 py-2.5 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer"
         >
           {tr('Fechar Calculadora', 'Close Calculator', 'Cerrar Calculadora')}
         </button>
+        </div>
       </div>
     </div>
   );

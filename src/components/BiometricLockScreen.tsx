@@ -57,6 +57,8 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const biometricLabel = getDeviceBiometricLabel();
   const isMountedRef = useRef(true);
+  const activeUserIdRef = useRef(user.id);
+  activeUserIdRef.current = user.id;
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -65,15 +67,27 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
     };
   }, []);
 
+  useEffect(() => {
+    const nextHasBiometrics = hasUserBiometricEnabled(user.id);
+    const nextHasPin = hasUserPinConfigured(user.id);
+    setUnlockMode(nextHasBiometrics ? 'biometric' : nextHasPin ? 'pin' : 'password');
+    setIsScanning(false);
+    setPinInput('');
+    setIsVerifyingPin(false);
+    setPassword('');
+    setErrorMsg(null);
+  }, [user.id]);
+
   const handleBiometricUnlock = useCallback(async () => {
+    const targetUserId = user.id;
     setIsScanning(true);
     setErrorMsg(null);
-    const res = await authenticateWithBiometrics({ userId: user.id });
-    if (!isMountedRef.current) return;
+    const res = await authenticateWithBiometrics({ userId: targetUserId });
+    if (!isMountedRef.current || activeUserIdRef.current !== targetUserId) return;
     setIsScanning(false);
 
     if (res.success) {
-      markBiometricSessionUnlocked(user.id, true);
+      markBiometricSessionUnlocked(targetUserId, true);
       onUnlocked();
       return;
     }
@@ -97,9 +111,10 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
       );
       return;
     }
+    const targetUserId = user.id;
     setIsVerifyingPin(true);
-    const res = await verifyUserPin(user.id, cleanPin);
-    if (!isMountedRef.current) return;
+    const res = await verifyUserPin(targetUserId, cleanPin);
+    if (!isMountedRef.current || activeUserIdRef.current !== targetUserId) return;
     setIsVerifyingPin(false);
 
     if (res.blocked) {
@@ -123,7 +138,7 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
       );
       return;
     }
-    markBiometricSessionUnlocked(user.id, true);
+    markBiometricSessionUnlocked(targetUserId, true);
     onUnlocked();
   };
 
@@ -176,7 +191,7 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
             <Dumbbell className="w-6 h-6 stroke-[2.5]" />
           </div>
 
-          <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 mb-2">
+          <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 mb-2">
             <ShieldCheck className="w-3 h-3" />
             <span>{tr('Sessão Protegida', 'Protected Session', 'Sesión Protegida')}</span>
           </span>
@@ -208,7 +223,7 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
               title={`${tr('Toque para desbloquear com', 'Tap to unlock with', 'Toca para desbloquear con')} ${biometricLabel}`}
             >
               <Fingerprint className="w-11 h-11 stroke-[1.8]" />
-              <span className="text-[10px] font-extrabold uppercase tracking-wider">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider">
                 {isScanning ? tr('Lendo...', 'Scanning...', 'Leyendo...') : tr('Tocar', 'Tap', 'Tocar')}
               </span>
             </button>
@@ -344,7 +359,7 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
                 }}
                 className="text-slate-400 hover:text-white font-bold flex items-center gap-1.5 py-1 cursor-pointer transition-colors"
               >
-                <KeyRound className="w-3.5 h-3.5 text-sky-400" />
+                <KeyRound className="w-3.5 h-3.5 text-amber-400" />
                 <span>{tr('Senha', 'Password', 'Contraseña')}</span>
               </button>
             )}

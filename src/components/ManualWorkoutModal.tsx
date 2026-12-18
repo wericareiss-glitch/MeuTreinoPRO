@@ -39,6 +39,7 @@ import {
 import { useI18n } from '../utils/i18n';
 import { useAuth } from '../contexts/AuthContext';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
+import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 
 interface ManualWorkoutModalProps {
   isOpen: boolean;
@@ -73,6 +74,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
 }) => {
   const { t, tr } = useI18n();
   useModalBodyLock(isOpen);
+  const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const { currentUser } = useAuth();
   const activeUserId = currentUser?.id;
   const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
@@ -194,10 +196,12 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
   const HOLD_MOVE_TOLERANCE_PX = 16;
 
   const handlePointerDownItemHandle = (startIdx: number, e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.stopPropagation();
     activeDragCleanupRef.current?.();
     activeDragCleanupRef.current = null;
 
+    const activePointerId = e.pointerId;
     const startX = e.clientX;
     const startY = e.clientY;
     let dragUnlocked = false;
@@ -218,7 +222,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
       window.clearTimeout(holdTimer);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
-      window.removeEventListener('pointercancel', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerCancel);
       if (activeDragCleanupRef.current === cleanupListeners) {
         activeDragCleanupRef.current = null;
       }
@@ -226,6 +230,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
     };
 
     const handlePointerMove = (moveEvt: PointerEvent) => {
+      if (moveEvt.pointerId !== activePointerId) return;
       if (!dragUnlocked) {
         const dist = Math.hypot(moveEvt.clientX - startX, moveEvt.clientY - startY);
         if (dist > HOLD_MOVE_TOLERANCE_PX) {
@@ -253,7 +258,8 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
       }
     };
 
-    const handlePointerUp = () => {
+    const handlePointerUp = (upEvt: PointerEvent) => {
+      if (upEvt.pointerId !== activePointerId) return;
       cleanupListeners();
       setHoldingIdx(null);
       setDragOffsetY(0);
@@ -264,10 +270,19 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
       setDropTargetIdx(null);
     };
 
+    const handlePointerCancel = (cancelEvt: PointerEvent) => {
+      if (cancelEvt.pointerId !== activePointerId) return;
+      cleanupListeners();
+      setHoldingIdx(null);
+      setDragOffsetY(0);
+      setDraggingIdx(null);
+      setDropTargetIdx(null);
+    };
+
     activeDragCleanupRef.current = cleanupListeners;
     window.addEventListener('pointermove', handlePointerMove, { passive: false });
     window.addEventListener('pointerup', handlePointerUp);
-    window.addEventListener('pointercancel', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerCancel);
   };
 
   const handleAddCatalogExercise = (ex: Exercise) => {
@@ -477,15 +492,18 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-sm animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm animate-fadeIn"
       onClick={onClose}
     >
       <div
-        className="bg-[#0f172a] border border-slate-800 rounded-3xl w-full max-w-4xl max-h-[92vh] flex flex-col shadow-2xl overflow-hidden"
+        className="bg-[#0f172a] border border-b-0 sm:border-b border-slate-800 rounded-t-3xl sm:rounded-3xl w-full max-w-4xl max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden"
+        style={sheetStyle}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
       >
+        <ModalDragHandle {...dragHandleProps} className="bg-[#0a101d]" />
+
         {/* Modal Header */}
         <div className="p-4 sm:p-5 bg-[#0a101d] border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5">
@@ -511,7 +529,8 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl bg-slate-800/80 text-slate-400 hover:text-white hover:bg-slate-700 transition-colors cursor-pointer"
+            className="w-10 h-10 flex items-center justify-center rounded-xl bg-slate-800/80 text-slate-400 hover:text-white hover:bg-slate-700 transition-colors cursor-pointer shrink-0 touch-manipulation"
+            aria-label={t.common.close}
           >
             <X className="w-4 h-4" />
           </button>
@@ -535,7 +554,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
           {/* Identificação do Treino */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#0a101d] p-3.5 rounded-2xl border border-slate-800/80">
             <div>
-              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+              <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
                 {tr('Nome do Treino', 'Workout Name', 'Nombre del Entreno')}
               </label>
               <input
@@ -543,12 +562,12 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder={tr('Ex: Treino Peitoral & Bíceps', 'E.g. Chest & Biceps Workout', 'Ej: Entreno Pecho y Bíceps')}
-                className="w-full bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-emerald-500"
               />
             </div>
 
             <div>
-              <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+              <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
                 {tr('Subtítulo', 'Subtitle', 'Subtítulo')}
               </label>
               <input
@@ -556,7 +575,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                 value={subtitle}
                 onChange={(e) => setSubtitle(e.target.value)}
                 placeholder={tr('Ex: Foco Peito & Braços', 'E.g. Chest & Arms Focus', 'Ej: Enfoque Pecho y Brazos')}
-                className="w-full bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
               />
             </div>
           </div>
@@ -568,7 +587,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                 <Layers className="w-3.5 h-3.5 text-emerald-400" />
                 <span>{tr('Exercícios do Treino', 'Workout Exercises', 'Ejercicios del Entreno')} ({items.length})</span>
                 {items.length > 1 && (
-                  <span className="text-[10px] font-normal text-slate-400 normal-case">
+                  <span className="text-[11px] font-normal text-slate-400 normal-case">
                     · {tr('Segure e arraste', 'Hold and drag', 'Mantén y arrastra')} <GripVertical className="w-3 h-3 inline text-slate-400" /> {tr('para reordenar', 'to reorder', 'para reordenar')}
                   </span>
                 )}
@@ -634,77 +653,112 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                           : 'transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.2s ease',
                         zIndex: isDraggingThis ? 50 : undefined,
                       }}
-                      className={`p-2.5 rounded-xl bg-[#0a101d] border transition-all flex flex-col gap-2 text-xs ${
+                      className={`p-3 rounded-xl bg-[#0a101d] border transition-all flex flex-col gap-2.5 text-xs ${
                         isDraggingThis ? 'card-dragging' : ''
                       } ${isDropTargetThis ? 'card-drop-target' : ''} ${
                         isSwappingThis
-                          ? 'border-sky-400 ring-1 ring-sky-400/40 bg-sky-950/20'
+                          ? 'border-emerald-400 ring-1 ring-emerald-400/40 bg-emerald-950/20'
                           : 'border-slate-800 hover:border-slate-700'
                       }`}
                     >
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                        <div className="flex items-center gap-2 min-w-0 flex-1">
-                          {/* Alça de Segurar e Arrastar */}
-                          <button
-                            type="button"
-                            onPointerDown={(e) => handlePointerDownItemHandle(idx, e)}
-                            className={`drag-handle-touch touch-none select-none p-1.5 rounded-lg border cursor-grab active:cursor-grabbing flex items-center gap-0.5 shrink-0 transition-all ${
-                              isDraggingThis
-                                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400 ring-2 ring-emerald-500/30 scale-105'
-                                : isHoldingThis
-                                ? 'bg-amber-500/20 text-amber-300 border-amber-400/70 ring-2 ring-amber-400/30 animate-pulse'
-                                : 'bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-emerald-400 border-slate-800'
-                            }`}
-                            title="Mantenha pressionado e arraste para mover este exercício"
-                          >
-                            <GripVertical className="w-3.5 h-3.5" />
-                            <span className="font-mono font-bold text-[11px] text-slate-300">
-                              {idx + 1}
-                            </span>
-                          </button>
-
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="text-[9px] font-extrabold uppercase text-sky-400 bg-sky-500/10 px-1.5 py-0.2 rounded border border-sky-500/20">
-                                {t.muscles[item.muscleKey] || MUSCLE_NAMES[item.muscleKey] || item.muscleKey}
+                      <div className="flex flex-col gap-2.5">
+                        {/* Linha 1: Posição + Nome/Músculo + Ações (Trocar, Ordem, Excluir) */}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                            <button
+                              type="button"
+                              onPointerDown={(e) => handlePointerDownItemHandle(idx, e)}
+                              className={`drag-handle-touch touch-none select-none min-h-[36px] px-2 rounded-lg border cursor-grab active:cursor-grabbing flex items-center gap-0.5 shrink-0 transition-all ${
+                                isDraggingThis
+                                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400 ring-2 ring-emerald-500/30 scale-105'
+                                  : isHoldingThis
+                                  ? 'bg-amber-500/20 text-amber-300 border-amber-400/70 ring-2 ring-amber-400/30 animate-pulse'
+                                  : 'bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-emerald-400 border-slate-800'
+                              }`}
+                              title={tr('Mantenha pressionado e arraste para mover este exercício', 'Hold and drag to reorder', 'Mantén y arrastra para mover')}
+                            >
+                              <GripVertical className="w-3.5 h-3.5" />
+                              <span className="font-mono font-bold text-[11px] text-slate-300">
+                                {idx + 1}
                               </span>
-                              <strong className="text-white text-xs truncate">
+                            </button>
+
+                            <div className="min-w-0 flex-1">
+                              <strong className="text-white text-xs sm:text-sm block truncate">
                                 {item.exercise.name}
                               </strong>
+                              <span className="text-[11px] font-medium text-emerald-400/90 block truncate">
+                                {t.muscles[item.muscleKey] || MUSCLE_NAMES[item.muscleKey] || item.muscleKey}
+                              </span>
                             </div>
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isSwappingThis) {
+                                  setSwappingIdx(null);
+                                } else {
+                                  setSwappingIdx(idx);
+                                  setSelectedMuscle(item.muscleKey);
+                                  setCustomMuscle(item.muscleKey);
+                                  setSelectedEquipment('all');
+                                  setSearchQuery('');
+                                }
+                              }}
+                              className={`min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 border transition-all cursor-pointer active:scale-95 touch-manipulation ${
+                                isSwappingThis
+                                  ? 'bg-emerald-500 text-slate-950 border-emerald-400 font-black shadow-sm'
+                                  : 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                              }`}
+                              title={tr('Trocar / alterar este exercício mantendo as séries e repetições', 'Swap this exercise keeping sets and reps', 'Cambiar este ejercicio manteniendo series y repeticiones')}
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" />
+                              <span className="hidden xs:inline sm:inline">{isSwappingThis ? tr('Cancelar', 'Cancel', 'Cancelar') : tr('Trocar', 'Swap', 'Cambiar')}</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => handleMoveUp(idx)}
+                              className="w-9 h-9 rounded-lg bg-[#070b14] border border-slate-800 text-slate-400 hover:text-white disabled:opacity-30 flex items-center justify-center cursor-pointer touch-manipulation"
+                              title={tr('Mover para cima', 'Move up', 'Mover arriba')}
+                              aria-label={tr('Mover para cima', 'Move up', 'Mover arriba')}
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={idx === items.length - 1}
+                              onClick={() => handleMoveDown(idx)}
+                              className="w-9 h-9 rounded-lg bg-[#070b14] border border-slate-800 text-slate-400 hover:text-white disabled:opacity-30 flex items-center justify-center cursor-pointer touch-manipulation"
+                              title={tr('Mover para baixo', 'Move down', 'Mover abajo')}
+                              aria-label={tr('Mover para baixo', 'Move down', 'Mover abajo')}
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveItem(idx)}
+                              className="w-9 h-9 rounded-lg text-rose-400 hover:text-rose-300 bg-rose-950/20 hover:bg-rose-950/40 border border-rose-900/30 flex items-center justify-center transition-colors cursor-pointer touch-manipulation"
+                              title={tr('Remover', 'Remove', 'Eliminar')}
+                              aria-label={tr('Remover exercício', 'Remove exercise', 'Eliminar ejercicio')}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
                           </div>
                         </div>
 
-                        {/* Controles de Trocar Exercício, Séries, Reps, Descanso e Ordem */}
-                        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (isSwappingThis) {
-                                setSwappingIdx(null);
-                              } else {
-                                setSwappingIdx(idx);
-                                setSelectedMuscle(item.muscleKey);
-                                setCustomMuscle(item.muscleKey);
-                                setSelectedEquipment('all');
-                                setSearchQuery('');
-                              }
-                            }}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 border transition-all cursor-pointer active:scale-95 ${
-                              isSwappingThis
-                                ? 'bg-sky-500 text-slate-950 border-sky-400 font-black shadow-sm'
-                                : 'bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border-sky-500/30'
-                            }`}
-                            title={tr('Trocar / alterar este exercício mantendo as séries e repetições', 'Swap this exercise keeping sets and reps', 'Cambiar este ejercicio manteniendo series y repeticiones')}
-                          >
-                            <RefreshCw className="w-3 h-3" />
-                            <span>{isSwappingThis ? tr('Cancel. Troca', 'Cancel Swap', 'Cancelar') : tr('Trocar', 'Swap', 'Cambiar')}</span>
-                          </button>
-
-                          <div className="flex items-center gap-1 font-mono text-[11px]">
-                            <span className="text-slate-400">{tr('Séries:', 'Sets:', 'Series:')}</span>
+                        {/* Linha 2: Grade limpa de 3 colunas no Mobile (Séries · Reps · Descanso) */}
+                        <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-800/60">
+                          <label className="flex flex-col sm:flex-row sm:items-center gap-1 font-mono text-[11px]">
+                            <span className="text-slate-400">{tr('Séries', 'Sets', 'Series')}</span>
                             <input
                               type="number"
+                              inputMode="numeric"
                               min={1}
                               max={20}
                               value={numericDrafts[item.id]?.sets ?? String(item.sets)}
@@ -735,24 +789,25 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                                   return next;
                                 });
                               }}
-                              className="w-10 bg-[#070b14] border border-slate-700 rounded py-0.5 text-center font-bold text-emerald-400 text-xs"
+                              className="w-full sm:w-14 min-h-[38px] bg-[#070b14] border border-slate-700 focus:border-emerald-500 rounded-lg px-2 py-1.5 text-center font-bold text-emerald-400 text-xs focus:outline-none"
                             />
-                          </div>
+                          </label>
 
-                          <div className="flex items-center gap-1 font-mono text-[11px]">
-                            <span className="text-slate-400">Reps:</span>
+                          <label className="flex flex-col sm:flex-row sm:items-center gap-1 font-mono text-[11px]">
+                            <span className="text-slate-400">Reps</span>
                             <input
                               type="text"
                               value={item.reps}
                               onChange={(e) => handleUpdateItem(idx, 'reps', e.target.value)}
-                              className="w-16 bg-[#070b14] border border-slate-700 rounded py-0.5 text-center text-slate-200 text-xs"
+                              className="w-full sm:w-20 min-h-[38px] bg-[#070b14] border border-slate-700 focus:border-emerald-500 rounded-lg px-2 py-1.5 text-center text-slate-200 text-xs focus:outline-none"
                             />
-                          </div>
+                          </label>
 
-                          <div className="flex items-center gap-1 font-mono text-[11px]">
-                            <span className="text-slate-400">Desc:</span>
+                          <label className="flex flex-col sm:flex-row sm:items-center gap-1 font-mono text-[11px]">
+                            <span className="text-slate-400">{tr('Desc (s)', 'Rest (s)', 'Desc (s)')}</span>
                             <input
                               type="number"
+                              inputMode="numeric"
                               step={15}
                               min={10}
                               max={600}
@@ -784,48 +839,16 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                                   return next;
                                 });
                               }}
-                              className="w-12 bg-[#070b14] border border-slate-700 rounded py-0.5 text-center text-slate-200 text-xs"
+                              className="w-full sm:w-16 min-h-[38px] bg-[#070b14] border border-slate-700 focus:border-emerald-500 rounded-lg px-2 py-1.5 text-center text-slate-200 text-xs focus:outline-none"
                             />
-                            <span className="text-slate-500">s</span>
-                          </div>
-
-                          {/* Reordenação e Exclusão */}
-                          <div className="flex items-center gap-0.5 bg-[#070b14] p-0.5 rounded border border-slate-800">
-                            <button
-                              type="button"
-                              disabled={idx === 0}
-                              onClick={() => handleMoveUp(idx)}
-                              className="p-1 text-slate-400 hover:text-white disabled:opacity-30 cursor-pointer"
-                              title="Mover para cima"
-                            >
-                              <ArrowUp className="w-3 h-3" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={idx === items.length - 1}
-                              onClick={() => handleMoveDown(idx)}
-                              className="p-1 text-slate-400 hover:text-white disabled:opacity-30 cursor-pointer"
-                              title="Mover para baixo"
-                            >
-                              <ArrowDown className="w-3 h-3" />
-                            </button>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveItem(idx)}
-                            className="p-1 text-rose-400 hover:text-rose-300 bg-rose-950/20 hover:bg-rose-950/40 rounded border border-rose-900/30 transition-colors cursor-pointer"
-                            title="Remover"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          </label>
                         </div>
                       </div>
 
                       {/* Painel Rápido Inline quando o usuário clica em "Trocar" neste exercício */}
                       {isSwappingThis && (
-                        <div className="pt-2 border-t border-sky-500/30 space-y-2 animate-fadeIn">
-                          <div className="flex items-center justify-between gap-2 text-[11px] text-sky-300 font-bold">
+                        <div className="pt-2 border-t border-emerald-500/30 space-y-2 animate-fadeIn">
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-300 font-bold">
                             <span>
                               🔄 {tr(
                                 `Escolha um substituto rápido de ${t.muscles?.[item.muscleKey] || MUSCLE_NAMES[item.muscleKey] || item.muscleKey} (ou use o catálogo abaixo):`,
@@ -836,7 +859,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                             <button
                               type="button"
                               onClick={() => setSwappingIdx(null)}
-                              className="text-slate-400 hover:text-white text-[10px] underline cursor-pointer"
+                              className="text-slate-400 hover:text-white text-[11px] underline cursor-pointer"
                             >
                               {tr('Fechar', 'Close', 'Cerrar')}
                             </button>
@@ -862,10 +885,10 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                                     type="button"
                                     disabled={isCurrent}
                                     onClick={() => handleAddCatalogExercise(candidate)}
-                                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border shrink-0 transition-all cursor-pointer ${
+                                    className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-[11px] font-bold border shrink-0 transition-all cursor-pointer ${
                                       isCurrent
                                         ? 'bg-slate-800/60 text-slate-500 border-slate-700 cursor-not-allowed'
-                                        : 'bg-[#070b14] hover:bg-sky-500/20 text-white hover:text-sky-200 border-sky-500/40 active:scale-95'
+                                        : 'bg-[#070b14] hover:bg-emerald-500/20 text-white hover:text-emerald-200 border-emerald-500/40 active:scale-95'
                                     }`}
                                   >
                                     {isCurrent ? `✓ ${candidate.name}` : `➔ ${candidate.name}`}
@@ -885,12 +908,12 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
 
           {/* Adicionador / Substituidor de Exercícios */}
           <div className={`bg-[#0a101d] rounded-2xl border p-3.5 space-y-3 transition-colors ${
-            swappingIdx !== null ? 'border-sky-500/60 ring-1 ring-sky-500/25' : 'border-slate-800'
+            swappingIdx !== null ? 'border-emerald-500/60 ring-1 ring-emerald-500/25' : 'border-slate-800'
           }`}>
             {swappingIdx !== null && items[swappingIdx] && (
-              <div className="p-2.5 rounded-xl bg-sky-500/15 border border-sky-500/40 flex items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 text-sky-200 font-bold min-w-0">
-                  <RefreshCw className="w-3.5 h-3.5 text-sky-400 animate-spin shrink-0" />
+              <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 text-emerald-200 font-bold min-w-0">
+                  <RefreshCw className="w-3.5 h-3.5 text-emerald-400 animate-spin shrink-0" />
                   <span className="truncate">
                     {tr(
                       `Substituindo #${swappingIdx + 1} (${items[swappingIdx].exercise.name}) — toque em qualquer exercício abaixo:`,
@@ -902,7 +925,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setSwappingIdx(null)}
-                  className="px-2 py-0.5 rounded bg-slate-900 text-slate-300 hover:text-white text-[10px] font-bold shrink-0 cursor-pointer"
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 text-slate-300 hover:text-white text-[11px] font-bold shrink-0 cursor-pointer"
                 >
                   {tr('Cancelar Troca', 'Cancel Swap', 'Cancelar Cambio')}
                 </button>
@@ -945,16 +968,16 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
               <div className="space-y-2.5">
                 {/* Filtro 1: Músculo Alvo */}
                 <div>
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
+                  <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
                     {tr('Músculo Alvo', 'Target Muscle', 'Músculo Objetivo')}
                   </span>
                   <div className="flex items-center gap-1.5 overflow-x-auto pb-1 theme-scrollbar">
                     <button
                       type="button"
                       onClick={() => setSelectedMuscle('all')}
-                      className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
+                      className={`min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
                         selectedMuscle === 'all'
-                          ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40 shadow-sm'
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
                           : 'bg-slate-800/80 text-slate-400 hover:text-white border border-slate-700/60'
                       }`}
                     >
@@ -968,9 +991,9 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                           setSelectedMuscle(m);
                           setCustomMuscle(m);
                         }}
-                        className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
+                        className={`min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
                           selectedMuscle === m
-                            ? 'bg-sky-500/20 text-sky-300 border border-sky-500/40 shadow-sm'
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
                             : 'bg-slate-800/80 text-slate-400 hover:text-white border border-slate-700/60'
                         }`}
                       >
@@ -982,7 +1005,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
 
                 {/* Filtro 2: Equipamento / Modalidade */}
                 <div>
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
+                  <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
                     {tr('Equipamento', 'Equipment', 'Equipo')}
                   </span>
                   <div className="flex items-center gap-1.5 overflow-x-auto pb-1 theme-scrollbar">
@@ -991,7 +1014,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                         key={eq.id}
                         type="button"
                         onClick={() => setSelectedEquipment(eq.id)}
-                        className={`min-h-[34px] px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
+                        className={`min-h-[36px] px-2.5 py-1 rounded-lg text-xs font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
                           selectedEquipment === eq.id
                             ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shadow-sm'
                             : 'bg-slate-800/80 text-slate-400 hover:text-white border border-slate-700/60'
@@ -1051,7 +1074,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                           <span className="text-xs font-bold text-white group-hover:text-emerald-300 block truncate">
                             {ex.name}
                           </span>
-                          <span className="text-[10px] text-slate-400 block truncate">
+                          <span className="text-[11px] text-slate-400 block truncate">
                             {MUSCLE_NAMES[ex.muscleKey] || ex.muscleKey} · {ex.category} · {ex.profile}
                           </span>
                         </div>
@@ -1068,7 +1091,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
               <form onSubmit={handleAddCustomExercise} className="space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
                   <div className="sm:col-span-2">
-                    <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+                    <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
                       {tr('Nome do Exercício', 'Exercise Name', 'Nombre del Ejercicio')}
                     </label>
                     <input
@@ -1077,18 +1100,18 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                       value={customName}
                       onChange={(e) => setCustomName(e.target.value)}
                       placeholder={tr('Ex: Supino Declinado Halteres Pegada Neutra', 'e.g. Decline Neutral-Grip Dumbbell Press', 'Ej: Press Declinado con Mancuernas Agarre Neutro')}
-                      className="w-full bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                      className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
                     />
                   </div>
 
                   <div>
-                    <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+                    <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
                       {tr('Músculo Alvo', 'Target Muscle', 'Músculo Objetivo')}
                     </label>
                     <select
                       value={customMuscle}
                       onChange={(e) => setCustomMuscle(e.target.value as MuscleGroup)}
-                      className="w-full bg-[#070b14] border border-slate-700 rounded-xl px-2 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                      className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-2 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
                     >
                       {ALL_MUSCLES.map((m) => (
                         <option key={m} value={m}>
@@ -1099,13 +1122,13 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                   </div>
 
                   <div>
-                    <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+                    <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
                       {tr('Equipamento', 'Equipment', 'Equipamiento')}
                     </label>
                     <select
                       value={customEquip}
                       onChange={(e) => setCustomEquip(e.target.value as EquipmentRequirement)}
-                      className="w-full bg-[#070b14] border border-slate-700 rounded-xl px-2 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                      className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-2 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
                     >
                       <option value="full_gym">{tr('Academia Completa', 'Full Gym', 'Gimnasio Completo')}</option>
                       <option value="cables_free">{tr('Cabos & Livres', 'Cables & Free Weights', 'Poleas y Pesos Libres')}</option>
@@ -1129,7 +1152,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
         </div>
 
         {/* Modal Footer */}
-        <div className="p-4 bg-[#0a101d] border-t border-slate-800 flex items-center justify-between gap-3 shrink-0">
+        <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-4 bg-[#0a101d] border-t border-slate-800 flex items-center justify-between gap-3 shrink-0">
           <button
             type="button"
             onClick={onClose}

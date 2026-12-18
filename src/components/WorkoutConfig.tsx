@@ -7,6 +7,7 @@ import React, { useState } from 'react';
 import { Sliders, Layers, Award, Clock, Hash, ChevronDown, ChevronUp } from 'lucide-react';
 import { SplitOption, LevelOption, EquipmentRequirement } from '../types/workout';
 import { useI18n } from '../utils/i18n';
+import { useExperienceMode } from '../utils/experienceMode';
 
 interface WorkoutConfigProps {
   split: SplitOption;
@@ -34,6 +35,7 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
   setRestSeconds,
 }) => {
   const { tr } = useI18n();
+  const { isEssential } = useExperienceMode();
   const [showManualSets, setShowManualSets] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState<string>(String(weeklyBudget));
 
@@ -74,7 +76,7 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
           <span className="text-[11px] font-mono font-bold text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20">
             {weeklyBudget} {tr('séries/sem', 'sets/wk', 'series/sem')}
           </span>
-          <span className="text-[11px] font-mono font-bold text-sky-400 bg-sky-500/10 px-2.5 py-1 rounded-lg border border-sky-500/20">
+          <span className="text-[11px] font-mono font-bold text-slate-300 bg-slate-800/80 px-2.5 py-1 rounded-lg border border-slate-700">
             {restSeconds}s {tr('descanso', 'rest', 'descanso')}
           </span>
         </div>
@@ -140,13 +142,13 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
         {/* 4. Descanso por Série */}
         <div>
           <label className="block text-xs font-semibold text-slate-400 mb-1.5 flex items-center gap-1.5">
-            <Clock className="w-3.5 h-3.5 text-sky-400" />
+            <Clock className="w-3.5 h-3.5 text-emerald-400" />
             {tr('Descanso p/ Série', 'Rest per Set', 'Descanso p/ Serie')}
           </label>
           <select
             value={restSeconds}
             onChange={(e) => setRestSeconds(parseInt(e.target.value, 10) || 30)}
-            className="w-full bg-[#0d1424] border border-[#223352] text-sky-300 font-mono font-bold text-xs sm:text-sm rounded-xl px-3 py-2.5 focus:outline-none focus:border-sky-400 transition-colors cursor-pointer"
+            className="w-full bg-[#0d1424] border border-[#223352] text-emerald-300 font-mono font-bold text-xs sm:text-sm rounded-xl px-3 py-2.5 focus:outline-none focus:border-emerald-400 transition-colors cursor-pointer"
           >
             <option value="30">{tr('30s (Automático)', '30s (Auto)', '30s (Automático)')}</option>
             <option value="45">45s</option>
@@ -158,7 +160,8 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
         </div>
       </div>
 
-      {/* Opção discreta e oculta para inserir séries semanais manualmente */}
+      {/* Opção discreta e oculta para inserir séries semanais manualmente (somente Modo Avançado) */}
+      {!isEssential && (
       <div className="mt-4 pt-3 border-t border-slate-800/80">
         <button
           type="button"
@@ -167,7 +170,7 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
         >
           {showManualSets ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           <span>{tr('Inserir séries semanais manualmente (opcional)', 'Set weekly sets manually (optional)', 'Ingresar series semanales manualmente (opcional)')}</span>
-          <span className="text-[10px] font-mono text-slate-600 ml-1">· {tr('Atual:', 'Current:', 'Actual:')} {weeklyBudget} {tr('séries', 'sets', 'series')}</span>
+          <span className="text-[11px] font-mono text-slate-500 ml-1">· {tr('Atual:', 'Current:', 'Actual:')} {weeklyBudget} {tr('séries', 'sets', 'series')}</span>
         </button>
 
         {showManualSets && (
@@ -222,7 +225,7 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
                   key={preset}
                   type="button"
                   onClick={() => setWeeklyBudget(preset)}
-                  className={`flex-1 py-1 rounded-lg text-[10px] font-mono transition-colors cursor-pointer ${
+                  className={`flex-1 min-h-[34px] py-1 rounded-lg text-[11px] font-mono transition-colors cursor-pointer ${
                     weeklyBudget === preset
                       ? 'bg-amber-400/20 text-amber-300 font-bold border border-amber-400/40'
                       : 'bg-[#0b1220] hover:bg-slate-800 text-slate-400 border border-slate-800'
@@ -235,6 +238,7 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
           </div>
         )}
       </div>
+      )}
     </div>
   );
 };

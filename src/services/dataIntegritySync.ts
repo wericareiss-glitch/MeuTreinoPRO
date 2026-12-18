@@ -50,12 +50,16 @@ import {
   recordDeletedTombstone,
   recordDeletedTombstones,
   readDirtySyncQueue,
-  clearAllDirtySyncQueue,
+  clearDirtySyncItems,
 } from '../utils/syncQueue';
 import {
   getLocalOnlyPhotosPref,
   preserveLocalMeasurementPhotos,
 } from '../utils/measurementPhotos';
+import {
+  reportSyncStarted,
+  reportSyncFinished,
+} from '../utils/syncStatus';
 
 export {
   extractEventDateTimestamp,
@@ -262,32 +266,19 @@ async function runVerifyAndMergeDatabase(
   }
 
   lastAutoSyncByUser.set(userId, Date.now());
+  reportSyncStarted();
 
   try {
     // ========================================================
-    // A. CARREGAR AS CHAVES LOCAIS E TOMBSTONES DO SAFESTORAGE
-    // ========================================================
-    const localSessions = safeStorage.get<WorkoutSessionSummary[]>(`alex_u_${userId}_sessions`, []);
-    const localRoutines = safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${userId}_routines`, []);
-    const localMeasurements = safeStorage.get<BodyMeasurement[]>(`alex_u_${userId}_measurements`, []);
-    const tombstones = readTombstones(userId);
-    let tombstonesChanged = false;
-
-    report.details.sessions.localCount = localSessions.length;
-    report.details.routines.localCount = localRoutines.length;
-    report.details.measurements.localCount = localMeasurements.length;
-    report.details.profile.localFound = !!localUser;
-
-    // ========================================================
-    // B. CONSULTAR DADOS E TIMESTAMPS DO FIRESTORE (INCREMENTAL OU COMPLETO)
+    // A. VERIFICAR SE JÁ EXISTEM DADOS LOCAIS PARA MODO INCREMENTAL
     // ========================================================
     const incrementalCursorKey = `firebase_last_incremental_sync_${userId}`;
     const savedIncrementalCursor = safeStorage.get<string | null>(incrementalCursorKey, null);
     const savedIncrementalCursorMs = parseTimestampValue(savedIncrementalCursor);
     const hasInitializedLocalData =
-      localSessions.length > 0 ||
-      localRoutines.length > 0 ||
-      localMeasurements.length > 0 ||
+      safeStorage.get<WorkoutSessionSummary[]>(`alex_u_${userId}_sessions`, []).length > 0 ||
+      safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${userId}_routines`, []).length > 0 ||
+      safeStorage.get<BodyMeasurement[]>(`alex_u_${userId}_measurements`, []).length > 0 ||
       safeStorage.get<boolean>(`alex_u_${userId}_has_init_routines`, false);
     // Usa modo incremental quando não for sync forçado e já existe cursor + cache local populado
     const canTryIncremental =
@@ -406,6 +397,23 @@ async function runVerifyAndMergeDatabase(
         }
       })(),
     ]);
+
+    // Recarrega o snapshot local mais recente APÓS as leituras de rede para evitar sobrescrever edições feitas durante a sincronização
+    const localSessions = safeStorage.get<WorkoutSessionSummary[]>(`alex_u_${userId}_sessions`, []);
+    const localRoutines = safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${userId}_routines`, []);
+    const localMeasurements = safeStorage.get<BodyMeasurement[]>(`alex_u_${userId}_measurements`, []);
+    const tombstones = readTombstones(userId);
+    let tombstonesChanged = false;
+    const latestActiveUser = authStorage.getActiveUser();
+    const freshLocalUser =
+      latestActiveUser && latestActiveUser.id === userId
+        ? latestActiveUser
+        : authStorage.getUsers().find((u) => u.id === userId);
+
+    report.details.sessions.localCount = localSessions.length;
+    report.details.routines.localCount = localRoutines.length;
+    report.details.measurements.localCount = localMeasurements.length;
+    report.details.profile.localFound = !!freshLocalUser;
 
     let hasLocalChangesMade = false;
     const dirtyQueue = readDirtySyncQueue(userId);
@@ -775,36 +783,36 @@ async function runVerifyAndMergeDatabase(
     // F. MERGE DO PERFIL DO USUÁRIO
     // ========================================================
     let mergedProfileForEvent: UserProfile | undefined = undefined;
-    if (!profileReadFailed && localUser && remoteProfile) {
-      const localTs = extractTimestamp(localUser);
+    if (!profileReadFailed && freshLocalUser && remoteProfile) {
+      const localTs = extractTimestamp(freshLocalUser);
       const remoteTs = extractTimestamp(remoteProfile);
 
       if (remoteTs > localTs) {
         const rawUsers = authStorage._getRawUsers();
-        const rawLocal = rawUsers.find((u) => u.id === localUser.id);
+        const rawLocal = rawUsers.find((u) => u.id === freshLocalUser.id);
         const mergedUser: UserProfile = {
-          ...localUser,
+          ...freshLocalUser,
           ...remoteProfile,
           password: rawLocal?.password || '',
-          id: localUser.id,
+          id: freshLocalUser.id,
           updatedAt: remoteProfile.updatedAt || new Date(remoteTs).toISOString(),
         };
         authStorage.saveUsers(
-          rawUsers.map((u) => (u.id === localUser.id ? mergedUser : u))
+          rawUsers.map((u) => (u.id === freshLocalUser.id ? mergedUser : u))
         );
         mergedProfileForEvent = mergedUser;
         report.details.profile.status = 'merged_to_local';
         hasLocalChangesMade = true;
       } else if (localTs > remoteTs) {
-        enqueueCloudWrite(buildProfileCloudOp({ ...localUser, id: currentUid }, currentUid));
+        enqueueCloudWrite(buildProfileCloudOp({ ...freshLocalUser, id: currentUid }, currentUid));
         report.details.profile.status = 'pushed_to_cloud';
       } else {
         report.details.profile.status = 'in_sync';
       }
-    } else if (!profileReadFailed && localUser && !remoteProfile) {
-      enqueueCloudWrite(buildProfileCloudOp({ ...localUser, id: currentUid }, currentUid));
+    } else if (!profileReadFailed && freshLocalUser && !remoteProfile) {
+      enqueueCloudWrite(buildProfileCloudOp({ ...freshLocalUser, id: currentUid }, currentUid));
       report.details.profile.status = 'pushed_to_cloud';
-    } else if (!profileReadFailed && !localUser && remoteProfile) {
+    } else if (!profileReadFailed && !freshLocalUser && remoteProfile) {
       const restoredUser: UserProfile = {
         ...remoteProfile,
         password: '',
@@ -813,7 +821,9 @@ async function runVerifyAndMergeDatabase(
       const users = authStorage._getRawUsers();
       users.push(restoredUser);
       authStorage.saveUsers(users);
-      authStorage.setActiveUserId(currentUid);
+      if (auth.currentUser?.uid === currentUid) {
+        authStorage.setActiveUserId(currentUid);
+      }
       mergedProfileForEvent = restoredUser;
       report.details.profile.status = 'merged_to_local';
       hasLocalChangesMade = true;
@@ -847,7 +857,9 @@ async function runVerifyAndMergeDatabase(
       if (measurementsIncremental) {
         report.details.measurements.remoteCount = mergedMeasurements.length;
       }
-      clearAllDirtySyncQueue(userId);
+      clearDirtySyncItems(userId, 'sessions', dirtyQueue.sessions);
+      clearDirtySyncItems(userId, 'routines', dirtyQueue.routines);
+      clearDirtySyncItems(userId, 'measurements', dirtyQueue.measurements);
       safeStorage.set(`firebase_last_sync_${userId}`, nowIso);
       safeStorage.set(incrementalCursorKey, nowIso);
     } else {
@@ -898,11 +910,31 @@ async function runVerifyAndMergeDatabase(
       );
     }
 
+    const remoteReconciledCount =
+      sessionsUpdatedFromRemote +
+      routinesUpdatedFromRemote +
+      measurementsUpdatedFromRemote +
+      (report.details.profile.status === 'merged_to_local' ? 1 : 0);
+
+    reportSyncFinished({
+      ok: totalFailures === 0,
+      error: totalFailures > 0 ? report.summaryMessage : null,
+      conflictCount: remoteReconciledCount,
+      conflictSummary:
+        remoteReconciledCount > 0
+          ? `${remoteReconciledCount} alteração(ões) de outro dispositivo mescladas com segurança.`
+          : null,
+    });
+
     return report;
   } catch (error) {
     console.error('Falha durante a verificação de integridade e merge:', error);
     report.status = 'error';
     report.summaryMessage = 'Ocorreu um erro ao verificar a integridade da nuvem.';
+    reportSyncFinished({
+      ok: false,
+      error: report.summaryMessage,
+    });
     return report;
   }
 }
@@ -919,18 +951,41 @@ export function setupIntegrityAutoSync(
   onMergeComplete?: (report: IntegrityReport) => void,
   options?: { skipInitial?: boolean }
 ): () => void {
-  if (!userId || userId.startsWith('user_guest_') || userId.startsWith('alex_guest_') || !auth.currentUser) {
+  if (!userId || userId.startsWith('user_guest_') || userId.startsWith('alex_guest_') || !auth.currentUser || auth.currentUser.uid !== userId) {
     return () => {};
   }
 
-  const triggerAutoSync = async (force = false) => {
-    if (!auth.currentUser || userId.startsWith('user_guest_') || userId.startsWith('alex_guest_')) {
+  const MAX_AUTO_RETRIES = 3;
+  const BASE_RETRY_DELAY_MS = 2500;
+  let retryAttempt = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let disposed = false;
+
+  const clearPendingRetry = () => {
+    if (retryTimer !== null) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+  };
+
+  const triggerAutoSync = async (force = false, isRetry = false) => {
+    if (disposed) return;
+    if (!auth.currentUser || auth.currentUser.uid !== userId || userId.startsWith('user_guest_') || userId.startsWith('alex_guest_')) {
+      return;
+    }
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      clearPendingRetry();
       return;
     }
     const now = Date.now();
     const lastTs = lastAutoSyncByUser.get(userId) || 0;
-    if (!force && now - lastTs < AUTO_SYNC_THROTTLE_MS) {
+    if (!force && !isRetry && now - lastTs < AUTO_SYNC_THROTTLE_MS) {
       return;
+    }
+
+    clearPendingRetry();
+    if (isRetry) {
+      reportSyncStarted(retryAttempt, MAX_AUTO_RETRIES);
     }
 
     try {
@@ -938,13 +993,47 @@ export function setupIntegrityAutoSync(
       if (onMergeComplete) {
         onMergeComplete(report);
       }
+      if (report.status === 'healthy' || report.status === 'merged') {
+        retryAttempt = 0;
+      } else if (
+        !disposed &&
+        typeof navigator !== 'undefined' &&
+        navigator.onLine &&
+        retryAttempt < MAX_AUTO_RETRIES
+      ) {
+        const delayMs = BASE_RETRY_DELAY_MS * Math.pow(2, retryAttempt);
+        retryAttempt += 1;
+        retryTimer = setTimeout(() => {
+          retryTimer = null;
+          triggerAutoSync(true, true);
+        }, delayMs);
+      }
     } catch (err) {
       console.warn('Auto-sync integrity background check ignored error:', err);
+      if (
+        !disposed &&
+        typeof navigator !== 'undefined' &&
+        navigator.onLine &&
+        retryAttempt < MAX_AUTO_RETRIES
+      ) {
+        const delayMs = BASE_RETRY_DELAY_MS * Math.pow(2, retryAttempt);
+        retryAttempt += 1;
+        retryTimer = setTimeout(() => {
+          retryTimer = null;
+          triggerAutoSync(true, true);
+        }, delayMs);
+      }
     }
   };
 
   const handleOnline = () => {
+    retryAttempt = 0;
     triggerAutoSync(true);
+  };
+
+  const handleOffline = () => {
+    clearPendingRetry();
+    retryAttempt = 0;
   };
 
   const handleVisibilityChange = () => {
@@ -954,6 +1043,7 @@ export function setupIntegrityAutoSync(
   };
 
   window.addEventListener('online', handleOnline);
+  window.addEventListener('offline', handleOffline);
   document.addEventListener('visibilitychange', handleVisibilityChange);
 
   const timer = options?.skipInitial
@@ -963,8 +1053,11 @@ export function setupIntegrityAutoSync(
       }, 100);
 
   return () => {
+    disposed = true;
+    clearPendingRetry();
     if (timer) clearTimeout(timer);
     window.removeEventListener('online', handleOnline);
+    window.removeEventListener('offline', handleOffline);
     document.removeEventListener('visibilitychange', handleVisibilityChange);
   };
 }

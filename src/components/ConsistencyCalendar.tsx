@@ -207,7 +207,7 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
           <div>
             <h3 className="text-xs sm:text-sm font-black text-white flex items-center gap-1.5">
               <span>{t.calendar.title}</span>
-              <span className="text-[10px] font-bold text-slate-400 font-mono">{tr('(5 sem.)', '(5 wks)', '(5 sem.)')}</span>
+              <span className="text-[11px] font-bold text-slate-400 font-mono">{tr('(5 sem.)', '(5 wks)', '(5 sem.)')}</span>
             </h3>
             <span className="text-[11px] text-slate-400">
               {t.calendar.subtitle}
@@ -224,7 +224,7 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
 
       {/* Grid de Dias */}
       <div className="space-y-1.5">
-        <div className="grid grid-cols-7 gap-1 sm:gap-1.5 text-center text-[10px] font-bold text-slate-400 uppercase tracking-wider py-1 border-b border-slate-800/80">
+        <div className="grid grid-cols-7 gap-1 sm:gap-1.5 text-center text-[11px] font-bold text-slate-400 uppercase tracking-wider py-1 border-b border-slate-800/80">
           {weekDayLabels.map((lbl, idx) => (
             <span key={idx}>{lbl}</span>
           ))}
@@ -240,13 +240,13 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
             if (day.isFuture) {
               bgClass = 'bg-slate-950/30 border-slate-800/40 text-slate-700 opacity-45 cursor-default';
             } else if (hasWorkout && hasCardio) {
-              bgClass = 'bg-gradient-to-br from-emerald-600 to-sky-600 border-emerald-400 text-white font-black shadow-sm shadow-emerald-500/30 ring-1 ring-sky-400/40';
+              bgClass = 'bg-gradient-to-br from-emerald-600 to-amber-500 border-emerald-400 text-white font-black shadow-sm shadow-emerald-500/30 ring-1 ring-amber-400/40';
             } else if (hasWorkout) {
               bgClass = 'bg-emerald-600/90 hover:bg-emerald-500 border-emerald-400/80 text-white font-black shadow-sm shadow-emerald-500/20';
             } else if (hasCardio) {
-              bgClass = 'bg-sky-600/90 hover:bg-sky-500 border-sky-400/80 text-white font-black shadow-sm shadow-sky-500/20';
+              bgClass = 'bg-amber-500/90 hover:bg-amber-400 border-amber-300/80 text-slate-950 font-black shadow-sm shadow-amber-500/20';
             } else if (day.isToday) {
-              bgClass = 'bg-slate-800 border-dashed border-sky-400/80 text-sky-300 font-bold';
+              bgClass = 'bg-slate-800 border-dashed border-emerald-400/80 text-emerald-300 font-bold';
             }
 
             return (
@@ -265,7 +265,7 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
                 <span className="text-[11px] sm:text-xs font-mono">{day.dayOfMonth}</span>
                 <div className="flex items-center gap-0.5 mt-0.5">
                   {hasWorkout && <span className="w-1.5 h-1.5 rounded-full bg-emerald-200" />}
-                  {hasCardio && <span className="w-1.5 h-1.5 rounded-full bg-sky-200" />}
+                  {hasCardio && <span className="w-1.5 h-1.5 rounded-full bg-amber-200" />}
                 </div>
               </button>
             );
@@ -274,18 +274,18 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
       </div>
 
       {/* Legenda de Cores */}
-      <div className="flex items-center justify-between gap-2 mt-3 pt-2.5 border-t border-slate-800/80 text-[10px] sm:text-[11px] text-slate-400 flex-wrap">
+      <div className="flex items-center justify-between gap-2 mt-3 pt-2.5 border-t border-slate-800/80 text-[11px] text-slate-400 flex-wrap">
         <div className="flex items-center gap-3 flex-wrap">
           <div className="flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-md bg-emerald-500" />
             <span>{t.calendar.legendStrength}</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-md bg-sky-500" />
+            <span className="w-2.5 h-2.5 rounded-md bg-amber-500" />
             <span>{t.calendar.legendCardio}</span>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-md bg-gradient-to-r from-emerald-500 to-sky-500" />
+            <span className="w-2.5 h-2.5 rounded-md bg-gradient-to-r from-emerald-500 to-amber-500" />
             <span>{t.calendar.legendCombined}</span>
           </div>
         </div>
@@ -297,7 +297,7 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
 
       {/* Detalhe do Dia Selecionado */}
       {selectedDay && (
-        <div className="mt-3 p-3 bg-slate-950 rounded-xl border border-sky-500/30 animate-fadeIn space-y-2">
+        <div className="mt-3 p-3 bg-slate-950 rounded-xl border border-emerald-500/30 animate-fadeIn space-y-2">
           <div className="flex items-center justify-between text-xs">
             <span className="font-bold text-white">
               📅 {selectedDay.dateObj.toLocaleDateString(dateLocale, { weekday: 'long', day: '2-digit', month: 'long' })}
@@ -305,7 +305,7 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
             <button
               type="button"
               onClick={() => setSelectedDayKey(null)}
-              className="text-[10px] text-slate-400 hover:text-white cursor-pointer"
+              className="text-[11px] text-slate-400 hover:text-white cursor-pointer"
             >
               {t.common.close} ✕
             </button>
@@ -321,7 +321,7 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
                     <Dumbbell className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                     <div>
                       <span className="font-bold text-white">{w.splitName || t.calendar.legendStrength}</span>
-                      <span className="text-[10px] text-slate-400 block font-mono">
+                      <span className="text-[11px] text-slate-400 block font-mono">
                         {w.totalSets || 0} {t.calendar.setsCountLabel} · {(w.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} {t.calendar.kgLifted}
                       </span>
                     </div>
@@ -330,12 +330,12 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
               ))}
 
               {selectedDay.cardios.map((c, cIdx) => (
-                <div key={cIdx} className="bg-sky-950/30 border border-sky-500/30 rounded-lg p-2 text-xs flex items-center justify-between">
+                <div key={cIdx} className="bg-amber-950/30 border border-amber-500/30 rounded-lg p-2 text-xs flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Activity className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                    <Activity className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                     <div>
                       <span className="font-bold text-white capitalize">{c.type || t.calendar.legendCardio}</span>
-                      <span className="text-[10px] text-slate-400 block font-mono">
+                      <span className="text-[11px] text-slate-400 block font-mono">
                         {Math.round(c.durationSeconds / 60)} {t.workout.minutesAbbr} · {c.distanceKm ? `${c.distanceKm} km · ` : ''}{c.calories || 0} kcal
                       </span>
                     </div>

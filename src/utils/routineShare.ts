@@ -13,6 +13,7 @@ import {
 } from '../types/workout';
 import { EXERCISE_DATABASE } from '../data/exerciseDatabase';
 import { MUSCLE_NAMES } from '../data/muscleNames';
+import { safeJsonParse } from './storage';
 
 export const SHARED_ROUTINE_QUERY_PARAM = 'importRoutine';
 
@@ -169,7 +170,7 @@ export function decodeRoutineShareToken(rawInput: string): GeneratedWorkoutRouti
 
   try {
     const json = fromBase64Url(token);
-    const parsed: unknown = JSON.parse(json);
+    const parsed: unknown = safeJsonParse<unknown>(json);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
 
     const record = parsed as Record<string, unknown>;

@@ -1495,6 +1495,7 @@ export const WorkoutProvider: React.FC<{
 
     void import('../utils/routineGenerator')
       .then(({ generateWeeklyRoutines }) => {
+        if (currentUserRef.current?.id !== targetUser.id) return;
         const newRoutines = generateWeeklyRoutines({
           user: targetUser,
           split: splitToUse,
@@ -1562,6 +1563,7 @@ export const WorkoutProvider: React.FC<{
 
     void import('../utils/routineGenerator')
       .then(({ generateQuickWorkoutRoutine }) => {
+        if (currentUserRef.current?.id !== targetUser.id) return;
         const quickRoutine = generateQuickWorkoutRoutine({
           user: targetUser,
           equip,
@@ -1734,7 +1736,7 @@ export const WorkoutProvider: React.FC<{
       }
       flushPendingDeletes();
     };
-  }, []);
+  }, [uid]);
 
   const handleDeleteRoutine = useCallback((routineId: string) => {
     const currentList = routinesRef.current;
@@ -1807,7 +1809,7 @@ export const WorkoutProvider: React.FC<{
         actionLabel: trRef.current('Desfazer', 'Undo', 'Deshacer'),
         durationMs: 5000,
         onAction: () => {
-          if (undoApplied) return;
+          if (undoApplied || currentUserRef.current?.id !== deleteUid) return;
           undoApplied = true;
 
           const pending = pendingRoutineDeletesRef.current.get(routineId);

@@ -1,0 +1,142 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React from 'react';
+import { Trophy, History, Copy } from 'lucide-react';
+import { SmartTermTooltip } from '../SmartTermTooltip';
+import { useI18n } from '../../utils/i18n';
+
+interface ExerciseCardToolbarProps {
+  historicalPR: { maxWeight: number; best1RM: number };
+  isEssential: boolean;
+  canFillFromLastSession: boolean;
+  onFillFromLastSession: () => void;
+  weightStep: number;
+  onCycleWeightStep: () => void;
+  onSelectWeightStep: (step: 1 | 2.5 | 5) => void;
+  setsCount: number;
+  onReplicateFirstSetToAll: () => void;
+}
+
+export const ExerciseCardToolbar: React.FC<ExerciseCardToolbarProps> = ({
+  historicalPR,
+  isEssential,
+  canFillFromLastSession,
+  onFillFromLastSession,
+  weightStep,
+  onCycleWeightStep,
+  onSelectWeightStep,
+  setsCount,
+  onReplicateFirstSetToAll,
+}) => {
+  const { tr } = useI18n();
+
+  return (
+    <div className="flex items-center justify-between gap-2 px-0.5 text-xs flex-wrap">
+      <div className="flex items-center gap-1.5 text-theme-muted text-[11px] min-w-0">
+        <Trophy className="w-3.5 h-3.5 text-amber-400/90 shrink-0" />
+        {historicalPR.maxWeight > 0 ? (
+          <span className="inline-flex items-center gap-1 truncate tabular-nums">
+            <SmartTermTooltip term="PR" align="left">
+              <span>PR</span>
+            </SmartTermTooltip>
+            <strong className="text-theme-heading font-mono">{historicalPR.maxWeight}kg</strong>
+            {!isEssential && historicalPR.best1RM > 0 && (
+              <>
+                <span aria-hidden="true" className="text-theme-faint">·</span>
+                <SmartTermTooltip term="1RM" align="left" showIcon={false}>
+                  <span className="text-theme-muted font-mono">1RM ~{historicalPR.best1RM}kg</span>
+                </SmartTermTooltip>
+              </>
+            )}
+          </span>
+        ) : (
+          <span className="text-theme-faint truncate">
+            {tr('Sem histórico anterior', 'No previous history', 'Sin historial previo')}
+          </span>
+        )}
+      </div>
+
+      <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+        {canFillFromLastSession && (
+          <button
+            type="button"
+            onClick={onFillFromLastSession}
+            className="min-h-[36px] sm:min-h-0 inline-flex items-center gap-1 text-xs sm:text-[11px] font-semibold text-emerald-300 hover:text-emerald-200 bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 px-2.5 py-1 rounded-lg transition-colors cursor-pointer active:scale-95 whitespace-nowrap touch-manipulation"
+            title={tr(
+              'Preenche todas as séries pendentes com as cargas e repetições do último treino',
+              'Fill all pending sets using weights and reps from your last workout',
+              'Rellena todas las series pendientes con las cargas y reps del último entreno'
+            )}
+          >
+            <History className="w-3.5 h-3.5 sm:w-3 sm:h-3 shrink-0" />
+            <span>{tr('Usar último treino', 'Use last session', 'Usar último entreno')}</span>
+          </button>
+        )}
+
+        {!isEssential && (
+          <>
+            {/* Mobile: botão único tátil que alterna o passo (±1 → ±2.5 → ±5 kg) */}
+            <button
+              type="button"
+              onClick={onCycleWeightStep}
+              className="sm:hidden min-h-[36px] px-2.5 py-1 rounded-lg bg-theme-input border border-theme-subtle text-emerald-400 hover:text-emerald-300 font-mono text-xs font-bold inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-colors touch-manipulation tabular-nums"
+              title={tr(
+                `Incremento atual: ±${weightStep}kg. Toque para alternar (±1 / ±2.5 / ±5)`,
+                `Current step: ±${weightStep}kg. Tap to cycle (±1 / ±2.5 / ±5)`,
+                `Incremento actual: ±${weightStep}kg. Toca para cambiar (±1 / ±2.5 / ±5)`
+              )}
+              aria-label={tr(
+                `Alternar incremento de carga (atual ±${weightStep} kg)`,
+                `Cycle weight increment (current ±${weightStep} kg)`,
+                `Cambiar incremento de carga (actual ±${weightStep} kg)`
+              )}
+            >
+              <span>±{weightStep}kg</span>
+            </button>
+
+            {/* Desktop/Tablet: seletor direto (±1 / ±2.5 / ±5 kg) */}
+            <div
+              className="hidden sm:inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-theme-input border border-theme-subtle"
+              role="group"
+              aria-label={tr('Incremento de carga', 'Weight increment', 'Incremento de carga')}
+            >
+              {([1, 2.5, 5] as const).map((step) => (
+                <button
+                  key={step}
+                  type="button"
+                  onClick={() => onSelectWeightStep(step)}
+                  className={`px-2 py-1 rounded-md font-mono text-[11px] font-bold transition-colors cursor-pointer ${
+                    weightStep === step
+                      ? 'bg-emerald-500 text-slate-950'
+                      : 'text-theme-muted hover:text-theme-heading'
+                  }`}
+                >
+                  ±{step}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+
+        {setsCount > 1 && (
+          <button
+            type="button"
+            onClick={onReplicateFirstSetToAll}
+            className="min-h-[36px] sm:min-h-0 inline-flex items-center gap-1 text-xs sm:text-[11px] font-semibold text-theme-body hover:text-theme-heading bg-theme-card-subtle hover:bg-slate-700 border border-theme-subtle px-2.5 py-1 rounded-lg transition-colors cursor-pointer active:scale-95 whitespace-nowrap touch-manipulation"
+            title={tr(
+              'Preenche todas as séries pendentes com o peso e reps da Série #1',
+              'Fills all pending sets with Set #1 weight and reps',
+              'Rellena todas las series pendientes con el peso y reps de la Serie #1'
+            )}
+          >
+            <Copy className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-theme-muted" />
+            <span>{tr('Copiar #1', 'Copy #1', 'Copiar #1')}</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+};

@@ -16,10 +16,12 @@ import {
   Trash2,
   History,
   Database,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { GenderOption } from '../types/workout';
 import { authStorage } from '../utils/auth';
 import { useI18n } from '../utils/i18n';
+import { useExperienceMode } from '../utils/experienceMode';
 import { auth, loginWithGoogle } from '../services/firebaseAuth';
 import { markBiometricSessionUnlocked } from '../utils/biometricSession';
 const DonationModal = React.lazy(() =>
@@ -48,6 +50,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onClearHistory,
 }) => {
   const { t, tr } = useI18n();
+  const { mode: experienceMode, isEssential, setMode: setExperienceMode } = useExperienceMode();
 
   // Acordeão ativo (recolhido por padrão para minimizar rolagem)
   const [openSection, setOpenSection] = useState<ProfileAccordionSection>(null);
@@ -94,6 +97,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [backupPassword, setBackupPassword] = useState('');
   const [backupPasswordError, setBackupPasswordError] = useState<string | null>(null);
 
+  // Reset transient panels/secrets when active profile changes
+  useEffect(() => {
+    setOpenSection(null);
+    setConfirmClearHistory(false);
+    setShowEncryptedExportForm(false);
+    setBackupPassword('');
+    setBackupPasswordError(null);
+    setLinkGoogleError(null);
+    setSavedSuccess(false);
+  }, [user.id]);
+
   // IMC (BMI) calculation — formulário editável
   const heightMeters = heightCm > 0 ? (heightCm > 3 ? heightCm / 100 : heightCm) : 0;
   const imcNum = heightMeters > 0 ? weightKg / (heightMeters * heightMeters) : 0;
@@ -108,7 +122,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   const getBMICategory = (bmi: number) => {
     if (bmi === 0) return { label: '-', color: 'text-slate-400' };
-    if (bmi < 18.5) return { label: t.bmiUnderweight, color: 'text-sky-400' };
+    if (bmi < 18.5) return { label: t.bmiUnderweight, color: 'text-amber-300' };
     if (bmi < 25) return { label: t.bmiNormal, color: 'text-emerald-400' };
     if (bmi < 30) return { label: t.bmiOverweight, color: 'text-amber-400' };
     return { label: t.bmiObese, color: 'text-rose-400' };
@@ -260,32 +274,143 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       </div>
 
-      {/* 2. Acordeões de Configuração */}
-      <div className="space-y-3">
-        {/* Acordeão 1: Minhas Metas */}
-        {onOpenVolumeBudget && (
-          <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl shadow-sm overflow-hidden transition-colors">
+      {/* 1.5 Modo de Experiência: Essencial vs. Avançado */}
+      <section
+        aria-label={tr('Modo de interface', 'Interface mode', 'Modo de interfaz')}
+        className="bg-[#0e1628] border border-slate-800/80 rounded-2xl p-4 sm:p-5 shadow-sm space-y-3"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-slate-800/80 text-emerald-400 border border-slate-700/75 flex items-center justify-center shrink-0 mt-0.5">
+              <SlidersHorizontal className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-sm font-bold text-white tracking-tight">
+                {tr('Modo de Interface', 'Interface Mode', 'Modo de Interfaz')}
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                {isEssential
+                  ? tr(
+                      'Foco no treino: exibe apenas o essencial para registrar séries mais rápido.',
+                      'Workout focus: shows only essentials for faster set logging.',
+                      'Enfoque en el entreno: muestra solo lo esencial para registrar series más rápido.'
+                    )
+                  : tr(
+                      'Completo: periodização, 1RM, metas de volume semanal, biometria e backup.',
+                      'Full mode: periodization, 1RM, weekly volume goals, biometrics and backup.',
+                      'Completo: periodización, 1RM, metas de volumen semanal, biometría y respaldo.'
+                    )}
+              </p>
+            </div>
+          </div>
+
+          <div
+            role="group"
+            aria-label={tr('Selecionar modo de interface', 'Select interface mode', 'Seleccionar modo de interfaz')}
+            className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#090f1d] border border-slate-800/80 shrink-0 sm:min-w-[210px]"
+          >
             <button
               type="button"
-              aria-expanded={openSection === 'goals'}
-              onClick={() => toggleSection('goals')}
-              className="w-full min-h-[64px] px-4 sm:px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-slate-800/35 transition-colors cursor-pointer"
+              aria-pressed={experienceMode === 'essential'}
+              onClick={() => {
+                setExperienceMode('essential');
+                if (openSection === 'goals' || openSection === 'backup') {
+                  setOpenSection(null);
+                }
+              }}
+              className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 touch-manipulation ${
+                experienceMode === 'essential'
+                  ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                  : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
+              }`}
             >
-              <div className="flex items-center gap-3.5 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center justify-center shrink-0">
-                  <Target className="w-4 h-4" />
+              {tr('Essencial', 'Essential', 'Esencial')}
+            </button>
+            <button
+              type="button"
+              aria-pressed={experienceMode === 'advanced'}
+              onClick={() => setExperienceMode('advanced')}
+              className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 touch-manipulation ${
+                experienceMode === 'advanced'
+                  ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                  : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
+              }`}
+            >
+              {tr('Avançado', 'Advanced', 'Avanzado')}
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Metas & Medidas Corporais (Lista Agrupada) */}
+      <div className="space-y-4">
+        <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl divide-y divide-slate-800/75 shadow-sm overflow-hidden">
+          {/* Linha 1: Minhas Metas (oculta no Modo Essencial) */}
+          {!isEssential && onOpenVolumeBudget && (
+            <div>
+              <button
+                type="button"
+                aria-expanded={openSection === 'goals'}
+                onClick={() => toggleSection('goals')}
+                className="w-full min-h-[60px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 transition-colors cursor-pointer touch-manipulation"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-slate-800/80 text-emerald-400 border border-slate-700/75 flex items-center justify-center shrink-0">
+                    <Target className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-sm sm:text-base font-bold text-white tracking-tight truncate">
+                      {t.profile.weeklyVolumeCardTitle}
+                    </h2>
+                    <p className="text-xs text-slate-400 truncate mt-0.5">
+                      {user.weeklyBudget || 90} {t.common.setsShort} · {t.profile.weeklyVolumeCardSubtitle}
+                    </p>
+                  </div>
+                </div>
+                <div className="text-slate-400 shrink-0 p-1">
+                  {openSection === 'goals' ? (
+                    <ChevronUp className="w-4 h-4 text-slate-200" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4" />
+                  )}
+                </div>
+              </button>
+
+              {openSection === 'goals' && (
+                <div className="px-4 sm:px-5 pb-5 pt-4 border-t border-slate-800/70 bg-[#0a101d]/60 animate-fadeIn">
+                  <WeeklyVolumeCard
+                    user={user}
+                    onOpenVolumeBudget={onOpenVolumeBudget}
+                    embedded
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Linha 2: Medidas Corporais */}
+          <div>
+            <button
+              type="button"
+              aria-expanded={openSection === 'body'}
+              onClick={() => toggleSection('body')}
+              className="w-full min-h-[60px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 transition-colors cursor-pointer touch-manipulation"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-slate-800/80 text-emerald-400 border border-slate-700/75 flex items-center justify-center shrink-0">
+                  <Scale className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
                   <h2 className="text-sm sm:text-base font-bold text-white tracking-tight truncate">
-                    {t.profile.weeklyVolumeCardTitle}
+                    {t.profile.bodyMetricsTitle}
                   </h2>
                   <p className="text-xs text-slate-400 truncate mt-0.5">
-                    {user.weeklyBudget || 90} {t.common.setsShort} · {t.profile.weeklyVolumeCardSubtitle}
+                    {user.weightKg}kg · {savedHeightCm}cm · {t.bmiLabel} {savedImcStr} ({savedBmiCat.label})
                   </p>
                 </div>
               </div>
               <div className="text-slate-400 shrink-0 p-1">
-                {openSection === 'goals' ? (
+                {openSection === 'body' ? (
                   <ChevronUp className="w-4 h-4 text-slate-200" />
                 ) : (
                   <ChevronDown className="w-4 h-4" />
@@ -293,74 +418,33 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
             </button>
 
-            {openSection === 'goals' && (
-              <div className="px-4 sm:px-5 pb-5 pt-4 border-t border-slate-800/75 animate-fadeIn">
-                <WeeklyVolumeCard
-                  user={user}
-                  onOpenVolumeBudget={onOpenVolumeBudget}
-                  embedded
+            {openSection === 'body' && (
+              <div className="px-4 sm:px-5 pb-5 pt-2 border-t border-slate-800/70 bg-[#0a101d]/60 animate-fadeIn">
+                <BodyMetricsForm
+                  name={name}
+                  setName={setName}
+                  weightKg={weightKg}
+                  setWeightKg={setWeightKg}
+                  heightCm={heightCm}
+                  setHeightCm={setHeightCm}
+                  age={age}
+                  setAge={setAge}
+                  bodyFatPercent={bodyFatPercent}
+                  setBodyFatPercent={setBodyFatPercent}
+                  gender={gender}
+                  setGender={setGender}
+                  imcStr={imcStr}
+                  bmiCat={bmiCat}
+                  onSave={handleSaveProfile}
+                  savedSuccess={savedSuccess}
                 />
               </div>
             )}
           </div>
-        )}
-
-        {/* Acordeão 2: Medidas Corporais */}
-        <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl shadow-sm overflow-hidden transition-colors">
-          <button
-            type="button"
-            aria-expanded={openSection === 'body'}
-            onClick={() => toggleSection('body')}
-            className="w-full min-h-[64px] px-4 sm:px-5 py-4 flex items-center justify-between gap-3 text-left hover:bg-slate-800/35 transition-colors cursor-pointer"
-          >
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center justify-center shrink-0">
-                <Scale className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <h2 className="text-sm sm:text-base font-bold text-white tracking-tight truncate">
-                  {t.profile.bodyMetricsTitle}
-                </h2>
-                <p className="text-xs text-slate-400 truncate mt-0.5">
-                  {user.weightKg}kg · {savedHeightCm}cm · {t.bmiLabel} {savedImcStr} ({savedBmiCat.label})
-                </p>
-              </div>
-            </div>
-            <div className="text-slate-400 shrink-0 p-1">
-              {openSection === 'body' ? (
-                <ChevronUp className="w-4 h-4 text-slate-200" />
-              ) : (
-                <ChevronDown className="w-4 h-4" />
-              )}
-            </div>
-          </button>
-
-          {openSection === 'body' && (
-            <div className="px-4 sm:px-5 pb-5 pt-1 border-t border-slate-800/75 animate-fadeIn">
-              <BodyMetricsForm
-                name={name}
-                setName={setName}
-                weightKg={weightKg}
-                setWeightKg={setWeightKg}
-                heightCm={heightCm}
-                setHeightCm={setHeightCm}
-                age={age}
-                setAge={setAge}
-                bodyFatPercent={bodyFatPercent}
-                setBodyFatPercent={setBodyFatPercent}
-                gender={gender}
-                setGender={setGender}
-                imcStr={imcStr}
-                bmiCat={bmiCat}
-                onSave={handleSaveProfile}
-                savedSuccess={savedSuccess}
-              />
-            </div>
-          )}
         </div>
 
-        {/* Preferências e Segurança em 1 único nível (acesso em 1 toque) */}
-        <div className="pt-2 space-y-2.5">
+        {/* Preferências, Segurança e Backup em uma única lista agrupada */}
+        <div className="space-y-2">
           <h3 className="text-xs font-bold text-slate-400 px-1">
             {t.profile.preferencesTitle}
           </h3>
@@ -369,198 +453,206 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             user={user}
             sessions={sessions}
             onLockAppNow={onLockAppNow}
-          />
+            isEssential={isEssential}
+            onSwitchToAdvanced={() => setExperienceMode('advanced')}
+            externalRowOpen={openSection === 'backup'}
+            onOpenPrefChange={(prefOpened) => {
+              if (prefOpened && openSection === 'backup') {
+                setOpenSection(null);
+              }
+            }}
+            footerRow={
+              !isEssential && (onExportBackup || onImportBackup || onClearHistory || (onViewSummary && sessions.length > 0)) ? (
+                <div>
+                  <button
+                    type="button"
+                    aria-expanded={openSection === 'backup'}
+                    onClick={() => toggleSection('backup')}
+                    className="w-full min-h-[56px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 transition-colors cursor-pointer touch-manipulation"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-slate-800/80 text-slate-300 border border-slate-700/75 flex items-center justify-center shrink-0">
+                        <Database className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-xs sm:text-sm font-bold text-white truncate">
+                          {t.profile.archiveTitle}
+                        </h3>
+                        <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                          {sessions.length} {sessions.length === 1 ? t.home.workoutSingular : t.home.workoutPlural} · JSON / AES-256
+                        </p>
+                      </div>
+                    </div>
+                    <div className="text-slate-400 shrink-0 p-1">
+                      {openSection === 'backup' ? <ChevronUp className="w-4 h-4 text-slate-200" /> : <ChevronDown className="w-4 h-4" />}
+                    </div>
+                  </button>
 
-          {/* Backup, Criptografia & Histórico (1 nível) */}
-          {(onExportBackup || onImportBackup || onClearHistory || (onViewSummary && sessions.length > 0)) && (
-            <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl overflow-hidden transition-colors">
-              <button
-                type="button"
-                aria-expanded={openSection === 'backup'}
-                onClick={() => toggleSection('backup')}
-                className="w-full min-h-[56px] p-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/35 transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="p-2 rounded-xl bg-sky-500/10 text-sky-400 border border-sky-500/20 shrink-0">
-                    <Database className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="text-xs sm:text-sm font-extrabold text-white truncate">
-                      {t.profile.archiveTitle}
-                    </h3>
-                    <p className="text-[11px] text-slate-400 truncate">
-                      {sessions.length} {sessions.length === 1 ? t.home.workoutSingular : t.home.workoutPlural} · JSON / AES-256
-                    </p>
-                  </div>
-                </div>
-                <div className="p-1.5 rounded-lg bg-slate-800 text-slate-300 shrink-0">
-                  {openSection === 'backup' ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                </div>
-              </button>
-
-              {openSection === 'backup' && (
-                <div className="px-3.5 pb-4 pt-3 border-t border-slate-800/75 space-y-3 animate-fadeIn">
-                  <div className="flex flex-wrap items-center gap-2">
-                    {onExportBackup && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => onExportBackup()}
-                          className="min-h-[38px] px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-slate-200 border border-slate-700/70 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
-                        >
-                          <Download className="w-3.5 h-3.5 text-emerald-400" />
-                          <span>{t.profile.archiveExportBtn}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowEncryptedExportForm((prev) => !prev);
-                            setBackupPasswordError(null);
-                          }}
-                          className="min-h-[38px] px-3 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
-                        >
-                          <Lock className="w-3.5 h-3.5" />
-                          <span>{tr('Exportar com Senha', 'Encrypted Export', 'Exportar con Contraseña')}</span>
-                        </button>
-                      </>
-                    )}
-
-                    {onImportBackup && (
-                      <label className="min-h-[38px] px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-slate-200 border border-slate-700/70 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors">
-                        <Upload className="w-3.5 h-3.5 text-sky-400" />
-                        <span>{t.profile.archiveImportBtn}</span>
-                        <input
-                          type="file"
-                          accept="application/json,.json"
-                          onChange={onImportBackup}
-                          className="hidden"
-                        />
-                      </label>
-                    )}
-
-                    {onViewSummary && sessions.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => onViewSummary(sessions[0])}
-                        className="min-h-[38px] px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-slate-200 border border-slate-700/70 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
-                      >
-                        <History className="w-3.5 h-3.5 text-amber-400" />
-                        <span>{t.viewSummaryAndShare}</span>
-                      </button>
-                    )}
-
-                    {onClearHistory && sessions.length > 0 && !confirmClearHistory && (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmClearHistory(true)}
-                        className="min-h-[38px] px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>{t.profile.archiveClearBtn}</span>
-                      </button>
-                    )}
-                  </div>
-
-                  {onExportBackup && showEncryptedExportForm && (
-                    <form
-                      onSubmit={async (e) => {
-                        e.preventDefault();
-                        if (backupPassword.trim().length < 4) {
-                          setBackupPasswordError(
-                            tr(
-                              'Use uma senha de pelo menos 4 caracteres.',
-                              'Use a passphrase with at least 4 characters.',
-                              'Usa una contraseña de al menos 4 caracteres.'
-                            )
-                          );
-                          return;
-                        }
-                        setBackupPasswordError(null);
-                        await onExportBackup(backupPassword.trim());
-                        setBackupPassword('');
-                        setShowEncryptedExportForm(false);
-                      }}
-                      className="p-3 rounded-xl bg-[#09101d] border border-emerald-500/30 space-y-2"
-                    >
-                      <p className="text-[11px] text-slate-300 leading-relaxed">
-                        {tr(
-                          'Protege seu backup (incluindo fotos e medidas) com criptografia AES-256. Guarde a senha para restaurar depois.',
-                          'Protects your backup (including photos and measurements) with AES-256 encryption. Keep the passphrase safe to restore later.',
-                          'Protege tu respaldo (incluyendo fotos y medidas) con cifrado AES-256. Guarda la contraseña para restaurarlo luego.'
+                  {openSection === 'backup' && (
+                    <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-slate-800/70 bg-[#0a101d]/60 space-y-3 animate-fadeIn">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {onExportBackup && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onExportBackup()}
+                              className="min-h-[38px] px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-slate-200 border border-slate-700/70 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                            >
+                              <Download className="w-3.5 h-3.5 text-slate-400" />
+                              <span>{t.profile.archiveExportBtn}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowEncryptedExportForm((prev) => !prev);
+                                setBackupPasswordError(null);
+                              }}
+                              className="min-h-[38px] px-3 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                            >
+                              <Lock className="w-3.5 h-3.5" />
+                              <span>{tr('Exportar com Senha', 'Encrypted Export', 'Exportar con Contraseña')}</span>
+                            </button>
+                          </>
                         )}
-                      </p>
-                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                        <input
-                          type="password"
-                          value={backupPassword}
-                          onChange={(e) => setBackupPassword(e.target.value)}
-                          placeholder={tr('Crie uma senha (mín. 4 caracteres)', 'Create passphrase (min 4 chars)', 'Crea una contraseña (mín. 4 caracteres)')}
-                          className="flex-1 bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
-                        />
-                        <div className="flex items-center gap-1.5">
+
+                        {onImportBackup && (
+                          <label className="min-h-[38px] px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-slate-200 border border-slate-700/70 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors">
+                            <Upload className="w-3.5 h-3.5 text-slate-400" />
+                            <span>{t.profile.archiveImportBtn}</span>
+                            <input
+                              type="file"
+                              accept="application/json,.json"
+                              onChange={onImportBackup}
+                              className="hidden"
+                            />
+                          </label>
+                        )}
+
+                        {onViewSummary && sessions.length > 0 && (
                           <button
                             type="button"
-                            onClick={() => {
-                              setShowEncryptedExportForm(false);
-                              setBackupPassword('');
-                              setBackupPasswordError(null);
-                            }}
-                            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer"
+                            onClick={() => onViewSummary(sessions[0])}
+                            className="min-h-[38px] px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-slate-200 border border-slate-700/70 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
                           >
-                            {t.common.cancel}
+                            <History className="w-3.5 h-3.5 text-slate-400" />
+                            <span>{t.viewSummaryAndShare}</span>
                           </button>
-                          <button
-                            type="submit"
-                            className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer"
-                          >
-                            {tr('Baixar Protegido', 'Download Encrypted', 'Descargar Protegido')}
-                          </button>
-                        </div>
-                      </div>
-                      {backupPasswordError && (
-                        <p className="text-[11px] text-rose-400 font-semibold">{backupPasswordError}</p>
-                      )}
-                    </form>
-                  )}
+                        )}
 
-                  {onClearHistory && confirmClearHistory && (
-                    <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                      <span className="text-xs text-rose-200 font-medium">
-                        {t.clearHistoryConfirm}
-                      </span>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setConfirmClearHistory(false)}
-                          className="min-h-[34px] px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer hover:text-white"
-                        >
-                          {t.common.cancel}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onClearHistory();
-                            setConfirmClearHistory(false);
-                          }}
-                          className="min-h-[34px] px-3 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-slate-950 text-xs font-black cursor-pointer"
-                        >
-                          {t.common.confirm}
-                        </button>
+                        {onClearHistory && sessions.length > 0 && !confirmClearHistory && (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmClearHistory(true)}
+                            className="min-h-[38px] px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>{t.profile.archiveClearBtn}</span>
+                          </button>
+                        )}
                       </div>
+
+                      {onExportBackup && showEncryptedExportForm && (
+                        <form
+                          onSubmit={async (e) => {
+                            e.preventDefault();
+                            if (backupPassword.trim().length < 4) {
+                              setBackupPasswordError(
+                                tr(
+                                  'Use uma senha de pelo menos 4 caracteres.',
+                                  'Use a passphrase with at least 4 characters.',
+                                  'Usa una contraseña de al menos 4 caracteres.'
+                                )
+                              );
+                              return;
+                            }
+                            setBackupPasswordError(null);
+                            await onExportBackup(backupPassword.trim());
+                            setBackupPassword('');
+                            setShowEncryptedExportForm(false);
+                          }}
+                          className="p-3 rounded-xl bg-[#09101d] border border-emerald-500/30 space-y-2"
+                        >
+                          <p className="text-[11px] text-slate-300 leading-relaxed">
+                            {tr(
+                              'Protege seu backup (incluindo fotos e medidas) com criptografia AES-256. Guarde a senha para restaurar depois.',
+                              'Protects your backup (including photos and measurements) with AES-256 encryption. Keep the passphrase safe to restore later.',
+                              'Protege tu respaldo (incluyendo fotos y medidas) con cifrado AES-256. Guarda la contraseña para restaurarlo luego.'
+                            )}
+                          </p>
+                          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                            <input
+                              type="password"
+                              value={backupPassword}
+                              onChange={(e) => setBackupPassword(e.target.value)}
+                              placeholder={tr('Crie uma senha (mín. 4 caracteres)', 'Create passphrase (min 4 chars)', 'Crea una contraseña (mín. 4 caracteres)')}
+                              className="flex-1 bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                            />
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowEncryptedExportForm(false);
+                                  setBackupPassword('');
+                                  setBackupPasswordError(null);
+                                }}
+                                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer"
+                              >
+                                {t.common.cancel}
+                              </button>
+                              <button
+                                type="submit"
+                                className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer"
+                              >
+                                {tr('Baixar Protegido', 'Download Encrypted', 'Descargar Protegido')}
+                              </button>
+                            </div>
+                          </div>
+                          {backupPasswordError && (
+                            <p className="text-[11px] text-rose-400 font-semibold">{backupPasswordError}</p>
+                          )}
+                        </form>
+                      )}
+
+                      {onClearHistory && confirmClearHistory && (
+                        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                          <span className="text-xs text-rose-200 font-medium">
+                            {t.clearHistoryConfirm}
+                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setConfirmClearHistory(false)}
+                              className="min-h-[34px] px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer hover:text-white"
+                            >
+                              {t.common.cancel}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onClearHistory();
+                                setConfirmClearHistory(false);
+                              }}
+                              className="min-h-[34px] px-3 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-slate-950 text-xs font-black cursor-pointer"
+                            >
+                              {t.common.confirm}
+                            </button>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
-              )}
-            </div>
-          )}
+              ) : undefined
+            }
+          />
         </div>
       </div>
 
       {/* 3. Apoio ao Projeto (Compacto) */}
-      <div className="px-4 sm:px-5 py-4 rounded-2xl bg-[#0e1628] border border-slate-800/80 hover:border-pink-500/30 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+      <div className="px-4 sm:px-5 py-4 rounded-2xl bg-[#0e1628] border border-slate-800/80 hover:border-slate-700 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
         <div className="flex items-center gap-3.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-pink-500/10 text-pink-400 border border-pink-500/20 flex items-center justify-center shrink-0">
-            <Heart className="w-4 h-4 fill-pink-500/20" />
+          <div className="w-9 h-9 rounded-xl bg-slate-800/80 text-emerald-400 border border-slate-700/80 flex items-center justify-center shrink-0">
+            <Heart className="w-4 h-4" />
           </div>
           <div className="min-w-0">
             <h4 className="text-xs sm:text-sm font-bold text-slate-100 truncate">
@@ -575,9 +667,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         <button
           type="button"
           onClick={() => setIsDonationOpen(true)}
-          className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold text-pink-300 bg-pink-500/10 hover:bg-pink-500/20 border border-pink-500/25 transition-colors cursor-pointer flex items-center justify-center gap-2 shrink-0 active:scale-95 whitespace-nowrap"
+          className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 transition-colors cursor-pointer flex items-center justify-center gap-2 shrink-0 active:scale-95 whitespace-nowrap"
         >
-          <Heart className="w-3.5 h-3.5 fill-pink-400/40" />
+          <Heart className="w-3.5 h-3.5" />
           <span>{t.profile.supportProjectBtn}</span>
         </button>
       </div>

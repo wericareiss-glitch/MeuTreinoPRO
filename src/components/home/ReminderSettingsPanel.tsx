@@ -152,7 +152,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
                   key={preset}
                   type="button"
                   onClick={() => onAddReminderTime(preset)}
-                  className={`px-2 py-1 rounded-lg text-[10px] font-mono font-bold border transition-colors cursor-pointer ${
+                  className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold border transition-colors cursor-pointer ${
                     isConfigured
                       ? 'bg-amber-400 text-slate-950 border-amber-300'
                       : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
@@ -195,7 +195,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
 
           <div>
             <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5 mb-1.5">
-              <MessageSquare className="w-3.5 h-3.5 text-sky-400" />
+              <MessageSquare className="w-3.5 h-3.5 text-amber-400" />
               <span>{customMessageLabel}:</span>
             </label>
             <input

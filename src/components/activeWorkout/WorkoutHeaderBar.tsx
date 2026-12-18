@@ -70,9 +70,6 @@ export interface WorkoutHeaderBarProps {
   onNotesChange: (val: string) => void;
   onNotesBlur: () => void;
   beatenSetsCount: number;
-  onOpenMobility: () => void;
-  mobilityTotalExercises: number;
-  mobilityTotalMinutes: number;
   onFinishSession: () => void;
 }
 
@@ -88,9 +85,6 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
   onNotesChange,
   onNotesBlur,
   beatenSetsCount,
-  onOpenMobility,
-  mobilityTotalExercises,
-  mobilityTotalMinutes,
   onFinishSession,
 }) => {
   const { tr } = useI18n();
@@ -98,13 +92,14 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
   const showNotesBox = localNotes.trim().length > 0 || isNotesExpanded;
 
   return (
-    <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl sm:rounded-3xl p-3.5 sm:p-5 landscape:p-3 shadow-sm">
-      <div className="flex items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5 min-w-0">
+    <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl sm:rounded-3xl p-3 sm:p-5 landscape:p-3 shadow-sm">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          {/* No mobile, o Header global já exibe o botão Voltar/Pausar logo acima — evita duplicação */}
           <button
             type="button"
             onClick={onBackToList}
-            className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-slate-800/80 text-slate-300 hover:text-white hover:bg-slate-700 transition-colors cursor-pointer shrink-0 flex items-center justify-center active:scale-95"
+            className="hidden sm:flex w-10 h-10 rounded-xl bg-slate-800/80 text-slate-300 hover:text-white hover:bg-slate-700 transition-colors cursor-pointer shrink-0 items-center justify-center active:scale-95"
             title={tr('Voltar à lista de treinos', 'Back to workouts', 'Volver a la lista de entrenos')}
             aria-label={tr('Voltar à lista de treinos', 'Back to workouts', 'Volver a la lista de entrenos')}
           >
@@ -121,7 +116,7 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
               </h1>
             </div>
             {routine.subtitle && (
-              <p className="text-[11px] sm:text-xs text-slate-400 truncate mt-0.5 hidden sm:block">
+              <p className="text-xs text-slate-400 truncate mt-0.5 hidden sm:block">
                 {routine.subtitle}
               </p>
             )}
@@ -143,20 +138,20 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
             <button
               type="button"
               onClick={() => setIsNotesExpanded(true)}
-              className="w-8 h-8 rounded-lg bg-slate-800/70 hover:bg-slate-700 text-purple-300 flex items-center justify-center cursor-pointer transition-colors"
+              className="w-9 h-9 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors active:scale-95"
               title={tr('Adicionar anotações do treino', 'Add workout notes', 'Agregar notas del entreno')}
               aria-label={tr('Adicionar anotações do treino', 'Add workout notes', 'Agregar notas del entreno')}
             >
-              <FileEdit className="w-3.5 h-3.5" />
+              <FileEdit className="w-4 h-4" />
             </button>
           )}
         </div>
       </div>
 
       {/* Barra de Progresso */}
-      <div className="w-full h-1.5 bg-[#080d19] rounded-full overflow-hidden mt-2.5 sm:mt-3.5">
+      <div className="w-full h-1.5 bg-[#080d19] rounded-full overflow-hidden mt-2 sm:mt-3.5">
         <div
-          className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 rounded-full transition-all duration-300"
+          className="h-full bg-emerald-400 rounded-full transition-all duration-300"
           style={{ width: `${progressPercent}%` }}
         />
       </div>
@@ -166,7 +161,7 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
         <div className="mt-3 pt-2.5 border-t border-slate-800/70">
           <div className="flex items-center justify-between mb-1.5 flex-wrap gap-2">
             <div className="flex items-center gap-1.5 text-slate-300">
-              <FileEdit className="w-3.5 h-3.5 text-purple-400" />
+              <FileEdit className="w-3.5 h-3.5 text-emerald-400" />
               <span className="text-xs font-semibold text-white">
                 {tr('Anotações do treino', 'Workout notes', 'Notas del entreno')}
               </span>

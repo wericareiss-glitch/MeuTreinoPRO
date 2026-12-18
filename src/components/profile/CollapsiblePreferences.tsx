@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import {
   Sparkles,
   ChevronDown,
@@ -16,15 +16,33 @@ import {
 } from 'lucide-react';
 import { UserProfile, WorkoutSessionSummary } from '../../types/workout';
 import { ThemeToggle } from '../ThemeToggle';
-import { BiometricSettingsCard } from '../BiometricSettingsCard';
-import { FirebaseSyncCard } from '../FirebaseSyncCard';
-import { ProfilePushNotificationManager } from '../ProfilePushNotificationManager';
 import { useI18n, LanguagePreference } from '../../utils/i18n';
+
+const BiometricSettingsCard = React.lazy(() =>
+  import('../BiometricSettingsCard').then((m) => ({ default: m.BiometricSettingsCard }))
+);
+const FirebaseSyncCard = React.lazy(() =>
+  import('../FirebaseSyncCard').then((m) => ({ default: m.FirebaseSyncCard }))
+);
+const ProfilePushNotificationManager = React.lazy(() =>
+  import('../ProfilePushNotificationManager').then((m) => ({
+    default: m.ProfilePushNotificationManager,
+  }))
+);
+
+const PrefPanelSkeleton: React.FC = () => (
+  <div className="h-28 rounded-xl bg-slate-900/60 border border-slate-800/80 animate-pulse" />
+);
 
 export interface CollapsiblePreferencesProps {
   user: UserProfile;
   sessions: WorkoutSessionSummary[];
   onLockAppNow?: () => void;
+  footerRow?: React.ReactNode;
+  externalRowOpen?: boolean;
+  onOpenPrefChange?: (isOpen: boolean) => void;
+  isEssential?: boolean;
+  onSwitchToAdvanced?: () => void;
 }
 
 type PrefSection = 'language' | 'theme' | 'biometric' | 'cloud' | 'notifications';
@@ -33,12 +51,35 @@ export const CollapsiblePreferences: React.FC<CollapsiblePreferencesProps> = ({
   user,
   sessions,
   onLockAppNow,
+  footerRow,
+  externalRowOpen = false,
+  onOpenPrefChange,
+  isEssential = false,
+  onSwitchToAdvanced,
 }) => {
-  const { t, language, languagePreference, setLanguagePreference } = useI18n();
+  const { t, tr, language, languagePreference, setLanguagePreference } = useI18n();
   const [openPref, setOpenPref] = useState<PrefSection | null>(null);
 
+  React.useEffect(() => {
+    if (isEssential && (openPref === 'biometric' || openPref === 'notifications')) {
+      setOpenPref(null);
+    }
+  }, [isEssential, openPref]);
+
+  React.useEffect(() => {
+    if (externalRowOpen && openPref !== null) {
+      setOpenPref(null);
+    }
+  }, [externalRowOpen, openPref]);
+
+  React.useEffect(() => {
+    setOpenPref(null);
+  }, [user.id]);
+
   const togglePref = (key: PrefSection) => {
-    setOpenPref((curr) => (curr === key ? null : key));
+    const next = openPref === key ? null : key;
+    setOpenPref(next);
+    onOpenPrefChange?.(next !== null);
   };
 
   const languageOptions: Array<{ id: LanguagePreference; label: string; desc?: string }> = [
@@ -52,35 +93,36 @@ export const CollapsiblePreferences: React.FC<CollapsiblePreferencesProps> = ({
     language === 'en' ? t.english : language === 'es' ? t.spanish : t.portuguese;
 
   return (
-    <div className="space-y-2.5">
+    <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl divide-y divide-slate-800/75 overflow-hidden shadow-sm">
       {/* 0. Idioma do Aplicativo */}
-      <div className="bg-[#0a101d] border border-slate-800/90 rounded-2xl overflow-hidden">
+      <div>
         <button
           type="button"
+          aria-expanded={openPref === 'language'}
           onClick={() => togglePref('language')}
-          className="w-full min-h-[52px] p-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 transition-colors cursor-pointer"
+          className="w-full min-h-[56px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 transition-colors cursor-pointer touch-manipulation"
         >
           <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2 rounded-xl bg-teal-500/10 text-teal-400 border border-teal-500/20 shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-slate-800/80 text-emerald-400 border border-slate-700/75 flex items-center justify-center shrink-0">
               <Globe className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-xs sm:text-sm font-extrabold text-white truncate">
+              <h3 className="text-xs sm:text-sm font-bold text-white truncate">
                 {t.profile.prefLanguageTitle}
               </h3>
-              <p className="text-[11px] text-slate-400 truncate">
+              <p className="text-[11px] text-slate-400 truncate mt-0.5">
                 {t.profile.prefLanguageSubtitle} · {activeLanguageLabel}
               </p>
             </div>
           </div>
-          <div className="p-1.5 rounded-lg bg-slate-800 text-slate-300 shrink-0">
-            {openPref === 'language' ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          <div className="text-slate-400 shrink-0 p-1">
+            {openPref === 'language' ? <ChevronUp className="w-4 h-4 text-slate-200" /> : <ChevronDown className="w-4 h-4" />}
           </div>
         </button>
 
         {openPref === 'language' && (
-          <div className="p-3.5 pt-0 border-t border-slate-800 animate-fadeIn">
-            <div className="pt-3 space-y-2">
+          <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-slate-800/70 bg-[#0a101d]/60 animate-fadeIn">
+            <div className="space-y-2">
               <p className="text-[11px] text-slate-400">
                 {t.languageSectionSubtitle}
               </p>
@@ -102,7 +144,7 @@ export const CollapsiblePreferences: React.FC<CollapsiblePreferencesProps> = ({
                       <div className="min-w-0">
                         <span className="text-xs font-extrabold block truncate">{opt.label}</span>
                         {opt.desc && (
-                          <span className="text-[10px] text-slate-400 block truncate">{opt.desc}</span>
+                          <span className="text-[11px] text-slate-400 block truncate">{opt.desc}</span>
                         )}
                       </div>
                       {isSelected && (
@@ -124,144 +166,171 @@ export const CollapsiblePreferences: React.FC<CollapsiblePreferencesProps> = ({
       </div>
 
       {/* 1. Aparência & Tema Visual */}
-      <div className="bg-[#0a101d] border border-slate-800/90 rounded-2xl overflow-hidden">
+      <div>
         <button
           type="button"
+          aria-expanded={openPref === 'theme'}
           onClick={() => togglePref('theme')}
-          className="w-full min-h-[52px] p-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 transition-colors cursor-pointer"
+          className="w-full min-h-[56px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 transition-colors cursor-pointer touch-manipulation"
         >
           <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20 shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-slate-800/80 text-amber-400 border border-slate-700/75 flex items-center justify-center shrink-0">
               <Sparkles className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-xs sm:text-sm font-extrabold text-white truncate">
+              <h3 className="text-xs sm:text-sm font-bold text-white truncate">
                 {t.profile.prefThemeTitle}
               </h3>
-              <p className="text-[11px] text-slate-400 truncate">
+              <p className="text-[11px] text-slate-400 truncate mt-0.5">
                 {t.profile.prefThemeSubtitle}
               </p>
             </div>
           </div>
-          <div className="p-1.5 rounded-lg bg-slate-800 text-slate-300 shrink-0">
-            {openPref === 'theme' ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          <div className="text-slate-400 shrink-0 p-1">
+            {openPref === 'theme' ? <ChevronUp className="w-4 h-4 text-slate-200" /> : <ChevronDown className="w-4 h-4" />}
           </div>
         </button>
 
         {openPref === 'theme' && (
-          <div className="p-3.5 pt-0 border-t border-slate-800 animate-fadeIn">
-            <div className="pt-3">
-              <ThemeToggle variant="profile-card" />
-            </div>
+          <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-slate-800/70 bg-[#0a101d]/60 animate-fadeIn">
+            <ThemeToggle variant="profile-card" />
           </div>
         )}
       </div>
 
-      {/* 2. Desbloqueio Biométrico */}
-      <div className="bg-[#0a101d] border border-slate-800/90 rounded-2xl overflow-hidden">
-        <button
-          type="button"
-          onClick={() => togglePref('biometric')}
-          className="w-full min-h-[52px] p-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 transition-colors cursor-pointer"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 shrink-0">
-              <Fingerprint className="w-4 h-4" />
+      {/* 2. Desbloqueio Biométrico (Modo Avançado) */}
+      {!isEssential && (
+        <div>
+          <button
+            type="button"
+            aria-expanded={openPref === 'biometric'}
+            onClick={() => togglePref('biometric')}
+            className="w-full min-h-[56px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 transition-colors cursor-pointer touch-manipulation"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-slate-800/80 text-emerald-400 border border-slate-700/75 flex items-center justify-center shrink-0">
+                <Fingerprint className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-xs sm:text-sm font-bold text-white truncate">
+                  {t.profile.prefBiometricTitle}
+                </h3>
+                <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                  {t.profile.prefBiometricSubtitle}
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <h3 className="text-xs sm:text-sm font-extrabold text-white truncate">
-                {t.profile.prefBiometricTitle}
-              </h3>
-              <p className="text-[11px] text-slate-400 truncate">
-                {t.profile.prefBiometricSubtitle}
-              </p>
+            <div className="text-slate-400 shrink-0 p-1">
+              {openPref === 'biometric' ? <ChevronUp className="w-4 h-4 text-slate-200" /> : <ChevronDown className="w-4 h-4" />}
             </div>
-          </div>
-          <div className="p-1.5 rounded-lg bg-slate-800 text-slate-300 shrink-0">
-            {openPref === 'biometric' ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </div>
-        </button>
+          </button>
 
-        {openPref === 'biometric' && (
-          <div className="p-3.5 pt-0 border-t border-slate-800 animate-fadeIn">
-            <div className="pt-3">
-              <BiometricSettingsCard user={user} variant="full" onLockAppNow={onLockAppNow} />
+          {openPref === 'biometric' && (
+            <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-slate-800/70 bg-[#0a101d]/60 animate-fadeIn">
+              <Suspense fallback={<PrefPanelSkeleton />}>
+                <BiometricSettingsCard user={user} variant="full" onLockAppNow={onLockAppNow} />
+              </Suspense>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       {/* 3. Integridade & Nuvem */}
-      <div className="bg-[#0a101d] border border-slate-800/90 rounded-2xl overflow-hidden">
+      <div>
         <button
           type="button"
+          aria-expanded={openPref === 'cloud'}
           onClick={() => togglePref('cloud')}
-          className="w-full min-h-[52px] p-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 transition-colors cursor-pointer"
+          className="w-full min-h-[56px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 transition-colors cursor-pointer touch-manipulation"
         >
           <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2 rounded-xl bg-sky-500/10 text-sky-400 border border-sky-500/20 shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-slate-800/80 text-emerald-400 border border-slate-700/75 flex items-center justify-center shrink-0">
               <Cloud className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <h3 className="text-xs sm:text-sm font-extrabold text-white truncate">
+              <h3 className="text-xs sm:text-sm font-bold text-white truncate">
                 {t.profile.prefCloudTitle}
               </h3>
-              <p className="text-[11px] text-slate-400 truncate">
+              <p className="text-[11px] text-slate-400 truncate mt-0.5">
                 {t.profile.prefCloudSubtitle}
               </p>
             </div>
           </div>
-          <div className="p-1.5 rounded-lg bg-slate-800 text-slate-300 shrink-0">
-            {openPref === 'cloud' ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+          <div className="text-slate-400 shrink-0 p-1">
+            {openPref === 'cloud' ? <ChevronUp className="w-4 h-4 text-slate-200" /> : <ChevronDown className="w-4 h-4" />}
           </div>
         </button>
 
         {openPref === 'cloud' && (
-          <div className="p-3.5 pt-0 border-t border-slate-800 animate-fadeIn">
-            <div className="pt-3">
+          <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-slate-800/70 bg-[#0a101d]/60 animate-fadeIn">
+            <Suspense fallback={<PrefPanelSkeleton />}>
               <FirebaseSyncCard user={user} />
-            </div>
+            </Suspense>
           </div>
         )}
       </div>
 
-      {/* 4. Lembretes e Alertas de Treino */}
-      <div className="bg-[#0a101d] border border-slate-800/90 rounded-2xl overflow-hidden">
-        <button
-          type="button"
-          onClick={() => togglePref('notifications')}
-          className="w-full min-h-[52px] p-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 transition-colors cursor-pointer"
-        >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2 rounded-xl bg-purple-500/10 text-purple-400 border border-purple-500/20 shrink-0">
-              <Bell className="w-4 h-4" />
+      {/* 4. Lembretes e Alertas de Treino (Modo Avançado) */}
+      {!isEssential && (
+        <div>
+          <button
+            type="button"
+            aria-expanded={openPref === 'notifications'}
+            onClick={() => togglePref('notifications')}
+            className="w-full min-h-[56px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 transition-colors cursor-pointer touch-manipulation"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-slate-800/80 text-amber-400 border border-slate-700/75 flex items-center justify-center shrink-0">
+                <Bell className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-xs sm:text-sm font-bold text-white truncate">
+                  {t.profile.prefNotificationsTitle}
+                </h3>
+                <p className="text-[11px] text-slate-400 truncate mt-0.5">
+                  {t.profile.prefNotificationsSubtitle}
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <h3 className="text-xs sm:text-sm font-extrabold text-white truncate">
-                {t.profile.prefNotificationsTitle}
-              </h3>
-              <p className="text-[11px] text-slate-400 truncate">
-                {t.profile.prefNotificationsSubtitle}
-              </p>
+            <div className="text-slate-400 shrink-0 p-1">
+              {openPref === 'notifications' ? <ChevronUp className="w-4 h-4 text-slate-200" /> : <ChevronDown className="w-4 h-4" />}
             </div>
-          </div>
-          <div className="p-1.5 rounded-lg bg-slate-800 text-slate-300 shrink-0">
-            {openPref === 'notifications' ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-          </div>
-        </button>
+          </button>
 
-        {openPref === 'notifications' && (
-          <div className="p-3.5 pt-0 border-t border-slate-800 animate-fadeIn">
-            <div className="pt-3">
-              <ProfilePushNotificationManager
-                userId={user.id}
-                userName={user.name}
-                sessions={sessions}
-              />
+          {openPref === 'notifications' && (
+            <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-slate-800/70 bg-[#0a101d]/60 animate-fadeIn">
+              <Suspense fallback={<PrefPanelSkeleton />}>
+                <ProfilePushNotificationManager
+                  userId={user.id}
+                  userName={user.name}
+                  sessions={sessions}
+                />
+              </Suspense>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
+
+      {footerRow}
+
+      {isEssential && onSwitchToAdvanced && (
+        <div className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3 bg-[#0a101d]/50">
+          <span className="text-xs text-slate-400">
+            {tr(
+              'Biometria, lembretes avançados e backup ficam ocultos no modo Essencial.',
+              'Biometrics, advanced reminders and backup are hidden in Essential mode.',
+              'Biometría, recordatorios avanzados y respaldo están ocultos en modo Esencial.'
+            )}
+          </span>
+          <button
+            type="button"
+            onClick={onSwitchToAdvanced}
+            className="text-xs font-bold text-emerald-400 hover:text-emerald-300 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            {tr('Ver tudo', 'Show all', 'Ver todo')}
+          </button>
+        </div>
+      )}
     </div>
   );
 };

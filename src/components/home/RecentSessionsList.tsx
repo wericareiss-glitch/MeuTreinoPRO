@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { WorkoutSessionSummary } from '../../types/workout';
 import { useI18n } from '../../utils/i18n';
+import { EmptyState } from '../common/EmptyState';
 
 interface RecentSessionsListProps {
   sessions: WorkoutSessionSummary[];
@@ -27,23 +28,28 @@ interface RecentSessionsListProps {
   onEditSession?: (session: WorkoutSessionSummary) => void;
 }
 
+const INITIAL_VISIBLE_SESSIONS = 5;
+const SESSIONS_PAGE_SIZE = 15;
+
 export const RecentSessionsList: React.FC<RecentSessionsListProps> = ({
   sessions,
   onGoToWorkout,
   onViewSummary,
   onEditSession,
 }) => {
-  const { t, dateLocale } = useI18n();
-  const [showAllSessions, setShowAllSessions] = useState(false);
+  const { t, tr, dateLocale } = useI18n();
+  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_SESSIONS);
   const [expandedSessionId, setExpandedSessionId] = useState<string | null>(null);
 
-  const visibleSessions = showAllSessions ? sessions : sessions.slice(0, 5);
+  const visibleSessions = sessions.slice(0, visibleCount);
+  const remainingCount = Math.max(0, sessions.length - visibleSessions.length);
+  const nextBatchCount = Math.min(SESSIONS_PAGE_SIZE, remainingCount);
 
   return (
     <div className="bg-[#0e1628] border border-slate-800/80 rounded-3xl p-4 sm:p-6 shadow-sm">
       <div className="flex items-center justify-between pb-3.5 border-b border-slate-800/80 mb-1 gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <Calendar className="w-4 h-4 text-sky-400 shrink-0" />
+          <Calendar className="w-4 h-4 text-emerald-400 shrink-0" />
           <div className="min-w-0">
             <h2 className="text-sm sm:text-base font-bold text-white tracking-tight truncate">
               {t.historySectionTitle}
@@ -60,23 +66,14 @@ export const RecentSessionsList: React.FC<RecentSessionsListProps> = ({
       </div>
 
       {sessions.length === 0 ? (
-        <div className="py-12 text-center px-4">
-          <div className="w-12 h-12 rounded-2xl bg-slate-800/60 border border-slate-700/80 flex items-center justify-center mx-auto mb-3 text-slate-400">
-            <Dumbbell className="w-5 h-5 opacity-80" />
-          </div>
-          <h3 className="text-sm font-bold text-white mb-1">{t.historyEmptyTitle}</h3>
-          <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed mb-5">
-            {t.historyEmptyDesc}
-          </p>
-          <button
-            type="button"
-            onClick={onGoToWorkout}
-            className="min-h-[44px] inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs sm:text-sm bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-md shadow-emerald-500/20 active:scale-[0.98] transition-all cursor-pointer"
-          >
-            <Zap className="w-4 h-4 fill-slate-950" />
-            <span>{t.historyEmptyCta}</span>
-          </button>
-        </div>
+        <EmptyState
+          icon={<Dumbbell className="w-5 h-5 opacity-80" />}
+          title={t.historyEmptyTitle}
+          description={t.historyEmptyDesc}
+          actionLabel={t.historyEmptyCta}
+          actionIcon={<Zap className="w-4 h-4 fill-slate-950" />}
+          onAction={onGoToWorkout}
+        />
       ) : (
         <div className="divide-y divide-slate-800/70">
           {visibleSessions.map((sess) => {
@@ -103,6 +100,10 @@ export const RecentSessionsList: React.FC<RecentSessionsListProps> = ({
               <div
                 key={sess.id}
                 className="py-3.5 first:pt-3 last:pb-1 transition-colors"
+                style={{
+                  contentVisibility: 'auto',
+                  containIntrinsicSize: '0 88px',
+                }}
               >
                 {/* Linha compacta da sessão */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -180,7 +181,7 @@ export const RecentSessionsList: React.FC<RecentSessionsListProps> = ({
                   <div className="mt-3 pt-3 border-t border-slate-800/60 space-y-2.5 animate-fadeIn">
                     {sess.notes && (
                       <div className="px-3 py-2 rounded-xl bg-[#090f1d] border border-slate-800/80 text-xs text-slate-300 flex items-start gap-2">
-                        <FileText className="w-3.5 h-3.5 text-purple-400 shrink-0 mt-0.5" />
+                        <FileText className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
                         <p className="text-slate-300 italic leading-relaxed">{sess.notes}</p>
                       </div>
                     )}
@@ -219,17 +220,30 @@ export const RecentSessionsList: React.FC<RecentSessionsListProps> = ({
             );
           })}
 
-          {sessions.length > 5 && (
-            <div className="pt-4 text-center">
-              <button
-                type="button"
-                onClick={() => setShowAllSessions((prev) => !prev)}
-                className="min-h-[40px] px-4 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs font-semibold transition-colors cursor-pointer active:scale-[0.98]"
-              >
-                {showAllSessions
-                  ? t.home.showOnlyRecent5
-                  : `${t.home.viewAllSessionsPrefix} ${sessions.length} ${t.home.viewAllSessionsSuffix}`}
-              </button>
+          {sessions.length > INITIAL_VISIBLE_SESSIONS && (
+            <div className="pt-4 flex flex-wrap items-center justify-center gap-2">
+              {remainingCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((prev) => prev + SESSIONS_PAGE_SIZE)}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs font-semibold transition-colors cursor-pointer active:scale-[0.98]"
+                >
+                  {tr(
+                    `Carregar mais ${nextBatchCount} (${visibleSessions.length}/${sessions.length})`,
+                    `Load ${nextBatchCount} more (${visibleSessions.length}/${sessions.length})`,
+                    `Cargar ${nextBatchCount} más (${visibleSessions.length}/${sessions.length})`
+                  )}
+                </button>
+              )}
+              {visibleCount > INITIAL_VISIBLE_SESSIONS && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount(INITIAL_VISIBLE_SESSIONS)}
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-900/70 hover:bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-800 text-xs font-semibold transition-colors cursor-pointer active:scale-[0.98]"
+                >
+                  {t.home.showOnlyRecent5}
+                </button>
+              )}
             </div>
           )}
         </div>

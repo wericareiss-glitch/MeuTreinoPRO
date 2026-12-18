@@ -78,7 +78,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
                 isOled
                   ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/35'
                   : isDark
-                  ? 'bg-sky-500/15 text-sky-400 border-sky-500/30'
+                  ? 'bg-slate-800 text-slate-200 border-slate-700'
                   : 'bg-amber-500/15 text-amber-500 border-amber-500/30'
               }`}
             >
@@ -94,12 +94,12 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
                     : t.theme.modeLightActive}
                 </h3>
                 {isAutoDetectDisabled ? (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
                     <Lock className="w-3 h-3" />
                     <span>{t.theme.fixedBadge}</span>
                   </span>
                 ) : (
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-400 border border-sky-500/30">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700">
                     <Monitor className="w-3 h-3" />
                     <span>{t.theme.autoBadge}</span>
                   </span>
@@ -116,10 +116,10 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
             <button
               type="button"
               onClick={handleToggleForce}
-              className={`px-4 py-2.5 rounded-xl font-black text-xs flex items-center gap-2 transition-all cursor-pointer active:scale-95 shadow-md ${
+              className={`min-h-[40px] px-4 py-2.5 rounded-xl font-black text-xs flex items-center gap-2 transition-all cursor-pointer active:scale-95 shadow-md touch-manipulation ${
                 isDark
                   ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-amber-500/20'
-                  : 'bg-sky-500 hover:bg-sky-400 text-slate-950 shadow-sky-500/20'
+                  : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/20'
               }`}
               title={t.theme.toggleTitle}
             >
@@ -146,21 +146,21 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
             aria-pressed={!isSystem && theme === 'dark'}
             className={`p-3.5 rounded-2xl border text-left transition-all flex items-center justify-between cursor-pointer ${
               !isSystem && theme === 'dark'
-                ? 'bg-sky-500/15 border-sky-500/50 text-white shadow-md'
+                ? 'bg-emerald-500/15 border-emerald-500/50 text-white shadow-md'
                 : 'bg-[#0a101d] border-slate-800 text-slate-400 hover:text-white hover:border-slate-700'
             }`}
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className={`p-2 rounded-xl shrink-0 ${!isSystem && theme === 'dark' ? 'bg-sky-500 text-slate-950' : 'bg-slate-800 text-sky-400'}`}>
+              <div className={`p-2 rounded-xl shrink-0 ${!isSystem && theme === 'dark' ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`}>
                 <Moon className="w-4 h-4" />
               </div>
               <div className="min-w-0">
                 <span className="text-xs font-black block text-white truncate">{t.theme.darkLabel}</span>
-                <span className="text-[10px] text-slate-400 block truncate">{t.theme.darkSub}</span>
+                <span className="text-[11px] text-slate-400 block truncate">{t.theme.darkSub}</span>
               </div>
             </div>
             {!isSystem && theme === 'dark' && (
-              <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-sky-500 text-slate-950 shrink-0">
+              <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-500 text-slate-950 shrink-0">
                 {t.theme.activeBadge}
               </span>
             )}
@@ -188,11 +188,11 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
               </div>
               <div className="min-w-0">
                 <span className="text-xs font-black block text-white truncate">{t.theme.oledLabel}</span>
-                <span className="text-[10px] text-slate-400 block truncate">{t.theme.oledSub}</span>
+                <span className="text-[11px] text-slate-400 block truncate">{t.theme.oledSub}</span>
               </div>
             </div>
             {!isSystem && theme === 'oled' && (
-              <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-500 text-slate-950 shrink-0">
+              <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-500 text-slate-950 shrink-0">
                 {t.theme.activeBadge}
               </span>
             )}
@@ -214,11 +214,11 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
               </div>
               <div className="min-w-0">
                 <span className="text-xs font-black block text-white truncate">{t.theme.lightLabel}</span>
-                <span className="text-[10px] text-slate-400 block truncate">{t.theme.lightSub}</span>
+                <span className="text-[11px] text-slate-400 block truncate">{t.theme.lightSub}</span>
               </div>
             </div>
             {!isSystem && theme === 'light' && (
-              <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 shrink-0">
+              <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-amber-400 text-slate-950 shrink-0">
                 {t.theme.pinnedBadge}
               </span>
             )}
@@ -234,7 +234,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
                 {t.theme.paletteTitle}
               </span>
             </div>
-            <span className="text-[10px] font-mono text-slate-400">
+            <span className="text-[11px] font-mono text-slate-400">
               {t.theme.paletteHint}
             </span>
           </div>
@@ -262,7 +262,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
                     <span className="text-xs font-black block text-white truncate">
                       {translatedPal?.label || pal.label}
                     </span>
-                    <span className="text-[10px] text-slate-400 block truncate">
+                    <span className="text-[11px] text-slate-400 block truncate">
                       {translatedPal?.subtitle || pal.subtitle}
                     </span>
                   </div>
@@ -326,7 +326,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
           aria-pressed={!isSystem && isDark}
           title={t.theme.switchToDark}
         >
-          <Moon className={`w-3.5 h-3.5 ${!isSystem && isDark ? 'text-slate-950' : 'text-sky-400'}`} />
+          <Moon className={`w-3.5 h-3.5 ${!isSystem && isDark ? 'text-slate-950' : 'text-slate-300'}`} />
           <span>{t.theme.segmentedDark}</span>
         </button>
         <button
@@ -372,13 +372,13 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
           title={isDark ? t.theme.switchToLight : t.theme.switchToDark}
         >
           {isDark ? (
-            <Moon className="w-4 h-4 text-sky-400 shrink-0" />
+            <Moon className="w-4 h-4 text-slate-300 shrink-0" />
           ) : (
             <Sun className="w-4 h-4 text-amber-500 shrink-0" />
           )}
           <div>
             <span className="block font-bold text-white">{t.theme.fullTitle}</span>
-            <span className="block text-[10px] text-slate-400">
+            <span className="block text-[11px] text-slate-400">
               {isDark ? t.theme.fullSubDark : t.theme.fullSubLight}
               {isSystem ? ` • ${t.theme.fullAutoSuffix}` : ` • ${t.theme.fullFixedSuffix}`}
             </span>
@@ -389,7 +389,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
             <button
               type="button"
               onClick={setSystemTheme}
-              className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-md border bg-slate-800/80 text-slate-400 hover:text-emerald-400 border-slate-700 cursor-pointer transition-colors"
+              className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-md border bg-slate-800/80 text-slate-400 hover:text-emerald-400 border-slate-700 cursor-pointer transition-colors"
               title={t.theme.restoreAutoBtn}
             >
               {t.theme.segmentedAuto}
@@ -398,7 +398,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
           <button
             type="button"
             onClick={handleToggleForce}
-            className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md border bg-slate-800 text-slate-300 border-slate-700 cursor-pointer"
+            className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-md border bg-slate-800 text-slate-300 border-slate-700 cursor-pointer"
           >
             {isSystem
               ? `${t.theme.segmentedAuto} (${isDark ? t.theme.segmentedDark : t.theme.segmentedLight})`
@@ -411,12 +411,12 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
     );
   }
 
-  // Compact variant (icon button for Header and quick bars)
+  // Compact variant (icon button for Header and quick bars — 40x40px touch target)
   return (
     <button
       type="button"
       onClick={handleToggleForce}
-      className={`p-1.5 sm:p-2 rounded-xl border transition-all cursor-pointer flex items-center justify-center active:scale-95 ${
+      className={`min-h-[40px] min-w-[40px] p-2 rounded-xl border transition-all cursor-pointer flex items-center justify-center active:scale-95 touch-manipulation shrink-0 ${
         isDark
           ? 'bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white border-slate-700 hover:border-slate-600'
           : 'bg-white hover:bg-slate-100 text-slate-700 hover:text-slate-900 border-slate-300 shadow-sm'
@@ -435,7 +435,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
       {isDark ? (
         <Sun className="w-4 h-4 text-amber-400 transition-transform duration-300 hover:rotate-45" />
       ) : (
-        <Moon className="w-4 h-4 text-sky-600 transition-transform duration-300 hover:-rotate-12" />
+        <Moon className="w-4 h-4 text-slate-700 transition-transform duration-300 hover:-rotate-12" />
       )}
     </button>
   );

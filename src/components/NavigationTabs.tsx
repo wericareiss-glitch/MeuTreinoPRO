@@ -96,9 +96,6 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
         { id: 'perfil' as TabType, label: t.tabProfile, icon: User, badge: null },
       ];
 
-  const workoutProgressPct =
-    activeSetsCount > 0 ? Math.min(100, Math.round((completedSetsCount / activeSetsCount) * 100)) : 0;
-
   // Na aba treino ativo, todos os menus e abas de navegação ficam ocultos para foco total
   if (activeTab === 'treino_ativo') {
     return null;
@@ -140,12 +137,6 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
                     className="absolute inset-x-1.5 inset-y-0.5 bg-emerald-500/12 rounded-xl animate-fadeIn"
                   />
                 )}
-                {isActive && (
-                  <div
-                    aria-hidden="true"
-                    className="absolute top-0 left-1/2 -translate-x-1/2 w-6 h-[2.5px] rounded-full bg-emerald-400 z-10 animate-fadeIn"
-                  />
-                )}
 
                 <div className="relative z-10 flex items-center justify-center">
                   <Icon
@@ -158,14 +149,14 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
                     }`}
                   />
                   {tab.badge !== null && tab.badge !== undefined && (
-                    <span className="ml-1 text-[9px] font-mono font-bold tabular-nums text-amber-300">
+                    <span className="ml-1 text-[11px] font-mono font-bold tabular-nums text-amber-300">
                       {tab.badge}
                     </span>
                   )}
                 </div>
 
                 <span
-                  className={`text-[10.5px] font-semibold mt-0.5 tracking-tight truncate max-w-full relative z-10 ${
+                  className={`text-[11px] font-semibold mt-0.5 tracking-tight truncate max-w-full relative z-10 ${
                     isActive
                       ? 'text-emerald-300 font-bold'
                       : isHighlight
@@ -175,16 +166,6 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
                 >
                   {tab.label}
                 </span>
-
-                {/* Mini Progress Bar on Treino Ativo Tab */}
-                {tab.id === 'treino_ativo' && activeSetsCount > 0 && (
-                  <span className="absolute bottom-0.5 left-3 right-3 h-[2px] bg-slate-800 rounded-full overflow-hidden z-10">
-                    <span
-                      className="block h-full bg-emerald-400 transition-all duration-300"
-                      style={{ width: `${workoutProgressPct}%` }}
-                    />
-                  </span>
-                )}
               </button>
             );
           })}

@@ -3,14 +3,16 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useMemo } from 'react';
-import { X, Check, Plus, Dumbbell, Sparkles, Search } from 'lucide-react';
+import React, { useId, useState, useEffect, useMemo } from 'react';
+import { Check, Plus, Dumbbell, Sparkles, Search } from 'lucide-react';
 import { Exercise, EquipmentRequirement, MuscleGroup } from '../types/workout';
 import { EXERCISE_DATABASE, MUSCLE_NAMES } from '../data/exerciseDatabase';
 import { getStoredCustomExercises, saveCustomExercise } from '../utils/exerciseFilters';
 import { useAuth } from '../contexts/AuthContext';
 import { useI18n } from '../utils/i18n';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
+import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { ModalHeader } from './common/ModalHeader';
 
 interface SwapExerciseModalProps {
   isOpen: boolean;
@@ -32,10 +34,15 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
   onSelectExercise,
 }) => {
   const { t, tr } = useI18n();
+  const titleId = useId();
   useModalBodyLock(isOpen);
   const { currentUser } = useAuth();
   const activeUserId = currentUser?.id || null;
   const [isCreatingNew, setIsCreatingNew] = useState(false);
+  const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, () => {
+    setIsCreatingNew(false);
+    onClose();
+  });
   const [searchQuery, setSearchQuery] = useState('');
   const [customName, setCustomName] = useState('');
   const [customError, setCustomError] = useState<string | null>(null);
@@ -167,40 +174,33 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm animate-fadeIn"
       onClick={() => {
         setIsCreatingNew(false);
         onClose();
       }}
     >
       <div
-        className="bg-[#101828] border border-[#1e2c45] rounded-3xl w-full max-w-lg max-h-[85vh] flex flex-col shadow-2xl relative"
+        className="bg-[#101828] border border-b-0 sm:border-b border-[#1e2c45] rounded-t-3xl sm:rounded-3xl w-full max-w-lg max-h-[90dvh] flex flex-col shadow-2xl relative overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0"
+        style={sheetStyle}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={titleId}
       >
-        {/* Header */}
-        <div className="p-4 sm:p-5 border-b border-slate-800 flex items-center justify-between">
-          <div>
-            <h3 className="text-base font-bold text-white tracking-tight">
-              {tr('Trocar Exercício', 'Swap Exercise', 'Cambiar Ejercicio')}
-            </h3>
-            <p className="text-xs text-emerald-400 font-semibold">
-              {tr('Grupamento', 'Muscle Group', 'Grupo Muscular')}: {muscleName}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setIsCreatingNew(false);
-              onClose();
-            }}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
-            aria-label={t.common.close}
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+        <ModalDragHandle {...dragHandleProps} className="bg-[#0b1220]" />
+
+        <ModalHeader
+          titleId={titleId}
+          title={tr('Trocar Exercício', 'Swap Exercise', 'Cambiar Ejercicio')}
+          subtitle={`${tr('Grupamento', 'Muscle Group', 'Grupo Muscular')}: ${muscleName}`}
+          icon={<Dumbbell className="w-5 h-5" />}
+          closeLabel={t.common.close}
+          onClose={() => {
+            setIsCreatingNew(false);
+            onClose();
+          }}
+        />
 
         {/* Content Area */}
         <div className="p-4 sm:p-5 overflow-y-auto space-y-3 flex-1">
@@ -237,7 +237,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
               </div>
 
               <div>
-                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+                <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
                   {tr('Nome do Exercício *', 'Exercise Name *', 'Nombre del Ejercicio *')}
                 </label>
                 <input
@@ -249,7 +249,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                     setCustomName(e.target.value);
                     if (customError) setCustomError(null);
                   }}
-                  className="w-full bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-emerald-500"
                   autoFocus
                 />
                 {customError && (
@@ -261,13 +261,13 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div>
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
                     {tr('Tipo', 'Type', 'Tipo')}
                   </label>
                   <select
                     value={customCategory}
                     onChange={(e) => setCustomCategory(e.target.value as 'compound' | 'isolation')}
-                    className="w-full bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
                   >
                     <option value="compound">{tr('Composto (Multiarticular)', 'Compound (Multi-joint)', 'Compuesto (Multiarticular)')}</option>
                     <option value="isolation">{tr('Isolador (Monoarticular)', 'Isolation (Single-joint)', 'Aislamiento (Monoarticular)')}</option>
@@ -275,13 +275,13 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
                     {tr('Perfil', 'Profile', 'Perfil')}
                   </label>
                   <select
                     value={customProfile}
                     onChange={(e) => setCustomProfile(e.target.value as 'Alongamento' | 'Encurtamento' | 'Tensão Contínua')}
-                    className="w-full bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
                   >
                     <option value="Alongamento">{tr('Alongamento (Pico excêntrico)', 'Lengthened (Eccentric peak)', 'Estiramiento (Pico excéntrico)')}</option>
                     <option value="Encurtamento">{tr('Encurtamento (Pico concêntrico)', 'Shortened (Concentric peak)', 'Acortamiento (Pico concéntrico)')}</option>
@@ -290,13 +290,13 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
                     {tr('Equipamento', 'Equipment', 'Equipo')}
                   </label>
                   <select
                     value={customEquip}
                     onChange={(e) => setCustomEquip(e.target.value as EquipmentRequirement)}
-                    className="w-full bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
                   >
                     <option value="full_gym">{tr('Academia Completa', 'Full Gym', 'Gimnasio Completo')}</option>
                     <option value="cables_free">{tr('Cabos & Halteres', 'Cables & Free Weights', 'Cables y Mancuernas')}</option>
@@ -379,23 +379,23 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                     }}
                     className={`p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
                       isSelected
-                        ? 'bg-sky-500/10 border-sky-500/40 ring-1 ring-sky-500/30'
+                        ? 'bg-emerald-500/10 border-emerald-500/40 ring-1 ring-emerald-500/30'
                         : 'bg-[#0d1424] border-slate-800/80 hover:border-slate-700 hover:bg-[#111a2f]'
                     }`}
                   >
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap mb-0.5">
-                        <span className="text-[9px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-1.5 py-0.2 rounded border border-emerald-500/20">
+                      <div className="flex items-center gap-1.5 flex-wrap mb-1">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
                           {exercise.profile}
                         </span>
-                        <span className="text-[9px] font-semibold text-sky-300 bg-sky-500/10 px-1.5 py-0.2 rounded border border-sky-500/20">
+                        <span className="text-[11px] font-semibold text-slate-300 bg-slate-800/80 px-1.5 py-0.5 rounded border border-slate-700">
                           {exercise.category === 'compound'
                             ? tr('Composto', 'Compound', 'Compuesto')
                             : exercise.category === 'isolation'
                             ? tr('Isolador', 'Isolation', 'Aislamiento')
                             : exercise.category || tr('Exercício', 'Exercise', 'Ejercicio')}
                         </span>
-                        <span className="text-[9px] text-slate-400 truncate">
+                        <span className="text-[11px] text-slate-400 truncate">
                           • {exercise.target}
                         </span>
                       </div>
@@ -406,7 +406,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                     </div>
 
                     {isSelected && (
-                      <div className="p-1 rounded-full bg-sky-500 text-slate-950 shrink-0">
+                      <div className="p-1 rounded-full bg-emerald-500 text-slate-950 shrink-0">
                         <Check className="w-3.5 h-3.5 stroke-[3]" />
                       </div>
                     )}

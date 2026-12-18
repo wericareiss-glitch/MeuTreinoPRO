@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { GenderOption } from '../../types/workout';
 import { useI18n } from '../../utils/i18n';
+import { parseDecimalNumber } from '../../utils/storage';
 
 export interface BodyMetricsFormProps {
   name: string;
@@ -62,7 +63,7 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
   );
 
   useEffect(() => {
-    setWeightDraft((prev) => (parseFloat(prev) === weightKg ? prev : String(weightKg)));
+    setWeightDraft((prev) => (parseDecimalNumber(prev) === weightKg ? prev : String(weightKg)));
   }, [weightKg]);
 
   useEffect(() => {
@@ -76,7 +77,7 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
   useEffect(() => {
     setBodyFatDraft((prev) => {
       if (bodyFatPercent === undefined) return prev === '' ? prev : '';
-      return parseFloat(prev) === bodyFatPercent ? prev : String(bodyFatPercent);
+      return parseDecimalNumber(prev) === bodyFatPercent ? prev : String(bodyFatPercent);
     });
   }, [bodyFatPercent]);
 
@@ -116,13 +117,13 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
               onChange={(e) => {
                 const raw = e.target.value;
                 setWeightDraft(raw);
-                const parsed = parseFloat(raw);
+                const parsed = parseDecimalNumber(raw);
                 if (Number.isFinite(parsed) && parsed >= 20 && parsed <= 300) {
-                  setWeightKg(parsed);
+                  setWeightKg(Math.round(parsed * 10) / 10);
                 }
               }}
               onBlur={() => {
-                const parsed = parseFloat(weightDraft);
+                const parsed = parseDecimalNumber(weightDraft);
                 const clamped = Number.isFinite(parsed)
                   ? Math.min(300, Math.max(20, Math.round(parsed * 10) / 10))
                   : weightKg || 70;
@@ -138,7 +139,7 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
         {/* Estatura (cm) */}
         <div>
           <label className="text-xs font-semibold text-slate-300 block mb-1 flex items-center gap-1">
-            <Ruler className="w-3.5 h-3.5 text-sky-400" />
+            <Ruler className="w-3.5 h-3.5 text-emerald-400" />
             <span>{t.heightLabel}</span>
           </label>
           <div className="relative flex items-center">
@@ -219,7 +220,7 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
               <Flame className="w-3.5 h-3.5 text-rose-400" />
               <span>{tr('% Gordura', 'Body Fat %', '% Grasa')}</span>
             </span>
-            <span className="text-[10px] text-slate-500">{tr('Opcional', 'Optional', 'Opcional')}</span>
+            <span className="text-[11px] text-slate-400">{tr('Opcional', 'Optional', 'Opcional')}</span>
           </label>
           <div className="relative flex items-center">
             <input
@@ -277,8 +278,8 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
           onChange={(e) => setGender(e.target.value as GenderOption)}
           className="w-full bg-[#0f172a] border border-slate-700 rounded-xl px-3 py-2.5 text-xs font-bold text-white focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
         >
-          <option value="male" className="bg-[#0f172a] text-white">👨 {tr('Masculino', 'Male', 'Masculino')}</option>
-          <option value="female" className="bg-[#0f172a] text-white">👩 {tr('Feminino', 'Female', 'Femenino')}</option>
+          <option value="male" className="bg-[#0f172a] text-white">{tr('Masculino', 'Male', 'Masculino')}</option>
+          <option value="female" className="bg-[#0f172a] text-white">{tr('Feminino', 'Female', 'Femenino')}</option>
         </select>
       </div>
 
@@ -293,12 +294,14 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {savedSuccess && (
-            <span className="text-xs font-bold text-emerald-400 flex items-center gap-1">
-              <Check className="w-4 h-4" />
-              <span>{t.profileSavedSuccess}</span>
-            </span>
-          )}
+          <span role="status" aria-live="polite" aria-atomic="true">
+            {savedSuccess && (
+              <span className="text-xs font-bold text-emerald-400 flex items-center gap-1">
+                <Check className="w-4 h-4" />
+                <span>{t.profileSavedSuccess}</span>
+              </span>
+            )}
+          </span>
 
           <button
             type="submit"

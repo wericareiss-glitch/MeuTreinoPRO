@@ -132,34 +132,34 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
       return {
         title: language === 'en' ? 'Start of Week' : language === 'es' ? 'Inicio de la Semana' : 'Início da Semana',
         desc: language === 'en' ? 'No sets logged yet' : language === 'es' ? 'Aún no hay series registradas' : 'Nenhuma série registrada ainda',
-        badge: 'bg-slate-800 text-slate-400',
+        badge: 'text-slate-400',
       };
     }
     if (pct < 30) {
       return {
         title: language === 'en' ? 'Initial Accumulation' : language === 'es' ? 'Acumulación Inicial' : 'Fase de Acúmulo Inicial',
         desc: language === 'en' ? 'Building minimum effective volume' : language === 'es' ? 'Construyendo volumen mínimo efectivo' : 'Construindo volume mínimo efetivo',
-        badge: 'bg-sky-500/15 text-sky-400 border border-sky-500/30',
+        badge: 'text-slate-300',
       };
     }
     if (pct < 70) {
       return {
         title: language === 'en' ? 'Optimal Adaptive Range' : language === 'es' ? 'Rango Adaptativo Óptimo' : 'Faixa Adaptativa Ótima',
-        desc: language === 'en' ? 'Hypertrophy stimulus on track' : language === 'es' ? 'Estímulo de hipertrofia en curso' : 'Estímulo de hipertrofia máxima em andamento',
-        badge: 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30',
+        desc: language === 'en' ? 'Hypertrophy stimulus on track' : language === 'es' ? 'Estímulo de hipertrofia en curso' : 'Estímulo de hipertrofia em andamento',
+        badge: 'text-emerald-400',
       };
     }
     if (pct < 100) {
       return {
         title: language === 'en' ? 'Approaching Peak' : language === 'es' ? 'Acercándose al Pico' : 'Aproximação de Pico',
-        desc: language === 'en' ? 'Weekly volume nearly complete' : language === 'es' ? 'Volumen semanal casi completo' : 'Volume semanal quase completo nas séries programadas',
-        badge: 'bg-teal-500/15 text-teal-300 border border-teal-500/30',
+        desc: language === 'en' ? 'Weekly volume nearly complete' : language === 'es' ? 'Volumen semanal casi completo' : 'Volume semanal quase completo',
+        badge: 'text-emerald-300',
       };
     }
     return {
       title: language === 'en' ? 'Weekly Goal Reached' : language === 'es' ? 'Meta Semanal Alcanzada' : 'Meta Semanal Atingida',
       desc: language === 'en' ? '100% of weekly sets completed' : language === 'es' ? '100% de las series semanales completadas' : '100% das séries semanais completas',
-      badge: 'bg-amber-500/15 text-amber-400 border border-amber-500/30',
+      badge: 'text-amber-300',
     };
   };
 
@@ -229,20 +229,14 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
   };
 
   return (
-    <div className="bg-[#101828] border border-[#1e2c45] rounded-2xl p-4 sm:p-5 shadow-xl shadow-black/20 mb-6 transition-all">
-      {/* =========================================================
-          INDICADOR VISUAL DE PROGRESSO GLOBAL (CIRCULAR & LINEAR)
-          ========================================================= */}
-      <div className="bg-[#0b1220] border border-sky-500/20 rounded-2xl p-4 sm:p-5 mb-5 shadow-lg relative overflow-hidden">
-        {/* Subtle background glow */}
-        <div className="absolute top-0 right-0 w-64 h-64 bg-sky-500/5 rounded-full blur-3xl pointer-events-none -mr-16 -mt-16" />
-
-        <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-5">
+    <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl p-4 sm:p-5 shadow-sm mb-6 space-y-5">
+      {/* Indicador de Progresso Global (sem borda dupla nem glow decorativo) */}
+      <div className="pb-4 border-b border-slate-800/75 space-y-4">
+        <div className="flex flex-col md:flex-row items-center justify-between gap-4">
           {/* Left: Circular Progress Ring with % */}
           <div className="flex items-center gap-4 w-full md:w-auto">
-            <div className="relative w-18 h-18 sm:w-20 sm:h-20 shrink-0 flex items-center justify-center">
+            <div className="relative w-16 h-16 sm:w-18 sm:h-18 shrink-0 flex items-center justify-center">
               <svg className="w-full h-full -rotate-90" viewBox="0 0 68 68">
-                {/* Background Track */}
                 <circle
                   cx="34"
                   cy="34"
@@ -251,17 +245,12 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                   strokeWidth="6"
                   fill="transparent"
                 />
-                {/* Progress Stroke */}
                 <circle
                   cx="34"
                   cy="34"
                   r={radius}
                   className={`transition-all duration-700 ease-out ${
-                    globalPercentage >= 100
-                      ? 'stroke-amber-400'
-                      : globalPercentage >= 50
-                      ? 'stroke-emerald-400'
-                      : 'stroke-sky-400'
+                    globalPercentage >= 100 ? 'stroke-amber-400' : 'stroke-emerald-400'
                   }`}
                   strokeWidth="6"
                   strokeDasharray={circumference}
@@ -271,33 +260,29 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                 />
               </svg>
 
-              {/* Inner Center Text */}
               <div className="absolute inset-0 flex flex-col items-center justify-center">
-                <span className="text-base sm:text-lg font-black font-mono tabular-nums text-white">
+                <span className="text-base font-extrabold font-mono tabular-nums text-white">
                   {globalPercentage}%
-                </span>
-                <span className="text-[9px] uppercase font-bold text-slate-400 -mt-0.5">
-                  {language === 'en' ? 'Goal' : 'Meta'}
                 </span>
               </div>
             </div>
 
-            {/* Title & Overview Metrics */}
-            <div>
-              <div className="flex items-center gap-2 mb-1 flex-wrap">
-                <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md ${cycleStatus.badge}`}>
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className={`text-xs font-bold ${cycleStatus.badge}`}>
                   {cycleStatus.title}
                 </span>
+                <span aria-hidden="true" className="text-slate-600 hidden sm:inline">·</span>
                 <span className="text-xs text-slate-400 hidden sm:inline">
                   {cycleStatus.desc}
                 </span>
               </div>
 
-              <div className="flex items-baseline gap-2">
-                <span className="text-xl sm:text-2xl font-black font-mono tabular-nums text-white">
+              <div className="flex items-baseline gap-2 mt-0.5">
+                <span className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-white">
                   {totalCompletedSets}
                 </span>
-                <span className="text-xs text-slate-400 font-mono">
+                <span className="text-xs text-slate-400 font-mono tabular-nums">
                   {t.home.microcycleOf}{' '}
                   <strong className="text-slate-200">
                     {totalTargetSets} {t.common.setsShort}
@@ -305,70 +290,57 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                 </span>
               </div>
 
-              <p className="text-[11px] text-slate-400 mt-0.5 sm:hidden">
+              <p className="text-xs text-slate-400 mt-0.5 sm:hidden">
                 {cycleStatus.desc}
               </p>
             </div>
           </div>
 
-          {/* Right: Key Performance Pillars */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 w-full md:w-auto shrink-0">
-            {/* Grupos na Meta */}
-            <div className="bg-[#0f172a] p-2.5 rounded-xl border border-slate-800 text-center">
-              <div className="flex items-center justify-center gap-1 text-[10px] text-slate-400 font-semibold mb-0.5">
-                <Target className="w-3 h-3 text-amber-400" />
-                <span>{language === 'en' ? 'At Target' : language === 'es' ? 'En Meta' : 'Na Meta'}</span>
-              </div>
-              <div className="text-sm sm:text-base font-black font-mono text-amber-400">
-                {musclesAtTarget} <span className="text-[10px] font-normal text-slate-500">/ {activeMusclesCount}</span>
-              </div>
+          {/* Right: Unified 3-column summary strip */}
+          <div className="grid grid-cols-3 divide-x divide-slate-800/75 bg-[#090f1d] border border-slate-800/80 rounded-xl py-2 px-1 w-full md:w-auto shrink-0 text-center">
+            <div className="px-3">
+              <span className="text-[11px] text-slate-400 font-medium block truncate">
+                {language === 'en' ? 'At Target' : language === 'es' ? 'En Meta' : 'Na Meta'}
+              </span>
+              <strong className="text-sm sm:text-base font-extrabold font-mono text-amber-300 tabular-nums mt-0.5 block">
+                {musclesAtTarget}<span className="text-[11px] font-normal text-slate-500">/{activeMusclesCount}</span>
+              </strong>
             </div>
 
-            {/* Grupos Estimulados */}
-            <div className="bg-[#0f172a] p-2.5 rounded-xl border border-slate-800 text-center">
-              <div className="flex items-center justify-center gap-1 text-[10px] text-slate-400 font-semibold mb-0.5">
-                <Zap className="w-3 h-3 text-emerald-400" />
-                <span>{tr('Estimulados', 'Trained', 'Entrenados')}</span>
-              </div>
-              <div className="text-sm sm:text-base font-black font-mono text-emerald-400">
-                {musclesWithProgress} <span className="text-[10px] font-normal text-slate-500">/ {activeMusclesCount || ALL_MUSCLES.length}</span>
-              </div>
+            <div className="px-3">
+              <span className="text-[11px] text-slate-400 font-medium block truncate">
+                {tr('Estimulados', 'Trained', 'Entrenados')}
+              </span>
+              <strong className="text-sm sm:text-base font-extrabold font-mono text-emerald-400 tabular-nums mt-0.5 block">
+                {musclesWithProgress}<span className="text-[11px] font-normal text-slate-500">/{activeMusclesCount || ALL_MUSCLES.length}</span>
+              </strong>
             </div>
 
-            {/* Divisão Ativa */}
-            <div className="bg-[#0f172a] p-2.5 rounded-xl border border-slate-800 text-center col-span-2 sm:col-span-1">
-              <div className="flex items-center justify-center gap-1 text-[10px] text-slate-400 font-semibold mb-0.5">
-                <Layers className="w-3 h-3 text-sky-400" />
-                <span>{t.common.today}</span>
-              </div>
-              <div className="text-sm sm:text-base font-black font-mono text-sky-400">
-                {activeWorkoutMuscles.length}{' '}
-                <span className="text-[10px] font-normal text-slate-500">
-                  {language === 'en' ? 'groups' : 'grupos'}
-                </span>
-              </div>
+            <div className="px-3">
+              <span className="text-[11px] text-slate-400 font-medium block truncate">
+                {t.common.today}
+              </span>
+              <strong className="text-sm sm:text-base font-extrabold font-mono text-white tabular-nums mt-0.5 block">
+                {activeWorkoutMuscles.length}
+              </strong>
             </div>
           </div>
         </div>
 
-        {/* Global Horizontal Progress Bar with Milestones */}
-        <div className="mt-4 pt-3 border-t border-slate-800/80">
-          <div className="flex items-center justify-between text-[10px] text-slate-400 mb-1.5 font-mono">
+        {/* Global Horizontal Progress Bar */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[11px] text-slate-400 font-mono tabular-nums">
             <span>0%</span>
-            <span className="text-sky-400">50% MEV ({Math.round(totalTargetSets / 2)}s)</span>
-            <span className="text-emerald-400 font-bold">
-              100% {t.volume.plannedLabel} ({totalTargetSets} {t.common.setsShort})
+            <span>50% MEV ({Math.round(totalTargetSets / 2)}s)</span>
+            <span className="text-emerald-400 font-semibold">
+              100% ({totalTargetSets} {t.common.setsShort})
             </span>
           </div>
 
-          <div className="w-full h-2 bg-slate-800/90 rounded-full overflow-hidden p-0.5 border border-slate-700/60">
+          <div className="w-full h-1.5 bg-[#080d19] rounded-full overflow-hidden">
             <div
               className={`h-full rounded-full transition-all duration-700 ease-out ${
-                globalPercentage >= 100
-                  ? 'bg-gradient-to-r from-emerald-400 via-teal-300 to-amber-400'
-                  : globalPercentage >= 50
-                  ? 'bg-gradient-to-r from-sky-400 to-emerald-400'
-                  : 'bg-gradient-to-r from-sky-500 to-sky-400'
+                globalPercentage >= 100 ? 'bg-amber-400' : 'bg-emerald-400'
               }`}
               style={{ width: `${globalPercentage}%` }}
             />
@@ -377,29 +349,24 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
       </div>
 
       {/* Header & View Mode Switch */}
-      <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-        <div className="flex items-center gap-2">
-          <div className="p-1.5 rounded-lg bg-sky-500/10 text-sky-400 border border-sky-500/20">
-            <BarChart3 className="w-4 h-4" />
-          </div>
-          <div>
-            <h2 className="text-xs sm:text-sm font-bold text-white tracking-wider uppercase flex items-center gap-2">
-              <span>{t.volume.dashboardTitle}</span>
-            </h2>
-            <p className="text-[11px] text-slate-400">
-              {t.volume.dashboardSubtitle}
-            </p>
-          </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-sm font-bold text-white tracking-tight">
+            {t.volume.dashboardTitle}
+          </h2>
+          <p className="text-xs text-slate-400 mt-0.5">
+            {t.volume.dashboardSubtitle}
+          </p>
         </div>
 
         {/* Segmented Controller */}
-        <div className="flex items-center gap-1 bg-[#0b1120] p-1 rounded-xl border border-slate-800">
+        <div className="flex items-center gap-1 bg-[#090f1d] p-1 rounded-xl border border-slate-800">
           <button
             type="button"
             onClick={() => setViewMode('chart')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
               viewMode === 'chart'
-                ? 'bg-sky-500/20 text-sky-300 border border-sky-500/30 shadow-sm'
+                ? 'bg-emerald-500 text-slate-950 font-bold'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
@@ -409,9 +376,9 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
           <button
             type="button"
             onClick={() => setViewMode('grid')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
               viewMode === 'grid'
-                ? 'bg-sky-500/20 text-sky-300 border border-sky-500/30 shadow-sm'
+                ? 'bg-emerald-500 text-slate-950 font-bold'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
@@ -433,7 +400,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
               {/* Y-Axis Labels */}
               <div
                 aria-hidden="true"
-                className="flex flex-col justify-between pr-2 pb-10 pt-2 text-[10px] font-mono tabular-nums text-slate-400 select-none shrink-0 w-7 text-right"
+                className="flex flex-col justify-between pr-2 pb-10 pt-2 text-[11px] font-mono tabular-nums text-slate-400 select-none shrink-0 w-7 text-right"
               >
                 {yTicks.map((tick) => (
                   <span key={tick} className="leading-none">
@@ -492,11 +459,10 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                           }
                           aria-label={`${entry.fullName}: ${entry.sets} / ${entry.target} ${t.common.setsShort} (${entry.zone.badge})`}
                           aria-pressed={pinnedMuscle === entry.key}
-                          className={`group relative h-full flex flex-col justify-end items-center rounded-t-lg transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-400 ${
-                            isInspected ? 'bg-sky-500/10' : 'hover:bg-sky-500/5'
+                          className={`group relative h-full flex flex-col justify-end items-center rounded-t-lg transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 ${
+                            isInspected ? 'bg-emerald-500/10' : 'hover:bg-slate-800/40'
                           }`}
                         >
-                          {/* Target budget tick marker */}
                           {targetLinePct !== null && (
                             <span
                               aria-hidden="true"
@@ -505,11 +471,10 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                             />
                           )}
 
-                          {/* Numeric count above bar */}
                           {entry.sets > 0 && (
                             <span
                               aria-hidden="true"
-                              className={`text-[9px] sm:text-[10px] font-mono font-bold tabular-nums mb-0.5 leading-none transition-opacity ${
+                              className={`text-[11px] font-mono font-bold tabular-nums mb-0.5 leading-none transition-opacity ${
                                 isInspected ? 'text-white opacity-100' : 'text-slate-300 opacity-85'
                               }`}
                             >
@@ -517,7 +482,6 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                             </span>
                           )}
 
-                          {/* Vertical Bar */}
                           <div
                             className="w-full max-w-[26px] rounded-t-md transition-all duration-500 ease-out"
                             style={{
@@ -525,7 +489,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                               backgroundColor: fillColor,
                               opacity: entry.isActive || isInspected ? 1 : 0.85,
                               boxShadow: entry.isActive
-                                ? `inset 0 0 0 1.5px ${isLight ? '#0284c7' : '#e0f2fe'}`
+                                ? `inset 0 0 0 1.5px ${isLight ? '#059669' : '#a7f3d0'}`
                                 : undefined,
                             }}
                           />
@@ -545,9 +509,9 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                         className="relative flex justify-center overflow-visible"
                       >
                         <span
-                          className={`text-[9px] sm:text-[10px] font-semibold whitespace-nowrap origin-top-right -rotate-35 sm:-rotate-25 translate-x-1 transition-colors select-none ${
+                          className={`text-[11px] font-medium whitespace-nowrap origin-top-right -rotate-35 sm:-rotate-25 translate-x-1 transition-colors select-none ${
                             isInspected
-                              ? 'text-sky-300 font-bold'
+                              ? 'text-emerald-300 font-bold'
                               : entry.isActive
                               ? 'text-slate-200'
                               : 'text-slate-400'
@@ -565,7 +529,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
             {/* Interactive Detail Popover (Desktop Hover / Mobile Tap) */}
             {inspectedEntry && (
               <div
-                className={`mt-3 sm:mt-0 sm:absolute sm:top-3 z-30 bg-[#0b1220]/95 border border-sky-500/40 rounded-2xl p-3.5 shadow-2xl backdrop-blur-md text-xs space-y-2 sm:w-[248px] animate-fadeIn ${
+                className={`mt-3 sm:mt-0 sm:absolute sm:top-3 z-30 bg-[#0b1220]/95 border border-slate-700 rounded-2xl p-3.5 shadow-xl backdrop-blur-md text-xs space-y-2 sm:w-[252px] animate-fadeIn ${
                   inspectedIndex >= 6 ? 'sm:left-3' : 'sm:right-3'
                 } ${pinnedMuscle ? 'pointer-events-auto' : 'sm:pointer-events-none'}`}
               >
@@ -573,8 +537,8 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                   <span className="truncate">{inspectedEntry.fullName}</span>
                   <div className="flex items-center gap-1.5 shrink-0">
                     {inspectedEntry.isActive && (
-                      <span className="text-[10px] text-sky-400 font-semibold bg-sky-500/15 px-1.5 py-0.5 rounded border border-sky-500/30">
-                        {tr('Treino de Hoje', "Today's Workout", 'Entreno de Hoy')}
+                      <span className="text-[11px] text-emerald-400 font-semibold">
+                        {tr('Hoje', 'Today', 'Hoy')}
                       </span>
                     )}
                     {pinnedMuscle && (
@@ -590,49 +554,48 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                   </div>
                 </div>
                 <div className="text-slate-300 font-mono text-xs flex items-center justify-between">
-                  <span>{tr('Séries Concluídas:', 'Completed Sets:', 'Series Completadas:')}</span>
-                  <span className="text-base font-extrabold text-white">
+                  <span>{tr('Séries:', 'Sets:', 'Series:')}</span>
+                  <span className="text-base font-extrabold text-white tabular-nums">
                     {inspectedEntry.sets}{' '}
-                    <span className="text-slate-500 text-[11px] font-normal">
+                    <span className="text-slate-400 text-[11px] font-normal">
                       {inspectedEntry.target === 0
                         ? tr('· Excluído', '· Excluded', '· Excluido')
-                        : `/ ${inspectedEntry.target}s ${tr('meta', 'target', 'meta')}`}
+                        : `/ ${inspectedEntry.target}s`}
                     </span>
                   </span>
                 </div>
-                <div className="flex items-center justify-between text-[11px] font-bold">
+                <div className="flex items-center justify-between text-[11px] font-semibold">
                   <span className="text-slate-400">
-                    {tr('Zona Fisiológica:', 'Physiological Zone:', 'Zona Fisiológica:')}
+                    {tr('Zona:', 'Zone:', 'Zona:')}
                   </span>
                   <span className={inspectedEntry.zone.color}>
                     {inspectedEntry.zone.badge}
                   </span>
                 </div>
-                {/* Landmarks MEV - MAV - MRV */}
-                <div className="bg-[#070c17] p-2 rounded-xl border border-slate-800 text-[10px] font-mono grid grid-cols-3 gap-1 text-center">
+                <div className="bg-[#080d19] py-2 px-1.5 rounded-xl border border-slate-800/80 text-[11px] font-mono grid grid-cols-3 divide-x divide-slate-800/75 text-center tabular-nums">
                   <div>
-                    <span className="text-slate-500 block">{tr('MEV Mín.', 'MEV Min.', 'MEV Mín.')}</span>
-                    <strong className="text-sky-300">{inspectedEntry.landmarks.mev}s</strong>
+                    <span className="text-slate-500 block">MEV</span>
+                    <strong className="text-slate-200">{inspectedEntry.landmarks.mev}s</strong>
                   </div>
                   <div>
-                    <span className="text-slate-500 block">{tr('MAV Ótimo', 'MAV Optimal', 'MAV Óptimo')}</span>
+                    <span className="text-slate-500 block">MAV</span>
                     <strong className="text-emerald-400">
                       {inspectedEntry.landmarks.mavMin}-{inspectedEntry.landmarks.mavMax}s
                     </strong>
                   </div>
                   <div>
-                    <span className="text-slate-500 block">{tr('MRV Máx.', 'MRV Max.', 'MRV Máx.')}</span>
+                    <span className="text-slate-500 block">MRV</span>
                     <strong className="text-rose-400">{inspectedEntry.landmarks.mrv}s</strong>
                   </div>
                 </div>
-                <p className="text-[10px] text-slate-400 leading-tight italic pt-0.5">
+                <p className="text-[11px] text-slate-400 leading-snug pt-0.5">
                   {inspectedEntry.zone.recommendation}
                 </p>
               </div>
             )}
 
             {!inspectedEntry && (
-              <p className="text-[10px] text-slate-500 text-center mt-1 sm:hidden">
+              <p className="text-[11px] text-slate-500 text-center mt-1 sm:hidden">
                 {tr(
                   'Toque em qualquer barra para ver metas MEV / MAV / MRV',
                   'Tap any bar to inspect MEV / MAV / MRV targets',
@@ -676,7 +639,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
               <button
                 type="button"
                 onClick={onOpenVolumeBudget}
-                className="text-[11px] font-semibold text-amber-400 hover:text-amber-300 underline underline-offset-2 flex items-center gap-1 cursor-pointer"
+                className="text-xs font-semibold text-emerald-400 hover:text-emerald-300 underline underline-offset-2 flex items-center gap-1 cursor-pointer"
               >
                 {t.volume.clickToEditTarget}
               </button>
@@ -685,7 +648,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
         </div>
       ) : (
         /* Detailed Grid View with MEV and MRV references */
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
           {chartData.map((item) => {
             const target = item.target ?? 8;
             const landmarks = item.landmarks;
@@ -695,30 +658,30 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
             return (
               <div
                 key={item.key}
-                className={`rounded-2xl p-3 transition-all border ${
+                className={`rounded-2xl p-3 transition-colors border ${
                   item.isActive
-                    ? 'bg-[#0d1424] border-sky-500/40 ring-1 ring-sky-500/20'
+                    ? 'bg-[#090f1d] border-emerald-500/40'
                     : target === 0
-                    ? 'bg-[#0a0f1d]/50 border-slate-800/50 opacity-65'
-                    : 'bg-[#0a0f1d] border-slate-800/80 hover:border-slate-700'
+                    ? 'bg-[#090f1d]/50 border-slate-800/50 opacity-65'
+                    : 'bg-[#090f1d] border-slate-800/80'
                 }`}
               >
-                <div className="flex items-center justify-between text-[11px] font-bold text-slate-300 mb-1">
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-200 mb-1">
                   <span className="truncate pr-1">{item.fullName}</span>
                   {item.isActive && (
                     <span
-                      className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0"
+                      className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
                       title={tr('No treino de hoje', "In today's workout", 'En el entreno de hoy')}
                     />
                   )}
                 </div>
 
-                <div className="flex items-baseline justify-between mb-1">
+                <div className="flex items-baseline justify-between mb-1.5">
                   <div className="flex items-baseline gap-1">
-                    <span className="text-lg font-black font-mono tabular-nums text-white">
+                    <span className="text-lg font-extrabold font-mono tabular-nums text-white">
                       {item.sets}
                     </span>
-                    <span className="text-[10px] font-medium text-slate-500 font-mono">
+                    <span className="text-[11px] font-medium text-slate-500 font-mono tabular-nums">
                       {target === 0
                         ? language === 'en'
                           ? '· Off'
@@ -728,26 +691,19 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                         : `/ ${target}s`}
                     </span>
                   </div>
-                  <span className={`text-[9px] font-bold font-mono px-1.5 py-0.2 rounded ${zone.bgColor} ${zone.color}`}>
+                  <span className={`text-[11px] font-semibold font-mono ${zone.color}`}>
                     {target === 0
                       ? 'Off'
                       : zone.zone === 'over_mrv'
-                      ? language === 'en'
-                        ? 'Over MRV'
-                        : language === 'es'
-                        ? 'Sobreentreno'
-                        : 'Sobretreino'
+                      ? tr('Alto', 'High', 'Alto')
                       : zone.zone === 'mev_mav'
                       ? tr('Ótimo', 'Optimal', 'Óptimo')
                       : zone.zone === 'mav_mrv'
-                      ? language === 'en'
-                        ? 'Peak'
-                        : 'Pico'
-                      : 'Sub-MEV'}
+                      ? tr('Pico', 'Peak', 'Pico')
+                      : 'Sub'}
                   </span>
                 </div>
 
-                {/* Progress bar relative to MRV */}
                 <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden mb-1.5">
                   <div
                     className={`h-full transition-all duration-300 rounded-full ${
@@ -757,16 +713,15 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                         ? 'bg-amber-400'
                         : zone.zone === 'mev_mav'
                         ? 'bg-emerald-400'
-                        : 'bg-sky-400'
+                        : 'bg-slate-400'
                     }`}
                     style={{ width: `${pct}%` }}
                   />
                 </div>
 
-                {/* MEV & MRV range hint */}
-                <div className="flex items-center justify-between text-[9px] text-slate-500 font-mono">
-                  <span>MEV: {landmarks.mev}s</span>
-                  <span className="text-slate-400">MRV: {landmarks.mrv}s</span>
+                <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono tabular-nums">
+                  <span>MEV {landmarks.mev}</span>
+                  <span>MRV {landmarks.mrv}</span>
                 </div>
               </div>
             );

@@ -3,9 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useId, useState, useEffect, useRef } from 'react';
 import { 
-  X, 
   Sliders, 
   Plus, 
   Minus, 
@@ -21,6 +20,8 @@ import { MUSCLE_NAMES } from '../data/muscleNames';
 import { BUDGET_PRESETS, ALL_MUSCLE_GROUPS, scaleWeightsToBudget, distributeLeftoverSetsByFocus } from '../utils/auth';
 import { useI18n } from '../utils/i18n';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
+import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { ModalHeader } from './common/ModalHeader';
 
 interface VolumeBudgetModalProps {
   isOpen: boolean;
@@ -40,7 +41,9 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
   userFocus = 'balanced',
 }) => {
   const { t, tr } = useI18n();
+  const titleId = useId();
   useModalBodyLock(isOpen);
+  const { handleProps: sheetDragProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const [targetBudget, setTargetBudget] = useState(initialBudget || 88);
   const [budgetInput, setBudgetInput] = useState(String(initialBudget || 88));
   const [budgets, setBudgets] = useState<Record<MuscleGroup, number>>(() => ({
@@ -99,13 +102,13 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
   let barColor = 'bg-emerald-400';
 
   if (diff > 0) {
-    statusColor = 'text-sky-400 bg-sky-500/10 border-sky-500/30';
+    statusColor = 'text-amber-300 bg-amber-500/10 border-amber-500/30';
     balanceMessage = tr(
       `Abaixo do teto: restam ${diff} séries para distribuir.`,
       `Below cap: ${diff} sets left to distribute.`,
       `Por debajo del límite: quedan ${diff} series por distribuir.`
     );
-    barColor = 'bg-sky-400';
+    barColor = 'bg-amber-400';
   } else if (diff < 0) {
     statusColor = 'text-rose-400 bg-rose-500/10 border-rose-500/30';
     balanceMessage = tr(
@@ -307,39 +310,27 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/85 backdrop-blur-sm animate-fadeIn"
       onClick={onClose}
     >
       <div
-        className="bg-[#101828] border border-[#1e2c45] rounded-3xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl relative overflow-hidden"
+        className="bg-[#101828] border border-b-0 sm:border-b border-[#1e2c45] rounded-t-3xl sm:rounded-3xl w-full max-w-2xl max-h-[92dvh] flex flex-col shadow-2xl relative overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0"
+        style={sheetStyle}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={titleId}
       >
-        {/* Header */}
-        <div className="p-5 border-b border-slate-800 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20">
-              <Sliders className="w-5 h-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-white tracking-tight">
-                {tr('Gestão de Séries Semanais', 'Weekly Volume Budget', 'Gestión de Series Semanales')}
-              </h3>
-              <p className="text-xs text-slate-400">
-                {tr('Metas de Séries & Recuperação Semanal', 'Weekly Set Targets & Recovery', 'Metas de Series y Recuperación Semanal')}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
-            aria-label={t.common.close}
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+        <ModalDragHandle {...sheetDragProps} className="bg-[#0b1220]" />
+        <ModalHeader
+          titleId={titleId}
+          title={tr('Gestão de Séries Semanais', 'Weekly Volume Budget', 'Gestión de Series Semanales')}
+          subtitle={tr('Metas de Séries & Recuperação Semanal', 'Weekly Set Targets & Recovery', 'Metas de Series y Recuperación Semanal')}
+          icon={<Sliders className="w-5 h-5" />}
+          iconAccentClass="bg-amber-500/12 text-amber-400 border-amber-500/25"
+          closeLabel={t.common.close}
+          onClose={onClose}
+        />
 
         {/* Scrollable Body */}
         <div className="p-5 overflow-y-auto space-y-5 flex-1">
@@ -436,8 +427,8 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
             <p className="text-[11px] font-medium mt-1.5">{balanceMessage}</p>
 
             {diff > 0 && (
-              <div className="mt-2.5 pt-2 border-t border-sky-500/20 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-[11px] text-sky-200">
+              <div className="mt-2.5 pt-2 border-t border-amber-500/20 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11px] text-amber-200">
                   {tr(
                     `Restam ${diff} séries. Deseja redistribuir pelo seu foco (${getFocusLabel(userFocus)})?`,
                     `${diff} sets remaining. Redistribute by your focus (${getFocusLabel(userFocus)})?`,
@@ -447,9 +438,9 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
                 <button
                   type="button"
                   onClick={handleRedistributeLeftover}
-                  className="px-2.5 py-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-500/40 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm active:scale-95"
+                  className="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm active:scale-95"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-sky-300" />
+                  <Sparkles className="w-3.5 h-3.5 text-amber-300" />
                   <span>{tr('Distribuir Sobras por Foco', 'Distribute Leftover by Focus', 'Distribuir Sobrantes por Enfoque')}</span>
                 </button>
               </div>
@@ -516,7 +507,7 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
                       <span>{preset.icon}</span>
                       <span>{getFocusLabel(key)}</span>
                     </div>
-                    <p className="text-[10px] text-slate-400 mt-1 line-clamp-1">
+                    <p className="text-[11px] text-slate-400 mt-1 line-clamp-1">
                       {getFocusDesc(key)}
                     </p>
                   </button>
@@ -529,7 +520,7 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
           <div>
             <div className="flex items-center justify-between text-xs font-bold text-slate-300 uppercase tracking-wider mb-2.5 flex-wrap gap-2">
               <div className="flex items-center gap-1.5">
-                <Layers className="w-3.5 h-3.5 text-sky-400" />
+                <Layers className="w-3.5 h-3.5 text-emerald-400" />
                 <span>
                   {tr(
                     'Distribuição por Grupo Muscular (11 Grupamentos)',
@@ -538,7 +529,7 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
                   )}
                 </span>
               </div>
-              <div className="flex items-center gap-2 text-[10px] font-mono">
+              <div className="flex items-center gap-2 text-[11px] font-mono">
                 <span className="text-emerald-400 font-bold">
                   {activeMusclesCount} {tr('ativos', 'active', 'activos')}
                 </span>
@@ -571,12 +562,12 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
                           {mName}
                         </span>
                         {isExcluded && (
-                          <span className="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                          <span className="text-[11px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40">
                             {tr('Excluído', 'Excluded', 'Excluido')}
                           </span>
                         )}
                       </div>
-                      <span className="text-[10px] text-slate-500 font-mono block">
+                      <span className="text-[11px] text-slate-500 font-mono block">
                         {isExcluded
                           ? tr('Não entrará nos treinos', 'Excluded from workouts', 'No se incluirá en los entrenos')
                           : tr(
@@ -592,10 +583,10 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
                         <button
                           type="button"
                           onClick={() => handleToggleExcludeMuscle(m)}
-                          className="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 font-bold text-xs flex items-center gap-1 transition-colors cursor-pointer"
+                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer touch-manipulation"
                           title={tr('Restaurar músculo na rotina', 'Restore muscle to routine', 'Restaurar músculo en la rutina')}
                         >
-                          <RotateCcw className="w-3 h-3" />
+                          <RotateCcw className="w-3.5 h-3.5" />
                           <span>{tr('Incluir', 'Include', 'Incluir')}</span>
                         </button>
                       ) : (
@@ -603,32 +594,35 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
                           <button
                             type="button"
                             onClick={() => handleAdjustMuscle(m, -1)}
-                            className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center font-bold text-sm transition-colors cursor-pointer"
+                            className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center font-bold text-sm transition-colors cursor-pointer active:scale-90 touch-manipulation"
                             title={tr('Diminuir 1 série', 'Decrease 1 set', 'Reducir 1 serie')}
+                            aria-label={tr(`Diminuir 1 série de ${mName}`, `Decrease 1 set for ${mName}`, `Reducir 1 serie de ${mName}`)}
                           >
-                            <Minus className="w-3 h-3" />
+                            <Minus className="w-3.5 h-3.5" />
                           </button>
 
-                          <span className="w-8 text-center font-mono font-black text-sm text-amber-300">
+                          <span className="w-8 text-center font-mono font-black text-sm text-amber-300 tabular-nums">
                             {val}
                           </span>
 
                           <button
                             type="button"
                             onClick={() => handleAdjustMuscle(m, 1)}
-                            className="w-7 h-7 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center font-bold text-sm transition-colors cursor-pointer"
+                            className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 flex items-center justify-center font-bold text-sm transition-colors cursor-pointer active:scale-90 touch-manipulation"
                             title={tr('Aumentar 1 série', 'Increase 1 set', 'Aumentar 1 serie')}
+                            aria-label={tr(`Aumentar 1 série de ${mName}`, `Increase 1 set for ${mName}`, `Aumentar 1 serie de ${mName}`)}
                           >
-                            <Plus className="w-3 h-3" />
+                            <Plus className="w-3.5 h-3.5" />
                           </button>
 
                           <button
                             type="button"
                             onClick={() => handleToggleExcludeMuscle(m)}
-                            className="w-7 h-7 rounded-lg bg-slate-900 hover:bg-rose-950/60 text-slate-500 hover:text-rose-400 border border-slate-800 hover:border-rose-500/40 flex items-center justify-center transition-colors cursor-pointer ml-0.5"
+                            className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-lg bg-slate-900 hover:bg-rose-950/60 text-slate-500 hover:text-rose-400 border border-slate-800 hover:border-rose-500/40 flex items-center justify-center transition-colors cursor-pointer ml-0.5 active:scale-90 touch-manipulation"
                             title={tr('Excluir músculo dos treinos (0 séries)', 'Exclude muscle from workouts (0 sets)', 'Excluir músculo de los entrenos (0 series)')}
+                            aria-label={tr(`Excluir ${mName}`, `Exclude ${mName}`, `Excluir ${mName}`)}
                           >
-                            <Trash2 className="w-3 h-3" />
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
                         </>
                       )}
@@ -641,7 +635,7 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="p-4 border-t border-slate-800 flex items-center justify-between gap-3 bg-[#0c1220]">
+        <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-4 border-t border-slate-800 flex items-center justify-between gap-3 bg-[#0c1220]">
           <button
             type="button"
             onClick={onClose}

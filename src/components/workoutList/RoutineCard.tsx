@@ -118,7 +118,7 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
                 {routine.isCustom && (
                   <>
                     <span aria-hidden="true" className="text-slate-600">·</span>
-                    <span className="text-purple-300 font-medium">{tr('Personalizado', 'Custom', 'Personalizado')}</span>
+                    <span className="text-slate-300 font-medium">{tr('Personalizado', 'Custom', 'Personalizado')}</span>
                   </>
                 )}
                 {isActive && (
@@ -247,17 +247,17 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
 
           <div className="flex items-center flex-wrap gap-x-2.5 gap-y-1 text-xs text-slate-400 font-mono tabular-nums">
             <span className="inline-flex items-center gap-1.5">
-              <Layers className="w-3.5 h-3.5 text-sky-400" />
+              <Layers className="w-3.5 h-3.5 text-slate-500" />
               <strong className="text-slate-200">{routine.items.length}</strong> {t.workout.exercisesCountLabel}
             </span>
             <span aria-hidden="true" className="text-slate-700">·</span>
             <span className="inline-flex items-center gap-1.5">
-              <Flame className="w-3.5 h-3.5 text-amber-400" />
+              <Flame className="w-3.5 h-3.5 text-slate-500" />
               <strong className="text-slate-200">{routine.totalSets}</strong> {t.workout.setsUnit}
             </span>
             <span aria-hidden="true" className="text-slate-700">·</span>
             <span className="inline-flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-teal-400" />
+              <Clock className="w-3.5 h-3.5 text-slate-500" />
               ~{routine.estimatedMinutes} {t.workout.minutesAbbr}
             </span>
           </div>
@@ -311,8 +311,8 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
                       <p className="text-slate-400 leading-relaxed">
                         {it.exercise.bio}
                       </p>
-                      <p className="text-sky-300/90 leading-relaxed font-medium">
-                        Execução: {it.exercise.cue}
+                      <p className="text-slate-200 leading-relaxed font-medium">
+                        {tr('Execução', 'Cue', 'Ejecución')}: {it.exercise.cue}
                       </p>
                     </div>
                   )}
@@ -360,7 +360,7 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
             className="min-h-[44px] py-2.5 px-3.5 rounded-xl font-semibold text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 active:scale-[0.98] whitespace-nowrap"
             title={t.workout.editBtn}
           >
-            <Pencil className="w-3.5 h-3.5 text-amber-400" />
+            <Pencil className="w-3.5 h-3.5 text-slate-400" />
             <span className="hidden xs:inline">{t.common.edit}</span>
           </button>
         )}

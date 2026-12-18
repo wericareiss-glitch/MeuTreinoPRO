@@ -3,9 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useId, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  X,
   QrCode,
   Link2,
   Copy,
@@ -21,6 +20,8 @@ import { buildShareRoutineUrl, decodeRoutineShareToken } from '../utils/routineS
 import { MUSCLE_NAMES } from '../data/muscleNames';
 import { useI18n } from '../utils/i18n';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
+import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { ModalHeader } from './common/ModalHeader';
 import { soundManager } from '../utils/audio';
 
 export interface ShareRoutineModalProps {
@@ -45,7 +46,9 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
   onShowToast,
 }) => {
   const { t, tr } = useI18n();
+  const titleId = useId();
   useModalBodyLock(isOpen);
+  const { handleProps: sheetDragProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
 
   const [mode, setMode] = useState<'share' | 'import'>(
     initialImportedRoutine ? 'import' : initialMode
@@ -53,6 +56,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [qrError, setQrError] = useState<string | null>(null);
   const [copiedState, setCopiedState] = useState<'none' | 'link' | 'text'>('none');
+  const copiedTimerRef = useRef<number | null>(null);
 
   // Import tab state
   const [pasteInput, setPasteInput] = useState('');
@@ -65,7 +69,22 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
   const [importError, setImportError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
+    return () => {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) {
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = null;
+      }
+      return;
+    }
     if (initialImportedRoutine) {
       setMode('import');
       setImportedPreview(initialImportedRoutine);
@@ -176,7 +195,13 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
               '¡Resumen y enlace copiados!'
             )
       );
-      window.setTimeout(() => setCopiedState('none'), 2200);
+      if (copiedTimerRef.current !== null) {
+        window.clearTimeout(copiedTimerRef.current);
+      }
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopiedState('none');
+      }, 2200);
     } catch {
       onShowToast?.(
         tr(
@@ -247,41 +272,31 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4 animate-fadeIn"
       role="dialog"
       aria-modal="true"
-      aria-label={tr('Compartilhar ou Importar Ficha', 'Share or Import Routine', 'Compartir o Importar Rutina')}
+      aria-labelledby={titleId}
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-lg max-h-[92vh] flex flex-col bg-[#0c1322] border border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden"
+        className="w-full sm:max-w-lg max-h-[92dvh] flex flex-col bg-[#0c1322] border border-b-0 sm:border-b border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0"
+        style={sheetStyle}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800 shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
-              <QrCode className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <h2 className="text-base font-extrabold text-white truncate">
-                {mode === 'share'
-                  ? tr('Compartilhar Ficha', 'Share Routine', 'Compartir Rutina')
-                  : tr('Importar Ficha', 'Import Routine', 'Importar Rutina')}
-              </h2>
-              <p className="text-xs text-slate-400 truncate">
-                {mode === 'share'
-                  ? tr('Link direto e QR Code — importa em 1 toque', 'Direct link & QR Code — 1-tap import', 'Enlace directo y QR — importa en 1 toque')
-                  : tr('Cole um link ou escaneie o QR de um amigo', 'Paste a link or scan a friend’s QR code', 'Pega un enlace o escanea un código QR')}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t.common.close}
-            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer shrink-0"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+        <ModalDragHandle {...sheetDragProps} className="bg-[#0b1220]" />
+        <ModalHeader
+          titleId={titleId}
+          title={
+            mode === 'share'
+              ? tr('Compartilhar Ficha', 'Share Routine', 'Compartir Rutina')
+              : tr('Importar Ficha', 'Import Routine', 'Importar Rutina')
+          }
+          subtitle={
+            mode === 'share'
+              ? tr('Link direto e QR Code — importa em 1 toque', 'Direct link & QR Code — 1-tap import', 'Enlace directo y QR — importa en 1 toque')
+              : tr('Cole um link ou escaneie o QR de um amigo', 'Paste a link or scan a friend’s QR code', 'Pega un enlace o escanea un código QR')
+          }
+          icon={<QrCode className="w-5 h-5" />}
+          closeLabel={t.common.close}
+          onClose={onClose}
+        />
 
         {/* Mode switcher (when both share target and import are available) */}
         {routineToShare && (
@@ -380,7 +395,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
                     onClick={handleNativeShare}
                     className="min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs border border-slate-700 flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.98]"
                   >
-                    <Share2 className="w-4 h-4 text-sky-400" />
+                    <Share2 className="w-4 h-4 text-emerald-400" />
                     <span>{tr('Enviar via WhatsApp / Apps', 'Share via Apps', 'Enviar por Apps')}</span>
                   </button>
                 ) : (
@@ -389,7 +404,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
                     onClick={() => handleCopy('text')}
                     className="min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs border border-slate-700 flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.98]"
                   >
-                    {copiedState === 'text' ? <Check className="w-4 h-4 text-emerald-400" /> : <FileText className="w-4 h-4 text-sky-400" />}
+                    {copiedState === 'text' ? <Check className="w-4 h-4 text-emerald-400" /> : <FileText className="w-4 h-4 text-emerald-400" />}
                     <span>
                       {copiedState === 'text'
                         ? tr('Texto Copiado!', 'Summary Copied!', '¡Texto Copiado!')
@@ -455,7 +470,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
                         </p>
                       </div>
                       <div className="shrink-0">
-                        <label className="text-[10px] font-bold text-slate-400 block mb-1 text-right">
+                        <label className="text-[11px] font-bold text-slate-400 block mb-1 text-right">
                           {tr('Letra', 'Letter', 'Letra')}
                         </label>
                         <input

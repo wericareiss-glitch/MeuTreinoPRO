@@ -60,6 +60,9 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error' | 'info' | 'loading'; message: string } | null>(null);
   const [confirmRestore, setConfirmRestore] = useState(false);
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isMountedRef = useRef(true);
+  const activeUserIdRef = useRef(user.id);
+  activeUserIdRef.current = user.id;
   const [firebaseAuthUser, setFirebaseAuthUser] = useState<FirebaseUser | null>(() => auth.currentUser);
 
   const scheduleClearFeedback = useCallback((onlyInfo = false, ms = 5000) => {
@@ -68,12 +71,15 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
     }
     feedbackTimerRef.current = setTimeout(() => {
       feedbackTimerRef.current = null;
+      if (!isMountedRef.current) return;
       setFeedback((prev) => (onlyInfo ? (prev?.type === 'info' ? null : prev) : null));
     }, ms);
   }, []);
 
   useEffect(() => {
+    isMountedRef.current = true;
     return () => {
+      isMountedRef.current = false;
       if (feedbackTimerRef.current) {
         clearTimeout(feedbackTimerRef.current);
       }
@@ -110,6 +116,9 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
     setIntegrityReport(safeStorage.get<IntegrityReport | null>(`firebase_last_integrity_report_${user.id}`, null));
     setFeedback(null);
     setConfirmRestore(false);
+    setIsSyncing(false);
+    setIsRestoring(false);
+    setIsVerifyingIntegrity(false);
 
     const handleSyncApplied = (ev: Event) => {
       const detail = (ev as CustomEvent)?.detail;
@@ -155,6 +164,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
       scheduleClearFeedback(true);
       return;
     }
+    const targetUserId = user.id;
     setIsVerifyingIntegrity(true);
     setFeedback({
       type: 'loading',
@@ -168,7 +178,8 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
 
     try {
       const { verifyAndMergeDatabase } = await import('../services/dataIntegritySync');
-      const report = await verifyAndMergeDatabase(user.id, { force: true });
+      const report = await verifyAndMergeDatabase(targetUserId, { force: true });
+      if (!isMountedRef.current || activeUserIdRef.current !== targetUserId) return;
       setIntegrityReport(report);
 
       if (report.status === 'error') {
@@ -210,6 +221,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
         onRefreshData();
       }
     } catch {
+      if (!isMountedRef.current || activeUserIdRef.current !== targetUserId) return;
       setFeedback({
         type: 'error',
         message: tr(
@@ -219,8 +231,10 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
         ),
       });
     } finally {
-      setIsVerifyingIntegrity(false);
-      scheduleClearFeedback(true);
+      if (isMountedRef.current && activeUserIdRef.current === targetUserId) {
+        setIsVerifyingIntegrity(false);
+        scheduleClearFeedback(true);
+      }
     }
   };
 
@@ -239,14 +253,17 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
       scheduleClearFeedback(true);
       return;
     }
+    const targetUserId = user.id;
+    const targetUser = user;
     setIsSyncing(true);
     setFeedback(null);
     try {
       const { syncAllToFirebase } = await import('../services/firebase');
-      const success = await syncAllToFirebase(user.id, user);
+      const success = await syncAllToFirebase(targetUserId, targetUser);
+      if (!isMountedRef.current || activeUserIdRef.current !== targetUserId) return;
       if (success) {
         const nowIso = new Date().toISOString();
-        safeStorage.set(`firebase_last_sync_${user.id}`, nowIso);
+        safeStorage.set(`firebase_last_sync_${targetUserId}`, nowIso);
         setLastSyncTime(nowIso);
         setFeedback({
           type: 'success',
@@ -268,6 +285,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
         });
       }
     } catch {
+      if (!isMountedRef.current || activeUserIdRef.current !== targetUserId) return;
       setFeedback({
         type: 'error',
         message: tr(
@@ -277,8 +295,10 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
         ),
       });
     } finally {
-      setIsSyncing(false);
-      scheduleClearFeedback(false);
+      if (isMountedRef.current && activeUserIdRef.current === targetUserId) {
+        setIsSyncing(false);
+        scheduleClearFeedback(false);
+      }
     }
   };
 
@@ -297,11 +317,16 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
       scheduleClearFeedback(true);
       return;
     }
+    const targetUserId = user.id;
+    const targetUser = user;
     setIsRestoring(true);
     setFeedback(null);
     try {
       const { fetchUserDataFromFirebase } = await import('../services/firebase');
-      const remoteData = await fetchUserDataFromFirebase(user.id);
+      const remoteData = await fetchUserDataFromFirebase(targetUserId);
+      if (!isMountedRef.current || activeUserIdRef.current !== targetUserId || auth.currentUser?.uid !== targetUserId) {
+        return;
+      }
       if (remoteData) {
         const hasProfile = Boolean(remoteData.profile);
         const restoredRoutines = remoteData.routines || [];
@@ -320,46 +345,48 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
           return;
         }
 
-        // Limpa tombstones locais e qualquer treino em andamento órfão para alinhar com a nuvem
-        safeStorage.remove(`alex_u_${user.id}_deleted_tombstones`);
-        safeStorage.remove(`alex_u_${user.id}_active_routine_id`);
-        safeStorage.remove(`alex_u_${user.id}_active_routine_started_at`);
-        safeStorage.remove(`alex_u_${user.id}_workout`);
-        safeStorage.remove(`alex_u_${user.id}_current_logs`);
-        safeStorage.remove(`alex_u_${user.id}_workout_notes`);
+        // Limpa tombstones locais, fila offline e qualquer treino em andamento órfão para alinhar com a nuvem
+        safeStorage.remove(`alex_u_${targetUserId}_deleted_tombstones`);
+        safeStorage.remove(`alex_u_${targetUserId}_dirty_sync_queue`);
+        safeStorage.remove(`alex_u_${targetUserId}_active_routine_id`);
+        safeStorage.remove(`alex_u_${targetUserId}_active_routine_started_at`);
+        safeStorage.remove(`alex_u_${targetUserId}_workout`);
+        safeStorage.remove(`alex_u_${targetUserId}_current_logs`);
+        safeStorage.remove(`alex_u_${targetUserId}_workout_notes`);
 
         let restoredProfile: UserProfile | undefined = undefined;
         if (remoteData.profile) {
           restoredProfile = {
-            ...user,
+            ...targetUser,
             ...remoteData.profile,
-            id: user.id,
+            id: targetUserId,
             password: '',
           };
           authStorage.updateUserPreservingPassword(restoredProfile);
         }
-        safeStorage.set(`alex_u_${user.id}_routines`, restoredRoutines);
-        safeStorage.set(`alex_u_${user.id}_has_init_routines`, true);
-        safeStorage.set(`alex_u_${user.id}_sessions`, restoredSessions);
+        safeStorage.set(`alex_u_${targetUserId}_routines`, restoredRoutines);
+        safeStorage.set(`alex_u_${targetUserId}_has_init_routines`, true);
+        safeStorage.set(`alex_u_${targetUserId}_sessions`, restoredSessions);
         safeStorage.set(
-          `alex_u_${user.id}_history_logs`,
-          rebuildHistoryLogsFromSessions(restoredSessions, restoredRoutines, user.id)
+          `alex_u_${targetUserId}_history_logs`,
+          rebuildHistoryLogsFromSessions(restoredSessions, restoredRoutines, targetUserId)
         );
         safeStorage.set(
-          `alex_u_${user.id}_weekly_volume`,
+          `alex_u_${targetUserId}_weekly_volume`,
           recalculateWeeklyVolumeFromSessions(restoredSessions)
         );
-        safeStorage.set(`alex_u_${user.id}_measurements`, restoredMeasurements);
+        safeStorage.set(`alex_u_${targetUserId}_measurements`, restoredMeasurements);
 
         const nowIso = new Date().toISOString();
-        safeStorage.set(`firebase_last_sync_${user.id}`, nowIso);
+        safeStorage.set(`firebase_last_sync_${targetUserId}`, nowIso);
+        safeStorage.set(`firebase_last_incremental_sync_${targetUserId}`, nowIso);
         setLastSyncTime(nowIso);
 
         if (typeof window !== 'undefined') {
           window.dispatchEvent(
             new CustomEvent('meutreino:remote-sync-applied', {
               detail: {
-                userId: user.id,
+                userId: targetUserId,
                 hasLocalUpdates: true,
                 clearActiveWorkout: true,
                 profileUpdated: hasProfile,
@@ -394,6 +421,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
         });
       }
     } catch {
+      if (!isMountedRef.current || activeUserIdRef.current !== targetUserId) return;
       setFeedback({
         type: 'error',
         message: tr(
@@ -403,8 +431,10 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
         ),
       });
     } finally {
-      setIsRestoring(false);
-      scheduleClearFeedback(false);
+      if (isMountedRef.current && activeUserIdRef.current === targetUserId) {
+        setIsRestoring(false);
+        scheduleClearFeedback(false);
+      }
     }
   };
 
@@ -425,12 +455,12 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
                 {tr('Backup & Sincronização na Nuvem', 'Cloud Backup & Sync', 'Copia y Sincronización en la Nube')}
               </h3>
               {isCloudConnected ? (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
                   <Database className="w-3 h-3" />
                   {tr('Nuvem Conectada', 'Cloud Connected', 'Nube Conectada')}
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-slate-800 text-slate-300 border border-slate-700">
                   <Database className="w-3 h-3" />
                   {tr('Salvo no Aparelho', 'Saved on Device', 'Guardado en el Dispositivo')}
                 </span>
@@ -464,7 +494,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
             <UserCheck className="w-4 h-4 text-emerald-400" />
           </div>
           <div className="min-w-0">
-            <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block">
+            <span className="text-[11px] uppercase font-bold tracking-wider text-slate-500 block">
               {tr('Conta do Atleta', 'Athlete Account', 'Cuenta del Atleta')}
             </span>
             <span className="text-xs font-semibold text-slate-200 truncate block">
@@ -475,10 +505,10 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
 
         <div className="p-3.5 rounded-2xl bg-slate-900/60 border border-slate-800/80 flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl bg-slate-800 flex items-center justify-center text-slate-300 shrink-0">
-            <RefreshCw className="w-4 h-4 text-sky-400" />
+            <RefreshCw className="w-4 h-4 text-emerald-400" />
           </div>
           <div className="min-w-0">
-            <span className="text-[10px] uppercase font-bold tracking-wider text-slate-500 block">
+            <span className="text-[11px] uppercase font-bold tracking-wider text-slate-500 block">
               {tr('Integridade dos Dados', 'Data Integrity', 'Integridad de Datos')}
             </span>
             <span className="text-xs text-slate-300 truncate block">
@@ -491,20 +521,23 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
       {/* Mensagem de Feedback */}
       {feedback && (
         <div
+          role={feedback.type === 'error' ? 'alert' : 'status'}
+          aria-live={feedback.type === 'error' ? 'assertive' : 'polite'}
+          aria-atomic="true"
           className={`mb-4 p-3 rounded-2xl border text-xs flex items-center gap-2.5 transition-all animate-fadeIn ${
             feedback.type === 'success'
               ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
               : feedback.type === 'info' || feedback.type === 'loading'
-              ? 'bg-sky-950/40 border-sky-500/40 text-sky-300'
+              ? 'bg-slate-900/80 border-slate-700 text-slate-200'
               : 'bg-rose-950/40 border-rose-500/40 text-rose-300'
           }`}
         >
           {feedback.type === 'success' ? (
             <Check className="w-4 h-4 shrink-0 text-emerald-400" />
           ) : feedback.type === 'loading' ? (
-            <RefreshCw className="w-4 h-4 shrink-0 text-sky-400 animate-spin" />
+            <RefreshCw className="w-4 h-4 shrink-0 text-emerald-400 animate-spin" />
           ) : feedback.type === 'info' ? (
-            <Cloud className="w-4 h-4 shrink-0 text-sky-400" />
+            <Cloud className="w-4 h-4 shrink-0 text-slate-300" />
           ) : (
             <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
           )}
@@ -518,7 +551,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
           type="button"
           onClick={handleVerifyAndMerge}
           disabled={isVerifyingIntegrity || !isOnline}
-          className="w-full inline-flex items-center justify-center gap-2.5 px-5 py-3.5 rounded-2xl font-bold text-xs sm:text-sm bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 active:scale-[0.99] text-slate-950 shadow-lg shadow-emerald-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
+          className="w-full min-h-[44px] inline-flex items-center justify-center gap-2.5 px-5 py-3.5 rounded-2xl font-bold text-xs sm:text-sm bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 shadow-lg shadow-emerald-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
         >
           <ShieldCheck className={`w-5 h-5 ${isVerifyingIntegrity ? 'animate-spin' : ''}`} />
           <span>
@@ -603,7 +636,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
           <span>{tr('Resumo da Sincronização', 'Sync Summary', 'Resumen de Sincronización')}</span>
           {integrityReport && (
             <span
-              className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
+              className={`px-1.5 py-0.5 rounded text-[11px] font-mono ${
                 integrityReport.status === 'error'
                   ? 'bg-rose-500/20 text-rose-300'
                   : 'bg-emerald-500/20 text-emerald-300'
@@ -631,12 +664,12 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
             {/* Sessões / Histórico */}
             <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
               <div className="flex items-center gap-1.5 text-slate-400 mb-1">
-                <History className="w-3.5 h-3.5 text-sky-400" />
+                <History className="w-3.5 h-3.5 text-emerald-400" />
                 <span className="font-semibold text-[11px]">{tr('Treinos', 'Workouts', 'Entrenos')}</span>
               </div>
               <div className="text-slate-200 font-mono text-xs">
                 {integrityReport?.details.sessions.mergedTotal ?? '—'}
-                <span className="text-[10px] text-slate-500 block">
+                <span className="text-[11px] text-slate-400 block">
                   {integrityReport?.details.sessions.localCount ?? 0} loc / {integrityReport?.details.sessions.remoteCount ?? 0} {tr('nuvem', 'cloud', 'nube')}
                 </span>
               </div>
@@ -645,12 +678,12 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
             {/* Rotinas */}
             <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
               <div className="flex items-center gap-1.5 text-slate-400 mb-1">
-                <Layers className="w-3.5 h-3.5 text-purple-400" />
+                <Layers className="w-3.5 h-3.5 text-slate-300" />
                 <span className="font-semibold text-[11px]">{tr('Rotinas', 'Routines', 'Rutinas')}</span>
               </div>
               <div className="text-slate-200 font-mono text-xs">
                 {integrityReport?.details.routines.mergedTotal ?? '—'}
-                <span className="text-[10px] text-slate-500 block">
+                <span className="text-[11px] text-slate-400 block">
                   {integrityReport?.details.routines.localCount ?? 0} loc / {integrityReport?.details.routines.remoteCount ?? 0} {tr('nuvem', 'cloud', 'nube')}
                 </span>
               </div>
@@ -664,7 +697,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
               </div>
               <div className="text-slate-200 font-mono text-xs">
                 {integrityReport?.details.measurements.mergedTotal ?? '—'}
-                <span className="text-[10px] text-slate-500 block">
+                <span className="text-[11px] text-slate-400 block">
                   {integrityReport?.details.measurements.localCount ?? 0} loc / {integrityReport?.details.measurements.remoteCount ?? 0} {tr('nuvem', 'cloud', 'nube')}
                 </span>
               </div>

@@ -98,17 +98,17 @@ export const ActiveExerciseNav: React.FC<ActiveExerciseNavProps> = ({
   const safeFocused = Math.max(0, Math.min(focusedIndex, workoutItems.length - 1));
 
   return (
-    <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl p-2.5 sm:p-3 shadow-sm space-y-2.5">
-      {/* Linha superior: Contador + Seletor de Modo (1 por vez | Lista) */}
-      <div className="flex items-center justify-between gap-2 px-1">
+    <div className="sm:bg-[#0e1628] sm:border sm:border-slate-800/80 sm:rounded-2xl sm:p-3 sm:shadow-sm sm:space-y-2.5">
+      {/* Desktop/Tablet: Contador + Seletor de Modo (1 por vez | Lista) */}
+      <div className="hidden sm:flex items-center justify-between gap-2 px-1">
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-xs font-semibold text-slate-400 tabular-nums whitespace-nowrap">
             {t.active.exerciseOf
               .replace('{current}', String(safeFocused + 1))
               .replace('{total}', String(workoutItems.length))}
           </span>
-          <span aria-hidden="true" className="text-slate-700 hidden sm:inline">·</span>
-          <span className="text-xs font-bold text-slate-100 truncate hidden sm:inline">
+          <span aria-hidden="true" className="text-slate-700">·</span>
+          <span className="text-xs font-bold text-slate-100 truncate">
             {workoutItems[safeFocused]?.exercise.name}
           </span>
         </div>
@@ -148,71 +148,82 @@ export const ActiveExerciseNav: React.FC<ActiveExerciseNavProps> = ({
         </div>
       </div>
 
-      {/* Barra horizontal de acesso rápido aos exercícios */}
-      <div
-        ref={scrollContainerRef}
-        role="tablist"
-        aria-label={tr(
-          'Navegação rápida entre exercícios',
-          'Quick exercise navigation',
-          'Navegación rápida entre ejercicios'
-        )}
-        className="flex items-center gap-1.5 overflow-x-auto theme-scrollbar pb-0.5 scroll-smooth"
-      >
-        {workoutItems.map((item, idx) => {
-          const { doneSets, totalSets, isComplete } = getExerciseCompletionStats(item, logs, workoutItems);
-          const isActive = idx === safeFocused;
+      {/* Faixa horizontal única no mobile (chips + botão alternar Foco/Lista) */}
+      <div className="flex items-center gap-1.5">
+        <div
+          ref={scrollContainerRef}
+          role="tablist"
+          aria-label={tr(
+            'Navegação rápida entre exercícios',
+            'Quick exercise navigation',
+            'Navegación rápida entre ejercicios'
+          )}
+          className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-smooth"
+        >
+          {workoutItems.map((item, idx) => {
+            const { doneSets, totalSets, isComplete } = getExerciseCompletionStats(item, logs, workoutItems);
+            const isActive = idx === safeFocused;
 
-          return (
-            <button
-              key={item.id}
-              ref={(el) => {
-                chipRefs.current[idx] = el;
-              }}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => onSelectExercise(idx)}
-              className={`min-h-[44px] px-3 py-1.5 rounded-xl border text-left inline-flex items-center gap-2 transition-all cursor-pointer shrink-0 active:scale-[0.98] ${
-                isActive
-                  ? isComplete
-                    ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 shadow-sm'
-                    : 'bg-sky-500/20 border-sky-400 text-white shadow-sm'
-                  : isComplete
-                  ? 'bg-emerald-950/30 border-emerald-500/35 text-emerald-300/90 hover:border-emerald-500/60'
-                  : 'bg-slate-900/90 border-slate-800 text-slate-300 hover:border-slate-700 hover:text-white'
-              }`}
-            >
-              <span
-                className={`w-5 h-5 rounded-md text-[11px] font-black flex items-center justify-center shrink-0 tabular-nums ${
-                  isComplete
-                    ? 'bg-emerald-500 text-slate-950'
-                    : isActive
-                    ? 'bg-sky-400 text-slate-950'
-                    : 'bg-slate-800 text-slate-300'
+            return (
+              <button
+                key={item.id}
+                ref={(el) => {
+                  chipRefs.current[idx] = el;
+                }}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => onSelectExercise(idx)}
+                className={`min-h-[42px] px-2.5 sm:px-3 py-1.5 rounded-xl border text-left inline-flex items-center gap-1.5 sm:gap-2 transition-colors cursor-pointer shrink-0 active:scale-[0.98] ${
+                  isActive
+                    ? 'bg-emerald-500/15 border-emerald-400/70 text-white'
+                    : isComplete
+                    ? 'bg-emerald-500/8 border-emerald-500/30 text-emerald-300/90 hover:border-emerald-500/50'
+                    : 'bg-[#0e1628] border-slate-800/80 text-slate-300 hover:border-slate-700 hover:text-white'
                 }`}
               >
-                {isComplete ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : idx + 1}
-              </span>
+                <span
+                  className={`w-5 h-5 rounded-md text-[11px] font-bold flex items-center justify-center shrink-0 tabular-nums ${
+                    isComplete || isActive
+                      ? 'bg-emerald-500 text-slate-950'
+                      : 'bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  {isComplete ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : idx + 1}
+                </span>
 
-              <span className="text-xs font-bold whitespace-nowrap max-w-[140px] truncate">
-                {item.exercise.name}
-              </span>
+                <span className="text-xs font-semibold whitespace-nowrap max-w-[120px] sm:max-w-[140px] truncate">
+                  {item.exercise.name}
+                </span>
 
-              <span
-                className={`text-[11px] font-mono tabular-nums whitespace-nowrap shrink-0 ${
-                  isComplete
-                    ? 'text-emerald-300 font-bold'
-                    : isActive
-                    ? 'text-sky-300 font-bold'
-                    : 'text-slate-500'
-                }`}
-              >
-                {doneSets}/{totalSets}
-              </span>
-            </button>
-          );
-        })}
+                <span
+                  className={`text-[11px] font-mono tabular-nums whitespace-nowrap shrink-0 ${
+                    isComplete || isActive
+                      ? 'text-emerald-300 font-bold'
+                      : 'text-slate-500'
+                  }`}
+                >
+                  {doneSets}/{totalSets}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Toggle compacto de modo no Mobile (1 toque alterna Foco ↔ Lista sem gastar linha extra) */}
+        <button
+          type="button"
+          onClick={() => onChangeViewMode(viewMode === 'focus' ? 'list' : 'focus')}
+          className="sm:hidden min-h-[42px] min-w-[42px] px-2.5 rounded-xl bg-[#0e1628] border border-slate-800/80 text-slate-200 hover:text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-colors"
+          title={viewMode === 'focus' ? t.active.viewModeList : t.active.viewModeFocus}
+          aria-label={viewMode === 'focus' ? t.active.viewModeList : t.active.viewModeFocus}
+        >
+          {viewMode === 'focus' ? (
+            <List className="w-4 h-4 text-emerald-400" />
+          ) : (
+            <Focus className="w-4 h-4 text-emerald-400" />
+          )}
+        </button>
       </div>
     </div>
   );
@@ -250,15 +261,15 @@ export const FocusExercisePager: React.FC<FocusExercisePagerProps> = ({
         type="button"
         disabled={!hasPrev}
         onClick={() => hasPrev && onSelectExercise(focusedIndex - 1)}
-        className={`min-h-[48px] px-3 py-2 rounded-2xl border flex items-center gap-2 transition-all text-left ${
+        className={`min-h-[48px] px-3 py-2 rounded-2xl border flex items-center gap-2 transition-colors text-left ${
           hasPrev
-            ? 'bg-slate-900 hover:bg-slate-800 border-slate-700/80 text-slate-200 cursor-pointer active:scale-[0.98]'
+            ? 'bg-[#0e1628] hover:bg-slate-800/80 border-slate-800 text-slate-200 cursor-pointer active:scale-[0.98]'
             : 'bg-slate-950/50 border-slate-900 text-slate-600 cursor-not-allowed opacity-60'
         }`}
       >
         <ChevronLeft className="w-4 h-4 shrink-0 text-slate-400" />
         <div className="min-w-0 flex-1">
-          <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+          <span className="block text-[11px] font-medium text-slate-500">
             {t.active.prevExercise}
           </span>
           <span className="block text-xs font-bold truncate">
@@ -271,23 +282,23 @@ export const FocusExercisePager: React.FC<FocusExercisePagerProps> = ({
         type="button"
         disabled={!hasNext}
         onClick={() => hasNext && onSelectExercise(focusedIndex + 1)}
-        className={`min-h-[48px] px-3 py-2 rounded-2xl border flex items-center justify-end gap-2 transition-all text-right ${
+        className={`min-h-[48px] px-3 py-2 rounded-2xl border flex items-center justify-end gap-2 transition-colors text-right ${
           hasNext
             ? nextDone
-              ? 'bg-emerald-950/30 hover:bg-emerald-950/50 border-emerald-500/35 text-emerald-200 cursor-pointer active:scale-[0.98]'
-              : 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-500/40 text-white cursor-pointer active:scale-[0.98]'
+              ? 'bg-emerald-500/8 hover:bg-emerald-500/15 border-emerald-500/30 text-emerald-200 cursor-pointer active:scale-[0.98]'
+              : 'bg-emerald-500/12 hover:bg-emerald-500/20 border-emerald-500/35 text-white cursor-pointer active:scale-[0.98]'
             : 'bg-slate-950/50 border-slate-900 text-slate-600 cursor-not-allowed opacity-60'
         }`}
       >
         <div className="min-w-0 flex-1">
-          <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          <span className="block text-[11px] font-medium text-slate-400">
             {t.active.nextExercise}
           </span>
           <span className="block text-xs font-bold truncate">
             {nextItem ? `${focusedIndex + 2}. ${nextItem.exercise.name}` : endLabel}
           </span>
         </div>
-        <ChevronRight className="w-4 h-4 shrink-0 text-sky-400" />
+        <ChevronRight className="w-4 h-4 shrink-0 text-emerald-400" />
       </button>
     </div>
   );

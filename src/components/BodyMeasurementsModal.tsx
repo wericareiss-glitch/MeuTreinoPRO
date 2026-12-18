@@ -28,6 +28,8 @@ import {
 import { BodyMeasurement, UserProfile } from '../types/workout';
 import { useI18n } from '../utils/i18n';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
+import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { EmptyState } from './common/EmptyState';
 import { BeforeAfterPhotoSlider } from './BeforeAfterPhotoSlider';
 import {
   LOCAL_PHOTO_SOFT_BUDGET_BYTES,
@@ -73,8 +75,11 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
   onDeleteMeasurement,
 }) => {
   const { t, tr, dateLocale } = useI18n();
+  const titleId = React.useId();
   useModalBodyLock(isOpen);
+  const { handleProps: sheetDragProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const [activeSubTab, setActiveSubTab] = useState<'new' | 'history' | 'compare'>('new');
+  const [historyVisibleCount, setHistoryVisibleCount] = useState(15);
 
   // New entry form state
   const [date, setDate] = useState(() => getLocalDateInputValue());
@@ -100,6 +105,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [privacyMode, setPrivacyMode] = useState(false);
+  const [showStoragePanel, setShowStoragePanel] = useState(false);
   const [localOnlyPhotos, setLocalOnlyPhotos] = useState<boolean>(() =>
     getLocalOnlyPhotosPref(user?.id)
   );
@@ -164,6 +170,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
       resetFormFields(defaultWeight);
       setLocalOnlyPhotos(getLocalOnlyPhotosPref(user?.id));
       setActiveSubTab('new');
+      setHistoryVisibleCount(15);
       setConfirmDeleteId(null);
       setComparePhotoAngle('front');
     }
@@ -204,7 +211,11 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
   }, []);
 
   React.useEffect(() => {
-    if (measurements.length === 0) return;
+    if (measurements.length === 0) {
+      if (compareIdA) setCompareIdA('');
+      if (compareIdB) setCompareIdB('');
+      return;
+    }
     const oldestId = measurements[measurements.length - 1]?.id || '';
     const newestId = measurements[0]?.id || '';
     const validA = measurements.some((m) => m.id === compareIdA);
@@ -396,169 +407,192 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/85 backdrop-blur-md animate-fadeIn"
+      aria-labelledby={titleId}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-5 bg-black/85 backdrop-blur-md animate-fadeIn"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
-        className="bg-[#0f172a] border border-[#223354] rounded-3xl w-full max-w-2xl max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden relative"
+        className="bg-[#0e1628] border border-b-0 sm:border-b border-slate-800 rounded-t-3xl sm:rounded-3xl w-full max-w-2xl max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden relative pb-[env(safe-area-inset-bottom)] sm:pb-0"
+        style={sheetStyle}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Glow */}
-        <div className="absolute top-0 right-0 w-64 h-64 bg-teal-500/10 rounded-full blur-3xl pointer-events-none" />
-
-        {/* Modal Header */}
-        <div className="p-4 sm:p-5 bg-[#0d1424] border-b border-slate-800 flex items-center justify-between gap-3 relative z-10">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="p-2.5 rounded-2xl bg-teal-500/15 text-teal-400 border border-teal-500/30 shrink-0">
-              <Camera className="w-5 h-5" />
+        <ModalDragHandle {...sheetDragProps} className="bg-[#0b1220]" />
+        {/* Modal Header (Compacto: título + privacidade + armazenamento + fechar) */}
+        <div className="p-4 sm:p-5 bg-[#0b1220] border-b border-slate-800/80 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="p-2.5 rounded-2xl bg-emerald-500/12 text-emerald-400 border border-emerald-500/25 shrink-0">
+                <Camera className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h2 id={titleId} className="text-base sm:text-lg font-extrabold text-white truncate">
+                  {t.modals.measurementsTitle}
+                </h2>
+                <p className="text-xs text-slate-400 truncate">
+                  {t.modals.measurementsSubtitle}
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <h2 className="text-base sm:text-lg font-black text-white truncate">
-                {t.modals.measurementsTitle}
-              </h2>
-              <p className="text-xs text-slate-400 truncate">
-                {t.modals.measurementsSubtitle}
-              </p>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowStoragePanel((prev) => !prev)}
+                aria-expanded={showStoragePanel}
+                title={tr('Armazenamento e sincronização de fotos', 'Photo storage & sync settings', 'Almacenamiento y sincronización de fotos')}
+                className={`min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  showStoragePanel || photoStoragePercent >= 85
+                    ? 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+                    : 'text-slate-300 border-slate-800 hover:bg-slate-800'
+                }`}
+              >
+                <HardDrive className="w-4 h-4 shrink-0" />
+                <span className="hidden sm:inline font-mono tabular-nums text-[11px]">
+                  {formatPhotoByteSize(photoStorage.totalBytes)}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setPrivacyMode((prev) => !prev)}
+                aria-pressed={privacyMode}
+                title={
+                  privacyMode
+                    ? tr('Mostrar fotos e medidas', 'Show photos & measurements', 'Mostrar fotos y medidas')
+                    : tr('Ocultar fotos e medidas (Modo Privacidade)', 'Hide photos & measurements (Privacy Mode)', 'Ocultar fotos y medidas (Modo Privacidad)')
+                }
+                className={`min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-semibold border flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  privacyMode
+                    ? 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+                    : 'text-slate-300 border-slate-800 hover:bg-slate-800'
+                }`}
+              >
+                {privacyMode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                <span className="hidden sm:inline">
+                  {privacyMode
+                    ? tr('Oculto', 'Hidden', 'Oculto')
+                    : tr('Privacidade', 'Privacy', 'Privacidad')}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label={t.common.close}
+                className="min-h-[38px] min-w-[38px] p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          {/* Segmented Sub-tabs Navigation (integrada no topo) */}
+          <div className="flex items-center gap-1 p-1 rounded-xl bg-[#080d19] border border-slate-800/80">
             <button
               type="button"
-              onClick={() => setPrivacyMode((prev) => !prev)}
-              aria-pressed={privacyMode}
-              title={
-                privacyMode
-                  ? tr('Mostrar fotos e medidas', 'Show photos & measurements', 'Mostrar fotos y medidas')
-                  : tr('Ocultar fotos e medidas (Modo Privacidade)', 'Hide photos & measurements (Privacy Mode)', 'Ocultar fotos y medidas (Modo Privacidad)')
-              }
-              className={`min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-colors cursor-pointer ${
-                privacyMode
-                  ? 'bg-amber-500/15 text-amber-300 border-amber-500/40'
-                  : 'text-slate-300 border-slate-700/80 hover:bg-slate-800'
+              onClick={() => setActiveSubTab('new')}
+              className={`flex-1 min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                activeSubTab === 'new'
+                  ? 'bg-emerald-500 text-slate-950 font-bold'
+                  : 'text-slate-400 hover:text-white'
               }`}
             >
-              {privacyMode ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              <span className="hidden sm:inline">
-                {privacyMode
-                  ? tr('Oculto', 'Hidden', 'Oculto')
-                  : tr('Privacidade', 'Privacy', 'Privacidad')}
-              </span>
+              + {t.modals.measurementsAddBtn}
             </button>
             <button
               type="button"
-              onClick={onClose}
-              className="min-h-[38px] min-w-[38px] p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer flex items-center justify-center"
+              onClick={() => setActiveSubTab('history')}
+              className={`flex-1 min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                activeSubTab === 'history'
+                  ? 'bg-emerald-500 text-slate-950 font-bold'
+                  : 'text-slate-400 hover:text-white'
+              }`}
             >
-              <X className="w-5 h-5" />
+              {t.modals.measurementsHistoryTab} ({measurements.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSubTab('compare')}
+              className={`flex-1 min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                activeSubTab === 'compare'
+                  ? 'bg-emerald-500 text-slate-950 font-bold'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              {t.modals.measurementsCompareTab}
             </button>
           </div>
-        </div>
 
-        {/* Sub-tabs Navigation */}
-        <div className="px-4 sm:px-6 pt-3 pb-2 bg-[#0d1424]/60 border-b border-slate-800 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('new')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-              activeSubTab === 'new'
-                ? 'bg-teal-500 text-slate-950 font-black shadow-md shadow-teal-500/20'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-            }`}
-          >
-            + {t.modals.measurementsAddBtn}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('history')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-              activeSubTab === 'history'
-                ? 'bg-teal-500 text-slate-950 font-black shadow-md shadow-teal-500/20'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-            }`}
-          >
-            {t.modals.measurementsHistoryTab} ({measurements.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveSubTab('compare')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-              activeSubTab === 'compare'
-                ? 'bg-teal-500 text-slate-950 font-black shadow-md shadow-teal-500/20'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-            }`}
-          >
-            {t.modals.measurementsCompareTab}
-          </button>
-        </div>
+          {/* Painel de Armazenamento e Sincronização de Fotos (sob demanda ou quando próximo do limite) */}
+          {(showStoragePanel || photoStoragePercent >= 85) && (
+            <div className="p-3 rounded-xl bg-[#090f1d] border border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 animate-fadeIn">
+              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                <HardDrive className="w-4 h-4 text-slate-400 shrink-0" />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="text-slate-300 font-semibold truncate">
+                      {tr('Fotos locais (WebP)', 'Local photos (WebP)', 'Fotos locales (WebP)')}
+                      {photoStorage.photoCount > 0 ? ` · ${photoStorage.photoCount}` : ''}
+                    </span>
+                    <span
+                      className={`font-mono font-bold shrink-0 tabular-nums ${
+                        photoStoragePercent >= 90
+                          ? 'text-rose-400'
+                          : photoStoragePercent >= 70
+                            ? 'text-amber-400'
+                            : 'text-slate-300'
+                      }`}
+                    >
+                      {formatPhotoByteSize(photoStorage.totalBytes)} / {formatPhotoByteSize(LOCAL_PHOTO_SOFT_BUDGET_BYTES)}
+                    </span>
+                  </div>
+                  <div className="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden mt-1.5">
+                    <div
+                      className={`h-full transition-all duration-300 ${
+                        photoStoragePercent >= 90
+                          ? 'bg-rose-500'
+                          : photoStoragePercent >= 70
+                            ? 'bg-amber-400'
+                            : 'bg-emerald-400'
+                      }`}
+                      style={{ width: `${Math.max(photoStorage.totalBytes > 0 ? 4 : 0, photoStoragePercent)}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
 
-        {/* Photo Storage Gauge & Local-Only Sync Toggle */}
-        <div className="px-4 sm:px-6 py-2.5 bg-[#0a101d] border-b border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <HardDrive className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="text-slate-400 font-semibold truncate">
-                  {tr('Fotos locais (WebP)', 'Local photos (WebP)', 'Fotos locales (WebP)')}
-                  {photoStorage.photoCount > 0 ? ` · ${photoStorage.photoCount}` : ''}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={localOnlyPhotos}
+                onClick={handleToggleLocalOnlyPhotos}
+                title={tr(
+                  'Quando ativado, peso e medidas sincronizam na nuvem, mas as fotos ficam salvas apenas neste aparelho.',
+                  'When enabled, weight and measurements sync to the cloud while photos stay only on this device.',
+                  'Cuando está activado, peso y medidas se sincronizan en la nube, pero las fotos quedan solo en este dispositivo.'
+                )}
+                className={`min-h-[34px] px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold flex items-center gap-2 transition-colors cursor-pointer shrink-0 ${
+                  localOnlyPhotos
+                    ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                    : 'bg-[#0e1628] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                }`}
+              >
+                <Smartphone className="w-3.5 h-3.5 shrink-0" />
+                <span className="truncate">
+                  {tr('Fotos só neste aparelho', 'Photos device-only', 'Fotos solo en este dispositivo')}
                 </span>
                 <span
-                  className={`font-mono font-bold shrink-0 ${
-                    photoStoragePercent >= 90
-                      ? 'text-rose-400'
-                      : photoStoragePercent >= 70
-                        ? 'text-amber-400'
-                        : 'text-slate-300'
+                  className={`w-7 h-4 rounded-full p-0.5 flex items-center transition-colors shrink-0 ${
+                    localOnlyPhotos ? 'bg-emerald-400 justify-end' : 'bg-slate-700 justify-start'
                   }`}
                 >
-                  {formatPhotoByteSize(photoStorage.totalBytes)} / {formatPhotoByteSize(LOCAL_PHOTO_SOFT_BUDGET_BYTES)}
+                  <span className="w-3 h-3 rounded-full bg-slate-950 block" />
                 </span>
-              </div>
-              <div className="h-1 w-full bg-slate-800 rounded-full overflow-hidden mt-1">
-                <div
-                  className={`h-full transition-all duration-300 ${
-                    photoStoragePercent >= 90
-                      ? 'bg-rose-500'
-                      : photoStoragePercent >= 70
-                        ? 'bg-amber-400'
-                        : 'bg-teal-400'
-                  }`}
-                  style={{ width: `${Math.max(photoStorage.totalBytes > 0 ? 4 : 0, photoStoragePercent)}%` }}
-                />
-              </div>
+              </button>
             </div>
-          </div>
-
-          <button
-            type="button"
-            role="switch"
-            aria-checked={localOnlyPhotos}
-            onClick={handleToggleLocalOnlyPhotos}
-            title={tr(
-              'Quando ativado, peso e medidas sincronizam na nuvem, mas as fotos ficam salvas apenas neste aparelho.',
-              'When enabled, weight and measurements sync to the cloud while photos stay only on this device.',
-              'Cuando está activado, peso y medidas se sincronizan en la nube, pero las fotos quedan solo en este dispositivo.'
-            )}
-            className={`min-h-[34px] px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center gap-2 transition-colors cursor-pointer shrink-0 ${
-              localOnlyPhotos
-                ? 'bg-teal-500/15 border-teal-500/40 text-teal-300'
-                : 'bg-[#0f172a] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
-            }`}
-          >
-            <Smartphone className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">
-              {tr('Manter fotos só neste aparelho', 'Keep photos device-only', 'Fotos solo en este dispositivo')}
-            </span>
-            <span
-              className={`w-7 h-4 rounded-full p-0.5 flex items-center transition-colors shrink-0 ${
-                localOnlyPhotos ? 'bg-teal-400 justify-end' : 'bg-slate-700 justify-start'
-              }`}
-            >
-              <span className="w-3 h-3 rounded-full bg-slate-950 block" />
-            </span>
-          </button>
+          )}
         </div>
 
         {/* Body Content */}
@@ -596,7 +630,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
             <form onSubmit={handleSubmit} className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-bold text-slate-300 block mb-1">
+                  <label className="text-xs font-semibold text-slate-300 block mb-1">
                     {tr('Data do Registro', 'Log Date', 'Fecha del Registro')}
                   </label>
                   <input
@@ -604,12 +638,12 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                     required
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
-                    className="w-full bg-[#0a101d] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-teal-500"
+                    className="w-full bg-[#090f1d] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
                   />
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold text-slate-300 block mb-1">
+                  <label className="text-xs font-semibold text-slate-300 block mb-1">
                     {tr('Peso Corporal (kg)', 'Body Weight (kg)', 'Peso Corporal (kg)')}
                   </label>
                   <input
@@ -620,21 +654,21 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                     required
                     value={weightKg}
                     onChange={(e) => setWeightKg(e.target.value)}
-                    className="w-full bg-[#0a101d] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono font-bold text-white focus:outline-none focus:border-teal-500"
+                    className="w-full bg-[#090f1d] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
                   />
                 </div>
               </div>
 
               {/* Perímetros Musculares */}
-              <div className="bg-[#0b1322] p-4 rounded-2xl border border-slate-800 space-y-3">
-                <span className="text-xs font-black uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-                  <Ruler className="w-3.5 h-3.5 text-teal-400" />
-                  <span>{tr('Circunferências Corporais (cm - Opcional)', 'Body Measurements (cm - Optional)', 'Circunferencias Corporales (cm - Opcional)')}</span>
+              <div className="bg-[#090f1d] p-4 rounded-2xl border border-slate-800/80 space-y-3">
+                <span className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+                  <Ruler className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>{tr('Circunferências (cm · opcional)', 'Measurements (cm · optional)', 'Circunferencias (cm · opcional)')}</span>
                 </span>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                   <div>
-                    <span className="text-[10px] text-slate-400 block mb-1">{tr('Braço', 'Arm', 'Brazo')}</span>
+                    <span className="text-[11px] text-slate-400 block mb-1">{tr('Braço', 'Arm', 'Brazo')}</span>
                     <input
                       type="number"
                       step="0.1"
@@ -643,11 +677,11 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                       placeholder="Ex: 38.5"
                       value={armsCm}
                       onChange={(e) => setArmsCm(e.target.value)}
-                      className="w-full bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white text-center font-mono"
+                      className="w-full bg-[#0e1628] border border-slate-700/80 focus:border-emerald-500 rounded-xl px-2.5 py-1.5 text-xs text-white text-center font-mono focus:outline-none"
                     />
                   </div>
                   <div>
-                    <span className="text-[10px] text-slate-400 block mb-1">{tr('Cintura', 'Waist', 'Cintura')}</span>
+                    <span className="text-[11px] text-slate-400 block mb-1">{tr('Cintura', 'Waist', 'Cintura')}</span>
                     <input
                       type="number"
                       step="0.1"
@@ -656,11 +690,11 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                       placeholder="Ex: 82"
                       value={waistCm}
                       onChange={(e) => setWaistCm(e.target.value)}
-                      className="w-full bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white text-center font-mono"
+                      className="w-full bg-[#0e1628] border border-slate-700/80 focus:border-emerald-500 rounded-xl px-2.5 py-1.5 text-xs text-white text-center font-mono focus:outline-none"
                     />
                   </div>
                   <div>
-                    <span className="text-[10px] text-slate-400 block mb-1">{tr('Tórax', 'Chest', 'Pecho')}</span>
+                    <span className="text-[11px] text-slate-400 block mb-1">{tr('Tórax', 'Chest', 'Pecho')}</span>
                     <input
                       type="number"
                       step="0.1"
@@ -669,11 +703,11 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                       placeholder="Ex: 104"
                       value={chestCm}
                       onChange={(e) => setChestCm(e.target.value)}
-                      className="w-full bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white text-center font-mono"
+                      className="w-full bg-[#0e1628] border border-slate-700/80 focus:border-emerald-500 rounded-xl px-2.5 py-1.5 text-xs text-white text-center font-mono focus:outline-none"
                     />
                   </div>
                   <div>
-                    <span className="text-[10px] text-slate-400 block mb-1">{tr('Coxa', 'Thigh', 'Muslo')}</span>
+                    <span className="text-[11px] text-slate-400 block mb-1">{tr('Coxa', 'Thigh', 'Muslo')}</span>
                     <input
                       type="number"
                       step="0.1"
@@ -682,11 +716,11 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                       placeholder="Ex: 61"
                       value={thighsCm}
                       onChange={(e) => setThighsCm(e.target.value)}
-                      className="w-full bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white text-center font-mono"
+                      className="w-full bg-[#0e1628] border border-slate-700/80 focus:border-emerald-500 rounded-xl px-2.5 py-1.5 text-xs text-white text-center font-mono focus:outline-none"
                     />
                   </div>
                   <div>
-                    <span className="text-[10px] text-slate-400 block mb-1">{tr('Quadril', 'Hips', 'Cadera')}</span>
+                    <span className="text-[11px] text-slate-400 block mb-1">{tr('Quadril', 'Hips', 'Cadera')}</span>
                     <input
                       type="number"
                       step="0.1"
@@ -695,11 +729,11 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                       placeholder="Ex: 98"
                       value={hipsCm}
                       onChange={(e) => setHipsCm(e.target.value)}
-                      className="w-full bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white text-center font-mono"
+                      className="w-full bg-[#0e1628] border border-slate-700/80 focus:border-emerald-500 rounded-xl px-2.5 py-1.5 text-xs text-white text-center font-mono focus:outline-none"
                     />
                   </div>
                   <div>
-                    <span className="text-[10px] text-slate-400 block mb-1">{tr('Panturrilha', 'Calf', 'Pantorrilla')}</span>
+                    <span className="text-[11px] text-slate-400 block mb-1">{tr('Panturrilha', 'Calf', 'Pantorrilla')}</span>
                     <input
                       type="number"
                       step="0.1"
@@ -708,30 +742,30 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                       placeholder="Ex: 39"
                       value={calvesCm}
                       onChange={(e) => setCalvesCm(e.target.value)}
-                      className="w-full bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-1.5 text-xs text-white text-center font-mono"
+                      className="w-full bg-[#0e1628] border border-slate-700/80 focus:border-emerald-500 rounded-xl px-2.5 py-1.5 text-xs text-white text-center font-mono focus:outline-none"
                     />
                   </div>
                 </div>
               </div>
 
               {/* Upload de Fotos de Evolução */}
-              <div className="bg-[#0b1322] p-4 rounded-2xl border border-slate-800 space-y-3">
-                <span className="text-xs font-black uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-                  <Camera className="w-3.5 h-3.5 text-teal-400" />
-                  <span>{tr('Fotos de Check-in (Frente, Costas e Perfil)', 'Check-in Photos (Front, Back & Side)', 'Fotos de Control (Frente, Espalda y Perfil)')}</span>
+              <div className="bg-[#090f1d] p-4 rounded-2xl border border-slate-800/80 space-y-3">
+                <span className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
+                  <Camera className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>{tr('Fotos de check-in', 'Check-in photos', 'Fotos de control')}</span>
                 </span>
 
                 <div className="grid grid-cols-3 gap-2.5">
                   {/* Frente */}
                   <div className="relative h-32">
-                    <label className="border border-dashed border-slate-700 hover:border-teal-400/60 rounded-2xl p-2.5 text-center flex flex-col items-center justify-center cursor-pointer transition-all bg-[#080d1a] relative overflow-hidden h-full w-full">
+                    <label className="border border-dashed border-slate-700 hover:border-emerald-400/60 rounded-2xl p-2.5 text-center flex flex-col items-center justify-center cursor-pointer transition-colors bg-[#0e1628] relative overflow-hidden h-full w-full">
                       {photoFront ? (
                         <img src={photoFront} alt={tr('Frente', 'Front', 'Frente')} className="w-full h-full object-cover rounded-xl" />
                       ) : (
                         <div className="space-y-1">
                           <ImageIcon className="w-5 h-5 mx-auto text-slate-500" />
-                          <span className="text-[10px] font-bold text-slate-300 block">{tr('Frente', 'Front', 'Frente')}</span>
-                          <span className="text-[8px] text-slate-500 block">{tr('Enviar foto', 'Upload photo', 'Subir foto')}</span>
+                          <span className="text-[11px] font-semibold text-slate-300 block">{tr('Frente', 'Front', 'Frente')}</span>
+                          <span className="text-[11px] text-slate-500 block">{tr('Enviar', 'Upload', 'Subir')}</span>
                         </div>
                       )}
                       <input type="file" accept="image/*" onChange={(e) => handlePhotoUpload(e, 'front')} className="hidden" />
@@ -742,23 +776,23 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                         onClick={() => setPhotoFront(undefined)}
                         aria-label={tr('Remover foto frontal', 'Remove front photo', 'Eliminar foto frontal')}
                         title={tr('Remover foto', 'Remove photo', 'Eliminar foto')}
-                        className="absolute top-1.5 right-1.5 z-10 p-1 rounded-full bg-slate-950/85 hover:bg-rose-500 text-slate-200 hover:text-white border border-slate-700 transition-colors cursor-pointer shadow-md"
+                        className="absolute top-1.5 right-1.5 z-10 w-8 h-8 flex items-center justify-center rounded-full bg-slate-950/85 hover:bg-rose-500 text-slate-200 hover:text-white border border-slate-700 transition-colors cursor-pointer touch-manipulation"
                       >
-                        <X className="w-3.5 h-3.5" />
+                        <X className="w-4 h-4" />
                       </button>
                     )}
                   </div>
 
                   {/* Costas */}
                   <div className="relative h-32">
-                    <label className="border border-dashed border-slate-700 hover:border-teal-400/60 rounded-2xl p-2.5 text-center flex flex-col items-center justify-center cursor-pointer transition-all bg-[#080d1a] relative overflow-hidden h-full w-full">
+                    <label className="border border-dashed border-slate-700 hover:border-emerald-400/60 rounded-2xl p-2.5 text-center flex flex-col items-center justify-center cursor-pointer transition-colors bg-[#0e1628] relative overflow-hidden h-full w-full">
                       {photoBack ? (
                         <img src={photoBack} alt={tr('Costas', 'Back', 'Espalda')} className="w-full h-full object-cover rounded-xl" />
                       ) : (
                         <div className="space-y-1">
                           <ImageIcon className="w-5 h-5 mx-auto text-slate-500" />
-                          <span className="text-[10px] font-bold text-slate-300 block">{tr('Costas', 'Back', 'Espalda')}</span>
-                          <span className="text-[8px] text-slate-500 block">{tr('Enviar foto', 'Upload photo', 'Subir foto')}</span>
+                          <span className="text-[11px] font-semibold text-slate-300 block">{tr('Costas', 'Back', 'Espalda')}</span>
+                          <span className="text-[11px] text-slate-500 block">{tr('Enviar', 'Upload', 'Subir')}</span>
                         </div>
                       )}
                       <input type="file" accept="image/*" onChange={(e) => handlePhotoUpload(e, 'back')} className="hidden" />
@@ -769,23 +803,23 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                         onClick={() => setPhotoBack(undefined)}
                         aria-label={tr('Remover foto de costas', 'Remove back photo', 'Eliminar foto de espalda')}
                         title={tr('Remover foto', 'Remove photo', 'Eliminar foto')}
-                        className="absolute top-1.5 right-1.5 z-10 p-1 rounded-full bg-slate-950/85 hover:bg-rose-500 text-slate-200 hover:text-white border border-slate-700 transition-colors cursor-pointer shadow-md"
+                        className="absolute top-1.5 right-1.5 z-10 w-8 h-8 flex items-center justify-center rounded-full bg-slate-950/85 hover:bg-rose-500 text-slate-200 hover:text-white border border-slate-700 transition-colors cursor-pointer touch-manipulation"
                       >
-                        <X className="w-3.5 h-3.5" />
+                        <X className="w-4 h-4" />
                       </button>
                     )}
                   </div>
 
                   {/* Perfil */}
                   <div className="relative h-32">
-                    <label className="border border-dashed border-slate-700 hover:border-teal-400/60 rounded-2xl p-2.5 text-center flex flex-col items-center justify-center cursor-pointer transition-all bg-[#080d1a] relative overflow-hidden h-full w-full">
+                    <label className="border border-dashed border-slate-700 hover:border-emerald-400/60 rounded-2xl p-2.5 text-center flex flex-col items-center justify-center cursor-pointer transition-colors bg-[#0e1628] relative overflow-hidden h-full w-full">
                       {photoSide ? (
                         <img src={photoSide} alt={tr('Perfil', 'Side', 'Perfil')} className="w-full h-full object-cover rounded-xl" />
                       ) : (
                         <div className="space-y-1">
                           <ImageIcon className="w-5 h-5 mx-auto text-slate-500" />
-                          <span className="text-[10px] font-bold text-slate-300 block">{tr('Perfil', 'Side', 'Perfil')}</span>
-                          <span className="text-[8px] text-slate-500 block">{tr('Enviar foto', 'Upload photo', 'Subir foto')}</span>
+                          <span className="text-[11px] font-semibold text-slate-300 block">{tr('Perfil', 'Side', 'Perfil')}</span>
+                          <span className="text-[11px] text-slate-500 block">{tr('Enviar', 'Upload', 'Subir')}</span>
                         </div>
                       )}
                       <input type="file" accept="image/*" onChange={(e) => handlePhotoUpload(e, 'side')} className="hidden" />
@@ -796,21 +830,21 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                         onClick={() => setPhotoSide(undefined)}
                         aria-label={tr('Remover foto de perfil', 'Remove side photo', 'Eliminar foto de perfil')}
                         title={tr('Remover foto', 'Remove photo', 'Eliminar foto')}
-                        className="absolute top-1.5 right-1.5 z-10 p-1 rounded-full bg-slate-950/85 hover:bg-rose-500 text-slate-200 hover:text-white border border-slate-700 transition-colors cursor-pointer shadow-md"
+                        className="absolute top-1.5 right-1.5 z-10 w-8 h-8 flex items-center justify-center rounded-full bg-slate-950/85 hover:bg-rose-500 text-slate-200 hover:text-white border border-slate-700 transition-colors cursor-pointer touch-manipulation"
                       >
-                        <X className="w-3.5 h-3.5" />
+                        <X className="w-4 h-4" />
                       </button>
                     )}
                   </div>
                 </div>
                 {photoError && (
-                  <p className="text-[11px] text-rose-400 font-semibold">{photoError}</p>
+                  <p className="text-xs text-rose-400 font-semibold">{photoError}</p>
                 )}
               </div>
 
               {/* Notas */}
               <div>
-                <label className="text-xs font-bold text-slate-400 block mb-1">
+                <label className="text-xs font-semibold text-slate-300 block mb-1">
                   {tr('Notas do Check-in', 'Check-in Notes', 'Notas del Control')}
                 </label>
                 <textarea
@@ -818,12 +852,12 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder={tr('Ex: Menor retenção, vascularização mais evidente no antebraço e deltóide.', 'E.g., Less water retention, better shoulder and arm definition.', 'Ej.: Menor retención, mejor definición en hombros y brazos.')}
                   rows={2}
-                  className="w-full bg-[#0a101d] border border-slate-700 rounded-xl p-2.5 text-xs text-white resize-none"
+                  className="w-full bg-[#090f1d] border border-slate-700 focus:border-emerald-500 rounded-xl p-2.5 text-xs text-white resize-none focus:outline-none"
                 />
               </div>
 
               {formError && (
-                <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-xs font-semibold flex items-center gap-2 animate-fadeIn">
+                <div className="p-3 rounded-xl bg-rose-500/12 border border-rose-500/35 text-rose-300 text-xs font-semibold flex items-center gap-2 animate-fadeIn">
                   <X className="w-4 h-4 text-rose-400 shrink-0" />
                   <span>{formError}</span>
                 </div>
@@ -831,14 +865,14 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
 
               <div className="flex items-center justify-end gap-2 pt-2">
                 {saveSuccess && (
-                  <span className="text-xs font-bold text-emerald-400 flex items-center gap-1">
+                  <span className="text-xs font-semibold text-emerald-400 flex items-center gap-1">
                     <Check className="w-4 h-4" />
                     <span>{t.modals.measurementsSavedToast}</span>
                   </span>
                 )}
                 <button
                   type="submit"
-                  className="px-6 py-3 rounded-2xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-black text-xs sm:text-sm shadow-xl shadow-teal-500/20 active:scale-95 transition-all cursor-pointer"
+                  className="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm active:scale-95 transition-colors cursor-pointer"
                 >
                   {t.common.save}
                 </button>
@@ -848,104 +882,131 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
 
           {/* TAB 2: HISTORY */}
           {activeSubTab === 'history' && (
-            <div className="space-y-3">
+            <div>
               {measurements.length === 0 ? (
-                <div className="py-12 text-center text-slate-500 text-xs">
-                  <Camera className="w-8 h-8 mx-auto mb-2 opacity-30 text-slate-400" />
-                  <p>{tr('Nenhum check-in registrado ainda.', 'No check-ins logged yet.', 'Aún no hay registros guardados.')}</p>
-                  <p className="text-[11px] text-slate-600 mt-0.5">
-                    {tr('Faça seu primeiro registro de peso e medidas corporais na aba "Novo Check-in".', 'Add your first weight and body measurements in the "New Check-in" tab.', 'Agrega tu primer registro de peso y medidas en la pestaña "Nuevo Registro".')}
-                  </p>
-                </div>
+                <EmptyState
+                  icon={<Camera className="w-5 h-5" />}
+                  title={tr('Nenhum check-in registrado ainda.', 'No check-ins logged yet.', 'Aún no hay registros guardados.')}
+                  description={tr(
+                    'Faça seu primeiro registro de peso e medidas corporais para acompanhar sua evolução.',
+                    'Add your first weight and body measurements to track your progress.',
+                    'Agrega tu primer registro de peso y medidas para seguir tu evolución.'
+                  )}
+                  actionLabel={t.modals.measurementsAddBtn}
+                  actionIcon={<Plus className="w-4 h-4" />}
+                  onAction={() => setActiveSubTab('new')}
+                />
               ) : (
-                measurements.map((m, idx) => {
-                  const prev = measurements[idx + 1];
-                  const weightDiff = prev ? +(m.weightKg - prev.weightKg).toFixed(1) : 0;
+                <div className="bg-[#090f1d] border border-slate-800/80 rounded-2xl divide-y divide-slate-800/60 overflow-hidden">
+                  {measurements.slice(0, historyVisibleCount).map((m, idx) => {
+                    const prev = measurements[idx + 1];
+                    const weightDiff = prev ? +(m.weightKg - prev.weightKg).toFixed(1) : 0;
 
-                  return (
-                    <div
-                      key={m.id}
-                      className="p-4 rounded-2xl bg-[#0b1322] border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-md"
-                    >
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-black text-white font-mono">
-                            {formatLocalDate(m.date, dateLocale)}
-                          </span>
-                          <span className="text-xs font-black text-teal-400 font-mono bg-teal-500/10 px-2 py-0.5 rounded border border-teal-500/20">
-                            {m.weightKg} kg
-                          </span>
-                          {weightDiff !== 0 && (
-                            <span className={`text-[10px] font-bold flex items-center gap-0.5 ${weightDiff > 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
-                              {weightDiff > 0 ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
-                              {weightDiff > 0 ? `+${weightDiff}` : weightDiff} kg
+                    return (
+                      <div
+                        key={m.id}
+                        className="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                        style={{
+                          contentVisibility: 'auto',
+                          containIntrinsicSize: '0 84px',
+                        }}
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="text-xs font-bold text-white font-mono tabular-nums">
+                              {formatLocalDate(m.date, dateLocale)}
                             </span>
+                            <span aria-hidden="true" className="text-slate-600">·</span>
+                            <span className="text-xs font-bold text-emerald-400 font-mono tabular-nums">
+                              {m.weightKg} kg
+                            </span>
+                            {weightDiff !== 0 && (
+                              <span className={`text-[11px] font-semibold inline-flex items-center gap-0.5 font-mono tabular-nums ${weightDiff > 0 ? 'text-amber-300' : 'text-emerald-400'}`}>
+                                {weightDiff > 0 ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
+                                {weightDiff > 0 ? `+${weightDiff}` : weightDiff} kg
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Medidas inline */}
+                          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-mono text-slate-400 pt-0.5 tabular-nums">
+                            {m.waistCm !== undefined && <span>{tr('Cintura', 'Waist', 'Cintura')} <strong className="text-slate-200">{m.waistCm}cm</strong></span>}
+                            {m.armsCm !== undefined && <span>{tr('Braço', 'Arm', 'Brazo')} <strong className="text-slate-200">{m.armsCm}cm</strong></span>}
+                            {m.chestCm !== undefined && <span>{tr('Tórax', 'Chest', 'Pecho')} <strong className="text-slate-200">{m.chestCm}cm</strong></span>}
+                            {m.thighsCm !== undefined && <span>{tr('Coxa', 'Thigh', 'Muslo')} <strong className="text-slate-200">{m.thighsCm}cm</strong></span>}
+                            {m.hipsCm !== undefined && <span>{tr('Quadril', 'Hips', 'Cadera')} <strong className="text-slate-200">{m.hipsCm}cm</strong></span>}
+                            {m.calvesCm !== undefined && <span>{tr('Panturrilha', 'Calf', 'Pantorrilla')} <strong className="text-slate-200">{m.calvesCm}cm</strong></span>}
+                          </div>
+
+                          {m.notes && (
+                            <p className="text-xs text-slate-400 italic pt-0.5">
+                              “{m.notes}”
+                            </p>
                           )}
                         </div>
 
-                        {/* Badges de medidas */}
-                        <div className="flex flex-wrap items-center gap-2 text-[10px] font-mono text-slate-300 pt-1">
-                          {m.waistCm !== undefined && <span>{tr('Cintura:', 'Waist:', 'Cintura:')} <strong className="text-white">{m.waistCm}cm</strong></span>}
-                          {m.armsCm !== undefined && <span>{tr('Braço:', 'Arm:', 'Brazo:')} <strong className="text-white">{m.armsCm}cm</strong></span>}
-                          {m.chestCm !== undefined && <span>{tr('Tórax:', 'Chest:', 'Pecho:')} <strong className="text-white">{m.chestCm}cm</strong></span>}
-                          {m.thighsCm !== undefined && <span>{tr('Coxa:', 'Thigh:', 'Muslo:')} <strong className="text-white">{m.thighsCm}cm</strong></span>}
-                          {m.hipsCm !== undefined && <span>{tr('Quadril:', 'Hips:', 'Cadera:')} <strong className="text-white">{m.hipsCm}cm</strong></span>}
-                          {m.calvesCm !== undefined && <span>{tr('Panturrilha:', 'Calf:', 'Pantorrilla:')} <strong className="text-white">{m.calvesCm}cm</strong></span>}
+                        {/* Miniaturas de fotos e ação de excluir */}
+                        <div className="flex items-center gap-2 shrink-0">
+                          {m.photoFront && (
+                            <img src={m.photoFront} alt={tr('Frente', 'Front', 'Frente')} className="w-10 h-12 object-cover rounded-lg border border-slate-800" />
+                          )}
+                          {m.photoBack && (
+                            <img src={m.photoBack} alt={tr('Costas', 'Back', 'Espalda')} className="w-10 h-12 object-cover rounded-lg border border-slate-800" />
+                          )}
+                          {m.photoSide && (
+                            <img src={m.photoSide} alt={tr('Perfil', 'Side', 'Perfil')} className="w-10 h-12 object-cover rounded-lg border border-slate-800" />
+                          )}
+
+                          {confirmDeleteId === m.id ? (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setConfirmDeleteId(null);
+                                  onDeleteMeasurement(m.id);
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-rose-500 hover:bg-rose-400 text-white transition-colors cursor-pointer"
+                              >
+                                {t.common.confirm}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteId(null)}
+                                className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer"
+                              >
+                                {t.common.cancel}
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(m.id)}
+                              className="p-2 rounded-xl text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                              title={tr('Excluir este check-in', 'Delete this check-in', 'Eliminar este registro')}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
                         </div>
-
-                        {m.notes && (
-                          <p className="text-[11px] text-slate-400 italic pt-0.5">
-                            “{m.notes}”
-                          </p>
-                        )}
                       </div>
-
-                      {/* Miniaturas de fotos */}
-                      <div className="flex items-center gap-2 shrink-0">
-                        {m.photoFront && (
-                          <img src={m.photoFront} alt={tr('Frente', 'Front', 'Frente')} className="w-10 h-12 object-cover rounded-lg border border-slate-700" />
+                    );
+                  })}
+                  {measurements.length > historyVisibleCount && (
+                    <div className="p-3 text-center bg-[#0b1220]/70">
+                      <button
+                        type="button"
+                        onClick={() => setHistoryVisibleCount((prev) => prev + 15)}
+                        className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        {tr(
+                          `Carregar mais ${Math.min(15, measurements.length - historyVisibleCount)} (${Math.min(historyVisibleCount, measurements.length)}/${measurements.length})`,
+                          `Load ${Math.min(15, measurements.length - historyVisibleCount)} more (${Math.min(historyVisibleCount, measurements.length)}/${measurements.length})`,
+                          `Cargar ${Math.min(15, measurements.length - historyVisibleCount)} más (${Math.min(historyVisibleCount, measurements.length)}/${measurements.length})`
                         )}
-                        {m.photoBack && (
-                          <img src={m.photoBack} alt={tr('Costas', 'Back', 'Espalda')} className="w-10 h-12 object-cover rounded-lg border border-slate-700" />
-                        )}
-                        {m.photoSide && (
-                          <img src={m.photoSide} alt={tr('Perfil', 'Side', 'Perfil')} className="w-10 h-12 object-cover rounded-lg border border-slate-700" />
-                        )}
-
-                        {confirmDeleteId === m.id ? (
-                          <div className="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setConfirmDeleteId(null);
-                                onDeleteMeasurement(m.id);
-                              }}
-                              className="px-2.5 py-1.5 rounded-lg text-[10px] font-black bg-rose-500 hover:bg-rose-400 text-white transition-colors cursor-pointer"
-                            >
-                              {t.common.confirm}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setConfirmDeleteId(null)}
-                              className="px-2.5 py-1.5 rounded-lg text-[10px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer"
-                            >
-                              {t.common.cancel}
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteId(m.id)}
-                            className="p-2 rounded-xl text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                            title={tr('Excluir este check-in', 'Delete this check-in', 'Eliminar este registro')}
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
-                        )}
-                      </div>
+                      </button>
                     </div>
-                  );
-                })
+                  )}
+                </div>
               )}
             </div>
           )}
@@ -953,15 +1014,15 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
           {/* TAB 3: COMPARISON */}
           {activeSubTab === 'compare' && (
             <div className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 bg-[#080d19] p-3.5 rounded-2xl border border-slate-800">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="text-xs font-bold text-slate-300 block mb-1">
-                    {tr('Check-in Anterior (Antes):', 'Previous Check-in (Before):', 'Control Anterior (Antes):')}
+                  <label className="text-xs font-semibold text-slate-300 block mb-1">
+                    {tr('Antes', 'Before', 'Antes')}
                   </label>
                   <select
                     value={compareIdA}
                     onChange={(e) => handleSelectCompareA(e.target.value)}
-                    className="w-full bg-[#0f172a] border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white cursor-pointer"
+                    className="w-full bg-[#090f1d] border border-slate-700 rounded-xl px-3 py-2 text-xs font-semibold text-white cursor-pointer focus:outline-none focus:border-emerald-500"
                   >
                     {measurements.map((m) => (
                       <option key={m.id} value={m.id}>
@@ -972,13 +1033,13 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold text-slate-300 block mb-1">
-                    {tr('Check-in Recente (Depois):', 'Recent Check-in (After):', 'Control Reciente (Después):')}
+                  <label className="text-xs font-semibold text-slate-300 block mb-1">
+                    {tr('Depois', 'After', 'Después')}
                   </label>
                   <select
                     value={compareIdB}
                     onChange={(e) => handleSelectCompareB(e.target.value)}
-                    className="w-full bg-[#0f172a] border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white cursor-pointer"
+                    className="w-full bg-[#090f1d] border border-slate-700 rounded-xl px-3 py-2 text-xs font-semibold text-white cursor-pointer focus:outline-none focus:border-emerald-500"
                   >
                     {measurements.map((m) => (
                       <option key={m.id} value={m.id}>
@@ -991,32 +1052,32 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
 
               {measurements.length >= 2 && itemA && itemB ? (
                 <div className="space-y-4">
-                  {/* Delta de Medidas */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                    <div className="bg-[#0b1322] border border-slate-800 rounded-2xl p-3 text-center">
-                      <span className="text-[10px] text-slate-400 uppercase font-bold block">{tr('Peso', 'Weight', 'Peso')}</span>
-                      <strong className={`text-base font-black font-mono block mt-0.5 ${itemB.weightKg <= itemA.weightKg ? 'text-teal-400' : 'text-amber-400'}`}>
+                  {/* Faixa unificada de Delta de Medidas */}
+                  <div className="grid grid-cols-4 divide-x divide-slate-800/75 bg-[#090f1d] border border-slate-800/80 rounded-2xl py-3 px-1.5 text-center">
+                    <div className="px-1.5 min-w-0">
+                      <span className="text-[11px] text-slate-400 font-medium block truncate">{tr('Peso', 'Weight', 'Peso')}</span>
+                      <strong className={`text-sm sm:text-base font-extrabold font-mono block mt-0.5 tabular-nums ${itemB.weightKg <= itemA.weightKg ? 'text-emerald-400' : 'text-amber-300'}`}>
                         {formatDelta(itemB.weightKg, itemA.weightKg, 'kg')}
                       </strong>
                     </div>
 
-                    <div className="bg-[#0b1322] border border-slate-800 rounded-2xl p-3 text-center">
-                      <span className="text-[10px] text-slate-400 uppercase font-bold block">{tr('Cintura', 'Waist', 'Cintura')}</span>
-                      <strong className="text-base font-black font-mono text-teal-400 block mt-0.5">
+                    <div className="px-1.5 min-w-0">
+                      <span className="text-[11px] text-slate-400 font-medium block truncate">{tr('Cintura', 'Waist', 'Cintura')}</span>
+                      <strong className="text-sm sm:text-base font-extrabold font-mono text-white block mt-0.5 tabular-nums">
                         {formatDelta(itemB.waistCm, itemA.waistCm, 'cm')}
                       </strong>
                     </div>
 
-                    <div className="bg-[#0b1322] border border-slate-800 rounded-2xl p-3 text-center">
-                      <span className="text-[10px] text-slate-400 uppercase font-bold block">{tr('Braço', 'Arm', 'Brazo')}</span>
-                      <strong className="text-base font-black font-mono text-sky-400 block mt-0.5">
+                    <div className="px-1.5 min-w-0">
+                      <span className="text-[11px] text-slate-400 font-medium block truncate">{tr('Braço', 'Arm', 'Brazo')}</span>
+                      <strong className="text-sm sm:text-base font-extrabold font-mono text-white block mt-0.5 tabular-nums">
                         {formatDelta(itemB.armsCm, itemA.armsCm, 'cm')}
                       </strong>
                     </div>
 
-                    <div className="bg-[#0b1322] border border-slate-800 rounded-2xl p-3 text-center">
-                      <span className="text-[10px] text-slate-400 uppercase font-bold block">{tr('Coxa', 'Thigh', 'Muslo')}</span>
-                      <strong className="text-base font-black font-mono text-emerald-400 block mt-0.5">
+                    <div className="px-1.5 min-w-0">
+                      <span className="text-[11px] text-slate-400 font-medium block truncate">{tr('Coxa', 'Thigh', 'Muslo')}</span>
+                      <strong className="text-sm sm:text-base font-extrabold font-mono text-white block mt-0.5 tabular-nums">
                         {formatDelta(itemB.thighsCm, itemA.thighsCm, 'cm')}
                       </strong>
                     </div>
@@ -1024,7 +1085,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
 
                   {/* Controles de Ângulo e Modo de Comparação */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1 p-1 rounded-xl bg-[#090f1d] border border-slate-800">
                       {([
                         { id: 'front', label: tr('Frente', 'Front', 'Frente') },
                         { id: 'back', label: tr('Costas', 'Back', 'Espalda') },
@@ -1034,10 +1095,10 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                           key={angle.id}
                           type="button"
                           onClick={() => setComparePhotoAngle(angle.id)}
-                          className={`min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                          className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                             comparePhotoAngle === angle.id
-                              ? 'bg-teal-500 text-slate-950 font-black shadow-sm'
-                              : 'bg-[#0b1322] text-slate-400 hover:text-white border border-slate-800'
+                              ? 'bg-emerald-500 text-slate-950 font-bold'
+                              : 'text-slate-400 hover:text-white'
                           }`}
                         >
                           {angle.label}
@@ -1045,13 +1106,13 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                       ))}
                     </div>
 
-                    <div className="flex items-center gap-1 p-1 rounded-xl bg-[#080d19] border border-slate-800">
+                    <div className="flex items-center gap-1 p-1 rounded-xl bg-[#090f1d] border border-slate-800">
                       <button
                         type="button"
                         onClick={() => setComparePhotoLayout('slider')}
-                        className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                           comparePhotoLayout === 'slider'
-                            ? 'bg-teal-500 text-slate-950 font-black'
+                            ? 'bg-emerald-500 text-slate-950 font-bold'
                             : 'text-slate-400 hover:text-white'
                         }`}
                       >
@@ -1060,9 +1121,9 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setComparePhotoLayout('side_by_side')}
-                        className={`min-h-[32px] px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                        className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                           comparePhotoLayout === 'side_by_side'
-                            ? 'bg-teal-500 text-slate-950 font-black'
+                            ? 'bg-emerald-500 text-slate-950 font-bold'
                             : 'text-slate-400 hover:text-white'
                         }`}
                       >
@@ -1117,7 +1178,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                     return (
                       <div className="space-y-2">
                         {comparePhotoLayout === 'slider' && (!photoA || !photoB) && (
-                          <p className="text-[11px] text-slate-400 text-center">
+                          <p className="text-xs text-slate-400 text-center">
                             {tr(
                               'Adicione fotos neste ângulo nos dois check-ins para ativar o slider interativo.',
                               'Add photos for this angle in both check-ins to enable the interactive slider.',
@@ -1126,12 +1187,12 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                           </p>
                         )}
                         <div className="grid grid-cols-2 gap-3">
-                          <div className="bg-[#090e1c] border border-slate-800 rounded-2xl p-3 text-center space-y-2 relative overflow-hidden">
-                            <span className="text-xs font-bold text-slate-400 block font-mono">
+                          <div className="bg-[#090f1d] border border-slate-800/80 rounded-2xl p-3 text-center space-y-2 relative overflow-hidden">
+                            <span className="text-xs font-semibold text-slate-400 block font-mono">
                               {t.modals.measurementsBefore} · {angleLabel} ({formatLocalDate(itemA.date, dateLocale)})
                             </span>
                             {photoA ? (
-                              <div className="relative overflow-hidden rounded-xl border border-slate-700">
+                              <div className="relative overflow-hidden rounded-xl border border-slate-800">
                                 <img
                                   src={photoA}
                                   alt={`${t.modals.measurementsBefore} - ${angleLabel}`}
@@ -1146,12 +1207,12 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                             )}
                           </div>
 
-                          <div className="bg-[#090e1c] border border-slate-800 rounded-2xl p-3 text-center space-y-2 relative overflow-hidden">
-                            <span className="text-xs font-bold text-teal-400 block font-mono">
+                          <div className="bg-[#090f1d] border border-slate-800/80 rounded-2xl p-3 text-center space-y-2 relative overflow-hidden">
+                            <span className="text-xs font-semibold text-emerald-400 block font-mono">
                               {t.modals.measurementsAfter} · {angleLabel} ({formatLocalDate(itemB.date, dateLocale)})
                             </span>
                             {photoB ? (
-                              <div className="relative overflow-hidden rounded-xl border border-slate-700">
+                              <div className="relative overflow-hidden rounded-xl border border-slate-800">
                                 <img
                                   src={photoB}
                                   alt={`${t.modals.measurementsAfter} - ${angleLabel}`}

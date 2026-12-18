@@ -4,30 +4,29 @@
  */
 
 import React, { useState } from 'react';
-import { 
-  Sparkles, 
-  PlusCircle, 
-  Zap, 
-  Search, 
-  X, 
-  History, 
-  Target, 
-  ChevronDown,
+import {
+  Sparkles,
+  PlusCircle,
+  Zap,
+  Search,
+  X,
+  History,
+  Target,
   LayoutGrid,
   GalleryHorizontal,
   SlidersHorizontal,
   Plus,
   Flame,
-  QrCode
+  QrCode,
 } from 'lucide-react';
-import { 
+import {
   UserProfile,
   SplitOption,
   StrategyOption,
   LevelOption,
   EquipmentRequirement,
   FocusOption,
-  PeriodizationStrategy
+  PeriodizationStrategy,
 } from '../../types/workout';
 import { VersionFilterMode, RoutineViewMode } from './types';
 import { RoutineGeneratorPanel } from './RoutineGeneratorPanel';
@@ -124,21 +123,26 @@ export const RoutineListHeader: React.FC<RoutineListHeaderProps> = ({
           {t.workout.routinesTitle}
         </h1>
 
-        {/* Mobile: linha única limpa (Filtrar + "+ Novo" via ActionSheet) */}
-        <div className="flex sm:hidden items-center gap-1.5 shrink-0">
+        {/* Ações unificadas (Mobile e Desktop): apenas Filtrar + Novo Treino */}
+        <div className="flex items-center gap-2 shrink-0">
           {routinesCount > 1 && (
             <button
               type="button"
               onClick={() => setIsFiltersOpen((prev) => !prev)}
               aria-expanded={showFiltersPanel}
               aria-label={tr('Buscar e filtrar treinos', 'Search and filter workouts', 'Buscar y filtrar entrenos')}
-              className={`min-h-[40px] min-w-[40px] px-2.5 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1 cursor-pointer border shrink-0 ${
+              title={tr('Buscar e filtrar treinos', 'Search and filter workouts', 'Buscar y filtrar entrenos')}
+              className={`min-h-[40px] min-w-[40px] px-2.5 sm:px-3.5 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer border whitespace-nowrap shrink-0 ${
                 showFiltersPanel
                   ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
-                  : 'bg-[#090f1d] text-slate-300 border-slate-800 hover:text-white'
+                  : 'bg-[#090f1d] text-slate-300 border-slate-800 hover:border-slate-700 hover:text-white'
               }`}
             >
-              <SlidersHorizontal className="w-4 h-4" />
+              <SlidersHorizontal className="w-4 h-4 sm:w-3.5 sm:h-3.5 shrink-0" />
+              <span className="hidden sm:inline">{tr('Filtrar', 'Filter', 'Filtrar')}</span>
+              {hasActiveFilter && (
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" aria-hidden="true" />
+              )}
             </button>
           )}
 
@@ -151,7 +155,7 @@ export const RoutineListHeader: React.FC<RoutineListHeaderProps> = ({
                 setIsCreateSheetOpen(true);
               }
             }}
-            className={`min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 whitespace-nowrap shrink-0 ${
+            className={`min-h-[40px] px-3.5 sm:px-4 py-2 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] whitespace-nowrap shrink-0 ${
               isGeneratorOpen
                 ? 'bg-slate-800 text-white border border-slate-700'
                 : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
@@ -165,96 +169,15 @@ export const RoutineListHeader: React.FC<RoutineListHeaderProps> = ({
             ) : (
               <>
                 <Plus className="w-4 h-4 stroke-[2.5]" />
-                <span>{tr('Novo', 'New', 'Nuevo')}</span>
+                <span className="sm:hidden">{tr('Novo', 'New', 'Nuevo')}</span>
+                <span className="hidden sm:inline">{tr('Novo Treino', 'New Workout', 'Nuevo Entreno')}</span>
               </>
             )}
           </button>
         </div>
-
-        {/* Desktop: 1 linha com ações limpas */}
-        <div className="hidden sm:flex items-center gap-2 shrink-0">
-          {onOpenHiitTimer && (
-            <button
-              type="button"
-              onClick={onOpenHiitTimer}
-              className="min-h-[40px] py-2 px-3 rounded-xl text-xs font-semibold bg-[#090f1d] hover:bg-[#131f37] text-slate-200 border border-slate-800 hover:border-slate-700 transition-colors flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] whitespace-nowrap shrink-0"
-              title={tr('Cronômetro Tabata, EMOM, AMRAP e Cardio Livre', 'Tabata, EMOM, AMRAP & Free Cardio Timer', 'Cronómetro Tabata, EMOM, AMRAP y Cardio Libre')}
-            >
-              <Flame className="w-3.5 h-3.5 text-amber-400" />
-              <span>{tr('Cardio & HIIT', 'Cardio & HIIT', 'Cardio y HIIT')}</span>
-            </button>
-          )}
-
-          {onOpenImportRoutine && (
-            <button
-              type="button"
-              onClick={onOpenImportRoutine}
-              className="min-h-[40px] py-2 px-3 rounded-xl text-xs font-semibold bg-[#090f1d] hover:bg-[#131f37] text-slate-200 border border-slate-800 hover:border-slate-700 transition-colors flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] whitespace-nowrap shrink-0"
-              title={tr('Importar ficha por Link ou QR Code', 'Import routine via Link or QR Code', 'Importar rutina por Enlace o QR')}
-            >
-              <QrCode className="w-3.5 h-3.5 text-sky-400" />
-              <span>{tr('Importar', 'Import', 'Importar')}</span>
-            </button>
-          )}
-
-          {onGenerateQuickWorkout && (
-            <button
-              type="button"
-              onClick={onGenerateQuickWorkout}
-              className="min-h-[40px] py-2 px-3 rounded-xl text-xs font-semibold bg-[#090f1d] hover:bg-[#131f37] text-slate-200 border border-slate-800 hover:border-slate-700 transition-colors flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] whitespace-nowrap shrink-0"
-              title={tr('Gera um treino aleatório e equilibrado de corpo inteiro', 'Generate a quick balanced full-body workout', 'Genera un entreno rápido equilibrado')}
-            >
-              <Zap className="w-3.5 h-3.5 text-amber-400" />
-              <span>{tr('Treino Rápido', 'Quick Workout', 'Entreno Rápido')}</span>
-            </button>
-          )}
-
-          {onCreateManualWorkout && (
-            <button
-              type="button"
-              onClick={onCreateManualWorkout}
-              className="min-h-[40px] py-2 px-3 rounded-xl text-xs font-semibold bg-[#090f1d] hover:bg-[#131f37] text-slate-200 border border-slate-800 hover:border-slate-700 transition-colors flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] whitespace-nowrap shrink-0"
-            >
-              <PlusCircle className="w-3.5 h-3.5 text-emerald-400" />
-              <span>{t.workout.createManualBtn}</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={onToggleGenerator}
-            className={`min-h-[40px] py-2 px-3.5 rounded-xl text-xs font-bold transition-colors flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] whitespace-nowrap shrink-0 ${
-              isGeneratorOpen
-                ? 'bg-slate-800 text-white border border-slate-700'
-                : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
-            }`}
-            title={t.workout.generatorSubtitle}
-          >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>{isGeneratorOpen ? t.common.close : t.workout.generateAdaptiveBtn}</span>
-            <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${isGeneratorOpen ? 'rotate-180' : ''}`} />
-          </button>
-
-          {routinesCount > 1 && (
-            <button
-              type="button"
-              onClick={() => setIsFiltersOpen((prev) => !prev)}
-              aria-expanded={showFiltersPanel}
-              className={`min-h-[40px] py-2 px-3 rounded-xl text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer border whitespace-nowrap shrink-0 ${
-                showFiltersPanel
-                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
-                  : 'bg-[#090f1d] text-slate-300 border-slate-800 hover:border-slate-700 hover:text-white'
-              }`}
-              title={tr('Buscar e filtrar treinos', 'Search and filter workouts', 'Buscar y filtrar entrenos')}
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>{tr('Filtrar', 'Filter', 'Filtrar')}</span>
-            </button>
-          )}
-        </div>
       </div>
 
-      {/* ActionSheet Mobile para criar ou gerar treinos sem poluir o topo */}
+      {/* ActionSheet Unificado (Mobile & Desktop) para criar, gerar, HIIT ou importar sem poluir o topo */}
       <ActionSheet
         isOpen={isCreateSheetOpen}
         onClose={() => setIsCreateSheetOpen(false)}
@@ -316,7 +239,7 @@ export const RoutineListHeader: React.FC<RoutineListHeaderProps> = ({
               setIsCreateSheetOpen(false);
               onOpenImportRoutine();
             }}
-            icon={<QrCode className="w-4 h-4 text-sky-400" />}
+            icon={<QrCode className="w-4 h-4 text-slate-300" />}
             title={tr('Importar Ficha por Link / QR', 'Import Routine via Link / QR', 'Importar Rutina por Enlace / QR')}
             description={tr('Cole um link recebido para adicionar a ficha em 1 toque', 'Paste a shared link to add the routine in 1 tap', 'Pega un enlace recibido para añadir la rutina en 1 toque')}
           />
@@ -377,9 +300,9 @@ export const RoutineListHeader: React.FC<RoutineListHeaderProps> = ({
               <button
                 type="button"
                 onClick={() => setVersionFilter('all')}
-                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer flex items-center gap-1 border whitespace-nowrap shrink-0 ${
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer flex items-center gap-1 border whitespace-nowrap shrink-0 ${
                   versionFilter === 'all'
-                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
                     : 'bg-slate-900/80 text-slate-400 border-slate-800 hover:text-slate-200'
                 }`}
               >
@@ -390,27 +313,27 @@ export const RoutineListHeader: React.FC<RoutineListHeaderProps> = ({
               <button
                 type="button"
                 onClick={() => setVersionFilter('latest')}
-                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer border whitespace-nowrap shrink-0 ${
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer border whitespace-nowrap shrink-0 ${
                   versionFilter === 'latest'
-                    ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
                     : 'bg-slate-900/80 text-slate-400 border-slate-800 hover:text-slate-200'
                 }`}
-                title="Exibe apenas a versão mais recente de cada treino A/B/C"
+                title={tr('Exibe apenas a versão mais recente de cada treino A/B/C', 'Shows only the latest version of each A/B/C workout', 'Muestra solo la versión más reciente de cada entreno A/B/C')}
               >
-                Últimas Versões
+                {tr('Últimas Versões', 'Latest Versions', 'Últimas Versiones')}
               </button>
 
               {hasCustomRoutines && (
                 <button
                   type="button"
                   onClick={() => setVersionFilter('custom')}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer border whitespace-nowrap shrink-0 ${
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer border whitespace-nowrap shrink-0 ${
                     versionFilter === 'custom'
-                      ? 'bg-purple-500/20 text-purple-300 border-purple-500/40'
+                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
                       : 'bg-slate-900/80 text-slate-400 border-slate-800 hover:text-slate-200'
                   }`}
                 >
-                  Personalizados
+                  {tr('Personalizados', 'Custom', 'Personalizados')}
                 </button>
               )}
             </div>
@@ -421,28 +344,28 @@ export const RoutineListHeader: React.FC<RoutineListHeaderProps> = ({
                 <button
                   type="button"
                   onClick={() => onToggleViewMode('grid')}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     viewMode === 'grid'
-                      ? 'bg-emerald-500 text-slate-950 font-black shadow-sm'
+                      ? 'bg-emerald-500 text-slate-950 font-bold'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
-                  title="Exibir por abas / grade"
+                  title={tr('Exibir por abas / grade', 'Display as tabs / grid', 'Mostrar por pestañas / cuadrícula')}
                 >
                   <LayoutGrid className="w-3 h-3" />
-                  <span>Abas</span>
+                  <span>{tr('Abas', 'Tabs', 'Pestañas')}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onToggleViewMode('carousel')}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                     viewMode === 'carousel'
-                      ? 'bg-emerald-500 text-slate-950 font-black shadow-sm'
+                      ? 'bg-emerald-500 text-slate-950 font-bold'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
-                  title="Exibir treinos em carrossel horizontal deslizável"
+                  title={tr('Exibir treinos em carrossel horizontal deslizável', 'Display routines in horizontal carousel', 'Mostrar rutinas en carrusel horizontal')}
                 >
                   <GalleryHorizontal className="w-3 h-3" />
-                  <span>Carrossel</span>
+                  <span>{tr('Carrossel', 'Carousel', 'Carrusel')}</span>
                 </button>
               </div>
 
@@ -450,16 +373,16 @@ export const RoutineListHeader: React.FC<RoutineListHeaderProps> = ({
                 <button
                   type="button"
                   onClick={onScrollToActiveRoutine}
-                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                  title="Ir para o treino ativo"
+                  className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  title={tr('Ir para o treino ativo', 'Jump to active workout', 'Ir al entreno activo')}
                 >
                   <Target className="w-3 h-3" />
-                  <span>Ir ao Ativo</span>
+                  <span>{tr('Ir ao Ativo', 'Go to Active', 'Ir al Activo')}</span>
                 </button>
               )}
 
               <span className="text-[11px] font-mono text-slate-500 tabular-nums">
-                <strong className="text-slate-300">{filteredCount}</strong> de {routinesCount}
+                <strong className="text-slate-300">{filteredCount}</strong> / {routinesCount}
               </span>
             </div>
           </div>
