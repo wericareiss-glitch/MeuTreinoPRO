@@ -4,18 +4,28 @@
  */
 
 import React, { useState, useEffect } from 'react';
-import { 
-  ArrowLeft, 
-  Clock, 
-  FileEdit, 
-  Check, 
-  Flame, 
+import {
+  ArrowLeft,
+  Clock,
+  FileEdit,
+  Check,
+  Flame,
   CheckCircle2,
-  ChevronUp
+  ChevronUp,
+  Volume2,
+  VolumeX,
+  Plus,
+  Sparkles,
+  SlidersHorizontal,
 } from 'lucide-react';
-import { GeneratedWorkoutRoutine } from '../../types/workout';
+import {
+  GeneratedWorkoutRoutine,
+  PeriodizationStrategy,
+  PERIODIZATION_PHASES,
+} from '../../types/workout';
 import { soundManager } from '../../utils/audio';
 import { useI18n } from '../../utils/i18n';
+import { ActionSheet, ActionSheetItem } from '../common/ActionSheet';
 
 function formatElapsedTime(totalSecs: number): string {
   const safeSecs = Math.max(0, totalSecs);
@@ -58,6 +68,8 @@ const ElapsedWorkoutClock: React.FC<{ startedAt?: number | null; routineId: stri
 );
 ElapsedWorkoutClock.displayName = 'ElapsedWorkoutClock';
 
+const MOBILE_PHASE_OPTIONS: PeriodizationStrategy[] = ['strength', 'hypertrophy', 'metabolic'];
+
 export interface WorkoutHeaderBarProps {
   routine: GeneratedWorkoutRoutine;
   onBackToList: () => void;
@@ -71,6 +83,12 @@ export interface WorkoutHeaderBarProps {
   onNotesBlur: () => void;
   beatenSetsCount: number;
   onFinishSession: () => void;
+  isMuted?: boolean;
+  onToggleMute?: () => void;
+  activePhase?: PeriodizationStrategy;
+  onSelectPeriodizationStrategy?: (phase: PeriodizationStrategy) => void;
+  onOpenMobility?: () => void;
+  onOpenAddExercise?: () => void;
 }
 
 export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
@@ -86,27 +104,39 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
   onNotesBlur,
   beatenSetsCount,
   onFinishSession,
+  isMuted = false,
+  onToggleMute,
+  activePhase = 'hypertrophy',
+  onSelectPeriodizationStrategy,
+  onOpenMobility,
+  onOpenAddExercise,
 }) => {
-  const { tr } = useI18n();
+  const { t, tr } = useI18n();
   const [isNotesExpanded, setIsNotesExpanded] = useState(false);
+  const [isMobileOptionsOpen, setIsMobileOptionsOpen] = useState(false);
   const showNotesBox = localNotes.trim().length > 0 || isNotesExpanded;
 
+  const phaseLabel = (phase: PeriodizationStrategy) => {
+    if (phase === 'strength') return tr('Força', 'Strength', 'Fuerza');
+    if (phase === 'metabolic') return tr('Metabólico', 'Metabolic', 'Metabólico');
+    return tr('Hipertrofia', 'Hypertrophy', 'Hipertrofia');
+  };
+
   return (
-    <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl sm:rounded-3xl p-3 sm:p-5 landscape:p-3 shadow-sm">
+    <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl sm:rounded-3xl p-2.5 sm:p-5 landscape:p-3 shadow-sm">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          {/* No mobile, o Header global já exibe o botão Voltar/Pausar logo acima — evita duplicação */}
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           <button
             type="button"
             onClick={onBackToList}
-            className="hidden sm:flex w-10 h-10 rounded-xl bg-slate-800/80 text-slate-300 hover:text-white hover:bg-slate-700 transition-colors cursor-pointer shrink-0 items-center justify-center active:scale-95"
+            className="flex w-10 h-10 min-w-[40px] min-h-[40px] rounded-xl bg-slate-800/80 text-slate-300 hover:text-white hover:bg-slate-700 transition-colors cursor-pointer shrink-0 items-center justify-center active:scale-95 touch-manipulation"
             title={tr('Voltar à lista de treinos', 'Back to workouts', 'Volver a la lista de entrenos')}
             aria-label={tr('Voltar à lista de treinos', 'Back to workouts', 'Volver a la lista de entrenos')}
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
 
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <span className="w-6 h-6 rounded-lg bg-emerald-500 text-slate-950 font-mono font-extrabold text-xs flex items-center justify-center shrink-0">
                 {routine.letter}
@@ -123,22 +153,22 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
           </div>
         </div>
 
-        {/* Duração, Progresso & Notas */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0 font-mono tabular-nums">
-          <div className="flex items-center gap-1 text-xs sm:text-sm text-slate-200 font-bold">
-            <Clock className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" />
+        {/* Desktop: Duração, Progresso & Notas */}
+        <div className="hidden sm:flex items-center gap-3 shrink-0 font-mono tabular-nums">
+          <div className="flex items-center gap-1 text-sm text-slate-200 font-bold">
+            <Clock className="w-4 h-4 text-emerald-400 shrink-0" />
             <ElapsedWorkoutClock startedAt={startedAt} routineId={routine.id} />
           </div>
           <span aria-hidden="true" className="text-slate-700">·</span>
-          <div className="text-xs sm:text-sm text-emerald-400 font-bold flex items-baseline gap-1">
+          <div className="text-sm text-emerald-400 font-bold flex items-baseline gap-1">
             <span>{completedSets}/{totalSets}</span>
-            <span className="text-[11px] text-slate-400 font-medium hidden xs:inline">({progressPercent}%)</span>
+            <span className="text-xs text-slate-400 font-medium">({progressPercent}%)</span>
           </div>
           {!showNotesBox && (
             <button
               type="button"
               onClick={() => setIsNotesExpanded(true)}
-              className="w-9 h-9 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors active:scale-95"
+              className="w-10 h-10 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors active:scale-95"
               title={tr('Adicionar anotações do treino', 'Add workout notes', 'Agregar notas del entreno')}
               aria-label={tr('Adicionar anotações do treino', 'Add workout notes', 'Agregar notas del entreno')}
             >
@@ -146,6 +176,76 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
             </button>
           )}
         </div>
+
+        {/* Mobile: Som + Notas + Opções do Treino (unifica Header global + WorkoutToolbar) */}
+        <div className="flex sm:hidden items-center gap-1.5 shrink-0">
+          {onToggleMute && (
+            <button
+              type="button"
+              onClick={onToggleMute}
+              className={`w-10 h-10 min-w-[40px] min-h-[40px] rounded-xl border flex items-center justify-center cursor-pointer transition-colors active:scale-95 touch-manipulation ${
+                isMuted
+                  ? 'bg-rose-500/10 text-rose-400 border-rose-500/30'
+                  : 'bg-slate-800/80 text-emerald-400 border-slate-700/80'
+              }`}
+              title={isMuted ? t.nav.enableSounds : t.nav.muteSounds}
+              aria-label={isMuted ? t.nav.enableSounds : t.nav.muteSounds}
+            >
+              {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+          )}
+
+          {!showNotesBox && (
+            <button
+              type="button"
+              onClick={() => setIsNotesExpanded(true)}
+              className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700/80 flex items-center justify-center cursor-pointer transition-colors active:scale-95 touch-manipulation"
+              title={tr('Adicionar anotações do treino', 'Add workout notes', 'Agregar notas del entreno')}
+              aria-label={tr('Adicionar anotações do treino', 'Add workout notes', 'Agregar notas del entreno')}
+            >
+              <FileEdit className="w-4 h-4" />
+            </button>
+          )}
+
+          {(onOpenMobility || onOpenAddExercise || onSelectPeriodizationStrategy) && (
+            <button
+              type="button"
+              onClick={() => setIsMobileOptionsOpen(true)}
+              className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 flex items-center justify-center cursor-pointer transition-colors active:scale-95 touch-manipulation"
+              title={tr('Ferramentas do treino', 'Workout tools', 'Herramientas del entreno')}
+              aria-label={tr('Ferramentas do treino', 'Workout tools', 'Herramientas del entreno')}
+            >
+              <SlidersHorizontal className="w-4 h-4 text-emerald-400" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Mobile: Faixa compacta de tempo, séries e atalho + Exercício (elimina barra extra) */}
+      <div className="mt-2 flex sm:hidden items-center justify-between gap-2 text-xs px-0.5">
+        <div className="flex items-center gap-2 font-mono tabular-nums min-w-0">
+          <span className="inline-flex items-center gap-1 text-slate-200 font-bold">
+            <Clock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <ElapsedWorkoutClock startedAt={startedAt} routineId={routine.id} />
+          </span>
+          <span aria-hidden="true" className="text-slate-700">·</span>
+          <span className="text-emerald-400 font-bold">
+            {completedSets}/{totalSets}
+          </span>
+          <span className="text-slate-400 font-medium">({progressPercent}%)</span>
+        </div>
+
+        {onOpenAddExercise && (
+          <button
+            type="button"
+            onClick={onOpenAddExercise}
+            className="min-h-[32px] px-2 py-0.5 -mr-1 rounded-lg text-xs font-bold text-emerald-400 hover:text-emerald-300 inline-flex items-center gap-1 cursor-pointer active:scale-95 shrink-0 whitespace-nowrap touch-manipulation"
+            title={tr('Adicionar novo exercício ao treino ativo', 'Add a new exercise to active workout', 'Agregar nuevo ejercicio al entreno activo')}
+          >
+            <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+            <span>{tr('Exercício', 'Exercise', 'Ejercicio')}</span>
+          </button>
+        )}
       </div>
 
       {/* Barra de Progresso */}
@@ -155,6 +255,75 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
           style={{ width: `${progressPercent}%` }}
         />
       </div>
+
+      {/* ActionSheet Mobile: Mobilidade, + Exercício e Fase de Periodização */}
+      <ActionSheet
+        isOpen={isMobileOptionsOpen}
+        onClose={() => setIsMobileOptionsOpen(false)}
+        title={tr('Ferramentas do Treino', 'Workout Tools', 'Herramientas del Entreno')}
+        subtitle={routine.name}
+        icon={<SlidersHorizontal className="w-5 h-5 text-emerald-400" />}
+        closeLabel={t.common.close}
+      >
+        {onOpenAddExercise && (
+          <ActionSheetItem
+            onClick={() => {
+              setIsMobileOptionsOpen(false);
+              onOpenAddExercise();
+            }}
+            icon={<Plus className="w-4 h-4" />}
+            title={tr('Adicionar Exercício', 'Add Exercise', 'Agregar Ejercicio')}
+            description={tr('Incluir exercício extra nesta sessão', 'Include an extra exercise in this session', 'Incluir ejercicio extra en esta sesión')}
+            variant="accent"
+          />
+        )}
+
+        {onOpenMobility && (
+          <ActionSheetItem
+            onClick={() => {
+              setIsMobileOptionsOpen(false);
+              onOpenMobility();
+            }}
+            icon={<Sparkles className="w-4 h-4 text-amber-400" />}
+            title={tr('Aquecimento & Mobilidade', 'Warm-Up & Mobility', 'Calentamiento y Movilidad')}
+            description={tr('Rotina articular guiada (3–5 min)', 'Guided joint routine (3–5 min)', 'Rutina articular guiada (3–5 min)')}
+          />
+        )}
+
+        {onSelectPeriodizationStrategy && (
+          <div className="pt-2 border-t border-theme-menu-subtle space-y-2">
+            <span className="text-xs font-semibold text-theme-menu-muted px-1 block">
+              {tr('Fase de Periodização', 'Periodization Phase', 'Fase de Periodización')}
+            </span>
+            <div className="grid grid-cols-3 gap-1.5">
+              {MOBILE_PHASE_OPTIONS.map((phase) => {
+                const cfg = PERIODIZATION_PHASES[phase];
+                const isSelected = activePhase === phase;
+                return (
+                  <button
+                    key={phase}
+                    type="button"
+                    onClick={() => {
+                      onSelectPeriodizationStrategy(phase);
+                      setIsMobileOptionsOpen(false);
+                    }}
+                    className={`min-h-[44px] px-2 py-2 rounded-xl text-xs font-semibold transition-colors cursor-pointer active:scale-[0.98] flex flex-col items-center justify-center touch-manipulation ${
+                      isSelected
+                        ? 'bg-emerald-500 text-slate-950 font-bold'
+                        : 'bg-slate-800/80 text-slate-200 border border-slate-700/70'
+                    }`}
+                  >
+                    <span className="truncate max-w-full">{phaseLabel(phase)}</span>
+                    <span className={`text-[11px] font-mono ${isSelected ? 'text-slate-900' : 'text-slate-400'}`}>
+                      {cfg.repRange}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </ActionSheet>
 
       {/* Anotações do Treino com Auto-Save */}
       {showNotesBox && (

@@ -118,26 +118,26 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               </button>
             </div>
 
-            <div className="space-y-3 text-xs text-slate-300 leading-relaxed">
-              <div className="flex items-start gap-2.5 bg-slate-950/60 p-3 rounded-2xl border border-slate-800">
-                <span className="w-5 h-5 rounded-full bg-emerald-500 text-slate-950 font-black flex items-center justify-center text-[11px] shrink-0 mt-0.5">
-                  1
+            <div className="divide-y divide-slate-800/75 text-xs text-slate-300 leading-relaxed">
+              <div className="flex items-start gap-3 py-3 first:pt-0">
+                <span className="font-mono font-bold text-emerald-400 tabular-nums shrink-0">
+                  01.
                 </span>
                 <p>
                   {t.nav.installIosStep1} <Share2 className="w-3.5 h-3.5 inline text-emerald-400" />
                 </p>
               </div>
 
-              <div className="flex items-start gap-2.5 bg-slate-950/60 p-3 rounded-2xl border border-slate-800">
-                <span className="w-5 h-5 rounded-full bg-emerald-500 text-slate-950 font-black flex items-center justify-center text-[11px] shrink-0 mt-0.5">
-                  2
+              <div className="flex items-start gap-3 py-3">
+                <span className="font-mono font-bold text-emerald-400 tabular-nums shrink-0">
+                  02.
                 </span>
                 <p>{t.nav.installIosStep2}</p>
               </div>
 
-              <div className="flex items-start gap-2.5 bg-slate-950/60 p-3 rounded-2xl border border-slate-800">
-                <span className="w-5 h-5 rounded-full bg-emerald-500 text-slate-950 font-black flex items-center justify-center text-[11px] shrink-0 mt-0.5">
-                  3
+              <div className="flex items-start gap-3 py-3 last:pb-0">
+                <span className="font-mono font-bold text-emerald-400 tabular-nums shrink-0">
+                  03.
                 </span>
                 <p>{t.nav.installIosStep3}</p>
               </div>
@@ -146,7 +146,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             <button
               type="button"
               onClick={() => setShowIOSGuide(false)}
-              className="mt-4 w-full py-2.5 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer"
+              className="mt-4 w-full min-h-[42px] py-2.5 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer"
             >
               {t.common.understood}
             </button>
@@ -203,16 +203,16 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 </div>
               )}
 
-              <div className="bg-slate-950/60 p-3 rounded-2xl border border-slate-800 space-y-2.5">
-                <div className="flex items-start gap-2">
-                  <span className="w-5 h-5 rounded-full bg-emerald-500 text-slate-950 font-black flex items-center justify-center text-[11px] shrink-0 mt-0.5">
-                    1
+              <div className="divide-y divide-slate-800/75">
+                <div className="flex items-start gap-3 py-3 first:pt-0">
+                  <span className="font-mono font-bold text-emerald-400 tabular-nums shrink-0">
+                    01.
                   </span>
                   <p>{t.nav.installAndroidStep}</p>
                 </div>
-                <div className="flex items-start gap-2">
-                  <span className="w-5 h-5 rounded-full bg-emerald-500 text-slate-950 font-black flex items-center justify-center text-[11px] shrink-0 mt-0.5">
-                    2
+                <div className="flex items-start gap-3 py-3 last:pb-0">
+                  <span className="font-mono font-bold text-emerald-400 tabular-nums shrink-0">
+                    02.
                   </span>
                   <p>
                     {t.nav.installDesktopStep} <Download className="w-3.5 h-3.5 inline text-emerald-400 mx-0.5" />
@@ -224,7 +224,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             <button
               type="button"
               onClick={() => setShowBrowserGuide(false)}
-              className="mt-4 w-full py-2.5 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors cursor-pointer"
+              className="mt-4 w-full min-h-[42px] py-2.5 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors cursor-pointer"
             >
               {t.common.understood}
             </button>

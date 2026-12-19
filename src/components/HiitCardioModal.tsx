@@ -579,7 +579,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
                 <button
                   type="button"
                   onClick={handleFinishAndSave}
-                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer"
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold cursor-pointer"
                 >
                   {tr('Salvar e Sair', 'Save & Exit', 'Guardar y Salir')}
                 </button>
@@ -615,7 +615,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
                 onClick={() => handleSelectProtocol(item.id)}
                 className={`min-h-[40px] px-2 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
                   protocol === item.id
-                    ? 'bg-emerald-500 text-slate-950 font-black'
+                    ? 'bg-emerald-500 text-slate-950 font-bold'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
@@ -658,7 +658,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
                 <span className={`text-xs font-bold tracking-wide ${phaseMeta.textClass}`}>
                   {phaseMeta.label}
                 </span>
-                <span className="text-4xl font-black font-mono tabular-nums text-white mt-1">
+                <span className="text-4xl font-bold font-mono tabular-nums text-white mt-1">
                   {protocol === 'cardio'
                     ? formatClock(elapsedTotalSec)
                     : phase === 'idle'
@@ -688,7 +688,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
                   soundManager.playTone(784, 0.1);
                   soundManager.vibrate(40);
                 }}
-                className="mt-3 min-h-[48px] px-6 py-2.5 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-black text-sm flex items-center gap-2 transition-transform active:scale-95 cursor-pointer"
+                className="mt-3 min-h-[48px] px-6 py-2.5 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-bold text-sm flex items-center gap-2 transition-transform active:scale-95 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
                 <span>{tr('Marcar +1 Round Completo', 'Log +1 Completed Round', 'Sumar +1 Ronda')}</span>
@@ -711,7 +711,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
             <button
               type="button"
               onClick={isRunning ? handlePause : handleStart}
-              className={`min-h-[52px] flex-1 max-w-[220px] px-6 py-3 rounded-2xl font-black text-sm flex items-center justify-center gap-2 transition-transform active:scale-[0.98] cursor-pointer ${
+              className={`min-h-[52px] flex-1 max-w-[220px] px-6 py-3 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 transition-transform active:scale-[0.98] cursor-pointer ${
                 isRunning
                   ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
                   : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
@@ -927,7 +927,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
             <button
               type="button"
               onClick={handleFinishAndSave}
-              className="w-full min-h-[48px] px-5 py-3 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-black text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="w-full min-h-[48px] px-5 py-3 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>

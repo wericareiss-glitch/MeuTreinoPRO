@@ -34,8 +34,8 @@ export const ExerciseCardToolbar: React.FC<ExerciseCardToolbarProps> = ({
   const { tr } = useI18n();
 
   return (
-    <div className="flex items-center justify-between gap-2 px-0.5 text-xs flex-wrap">
-      <div className="flex items-center gap-1.5 text-theme-muted text-[11px] min-w-0">
+    <div className="flex items-center justify-between gap-1.5 sm:gap-2 px-0.5 text-xs flex-nowrap">
+      <div className="flex items-center gap-1.5 text-theme-muted text-xs sm:text-[11px] min-w-0">
         <Trophy className="w-3.5 h-3.5 text-amber-400/90 shrink-0" />
         {historicalPR.maxWeight > 0 ? (
           <span className="inline-flex items-center gap-1 truncate tabular-nums">
@@ -44,35 +44,40 @@ export const ExerciseCardToolbar: React.FC<ExerciseCardToolbarProps> = ({
             </SmartTermTooltip>
             <strong className="text-theme-heading font-mono">{historicalPR.maxWeight}kg</strong>
             {!isEssential && historicalPR.best1RM > 0 && (
-              <>
+              <span className="hidden sm:inline-flex items-center gap-1">
                 <span aria-hidden="true" className="text-theme-faint">·</span>
                 <SmartTermTooltip term="1RM" align="left" showIcon={false}>
                   <span className="text-theme-muted font-mono">1RM ~{historicalPR.best1RM}kg</span>
                 </SmartTermTooltip>
-              </>
+              </span>
             )}
           </span>
         ) : (
           <span className="text-theme-faint truncate">
-            {tr('Sem histórico anterior', 'No previous history', 'Sin historial previo')}
+            <span className="sm:hidden">{tr('Sem PR', 'No PR', 'Sin PR')}</span>
+            <span className="hidden sm:inline">
+              {tr('Sem histórico anterior', 'No previous history', 'Sin historial previo')}
+            </span>
           </span>
         )}
       </div>
 
-      <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+      <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 justify-end">
         {canFillFromLastSession && (
           <button
             type="button"
             onClick={onFillFromLastSession}
-            className="min-h-[36px] sm:min-h-0 inline-flex items-center gap-1 text-xs sm:text-[11px] font-semibold text-emerald-300 hover:text-emerald-200 bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 px-2.5 py-1 rounded-lg transition-colors cursor-pointer active:scale-95 whitespace-nowrap touch-manipulation"
+            className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1 text-xs sm:text-[11px] font-semibold text-emerald-300 hover:text-emerald-200 bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 px-2 sm:px-2.5 py-1 rounded-lg transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0 touch-manipulation"
             title={tr(
               'Preenche todas as séries pendentes com as cargas e repetições do último treino',
               'Fill all pending sets using weights and reps from your last workout',
               'Rellena todas las series pendientes con las cargas y reps del último entreno'
             )}
+            aria-label={tr('Usar último treino', 'Use last session', 'Usar último entreno')}
           >
             <History className="w-3.5 h-3.5 sm:w-3 sm:h-3 shrink-0" />
-            <span>{tr('Usar último treino', 'Use last session', 'Usar último entreno')}</span>
+            <span className="sm:hidden">{tr('Último', 'Last', 'Último')}</span>
+            <span className="hidden sm:inline">{tr('Usar último treino', 'Use last session', 'Usar último entreno')}</span>
           </button>
         )}
 
@@ -82,7 +87,7 @@ export const ExerciseCardToolbar: React.FC<ExerciseCardToolbarProps> = ({
             <button
               type="button"
               onClick={onCycleWeightStep}
-              className="sm:hidden min-h-[36px] px-2.5 py-1 rounded-lg bg-theme-input border border-theme-subtle text-emerald-400 hover:text-emerald-300 font-mono text-xs font-bold inline-flex items-center gap-1 cursor-pointer active:scale-95 transition-colors touch-manipulation tabular-nums"
+              className="sm:hidden min-h-[38px] px-2 py-1 rounded-lg bg-theme-input border border-theme-subtle text-emerald-400 hover:text-emerald-300 font-mono text-xs font-bold inline-flex items-center justify-center cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0 touch-manipulation tabular-nums"
               title={tr(
                 `Incremento atual: ±${weightStep}kg. Toque para alternar (±1 / ±2.5 / ±5)`,
                 `Current step: ±${weightStep}kg. Tap to cycle (±1 / ±2.5 / ±5)`,
@@ -94,7 +99,7 @@ export const ExerciseCardToolbar: React.FC<ExerciseCardToolbarProps> = ({
                 `Cambiar incremento de carga (actual ±${weightStep} kg)`
               )}
             >
-              <span>±{weightStep}kg</span>
+              <span>±{weightStep}</span>
             </button>
 
             {/* Desktop/Tablet: seletor direto (±1 / ±2.5 / ±5 kg) */}
@@ -125,15 +130,17 @@ export const ExerciseCardToolbar: React.FC<ExerciseCardToolbarProps> = ({
           <button
             type="button"
             onClick={onReplicateFirstSetToAll}
-            className="min-h-[36px] sm:min-h-0 inline-flex items-center gap-1 text-xs sm:text-[11px] font-semibold text-theme-body hover:text-theme-heading bg-theme-card-subtle hover:bg-slate-700 border border-theme-subtle px-2.5 py-1 rounded-lg transition-colors cursor-pointer active:scale-95 whitespace-nowrap touch-manipulation"
+            className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1 text-xs sm:text-[11px] font-semibold text-theme-body hover:text-theme-heading bg-theme-card-subtle hover:bg-slate-700 border border-theme-subtle px-2 sm:px-2.5 py-1 rounded-lg transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0 touch-manipulation"
             title={tr(
               'Preenche todas as séries pendentes com o peso e reps da Série #1',
               'Fills all pending sets with Set #1 weight and reps',
               'Rellena todas las series pendientes con el peso y reps de la Serie #1'
             )}
+            aria-label={tr('Copiar Série #1 para todas', 'Copy Set #1 to all', 'Copiar Serie #1 a todas')}
           >
-            <Copy className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-theme-muted" />
-            <span>{tr('Copiar #1', 'Copy #1', 'Copiar #1')}</span>
+            <Copy className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-theme-muted shrink-0" />
+            <span className="sm:hidden">#1</span>
+            <span className="hidden sm:inline">{tr('Copiar #1', 'Copy #1', 'Copiar #1')}</span>
           </button>
         )}
       </div>

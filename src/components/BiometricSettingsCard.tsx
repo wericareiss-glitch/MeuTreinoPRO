@@ -276,7 +276,7 @@ export const BiometricSettingsCard: React.FC<BiometricSettingsCardProps> = ({
           </div>
 
           {isEnrolled ? (
-            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">
+            <span className="text-xs font-semibold text-emerald-400 shrink-0">
               {tr('Ativo', 'Active', 'Activo')}
             </span>
           ) : (
@@ -284,7 +284,7 @@ export const BiometricSettingsCard: React.FC<BiometricSettingsCardProps> = ({
               type="button"
               disabled={isBusy || !availability.isWebAuthnSupported}
               onClick={handleEnrollBiometrics}
-              className="px-3 py-1.5 rounded-xl text-xs font-black bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 transition-all cursor-pointer shrink-0"
+              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 transition-colors cursor-pointer shrink-0"
             >
               {isBusy ? tr('Ativando...', 'Enabling...', 'Activando...') : tr('Ativar', 'Enable', 'Activar')}
             </button>
@@ -349,22 +349,21 @@ export const BiometricSettingsCard: React.FC<BiometricSettingsCardProps> = ({
   }
 
   return (
-    <div className="bg-[#0f172a]/95 border border-[#1f2b42] rounded-3xl p-4 sm:p-6 shadow-2xl space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-800">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 rounded-2xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 relative shrink-0">
-            <Fingerprint className="w-6 h-6" />
+    <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl p-4 sm:p-5 space-y-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-slate-800/75">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-emerald-500/12 text-emerald-400 border border-emerald-500/25 flex items-center justify-center shrink-0">
+            <Fingerprint className="w-5 h-5" />
           </div>
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-sm sm:text-base font-extrabold text-white">
+              <h2 className="text-sm sm:text-base font-bold text-white tracking-tight">
                 {tr('Biometria, PIN e Bloqueio Automático', 'Biometrics, PIN & Auto-Lock', 'Biometría, PIN y Bloqueo Automático')}
               </h2>
+              <span aria-hidden="true" className="text-slate-600 text-xs">·</span>
               <span
-                className={`text-[11px] font-bold uppercase px-2 py-0.5 rounded-full border ${
-                  hasAnyLockMethod
-                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/35'
-                    : 'bg-slate-800 text-slate-400 border-slate-700'
+                className={`text-xs font-semibold ${
+                  hasAnyLockMethod ? 'text-emerald-400' : 'text-slate-400'
                 }`}
               >
                 {hasAnyLockMethod ? tr('Protegido', 'Protected', 'Protegido') : tr('Opcional', 'Optional', 'Opcional')}
@@ -386,7 +385,7 @@ export const BiometricSettingsCard: React.FC<BiometricSettingsCardProps> = ({
               type="button"
               disabled={isBusy || !availability.isWebAuthnSupported}
               onClick={handleEnrollBiometrics}
-              className="min-h-[40px] px-3.5 py-2 rounded-xl font-black text-xs bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 shadow-lg shadow-emerald-500/20 transition-all flex items-center justify-center gap-1.5 cursor-pointer active:scale-95"
+              className="min-h-[40px] px-3.5 py-2 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 transition-colors flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98]"
             >
               <ScanFace className="w-4 h-4" />
               <span>{isBusy ? tr('Aguardando...', 'Waiting...', 'Esperando...') : tr('Ativar Biometria', 'Enable Biometrics', 'Activar Biometría')}</span>

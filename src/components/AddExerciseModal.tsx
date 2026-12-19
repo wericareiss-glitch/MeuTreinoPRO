@@ -4,7 +4,7 @@
  */
 
 import React, { useId, useState, useEffect, useMemo } from 'react';
-import { Plus, Search } from 'lucide-react';
+import { Plus, Search, BookOpen } from 'lucide-react';
 import { EquipmentRequirement, Exercise, MuscleGroup, PeriodizationStrategy, WorkoutItem } from '../types/workout';
 import { EXERCISE_DATABASE, MUSCLE_NAMES } from '../data/exerciseDatabase';
 import { ALL_MUSCLE_GROUPS } from '../utils/auth';
@@ -14,6 +14,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
 import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 import { ModalHeader } from './common/ModalHeader';
+import { ExerciseGuideModal } from './ExerciseGuideModal';
 
 interface AddExerciseModalProps {
   isOpen: boolean;
@@ -50,6 +51,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
   const [selectedMuscle, setSelectedMuscle] = useState<MuscleGroup | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [isCustomMode, setIsCustomMode] = useState(false);
+  const [guideExercise, setGuideExercise] = useState<Exercise | null>(null);
 
   // Custom exercise form
   const [customName, setCustomName] = useState('');
@@ -64,6 +66,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
       setSelectedMuscle('all');
       setSearchQuery('');
       setIsCustomMode(false);
+      setGuideExercise(null);
       setCustomName('');
       setCustomMuscle('chest');
       setCustomCategory('Halter');
@@ -76,11 +79,14 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (guideExercise) return;
+        onClose();
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, guideExercise]);
 
   // Flatten and deduplicate all exercises from custom storage + built-in database only when modal opens
   const allExercises = useMemo(() => {
@@ -323,8 +329,23 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
                       </span>
                     </div>
 
-                    <div className="w-9 h-9 flex items-center justify-center rounded-lg bg-slate-800 group-hover:bg-emerald-500 group-hover:text-slate-950 text-slate-400 transition-colors shrink-0">
-                      <Plus className="w-4 h-4 stroke-[2.5]" />
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setGuideExercise(ex);
+                        }}
+                        className="w-9 h-9 flex items-center justify-center rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-emerald-400 transition-colors cursor-pointer shrink-0"
+                        title={tr('Ver mapa muscular e execução', 'View muscle map & execution', 'Ver mapa muscular y ejecución')}
+                        aria-label={tr(`Ver mapa muscular de ${ex.name}`, `View muscle map for ${ex.name}`, `Ver mapa muscular de ${ex.name}`)}
+                      >
+                        <BookOpen className="w-4 h-4" />
+                      </button>
+
+                      <div className="w-9 h-9 flex items-center justify-center rounded-lg bg-slate-800 group-hover:bg-emerald-500 group-hover:text-slate-950 text-slate-400 transition-colors shrink-0">
+                        <Plus className="w-4 h-4 stroke-[2.5]" />
+                      </div>
                     </div>
                   </div>
                 ))
@@ -446,6 +467,11 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
           </form>
         )}
       </div>
+      <ExerciseGuideModal
+        exercise={guideExercise}
+        isOpen={Boolean(guideExercise)}
+        onClose={() => setGuideExercise(null)}
+      />
     </div>
   );
 };

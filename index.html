@@ -8,7 +8,7 @@
     <meta name="theme-color" id="meta-theme-color" content="#090d16" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-status-bar-style" id="meta-apple-status-bar" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="MeuTreino" />
     <meta name="application-name" content="MeuTreino Pro" />
     <link rel="manifest" href="/manifest.json" />
@@ -104,6 +104,14 @@
               metaTheme.setAttribute(
                 'content',
                 theme === 'light' ? '#f8fafc' : theme === 'oled' ? '#000000' : '#090d16'
+              );
+            }
+
+            var metaAppleStatusBar = document.getElementById('meta-apple-status-bar');
+            if (metaAppleStatusBar) {
+              metaAppleStatusBar.setAttribute(
+                'content',
+                theme === 'light' ? 'default' : 'black-translucent'
               );
             }
 

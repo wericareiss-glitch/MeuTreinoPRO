@@ -182,21 +182,19 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
 
   return (
     <div className="fixed inset-0 z-[90] min-h-dvh flex items-center justify-center p-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] bg-[#070b14]/95 backdrop-blur-xl animate-fadeIn">
-      <div className="w-full max-w-sm bg-[#101828] border border-emerald-500/35 rounded-3xl p-6 sm:p-7 shadow-2xl text-center relative overflow-hidden">
-        <div className="absolute -top-20 left-1/2 -translate-x-1/2 w-56 h-56 bg-emerald-500/15 rounded-full blur-3xl pointer-events-none" />
-
+      <div className="w-full max-w-sm bg-[#101828] border border-slate-800 rounded-3xl p-6 sm:p-7 shadow-xl text-center relative overflow-hidden">
         {/* Brand & Athlete Header */}
         <div className="relative z-10 flex flex-col items-center">
-          <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-emerald-400 mb-3 shadow-lg shadow-emerald-500/10">
-            <Dumbbell className="w-6 h-6 stroke-[2.5]" />
+          <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 mb-3">
+            <Dumbbell className="w-6 h-6 stroke-[2.2]" />
           </div>
 
-          <span className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 mb-2">
-            <ShieldCheck className="w-3 h-3" />
+          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400 mb-1">
+            <ShieldCheck className="w-3.5 h-3.5" />
             <span>{tr('Sessão Protegida', 'Protected Session', 'Sesión Protegida')}</span>
           </span>
 
-          <h2 className="text-lg sm:text-xl font-black text-white tracking-tight">
+          <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight">
             {tr('Olá', 'Hello', 'Hola')}, {user.name.split(' ')[0]}
           </h2>
           <p className="text-xs text-slate-400 mt-1">
@@ -215,15 +213,15 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
               type="button"
               disabled={isScanning}
               onClick={handleBiometricUnlock}
-              className={`w-24 h-24 rounded-3xl border-2 flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 shadow-2xl ${
+              className={`w-24 h-24 rounded-3xl border-2 flex flex-col items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 shadow-lg ${
                 isScanning
-                  ? 'bg-emerald-500/25 border-emerald-400 text-emerald-300 animate-pulse shadow-emerald-500/30'
-                  : 'bg-[#0b1220] hover:bg-emerald-500/15 border-emerald-500/50 text-emerald-400 shadow-emerald-500/15'
+                  ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300 animate-pulse shadow-emerald-500/20'
+                  : 'bg-[#0b1220] hover:bg-emerald-500/15 border-emerald-500/45 text-emerald-400 shadow-emerald-500/10'
               }`}
               title={`${tr('Toque para desbloquear com', 'Tap to unlock with', 'Toca para desbloquear con')} ${biometricLabel}`}
             >
               <Fingerprint className="w-11 h-11 stroke-[1.8]" />
-              <span className="text-[11px] font-extrabold uppercase tracking-wider">
+              <span className="text-xs font-semibold">
                 {isScanning ? tr('Lendo...', 'Scanning...', 'Leyendo...') : tr('Tocar', 'Tap', 'Tocar')}
               </span>
             </button>
@@ -232,7 +230,7 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
               type="button"
               disabled={isScanning}
               onClick={handleBiometricUnlock}
-              className="w-full min-h-[44px] py-3 px-4 rounded-2xl font-black text-xs bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 shadow-lg shadow-emerald-500/25 flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-95"
+              className="w-full min-h-[44px] py-3 px-4 rounded-2xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 shadow-md shadow-emerald-500/15 flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-95"
             >
               <ScanFace className="w-4 h-4" />
               <span>
@@ -272,7 +270,7 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
             <button
               type="submit"
               disabled={isVerifyingPin || pinInput.length < 4}
-              className="w-full min-h-[44px] py-3 px-4 rounded-xl font-black text-xs bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 shadow-lg shadow-emerald-500/20 transition-all cursor-pointer"
+              className="w-full min-h-[44px] py-3 px-4 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 shadow-md shadow-emerald-500/15 transition-all cursor-pointer"
             >
               {isVerifyingPin
                 ? tr('Verificando PIN...', 'Verifying PIN...', 'Verificando PIN...')
@@ -304,7 +302,7 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
 
             <button
               type="submit"
-              className="w-full min-h-[44px] py-3 px-4 rounded-xl font-black text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/20 transition-all cursor-pointer"
+              className="w-full min-h-[44px] py-3 px-4 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-md shadow-emerald-500/15 transition-all cursor-pointer"
             >
               {tr('Desbloquear com Senha', 'Unlock with Password', 'Desbloquear con Contraseña')}
             </button>

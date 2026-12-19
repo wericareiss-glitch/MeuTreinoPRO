@@ -337,7 +337,7 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
           {/* Teto Maximo Semanal */}
           <div className="bg-[#0b1220] p-4 rounded-2xl border border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-4">
             <div>
-              <span className="text-xs font-bold text-slate-300 uppercase tracking-wider block mb-0.5">
+              <span className="text-xs font-semibold text-slate-200 block mb-0.5">
                 {tr('Total de Séries na Semana', 'Weekly Total Sets Cap', 'Total de Series en la Semana')}
               </span>
               <p className="text-[11px] text-slate-400">
@@ -392,7 +392,7 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
                   }
                 }}
                 onBlur={() => commitBudgetInput(budgetInput, true)}
-                className="w-16 bg-[#131d31] border border-slate-700 rounded-xl px-2 py-1 text-center font-mono font-black text-amber-400 text-sm focus:outline-none focus:border-amber-400"
+                className="w-16 bg-[#131d31] border border-slate-700 rounded-xl px-2 py-1 text-center font-mono font-bold text-amber-400 text-sm focus:outline-none focus:border-amber-400"
               />
             </div>
           </div>
@@ -489,7 +489,7 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
 
           {/* Modelos Sugeridos de Séries */}
           <div>
-            <div className="flex items-center gap-1.5 text-xs font-bold text-slate-300 uppercase tracking-wider mb-2.5">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200 mb-2.5">
               <Sparkles className="w-3.5 h-3.5 text-amber-400" />
               <span>{tr('Modelos Prontos de Treino', 'Training Volume Presets', 'Modelos Listos de Volumen')}</span>
             </div>
@@ -518,7 +518,7 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
 
           {/* Ajuste Fino (+ e -) por Grupo Muscular com Opção de Exclusão */}
           <div>
-            <div className="flex items-center justify-between text-xs font-bold text-slate-300 uppercase tracking-wider mb-2.5 flex-wrap gap-2">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-200 mb-2.5 flex-wrap gap-2">
               <div className="flex items-center gap-1.5">
                 <Layers className="w-3.5 h-3.5 text-emerald-400" />
                 <span>
@@ -529,14 +529,17 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
                   )}
                 </span>
               </div>
-              <div className="flex items-center gap-2 text-[11px] font-mono">
-                <span className="text-emerald-400 font-bold">
+              <div className="flex items-center gap-1.5 text-xs font-mono">
+                <span className="text-emerald-400 font-semibold">
                   {activeMusclesCount} {tr('ativos', 'active', 'activos')}
                 </span>
                 {excludedMusclesCount > 0 && (
-                  <span className="text-rose-400 font-bold bg-rose-500/10 px-2 py-0.5 rounded border border-rose-500/30">
-                    {excludedMusclesCount} {tr('excluídos', 'excluded', 'excluidos')}
-                  </span>
+                  <>
+                    <span className="text-slate-600" aria-hidden="true">·</span>
+                    <span className="text-rose-400 font-semibold">
+                      {excludedMusclesCount} {tr('excluídos', 'excluded', 'excluidos')}
+                    </span>
+                  </>
                 )}
               </div>
             </div>
@@ -562,8 +565,8 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
                           {mName}
                         </span>
                         {isExcluded && (
-                          <span className="text-[11px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40">
-                            {tr('Excluído', 'Excluded', 'Excluido')}
+                          <span className="text-[11px] font-semibold text-rose-400 shrink-0">
+                            · {tr('Excluído', 'Excluded', 'Excluido')}
                           </span>
                         )}
                       </div>
@@ -601,7 +604,7 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
                             <Minus className="w-3.5 h-3.5" />
                           </button>
 
-                          <span className="w-8 text-center font-mono font-black text-sm text-amber-300 tabular-nums">
+                          <span className="w-8 text-center font-mono font-bold text-sm text-amber-300 tabular-nums">
                             {val}
                           </span>
 

@@ -37,7 +37,7 @@ export const WorkoutToolbar: React.FC<WorkoutToolbarProps> = ({
   const activeCfg = PERIODIZATION_PHASES[activePhase] || PERIODIZATION_PHASES.hypertrophy;
 
   return (
-    <div className="space-y-2">
+    <div className="hidden sm:block space-y-2">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           {onSelectPeriodizationStrategy ? (

@@ -61,6 +61,8 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   onRemoveSet,
   onDeleteSet,
   onOpenAnalytics,
+  isMuted,
+  onToggleMute,
   onFinishSession,
   onDiscardSession,
   onBackToList,
@@ -668,7 +670,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
 
   return (
     <div className="space-y-2.5 sm:space-y-4 animate-fadeIn pb-[max(8rem,calc(6.5rem+env(safe-area-inset-bottom)))] sm:pb-32 w-full max-w-4xl mx-auto min-w-0 touch-pan-y">
-      {/* 1. Header do Treino Ativo */}
+      {/* 1. Header do Treino Ativo (unificado no mobile com Som, Notas e Ferramentas) */}
       <WorkoutHeaderBar
         routine={routine}
         onBackToList={onBackToList}
@@ -682,6 +684,14 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
         onNotesBlur={handleNotesBlur}
         beatenSetsCount={beatenSetsCount}
         onFinishSession={handleFinishSessionSafely}
+        isMuted={isMuted}
+        onToggleMute={onToggleMute}
+        activePhase={activePhase}
+        onSelectPeriodizationStrategy={
+          !isEssential && onSelectPeriodizationStrategy ? handleSelectPhase : undefined
+        }
+        onOpenMobility={() => setIsMobilityOpen(true)}
+        onOpenAddExercise={onOpenAddExercise}
       />
 
       {/* 2. Barra de Ações Rápidas */}
@@ -724,6 +734,12 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
               }
               const touch = e.touches[0];
               if (touch) {
+                // Evita conflito com gesto nativo "Voltar" nas bordas laterais (Android / iOS)
+                const viewportW = typeof window !== 'undefined' ? window.innerWidth : 0;
+                if (touch.clientX < 24 || (viewportW > 0 && touch.clientX > viewportW - 24)) {
+                  focusSwipeStartRef.current = null;
+                  return;
+                }
                 focusSwipeStartRef.current = { x: touch.clientX, y: touch.clientY };
               }
             }}

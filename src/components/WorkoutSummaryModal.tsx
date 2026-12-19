@@ -35,6 +35,7 @@ import { isConditioningExercise, isConditioningSession } from '../utils/conditio
 import { useI18n } from '../utils/i18n';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
 import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { ActionSheet, ActionSheetItem } from './common/ActionSheet';
 
 const WorkoutPdfExportModal = React.lazy(() =>
   import('./WorkoutPdfExportModal').then((m) => ({ default: m.WorkoutPdfExportModal }))
@@ -176,6 +177,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
   const [isGenerating, setIsGenerating] = useState(false);
   const [shareFeedback, setShareFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [isPdfPreviewOpen, setIsPdfPreviewOpen] = useState(false);
+  const [isShareSheetOpen, setIsShareSheetOpen] = useState(false);
   const [selectedExerciseName, setSelectedExerciseName] = useState<string>('');
   const [isEditing, setIsEditing] = useState<boolean>(Boolean(initialEditMode && onUpdateSession));
   const [draftNotes, setDraftNotes] = useState<string>('');
@@ -242,13 +244,13 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isPdfPreviewOpen) {
+      if (e.key === 'Escape' && !isPdfPreviewOpen && !isShareSheetOpen) {
         onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isPdfPreviewOpen, onClose]);
+  }, [isOpen, isPdfPreviewOpen, isShareSheetOpen, onClose]);
 
   const hydrateEditDraft = useCallback((target: WorkoutSessionSummary | null) => {
     if (!target) {
@@ -282,12 +284,14 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
       setCopied(false);
       setCopiedImage(false);
       setIsPdfPreviewOpen(false);
+      setIsShareSheetOpen(false);
       setActiveTab('details');
       return;
     }
     hydrateEditDraft(session);
     const shouldEdit = Boolean(initialEditMode && onUpdateSession);
     setIsEditing(shouldEdit);
+    setIsShareSheetOpen(false);
     setActiveTab('details');
     setShareFeedback(null);
   }, [isOpen, session, initialEditMode, onUpdateSession, hydrateEditDraft, clearFeedbackTimers]);
@@ -817,7 +821,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
       aria-labelledby={summaryTitleId}
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !isPdfPreviewOpen) onClose();
+        if (e.target === e.currentTarget && !isPdfPreviewOpen && !isShareSheetOpen) onClose();
       }}
     >
       <div
@@ -959,7 +963,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                 onChange={(e) => setDraftNotes(e.target.value)}
                 rows={2}
                 placeholder={tr('Ex.: Boa execução, carga controlada, aumentar 2kg na próxima...', 'E.g.: Solid form, controlled load, add 2kg next time...', 'Ej.: Buena técnica, carga controlada, subir 2kg la próxima...')}
-                className="w-full bg-[#090f1d] border border-slate-800 focus:border-emerald-500 rounded-xl p-2.5 text-xs text-white placeholder-slate-500 focus:outline-none resize-none"
+                className="w-full bg-[#090f1d] border border-slate-800 focus:border-emerald-500 rounded-xl p-2.5 text-base sm:text-xs text-white placeholder-slate-500 focus:outline-none resize-none"
               />
             </div>
 
@@ -1025,7 +1029,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                                 `Weight for set ${sIdx + 1} of ${ex.name}`,
                                 `Carga de la serie ${sIdx + 1} de ${ex.name}`
                               )}
-                              className="w-full bg-[#0e1628] border border-slate-700 focus:border-emerald-500 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-white focus:outline-none"
+                              className="w-full min-h-[40px] bg-[#0e1628] border border-slate-700 focus:border-emerald-500 rounded-lg px-2.5 py-1.5 text-base sm:text-xs font-mono font-bold text-white focus:outline-none"
                             />
                           </div>
                           <div>
@@ -1046,7 +1050,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                                 `Reps for set ${sIdx + 1} of ${ex.name}`,
                                 `Repeticiones de la serie ${sIdx + 1} de ${ex.name}`
                               )}
-                              className="w-full bg-[#0e1628] border border-slate-700 focus:border-emerald-500 rounded-lg px-2.5 py-1.5 text-xs font-mono font-bold text-white focus:outline-none"
+                              className="w-full min-h-[40px] bg-[#0e1628] border border-slate-700 focus:border-emerald-500 rounded-lg px-2.5 py-1.5 text-base sm:text-xs font-mono font-bold text-white focus:outline-none"
                             />
                           </div>
                           <button
@@ -1067,7 +1071,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                               `Remove set ${sIdx + 1} of ${ex.name}`,
                               `Eliminar serie ${sIdx + 1} de ${ex.name}`
                             )}
-                            className="p-2 rounded-lg text-rose-400 hover:bg-rose-500/15 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer self-end"
+                            className="w-10 h-10 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-rose-400 hover:bg-rose-500/15 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer self-end touch-manipulation"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -1278,9 +1282,9 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
             {/* Histórico de Performance para o Exercício Selecionado */}
             {selectedExerciseName && (
               <div className="bg-[#090f1d] border border-slate-800/80 rounded-2xl p-3.5 space-y-2.5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800/75 pb-2.5">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-800/75 pb-2.5">
                   <div className="flex items-center gap-2 min-w-0">
-                    <History className="w-4 h-4 text-slate-400 shrink-0" />
+                    <History className="w-4 h-4 text-emerald-400 shrink-0" />
                     <div className="min-w-0">
                       <h4 className="text-xs font-bold text-white truncate">
                         {tr('Histórico', 'History', 'Historial')}: {selectedExerciseName}
@@ -1293,28 +1297,6 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                       </span>
                     </div>
                   </div>
-
-                  {safeCompletedExercises.length > 1 && (
-                    <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-0.5">
-                      {safeCompletedExercises.map((ex, i) => {
-                        const active = ex.name === selectedExerciseName;
-                        return (
-                          <button
-                            key={i}
-                            type="button"
-                            onClick={() => handleSelectExercise(ex.name)}
-                            className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold shrink-0 transition-colors cursor-pointer ${
-                              active
-                                ? 'bg-emerald-500 text-slate-950 font-bold'
-                                : 'bg-slate-800/70 text-slate-400 hover:text-white'
-                            }`}
-                          >
-                            {ex.name}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
                 </div>
 
                 <div className="w-full">
@@ -1484,13 +1466,13 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
           </div>
         )}
 
-        {/* Modal Footer: Action Buttons */}
+        {/* Modal Footer: Barra única limpa (Compartilhar abre ActionSheet organizado) */}
         {isEditing ? (
-          <div className="p-4 sm:p-5 border-t border-slate-800 bg-[#0b1220] flex items-center justify-between gap-2.5">
+          <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5 border-t border-slate-800 bg-[#0b1220] flex items-center justify-between gap-2.5">
             <button
               type="button"
               onClick={handleCancelEdit}
-              className="py-2.5 px-4 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer"
+              className="min-h-[44px] py-2.5 px-4 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer touch-manipulation"
             >
               {t.common.cancel}
             </button>
@@ -1498,121 +1480,137 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
             <button
               type="button"
               onClick={handleSaveEditedSession}
-              className="flex-1 py-2.5 px-5 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
+              className="flex-1 min-h-[44px] py-2.5 px-5 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] touch-manipulation"
             >
               <Save className="w-4 h-4 stroke-[2.2]" />
               <span>{tr('Salvar Alterações', 'Save Changes', 'Guardar Cambios')}</span>
             </button>
           </div>
         ) : (
-          <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5 border-t border-slate-800 bg-[#0b1220] space-y-2.5">
+          <div className="p-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:p-4 border-t border-slate-800 bg-[#0b1220]">
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={handleShare}
-                disabled={isGenerating}
-                className="flex-1 min-h-[42px] py-2.5 px-4 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                onClick={() => setIsShareSheetOpen(true)}
+                className="flex-1 min-h-[44px] py-2.5 px-4 rounded-xl font-bold text-xs sm:text-sm bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] touch-manipulation"
               >
-                <Share2 className="w-4 h-4 stroke-[2.2]" />
-                <span>{tr('Compartilhar Treino', 'Share Workout', 'Compartir Entreno')}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleWhatsAppShare}
-                className="min-h-[42px] py-2.5 px-3.5 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700/80 transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
-                title={tr('Compartilhar no WhatsApp com formatação', 'Share formatted summary on WhatsApp', 'Compartir en WhatsApp con formato')}
-              >
-                <MessageCircle className="w-4 h-4 text-emerald-400" />
-                <span className="hidden xs:inline">WhatsApp</span>
+                <Share2 className="w-4 h-4 stroke-[2.3]" />
+                <span>{tr('Compartilhar', 'Share', 'Compartir')}</span>
               </button>
 
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[42px] py-2.5 px-4 rounded-xl font-semibold text-xs bg-slate-800/70 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer shrink-0"
+                className="min-h-[44px] py-2.5 px-5 rounded-xl font-semibold text-xs sm:text-sm bg-slate-800/80 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer shrink-0 active:scale-[0.98] touch-manipulation"
               >
                 {t.common.close}
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={handleDownloadImage}
-                disabled={!cardImage}
-                className="py-2 px-3 rounded-lg font-semibold text-xs bg-slate-800/70 hover:bg-slate-800 disabled:opacity-40 text-slate-300 border border-slate-800 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
-                title={tr('Baixar Cartão em PNG', 'Download PNG Card', 'Descargar Tarjeta PNG')}
-              >
-                <Download className="w-3.5 h-3.5 text-slate-400" />
-                <span>PNG</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={async () => {
-                  try {
-                    const { exportCompletedSessionToPDF } = await import('../utils/pdfExport');
-                    await Promise.resolve(exportCompletedSessionToPDF(session, athleteName));
-                    showShareFeedback(tr('Relatório em PDF baixado com sucesso!', 'PDF report downloaded successfully!', '¡Informe PDF descargado con éxito!'));
-                  } catch (err) {
-                    console.error('Erro ao exportar PDF da sessão:', err);
-                    showShareFeedback(
-                      tr('Não foi possível gerar o PDF agora.', 'Could not generate PDF right now.', 'No se pudo generar el PDF ahora.'),
-                      3500,
-                      'error'
-                    );
-                  }
-                }}
-                className="py-2 px-3 rounded-lg font-semibold text-xs bg-slate-800/70 hover:bg-slate-800 text-slate-300 border border-slate-800 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
-                title={tr('Baixar relatório completo da sessão concluída em PDF A4', 'Download full A4 PDF report', 'Descargar informe completo en PDF A4')}
-              >
-                <FileDown className="w-3.5 h-3.5 text-slate-400" />
-                <span>PDF</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsPdfPreviewOpen(true)}
-                className="py-2 px-3 rounded-lg font-semibold text-xs bg-slate-800/70 hover:bg-slate-800 text-slate-300 border border-slate-800 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
-                title={tr('Visualizar e imprimir folha A4', 'Preview and print A4 sheet', 'Previsualizar e imprimir hoja A4')}
-              >
-                <Eye className="w-3.5 h-3.5 text-slate-400" />
-                <span>{tr('Ver A4', 'View A4', 'Ver A4')}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleExportSessionCSV}
-                className="py-2 px-3 rounded-lg font-semibold text-xs bg-slate-800/70 hover:bg-slate-800 text-slate-300 border border-slate-800 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
-                title={tr('Exportar dados desta sessão em CSV', 'Export session data to CSV', 'Exportar datos de esta sesión a CSV')}
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-slate-400" />
-                <span>CSV</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleCopy}
-                className="py-2 px-3 rounded-lg font-semibold text-xs bg-slate-800/70 hover:bg-slate-800 text-slate-300 border border-slate-800 transition-colors inline-flex items-center gap-1.5 cursor-pointer"
-                title={tr('Copiar texto para colar', 'Copy text to clipboard', 'Copiar texto al portapapeles')}
-              >
-                {copied ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-emerald-400" />
-                    <span className="text-emerald-400">{tr('Copiado', 'Copied', 'Copiado')}</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5 text-slate-400" />
-                    <span>{tr('Texto', 'Text', 'Texto')}</span>
-                  </>
-                )}
               </button>
             </div>
           </div>
         )}
       </div>
+
+      {/* ActionSheet Unificado de Compartilhamento e Exportação */}
+      <ActionSheet
+        isOpen={isShareSheetOpen}
+        onClose={() => setIsShareSheetOpen(false)}
+        title={tr('Compartilhar e Exportar', 'Share & Export', 'Compartir y Exportar')}
+        subtitle={session.splitName}
+        icon={<Share2 className="w-5 h-5 text-emerald-400" />}
+        closeLabel={t.common.close}
+      >
+        <ActionSheetItem
+          onClick={() => {
+            setIsShareSheetOpen(false);
+            void handleShare();
+          }}
+          disabled={isGenerating}
+          icon={isGenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Share2 className="w-4 h-4" />}
+          title={tr('Compartilhar Treino + Cartão', 'Share Workout + Card', 'Compartir Entreno + Tarjeta')}
+          description={tr('Abre o menu nativo do celular com imagem e resumo', 'Opens native share menu with image and summary', 'Abre el menú nativo con imagen y resumen')}
+          variant="accent"
+        />
+
+        <ActionSheetItem
+          onClick={() => {
+            setIsShareSheetOpen(false);
+            handleWhatsAppShare();
+          }}
+          icon={<MessageCircle className="w-4 h-4 text-emerald-400" />}
+          title={tr('Enviar no WhatsApp', 'Send on WhatsApp', 'Enviar por WhatsApp')}
+          description={tr('Resumo formatado pronto para enviar no chat', 'Formatted summary ready to send in chat', 'Resumen formateado listo para enviar')}
+        />
+
+        <ActionSheetItem
+          onClick={() => {
+            setIsShareSheetOpen(false);
+            if (activeTab !== 'image_card') {
+              setActiveTab('image_card');
+            } else {
+              handleDownloadImage();
+            }
+          }}
+          disabled={!cardImage && activeTab === 'image_card'}
+          icon={<ImageIcon className="w-4 h-4 text-emerald-400" />}
+          title={
+            activeTab === 'image_card'
+              ? tr('Baixar Cartão PNG', 'Download PNG Card', 'Descargar Tarjeta PNG')
+              : tr('Cartão PNG (Story 9:16 / Feed)', 'PNG Card (Story 9:16 / Feed)', 'Tarjeta PNG (Story 9:16 / Feed)')
+          }
+          description={tr('Gera imagem em alta resolução para Stories e Status', 'High-resolution card ready for Stories and Status', 'Imagen en alta resolución para Stories')}
+        />
+
+        <ActionSheetItem
+          onClick={async () => {
+            setIsShareSheetOpen(false);
+            try {
+              const { exportCompletedSessionToPDF } = await import('../utils/pdfExport');
+              await Promise.resolve(exportCompletedSessionToPDF(session, athleteName));
+              showShareFeedback(tr('Relatório em PDF baixado com sucesso!', 'PDF report downloaded successfully!', '¡Informe PDF descargado con éxito!'));
+            } catch (err) {
+              console.error('Erro ao exportar PDF da sessão:', err);
+              showShareFeedback(
+                tr('Não foi possível gerar o PDF agora.', 'Could not generate PDF right now.', 'No se pudo generar el PDF ahora.'),
+                3500,
+                'error'
+              );
+            }
+          }}
+          icon={<FileDown className="w-4 h-4 text-slate-300" />}
+          title={tr('Baixar Relatório PDF A4', 'Download A4 PDF Report', 'Descargar Informe PDF A4')}
+          description={tr('Documento completo da sessão com séries e cargas', 'Full session document with sets and loads', 'Documento completo de la sesión')}
+        />
+
+        <ActionSheetItem
+          onClick={() => {
+            setIsShareSheetOpen(false);
+            setIsPdfPreviewOpen(true);
+          }}
+          icon={<Eye className="w-4 h-4 text-slate-300" />}
+          title={tr('Visualizar / Imprimir Folha A4', 'Preview / Print A4 Sheet', 'Previsualizar / Imprimir Hoja A4')}
+          description={tr('Abre a prévia de impressão da sessão concluída', 'Opens printable preview of completed session', 'Abre la vista previa de impresión')}
+        />
+
+        <ActionSheetItem
+          onClick={() => {
+            setIsShareSheetOpen(false);
+            handleExportSessionCSV();
+          }}
+          icon={<FileSpreadsheet className="w-4 h-4 text-slate-300" />}
+          title={tr('Exportar Planilha CSV', 'Export CSV Spreadsheet', 'Exportar Hoja CSV')}
+          description={tr('Dados da sessão para Excel ou Google Planilhas', 'Session data for Excel or Google Sheets', 'Datos para Excel o Google Sheets')}
+        />
+
+        <ActionSheetItem
+          onClick={() => {
+            setIsShareSheetOpen(false);
+            handleCopy();
+          }}
+          icon={copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4 text-slate-300" />}
+          title={copied ? tr('Texto Copiado!', 'Text Copied!', '¡Texto Copiado!') : tr('Copiar Resumo em Texto', 'Copy Text Summary', 'Copiar Resumen en Texto')}
+          description={tr('Copia o resumo completo para colar em qualquer app', 'Copies full summary to paste anywhere', 'Copia el resumen completo al portapapeles')}
+        />
+      </ActionSheet>
 
       {/* Modal de Pré-visualização e Impressão A4 da Sessão Concluída */}
       {isPdfPreviewOpen && (

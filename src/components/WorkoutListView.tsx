@@ -271,8 +271,6 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
     return Math.floor(containerWidth / 2);
   }, [containerWidth, filteredEntries.length]);
 
-  const carouselHeight = 438;
-
   // Índice do card onde está o treino ativo no carrossel
   const activeCardIdx = useMemo<number>(() => {
     if (!activeRoutineId) return -1;
@@ -916,8 +914,7 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
             <div
               ref={outerListRef}
               onScroll={handleCarouselScroll}
-              className="flex overflow-x-auto snap-x snap-mandatory theme-scrollbar items-stretch"
-              style={{ minHeight: carouselHeight }}
+              className="flex overflow-x-auto snap-x snap-mandatory no-scrollbar sm:theme-scrollbar items-start"
             >
               {filteredEntries.map((entry, index) => (
                 <HorizontalRoutineSlot

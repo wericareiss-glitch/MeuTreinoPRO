@@ -21,8 +21,7 @@ import {
   LevelOption,
   EquipmentRequirement,
   FocusOption,
-  PeriodizationStrategy,
-  PERIODIZATION_PHASES
+  PeriodizationStrategy
 } from '../../types/workout';
 import { WorkoutConfig } from '../WorkoutConfig';
 import { useI18n } from '../../utils/i18n';
@@ -94,36 +93,26 @@ export const RoutineGeneratorPanel: React.FC<RoutineGeneratorPanelProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="mt-4 pt-4 border-t border-slate-800/80 animate-fadeIn">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800/60">
-        <div className="flex items-center gap-2.5">
-          <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-            <Dumbbell className="w-4 h-4 text-emerald-400" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-xs sm:text-sm font-black text-white">
-                {tr('Geração & Personalização de Treinos', 'Workout Generator & Customization', 'Generación y Personalización de Entrenos')}
-              </h2>
-              <span className="text-[11px] font-bold tracking-wider uppercase px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                {tr('Científico', 'Science-based', 'Científico')}
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-400">
-              {tr(
-                'Ajuste divisão, volume, foco e equipamentos para gerar sua rotina personalizada',
-                'Adjust split, volume, focus, and equipment to generate your personalized routine',
-                'Ajusta división, volumen, enfoque y equipamiento para generar tu rutina personalizada'
-              )}
-            </p>
-          </div>
+    <div className="mt-4 pt-4 border-t border-slate-800/80 space-y-4 animate-fadeIn">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-sm sm:text-base font-bold text-white tracking-tight">
+            {tr('Gerar & Personalizar Rotina', 'Generate & Customize Routine', 'Generar y Personalizar Rutina')}
+          </h2>
+          <p className="text-xs text-slate-400 mt-0.5">
+            {tr(
+              'Ajuste frequência, foco, meta de repetições e parâmetros para montar sua semana',
+              'Adjust frequency, focus, rep targets, and parameters to build your week',
+              'Ajusta frecuencia, enfoque, meta de repeticiones y parámetros para armar tu semana'
+            )}
+          </p>
         </div>
 
         {routinesCount > 0 && (
           <button
             type="button"
             onClick={onClose}
-            className="self-end sm:self-center min-h-[36px] px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold border border-slate-700 flex items-center gap-1 cursor-pointer transition-colors touch-manipulation"
+            className="self-end sm:self-center min-h-[36px] px-3 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700/80 flex items-center gap-1 cursor-pointer transition-colors touch-manipulation shrink-0"
           >
             <span>{tr('Minimizar', 'Minimize', 'Minimizar')}</span>
             <X className="w-3.5 h-3.5" />
@@ -132,15 +121,15 @@ export const RoutineGeneratorPanel: React.FC<RoutineGeneratorPanelProps> = ({
       </div>
 
       {/* Seletores rápidos do Atleta: Frequência e Foco */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 my-3.5">
-        <div className="bg-[#0a101d] border border-slate-800 rounded-xl p-2.5">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-4 border-t border-slate-800/75">
+        <div>
+          <label className="text-xs font-semibold text-slate-400 block mb-1.5">
             {tr('Frequência Semanal', 'Weekly Frequency', 'Frecuencia Semanal')}
-          </span>
+          </label>
           <select
             value={userFrequency}
             onChange={(e) => setUserFrequency(parseInt(e.target.value, 10))}
-            className="w-full min-h-[40px] bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-2 text-xs font-bold text-emerald-300 focus:outline-none focus:border-emerald-500 cursor-pointer"
+            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold text-emerald-300 focus:outline-none focus:border-emerald-500 cursor-pointer transition-colors"
           >
             {[1, 2, 3, 4, 5, 6].map((freq) => (
               <option key={freq} value={freq}>
@@ -150,14 +139,14 @@ export const RoutineGeneratorPanel: React.FC<RoutineGeneratorPanelProps> = ({
           </select>
         </div>
 
-        <div className="bg-[#0a101d] border border-slate-800 rounded-xl p-2.5">
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
+        <div>
+          <label className="text-xs font-semibold text-slate-400 block mb-1.5">
             {tr('Foco do Treino', 'Training Focus', 'Enfoque del Entreno')}
-          </span>
+          </label>
           <select
             value={userFocus}
             onChange={(e) => setUserFocus(e.target.value as FocusOption)}
-            className="w-full min-h-[40px] bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-2 text-xs font-bold text-emerald-300 focus:outline-none focus:border-emerald-500 cursor-pointer"
+            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold text-emerald-300 focus:outline-none focus:border-emerald-500 cursor-pointer transition-colors"
           >
             <option value="v_taper">{tr('Shape em V', 'V-Taper', 'Forma en V')}</option>
             <option value="glutes">{tr('Glúteos & Pernas', 'Glutes & Legs', 'Glúteos y Piernas')}</option>
@@ -167,162 +156,140 @@ export const RoutineGeneratorPanel: React.FC<RoutineGeneratorPanelProps> = ({
         </div>
       </div>
 
-      {/* Meta de Repetições / Periodização Científica */}
-      <div className="bg-[#0a101d] border border-slate-800 rounded-2xl p-3 mb-3">
-        <div className="flex items-center justify-between mb-2">
-          <div className="flex items-center gap-2">
-            <Target className="w-3.5 h-3.5 text-emerald-400" />
-            <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
-              {tr('Meta de Reps (Periodização)', 'Rep Target (Periodization)', 'Meta de Reps (Periodización)')}
-            </span>
-          </div>
-          <span className="text-[11px] font-mono font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">
-            {PERIODIZATION_PHASES[periodizationStrategy]?.repBadge || '8-12 reps'}
+      {/* Meta de Repetições / Periodização */}
+      <div className="pt-4 border-t border-slate-800/75 space-y-2.5">
+        <div className="flex items-center gap-2">
+          <Target className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+          <span className="text-xs font-bold text-slate-200">
+            {tr('Meta de Repetições', 'Repetition Target', 'Meta de Repeticiones')}
           </span>
         </div>
         <div className="grid grid-cols-3 gap-2">
           <button
             type="button"
             onClick={() => setPeriodizationStrategy?.('strength')}
-            className={`min-h-[68px] p-2.5 rounded-xl text-left transition-all border cursor-pointer touch-manipulation ${
+            className={`min-h-[66px] p-2.5 rounded-xl text-left transition-colors border cursor-pointer touch-manipulation ${
               periodizationStrategy === 'strength'
-                ? 'bg-amber-500/15 border-amber-400/80 text-white shadow-sm shadow-amber-500/20'
-                : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                ? 'bg-amber-500/12 border-amber-400/70 text-white'
+                : 'bg-[#0a101d] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
             }`}
           >
             <div className="flex items-center gap-1.5 mb-0.5">
               <Dumbbell className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span className="text-xs font-black truncate">{tr('Força', 'Strength', 'Fuerza')}</span>
+              <span className="text-xs font-bold truncate">{tr('Força', 'Strength', 'Fuerza')}</span>
             </div>
-            <div className="text-[11px] font-mono font-bold text-amber-300">3-5 reps</div>
+            <div className="text-[11px] font-mono font-semibold text-amber-300">3–5 reps</div>
             <div className="text-[11px] text-slate-400 truncate">{tr('Cargas pesadas', 'Heavy loads', 'Cargas pesadas')}</div>
           </button>
 
           <button
             type="button"
             onClick={() => setPeriodizationStrategy?.('hypertrophy')}
-            className={`min-h-[68px] p-2.5 rounded-xl text-left transition-all border cursor-pointer touch-manipulation ${
+            className={`min-h-[66px] p-2.5 rounded-xl text-left transition-colors border cursor-pointer touch-manipulation ${
               periodizationStrategy === 'hypertrophy'
-                ? 'bg-emerald-500/15 border-emerald-400/80 text-white shadow-sm shadow-emerald-500/20'
-                : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                ? 'bg-emerald-500/12 border-emerald-400/70 text-white'
+                : 'bg-[#0a101d] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
             }`}
           >
             <div className="flex items-center gap-1.5 mb-0.5">
               <Zap className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span className="text-xs font-black truncate">{tr('Hipertrofia', 'Hypertrophy', 'Hipertrofia')}</span>
+              <span className="text-xs font-bold truncate">{tr('Hipertrofia', 'Hypertrophy', 'Hipertrofia')}</span>
             </div>
-            <div className="text-[11px] font-mono font-bold text-emerald-300">8-12 reps</div>
+            <div className="text-[11px] font-mono font-semibold text-emerald-300">8–12 reps</div>
             <div className="text-[11px] text-slate-400 truncate">{tr('Ganho de massa', 'Muscle growth', 'Ganancia muscular')}</div>
           </button>
 
           <button
             type="button"
             onClick={() => setPeriodizationStrategy?.('metabolic')}
-            className={`min-h-[68px] p-2.5 rounded-xl text-left transition-all border cursor-pointer touch-manipulation ${
+            className={`min-h-[66px] p-2.5 rounded-xl text-left transition-colors border cursor-pointer touch-manipulation ${
               periodizationStrategy === 'metabolic'
-                ? 'bg-emerald-500/15 border-emerald-400/80 text-white shadow-sm shadow-emerald-500/20'
-                : 'bg-slate-900/60 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                ? 'bg-emerald-500/12 border-emerald-400/70 text-white'
+                : 'bg-[#0a101d] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
             }`}
           >
             <div className="flex items-center gap-1.5 mb-0.5">
               <Flame className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-              <span className="text-xs font-black truncate">{tr('Resistência', 'Endurance', 'Resistencia')}</span>
+              <span className="text-xs font-bold truncate">{tr('Resistência', 'Endurance', 'Resistencia')}</span>
             </div>
-            <div className="text-[11px] font-mono font-bold text-emerald-300">15+ reps</div>
+            <div className="text-[11px] font-mono font-semibold text-emerald-300">15+ reps</div>
             <div className="text-[11px] text-slate-400 truncate">{tr('Mais repetições', 'Higher reps', 'Más repeticiones')}</div>
           </button>
         </div>
       </div>
 
       {/* Metas de Séries Semanais por Músculo & Exclusão */}
-      <div className="bg-[#0a101d] border border-slate-800 rounded-2xl p-3 mb-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <Sliders className="w-3.5 h-3.5 text-emerald-400" />
-              <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
-                {tr('Meta de Séries Semanais por Músculo', 'Weekly Set Target per Muscle', 'Meta de Series Semanales por Músculo')}
-              </span>
-            </div>
-            <div className="flex items-center gap-2 flex-wrap text-xs">
-              <span className="text-slate-300 font-bold">
-                {tr(`${weeklyBudget} séries/sem`, `${weeklyBudget} sets/wk`, `${weeklyBudget} series/sem`)}
-              </span>
-              <span className="text-slate-600">·</span>
-              <span className="text-emerald-400 font-semibold text-[11px]">
-                {tr(`${activeMusclesCount} músculos ativos`, `${activeMusclesCount} active muscles`, `${activeMusclesCount} músculos activos`)}
-              </span>
-              {excludedMusclesCount > 0 ? (
-                <>
-                  <span className="text-slate-600">·</span>
-                  <span className="text-rose-400 font-bold text-[11px] bg-rose-500/10 px-1.5 py-0.5 rounded border border-rose-500/20">
-                    {tr(
-                      `${excludedMusclesCount} músculo${excludedMusclesCount > 1 ? 's' : ''} excluído${excludedMusclesCount > 1 ? 's' : ''} (0 séries)`,
-                      `${excludedMusclesCount} excluded muscle${excludedMusclesCount > 1 ? 's' : ''} (0 sets)`,
-                      `${excludedMusclesCount} músculo${excludedMusclesCount > 1 ? 's' : ''} excluido${excludedMusclesCount > 1 ? 's' : ''} (0 series)`
-                    )}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <span className="text-slate-600">·</span>
-                  <span className="text-slate-400 text-[11px]">
-                    {tr('Nenhum músculo excluído', 'No excluded muscles', 'Ningún músculo excluido')}
-                  </span>
-                </>
-              )}
-            </div>
-            <p className="text-[11px] text-slate-500 mt-1">
-              {tr(
-                'A geração se baseia estritamente nas metas semanais. Músculos com 0 séries são excluídos do treino.',
-                'Generation strictly follows your weekly targets. Muscles with 0 sets are excluded from routines.',
-                'La generación sigue estrictamente tus metas semanales. Los músculos con 0 series se excluyen.'
-              )}
-            </p>
+      <div className="pt-4 border-t border-slate-800/75 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 mb-1">
+            <Sliders className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span className="text-xs font-bold text-slate-200">
+              {tr('Séries Semanais por Músculo', 'Weekly Sets per Muscle', 'Series Semanales por Músculo')}
+            </span>
           </div>
-
-          {onOpenVolumeBudget && (
-            <button
-              type="button"
-              onClick={onOpenVolumeBudget}
-              className="self-start sm:self-center min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/35 text-emerald-300 hover:text-white text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-95 touch-manipulation"
-            >
-              <Sliders className="w-3.5 h-3.5" />
-              <span>{tr('Ajustar Séries & Excluir Músculo', 'Adjust Sets & Exclude Muscle', 'Ajustar Series y Excluir Músculo')}</span>
-            </button>
-          )}
+          <div className="flex items-center gap-x-2 gap-y-0.5 flex-wrap text-xs">
+            <span className="text-slate-200 font-semibold font-mono tabular-nums">
+              {tr(`${weeklyBudget} séries/sem`, `${weeklyBudget} sets/wk`, `${weeklyBudget} series/sem`)}
+            </span>
+            <span aria-hidden="true" className="text-slate-600">·</span>
+            <span className="text-emerald-400 font-medium">
+              {tr(`${activeMusclesCount} músculos ativos`, `${activeMusclesCount} active muscles`, `${activeMusclesCount} músculos activos`)}
+            </span>
+            {excludedMusclesCount > 0 && (
+              <>
+                <span aria-hidden="true" className="text-slate-600">·</span>
+                <span className="text-rose-400 font-semibold">
+                  {tr(
+                    `${excludedMusclesCount} excluído${excludedMusclesCount > 1 ? 's' : ''}`,
+                    `${excludedMusclesCount} excluded`,
+                    `${excludedMusclesCount} excluido${excludedMusclesCount > 1 ? 's' : ''}`
+                  )}
+                </span>
+              </>
+            )}
+          </div>
         </div>
+
+        {onOpenVolumeBudget && (
+          <button
+            type="button"
+            onClick={onOpenVolumeBudget}
+            className="self-start sm:self-center min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 hover:text-white text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-[0.98] touch-manipulation"
+          >
+            <Sliders className="w-3.5 h-3.5" />
+            <span>{tr('Ajustar Séries & Músculos', 'Adjust Sets & Muscles', 'Ajustar Series y Músculos')}</span>
+          </button>
+        )}
       </div>
 
-      {/* Configuração de Treino */}
-      <div className="mb-3">
-        <WorkoutConfig
-          split={split}
-          setSplit={setSplit}
-          weeklyBudget={weeklyBudget}
-          setWeeklyBudget={setWeeklyBudget}
-          level={level}
-          setLevel={setLevel}
-          equip={equip}
-          setEquip={setEquip}
-          restSeconds={restSeconds}
-          setRestSeconds={setRestSeconds}
-        />
-      </div>
+      {/* Configuração de Treino (integrada sem borda dupla) */}
+      <WorkoutConfig
+        split={split}
+        setSplit={setSplit}
+        weeklyBudget={weeklyBudget}
+        setWeeklyBudget={setWeeklyBudget}
+        level={level}
+        setLevel={setLevel}
+        equip={equip}
+        setEquip={setEquip}
+        restSeconds={restSeconds}
+        setRestSeconds={setRestSeconds}
+        embedded
+      />
 
       {/* Botão de Ação */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-1">
+      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-2">
         <button
           type="button"
           onClick={() => onExecuteGenerate(userFocus, userFrequency)}
-          className="w-full sm:w-auto min-h-[44px] px-6 py-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/25 active:scale-95 transition-all cursor-pointer touch-manipulation"
+          className="w-full sm:w-auto min-h-[44px] px-6 py-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-all cursor-pointer touch-manipulation"
         >
           <Sparkles className="w-4 h-4 text-slate-950 fill-slate-950" />
           <span>{tr('Gerar / Atualizar Treinos da Semana', 'Generate / Update Weekly Workouts', 'Generar / Actualizar Entrenos de la Semana')}</span>
         </button>
 
         {genSuccess && (
-          <div className="flex items-center gap-2 bg-emerald-500/15 border border-emerald-500/40 px-3 py-2 rounded-xl text-xs font-bold text-emerald-300 animate-fadeIn">
+          <div className="flex items-center gap-2 bg-emerald-500/12 border border-emerald-500/35 px-3 py-2 rounded-xl text-xs font-semibold text-emerald-300 animate-fadeIn">
             <Check className="w-4 h-4 text-emerald-400" />
             <span>{tr('Treinos gerados com sucesso!', 'Workouts generated successfully!', '¡Entrenos generados con éxito!')}</span>
           </div>

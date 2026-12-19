@@ -307,7 +307,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
                 onClick={() => setMode('share')}
                 className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                   mode === 'share'
-                    ? 'bg-emerald-500 text-slate-950 font-black'
+                    ? 'bg-emerald-500 text-slate-950 font-bold'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
@@ -319,7 +319,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
                 onClick={() => setMode('import')}
                 className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
                   mode === 'import'
-                    ? 'bg-emerald-500 text-slate-950 font-black'
+                    ? 'bg-emerald-500 text-slate-950 font-bold'
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
@@ -379,7 +379,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
                 <button
                   type="button"
                   onClick={() => handleCopy('link')}
-                  className="min-h-[46px] px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.98]"
+                  className="min-h-[46px] px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.98]"
                 >
                   {copiedState === 'link' ? <Check className="w-4 h-4" /> : <Link2 className="w-4 h-4" />}
                   <span>
@@ -478,7 +478,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
                           maxLength={3}
                           value={importLetter}
                           onChange={(e) => setImportLetter(e.target.value.toUpperCase())}
-                          className="w-14 text-center rounded-lg bg-[#0f172a] border border-slate-700 px-2 py-1.5 text-xs font-black font-mono text-emerald-400"
+                          className="w-14 text-center rounded-lg bg-[#0f172a] border border-slate-700 px-2 py-1.5 text-xs font-bold font-mono text-emerald-400"
                         />
                       </div>
                     </div>
@@ -504,7 +504,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
                   <button
                     type="button"
                     onClick={handleConfirmImport}
-                    className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.98]"
+                    className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.98]"
                   >
                     <Download className="w-4 h-4" />
                     <span>{tr('Adicionar às Minhas Fichas', 'Add to My Routines', 'Añadir a Mis Rutinas')}</span>

@@ -298,53 +298,51 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                   key={sess.id}
                   style={{ contentVisibility: 'auto', containIntrinsicSize: '0 170px' }}
                 >
-                  <div className="bg-[#0c1220] border border-slate-800/80 rounded-2xl p-4 transition-all hover:border-slate-700">
-                    <div className="flex items-center justify-between mb-2 pb-2 border-b border-slate-800/60 flex-wrap gap-2">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className={`text-xs font-bold px-2 py-0.5 rounded border inline-flex items-center gap-1 ${
-                            isCond
-                              ? 'text-amber-300 bg-amber-500/15 border-amber-500/30'
-                              : 'text-emerald-300 bg-emerald-500/10 border-emerald-500/25'
-                          }`}
-                        >
-                          {isCond && <Flame className="w-3 h-3" />}
-                          <span>{sess.splitName}</span>
-                        </span>
-                        <span className="text-xs text-slate-400 font-mono">
-                          {(() => {
-                            const d = new Date(sess.date);
-                            if (Number.isNaN(d.getTime())) {
-                              return tr('Data indisponível', 'Date unavailable', 'Fecha no disponible');
-                            }
-                            return d.toLocaleDateString(dateLocale, {
-                              day: '2-digit',
-                              month: 'short',
-                              year: 'numeric',
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            });
-                          })()}
-                        </span>
+                  <div className="bg-[#0c1220] border border-slate-800/80 rounded-2xl p-4 transition-colors hover:border-slate-700/80">
+                    <div className="flex flex-col sm:flex-row sm:items-start justify-between mb-3 pb-2.5 border-b border-slate-800/60 gap-2.5">
+                      <div className="min-w-0">
+                        <h4 className="text-sm font-bold text-white flex items-center gap-1.5 truncate">
+                          {isCond && <Flame className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
+                          <span className="truncate">{sess.splitName}</span>
+                        </h4>
+                        <div className="flex items-center gap-1.5 flex-wrap mt-0.5 text-xs font-mono text-slate-400 tabular-nums">
+                          <span>
+                            {(() => {
+                              const d = new Date(sess.date);
+                              if (Number.isNaN(d.getTime())) {
+                                return tr('Data indisponível', 'Date unavailable', 'Fecha no disponible');
+                              }
+                              return d.toLocaleDateString(dateLocale, {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              });
+                            })()}
+                          </span>
+                          <span className="text-slate-600" aria-hidden="true">·</span>
+                          {isCond ? (
+                            <span className="text-amber-300 font-semibold inline-flex items-center gap-1">
+                              <Timer className="w-3 h-3" />
+                              {sess.durationMinutes ? `${sess.durationMinutes} min` : tr('Cardio & HIIT', 'Cardio & HIIT', 'Cardio y HIIT')}
+                            </span>
+                          ) : (
+                            <>
+                              <span>
+                                {sess.totalSets} {tr('séries', 'sets', 'series')}
+                              </span>
+                              <span className="text-slate-600" aria-hidden="true">·</span>
+                              <span className="text-emerald-400 font-semibold inline-flex items-center gap-1">
+                                <Award className="w-3 h-3" />
+                                {(sess.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} kg
+                              </span>
+                            </>
+                          )}
+                        </div>
                       </div>
 
-                      <div className="flex items-center gap-2 text-xs flex-wrap">
-                        {isCond ? (
-                          <span className="text-orange-300 font-bold font-mono bg-orange-500/10 px-2 py-0.5 rounded border border-orange-500/25 flex items-center gap-1">
-                            <Timer className="w-3 h-3" />
-                            {sess.durationMinutes ? `${sess.durationMinutes} min` : tr('Cardio & HIIT', 'Cardio & HIIT', 'Cardio y HIIT')}
-                          </span>
-                        ) : (
-                          <>
-                            <span className="text-slate-400 font-mono">
-                              {sess.totalSets} {tr('séries', 'sets', 'series')}
-                            </span>
-                            <span className="text-emerald-400 font-bold font-mono bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 flex items-center gap-1">
-                              <Award className="w-3 h-3" />
-                              {(sess.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} kg {tr('tonelagem', 'tonnage', 'tonelaje')}
-                            </span>
-                          </>
-                        )}
+                      <div className="flex items-center gap-1.5 text-xs shrink-0 flex-wrap">
                         <button
                           type="button"
                           onClick={async () => {
@@ -364,7 +362,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                               );
                             }
                           }}
-                          className="min-h-[32px] px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                          className="min-h-[32px] px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
                           title={tr('Baixar relatório desta sessão em PDF A4', 'Download this session report as A4 PDF', 'Descargar informe de esta sesión en PDF A4')}
                         >
                           <FileDown className="w-3.5 h-3.5 text-emerald-400" />
@@ -374,10 +372,10 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                           <button
                             type="button"
                             onClick={() => onEditSession(sess)}
-                            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/35 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
                             title={tr('Editar cargas, séries ou notas', 'Edit loads, sets, or notes', 'Editar cargas, series o notas')}
                           >
-                            <Pencil className="w-3.5 h-3.5" />
+                            <Pencil className="w-3.5 h-3.5 text-amber-400" />
                             <span className="hidden sm:inline">{tr('Editar', 'Edit', 'Editar')}</span>
                           </button>
                         )}
@@ -385,7 +383,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                           <button
                             type="button"
                             onClick={() => onViewSummary(sess)}
-                            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
                             title={tr('Ver Resumo e Compartilhar', 'View Summary & Share', 'Ver Resumen y Compartir')}
                           >
                             <Share2 className="w-3.5 h-3.5 text-emerald-400" />
@@ -396,7 +394,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                           <button
                             type="button"
                             onClick={() => onDeleteSession(sess.id)}
-                            className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/25 transition-colors cursor-pointer"
+                            className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg bg-slate-800/60 hover:bg-rose-500/15 text-slate-400 hover:text-rose-400 border border-slate-800 hover:border-rose-500/30 transition-colors cursor-pointer"
                             title={tr('Excluir esta sessão', 'Delete this session', 'Eliminar esta sesión')}
                             aria-label={tr(
                               `Excluir sessão ${sess.splitName}`,
@@ -412,13 +410,13 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
 
                     {/* Session Notes if available */}
                     {sess.notes && (
-                      <div className="mb-3 p-2.5 rounded-xl bg-[#080d18] border border-slate-700/80 text-xs text-slate-300 flex items-start gap-2">
+                      <div className="mb-3 px-3 py-2 rounded-xl bg-[#080d18] border border-slate-800/80 text-xs text-slate-300 flex items-start gap-2">
                         <FileText className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
-                        <div>
-                          <strong className="text-[11px] uppercase font-bold text-slate-400 block tracking-wider mb-0.5">
+                        <div className="min-w-0">
+                          <span className="text-xs font-semibold text-slate-300 mr-1.5">
                             {tr('Notas da Sessão:', 'Session Notes:', 'Notas de la Sesión:')}
-                          </strong>
-                          <p className="text-slate-300 italic">{sess.notes}</p>
+                          </span>
+                          <span className="text-slate-400 italic">{sess.notes}</span>
                         </div>
                       </div>
                     )}
@@ -430,10 +428,10 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                         return (
                         <div
                           key={idx}
-                          className="bg-[#101828] p-2.5 rounded-xl border border-slate-800 flex flex-col justify-between gap-1.5"
+                          className="bg-[#0a101d] p-2.5 rounded-xl border border-slate-800/75 flex flex-col justify-between gap-1.5"
                         >
-                          <div className="flex items-center justify-between">
-                            <div className="truncate mr-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="truncate min-w-0">
                               <span className="font-semibold text-white truncate block">
                                 {ex.name}
                               </span>
@@ -441,7 +439,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                                 {ex.muscleGroup}
                               </span>
                             </div>
-                            <span className="font-mono text-slate-400 text-[11px] shrink-0 font-bold">
+                            <span className="font-mono text-slate-400 text-[11px] shrink-0 font-semibold tabular-nums">
                               {exCond
                                 ? sess.durationMinutes
                                   ? `${sess.durationMinutes} min`
@@ -451,20 +449,17 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                           </div>
 
                           {/* Sets breakdown */}
-                          <div className="flex flex-wrap gap-1.5 pt-1 border-t border-slate-800/60 font-mono text-[11px]">
-                            {(ex.sets || []).map((s, sI) => (
-                              <span
-                                key={sI}
-                                className="bg-[#0b1220] px-1.5 py-0.5 rounded text-slate-300 border border-slate-800"
-                              >
-                                {exCond
+                          <p className="pt-1 border-t border-slate-800/60 font-mono text-[11px] text-slate-300 leading-relaxed tabular-nums">
+                            {(ex.sets || [])
+                              .map((s) =>
+                                exCond
                                   ? `${s.reps} ${s.reps === 1 ? tr('bloco', 'round', 'ronda') : tr('rounds', 'rounds', 'rondas')}`
                                   : s.weight > 0
-                                    ? `${s.weight}kg × ${s.reps}`
-                                    : `${s.reps} reps`}
-                              </span>
-                            ))}
-                          </div>
+                                    ? `${s.weight}kg×${s.reps}`
+                                    : `${s.reps} reps`
+                              )
+                              .join(' · ')}
+                          </p>
                         </div>
                         );
                       })}

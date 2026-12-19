@@ -415,12 +415,17 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
     return nums.length > 0 ? Math.max(...nums) : 10;
   }, [item.reps]);
 
-  const completedSetsForEx = useMemo(() => {
+  const { completedSetsForEx, firstPendingSetIndex } = useMemo(() => {
     let count = 0;
+    let firstPending = -1;
     for (let s = 1; s <= item.sets; s++) {
-      if (getWorkoutSetLog(logs, item, s, allWorkoutItems)?.done) count++;
+      if (getWorkoutSetLog(logs, item, s, allWorkoutItems)?.done) {
+        count++;
+      } else if (firstPending === -1) {
+        firstPending = s - 1;
+      }
     }
-    return count;
+    return { completedSetsForEx: count, firstPendingSetIndex: firstPending };
   }, [logs, item, allWorkoutItems]);
 
   const isAllSetsDone = completedSetsForEx === item.sets && item.sets > 0;
@@ -640,6 +645,11 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
     if (disableCardSwipeDelete || !onDeleteExercise) {
       return;
     }
+    // Evita conflito com gesto nativo "Voltar" nas bordas laterais do Android / iOS
+    const viewportW = typeof window !== 'undefined' ? window.innerWidth : 0;
+    if (e.clientX < 24 || (viewportW > 0 && e.clientX > viewportW - 24)) {
+      return;
+    }
     const target = e.target as HTMLElement;
     if (target.closest('input, button, select, a, [data-set-row], .drag-handle-touch, .set-table-container, .set-row')) {
       return;
@@ -835,7 +845,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
             </button>
           </div>
         ) : (
-          <div className="p-2.5 sm:p-4 landscape:p-3 space-y-2.5 sm:space-y-3">
+          <div className="p-2 sm:p-4 landscape:p-3 space-y-2 sm:space-y-3">
             {/* Barra Superior da Seção de Séries: PR Histórico, Passo de Carga & Replicar #1 */}
             <ExerciseCardToolbar
               historicalPR={historicalPR}
@@ -852,7 +862,8 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
             {/* CARD ÚNICO UNIFICADO COM TODAS AS SÉRIES DO EXERCÍCIO */}
             <div className="set-table-container bg-[#080d19] border border-slate-800/80 rounded-xl overflow-hidden">
               {/* Cabeçalho Único da Tabela de Séries */}
-              <div className="flex items-center justify-between gap-1.5 sm:grid sm:grid-cols-12 sm:gap-1 px-2.5 sm:px-3 py-2 bg-[#0c1426] border-b border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-500 text-center select-none w-full max-w-full">
+              <div className="flex items-center justify-between gap-2 sm:grid sm:grid-cols-12 sm:gap-1 px-2.5 sm:px-3 py-2 bg-[#0c1426] border-b border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-500 text-center select-none w-full max-w-full">
+                <div className="sm:hidden w-6 shrink-0">#</div>
                 <div className="hidden sm:block sm:col-span-3">{t.colPrev}</div>
                 <div className="flex-1 sm:col-span-4">
                   {isBodyweight
@@ -861,8 +872,8 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
                     ? t.colWeight
                     : `${t.colWeight} (kg)`}
                 </div>
-                <div className="w-[124px] sm:w-auto sm:col-span-3">{t.colReps}</div>
-                <div className="w-[42px] sm:w-auto sm:col-span-2">{t.colDone}</div>
+                <div className="w-[96px] sm:w-auto sm:col-span-3 shrink-0">{t.colReps}</div>
+                <div className="w-[48px] sm:w-auto sm:col-span-2 shrink-0">{t.colDone}</div>
               </div>
 
               {/* Linhas das Séries */}
@@ -938,6 +949,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
                       onRepeatAndCompleteSet={handleRepeatAndCompleteSet}
                       onDeleteSet={handleDeleteIndividualSet}
                       simplifiedMode={isEssential}
+                      isNextPendingSet={sIdx === firstPendingSetIndex}
                     />
                   );
                 })}

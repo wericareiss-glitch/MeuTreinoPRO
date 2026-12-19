@@ -562,19 +562,20 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
   };
 
   return (
-    <div className="bg-[#0f172a]/95 border border-[#1f2b42] rounded-3xl p-5 sm:p-7 shadow-2xl space-y-6">
+    <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl p-4 sm:p-5 space-y-5">
       {/* Cabeçalho do Gerenciador de Push na Aba Perfil */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
-        <div className="flex items-center gap-3">
-          <div className="p-3 rounded-2xl bg-amber-500/15 text-amber-400 border border-amber-500/30 shadow-inner">
-            <Bell className="w-6 h-6" />
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-slate-800/75">
+        <div className="flex items-start gap-3">
+          <div className="w-10 h-10 rounded-xl bg-amber-500/12 text-amber-400 border border-amber-500/25 flex items-center justify-center shrink-0">
+            <Bell className="w-5 h-5" />
           </div>
           <div>
             <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-base sm:text-lg font-extrabold text-white">
+              <h2 className="text-sm sm:text-base font-bold text-white tracking-tight">
                 {t.notifications.title}
               </h2>
-              <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+              <span aria-hidden="true" className="text-slate-600 text-xs">·</span>
+              <span className={`text-xs font-semibold ${config.enabled ? 'text-emerald-400' : 'text-amber-300'}`}>
                 {config.enabled ? t.notifications.enabledBadge : 'Push'}
               </span>
             </div>
@@ -587,9 +588,9 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
         <button
           type="button"
           onClick={handleToggleEnabled}
-          className={`px-5 py-2.5 rounded-2xl font-black text-xs transition-all cursor-pointer flex items-center justify-center gap-2 shrink-0 ${
+          className={`min-h-[40px] px-4 py-2 rounded-xl font-bold text-xs transition-colors cursor-pointer flex items-center justify-center gap-2 shrink-0 ${
             config.enabled
-              ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/20'
+              ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
               : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
           }`}
         >
@@ -601,10 +602,10 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
       {/* Status de Permissão e Próximo Lembrete */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         {/* Card 1: Status da Permissão */}
-        <div className="bg-[#0a101d] p-4 rounded-2xl border border-slate-800 flex flex-col justify-between gap-2">
+        <div className="bg-[#0a101d] p-3.5 rounded-xl border border-slate-800/80 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              {tr('Status dos Alertas', 'Alert Status', 'Estado de Alertas')}
+            <span className="text-xs font-semibold text-slate-400">
+              {tr('Status dos alertas', 'Alert status', 'Estado de alertas')}
             </span>
             <ShieldCheck
               className={`w-4 h-4 ${
@@ -619,7 +620,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
 
           <div>
             <span
-              className={`text-sm font-black block ${
+              className={`text-sm font-bold block ${
                 permStatus === 'granted'
                   ? 'text-emerald-400'
                   : permStatus === 'denied'
@@ -628,10 +629,10 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
               }`}
             >
               {permStatus === 'granted'
-                ? tr('✓ Autorizado', '✓ Allowed', '✓ Autorizado')
+                ? tr('Autorizado', 'Allowed', 'Autorizado')
                 : permStatus === 'denied'
-                ? tr('✕ Bloqueado', '✕ Blocked', '✕ Bloqueado')
-                : tr('• Aguardando Permissão', '• Awaiting Permission', '• Esperando Permiso')}
+                ? tr('Bloqueado', 'Blocked', 'Bloqueado')
+                : tr('Aguardando permissão', 'Awaiting permission', 'Esperando permiso')}
             </span>
             <span className="text-[11px] text-slate-400 block mt-0.5">
               {permStatus === 'granted'
@@ -646,7 +647,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
             <button
               type="button"
               onClick={handleRequestPermission}
-              className="mt-1 w-full min-h-[36px] py-1.5 px-3 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-all cursor-pointer"
+              className="mt-1 w-full min-h-[36px] py-1.5 px-3 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-colors cursor-pointer"
             >
               {tr('Permitir Lembretes', 'Allow Reminders', 'Permitir Recordatorios')}
             </button>
@@ -654,20 +655,20 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
         </div>
 
         {/* Card 2: Tipo de Alerta */}
-        <div className="bg-[#0a101d] p-4 rounded-2xl border border-slate-800 flex flex-col justify-between gap-2">
+        <div className="bg-[#0a101d] p-3.5 rounded-xl border border-slate-800/80 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              {tr('Modo de Aviso', 'Alert Mode', 'Modo de Aviso')}
+            <span className="text-xs font-semibold text-slate-400">
+              {tr('Modo de aviso', 'Alert mode', 'Modo de aviso')}
             </span>
             <Sparkles className="w-4 h-4 text-emerald-400" />
           </div>
           <div>
-            <span className="text-sm font-black text-white block">
+            <span className="text-sm font-bold text-white block">
               {!supported
                 ? tr('Indisponível neste aparelho', 'Unavailable on this device', 'No disponible en este dispositivo')
                 : swReady
-                ? tr('Alertas Inteligentes Ativos', 'Smart Alerts Active', 'Alertas Inteligentes Activas')
-                : tr('Alertas Padrão do Aparelho', 'Standard Device Alerts', 'Alertas Estándar del Dispositivo')}
+                ? tr('Alertas inteligentes ativos', 'Smart alerts active', 'Alertas inteligentes activas')
+                : tr('Alertas padrão do aparelho', 'Standard device alerts', 'Alertas estándar del dispositivo')}
             </span>
             <span className="text-[11px] text-slate-400 block mt-0.5">
               {swReady
@@ -686,17 +687,17 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
         </div>
 
         {/* Card 3: Próximo Disparo Programado */}
-        <div className="bg-[#0a101d] p-4 rounded-2xl border border-slate-800 flex flex-col justify-between gap-2">
+        <div className="bg-[#0a101d] p-3.5 rounded-xl border border-slate-800/80 flex flex-col justify-between gap-2">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              {tr('Próximo Lembrete', 'Next Reminder', 'Próximo Recordatorio')}
+            <span className="text-xs font-semibold text-slate-400">
+              {tr('Próximo lembrete', 'Next reminder', 'Próximo recordatorio')}
             </span>
             <Clock className="w-4 h-4 text-emerald-400" />
           </div>
           <div>
             {config.enabled && nextReminderInfo ? (
               <>
-                <span className="text-sm font-black font-mono text-emerald-400 block">
+                <span className="text-sm font-bold font-mono tabular-nums text-emerald-400 block">
                   {nextReminderInfo.dayLabel} {tr('às', 'at', 'a las')} {nextReminderInfo.nextTime}
                 </span>
                 <span className="text-[11px] text-slate-400 font-mono block mt-0.5">
@@ -706,7 +707,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
             ) : (
               <>
                 <span className="text-sm font-bold text-slate-400 block">
-                  {tr('Agenda Pausada', 'Schedule Paused', 'Agenda Pausada')}
+                  {tr('Agenda pausada', 'Schedule paused', 'Agenda pausada')}
                 </span>
                 <span className="text-[11px] text-slate-500 block mt-0.5">
                   {tr('Ative a agenda para monitorar os horários definidos.', 'Enable schedule to monitor your set times.', 'Activa la agenda para monitorear los horarios definidos.')}
@@ -726,17 +727,18 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
             </div>
             <div>
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs sm:text-sm font-extrabold text-white">
+                <span className="text-xs sm:text-sm font-bold text-white">
                   {tr(
-                    'Detecção de Horários Habituais (Baseada no Histórico)',
-                    'Habitual Schedule Detection (History-Based)',
-                    'Detección de Horarios Habituales (Basada en Historial)'
+                    'Detecção de Horários Habituais',
+                    'Habitual Schedule Detection',
+                    'Detección de Horarios Habituales'
                   )}
                 </span>
-                <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                <span aria-hidden="true" className="text-slate-600 text-xs">·</span>
+                <span className="text-xs font-mono font-semibold text-emerald-400">
                   {habitAnalysis.hasEnoughData
-                    ? `${habitAnalysis.confidencePercentage}% ${tr('Confiança', 'Confidence', 'Confianza')}`
-                    : tr('Aguardando Mais Treinos', 'Waiting for More Workouts', 'Esperando Más Entrenos')}
+                    ? `${habitAnalysis.confidencePercentage}% ${tr('confiança', 'confidence', 'confianza')}`
+                    : tr('Aguardando mais treinos', 'Waiting for more workouts', 'Esperando más entrenos')}
                 </span>
               </div>
               <p className="text-[11px] text-slate-300 mt-0.5">
@@ -749,10 +751,10 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
             <button
               type="button"
               onClick={handleApplyHabitualSchedule}
-              className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-black bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center gap-1.5 shadow-md shadow-emerald-500/20 cursor-pointer active:scale-95 transition-all shrink-0"
+              className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-colors shrink-0"
             >
               <Zap className="w-3.5 h-3.5 fill-slate-950" />
-              <span>{tr('Sincronizar com Meus Hábitos Reais', 'Sync With My Real Habits', 'Sincronizar con Mis Hábitos Reales')}</span>
+              <span>{tr('Sincronizar com Meus Hábitos', 'Sync With My Habits', 'Sincronizar con Mis Hábitos')}</span>
             </button>
           )}
         </div>

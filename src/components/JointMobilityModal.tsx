@@ -231,18 +231,15 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
               <Activity className="w-4 h-4" />
             </div>
             <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm sm:text-base font-black text-white">
-                  {tr('Aquecimento Articular & Mobilidade', 'Joint Warm-up & Mobility', 'Calentamiento Articular y Movilidad')}
-                </h2>
-                <span className="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-mono">
-                  {routine.totalDurationMinutes} min
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-400">
+              <h2 className="text-sm sm:text-base font-bold text-white">
+                {tr('Aquecimento Articular & Mobilidade', 'Joint Warm-up & Mobility', 'Calentamiento Articular y Movilidad')}
+              </h2>
+              <p className="text-xs text-slate-400">
                 {routineTitle
                   ? tr(`Adaptado para ${routineTitle}`, `Tailored for ${routineTitle}`, `Adaptado para ${routineTitle}`)
                   : routine.description}
+                <span className="text-slate-600 mx-1.5" aria-hidden="true">·</span>
+                <span className="font-mono font-semibold text-emerald-400">{routine.totalDurationMinutes} min</span>
               </p>
             </div>
           </div>
@@ -284,12 +281,12 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
         <div className="p-4 sm:p-6 overflow-y-auto flex-1 space-y-4">
           {isCompleted ? (
             <div className="text-center py-6 space-y-4 animate-scaleUp">
-              <div className="w-16 h-16 rounded-full bg-emerald-500/20 border-2 border-emerald-400 text-emerald-400 flex items-center justify-center mx-auto shadow-xl shadow-emerald-500/20">
+              <div className="w-16 h-16 rounded-full bg-emerald-500/15 border-2 border-emerald-400/80 text-emerald-400 flex items-center justify-center mx-auto">
                 <CheckCircle2 className="w-9 h-9" />
               </div>
 
               <div>
-                <h3 className="text-lg font-black text-white">
+                <h3 className="text-lg font-bold text-white">
                   {tr('Articulações 100% Lubrificadas!', 'Joints 100% Warmed Up!', '¡Articulaciones 100% Lubricadas!')}
                 </h3>
                 <p className="text-xs text-slate-300 max-w-md mx-auto mt-1 leading-relaxed">
@@ -301,25 +298,21 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
                 </p>
               </div>
 
-              <div className="p-3.5 rounded-2xl bg-[#080d1a] border border-slate-800 max-w-sm mx-auto text-left space-y-1.5 text-xs">
-                <div className="flex items-center gap-2 text-emerald-400 font-bold">
-                  <ShieldCheck className="w-4 h-4" />
+              <div className="p-3.5 rounded-2xl bg-[#080d1a] border border-slate-800 max-w-sm mx-auto text-left space-y-1 text-xs">
+                <div className="flex items-center gap-2 text-emerald-400 font-semibold">
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
                   <span>{tr('Articulações preparadas:', 'Prepared joints:', 'Articulaciones preparadas:')}</span>
                 </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {routine.primaryJoints.map((j) => (
-                    <span key={j} className="text-[11px] bg-slate-800/90 text-slate-300 px-2 py-0.5 rounded-md border border-slate-700 font-medium">
-                      {j}
-                    </span>
-                  ))}
-                </div>
+                <p className="text-xs text-slate-300 leading-relaxed pl-6">
+                  {routine.primaryJoints.join(' · ')}
+                </p>
               </div>
 
               <div className="pt-2">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm shadow-xl shadow-emerald-500/25 transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-2 mx-auto"
+                  className="w-full sm:w-auto px-8 py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm shadow-md shadow-emerald-500/15 transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-2 mx-auto"
                 >
                   <span>{tr('Iniciar Séries de Força', 'Start Working Sets', 'Iniciar Series de Fuerza')}</span>
                   <ArrowRight className="w-4 h-4" />
@@ -330,24 +323,24 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
             <>
               {/* Etapa & Nome do Exercício */}
               <div className="bg-[#0b1220] p-4 rounded-2xl border border-slate-800 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-mono font-bold text-emerald-400 uppercase tracking-wider">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-mono font-semibold text-emerald-400">
                     {tr(
                       `Exercício ${currentIndex + 1} de ${routine.exercises.length}`,
                       `Exercise ${currentIndex + 1} of ${routine.exercises.length}`,
                       `Ejercicio ${currentIndex + 1} de ${routine.exercises.length}`
                     )}
                   </span>
-                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-slate-800 text-slate-200 border border-slate-700">
+                  <span className="font-medium text-slate-400 truncate">
                     {currentExercise.targetJoint}
                   </span>
                 </div>
 
-                <h3 className="text-base sm:text-lg font-black text-white leading-snug">
+                <h3 className="text-base sm:text-lg font-bold text-white leading-snug">
                   {currentExercise.name}
                 </h3>
 
-                <div className="text-xs font-semibold text-amber-300 bg-amber-500/10 px-2.5 py-1 rounded-xl border border-amber-500/20 inline-flex items-center gap-1.5">
+                <div className="text-xs font-medium text-amber-300 inline-flex items-center gap-1.5">
                   <Target className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                   <span>{tr('Meta:', 'Target:', 'Meta:')} {currentExercise.repsOrTimeText}</span>
                 </div>
@@ -356,11 +349,11 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
               {/* Cronômetro Central Grande com Controles */}
               <div className="bg-[#080d19] p-5 rounded-2xl border border-slate-800 flex flex-col items-center justify-center relative overflow-hidden">
                 <div className="relative z-10 flex flex-col items-center">
-                  <span className="text-4xl sm:text-5xl font-mono font-black text-white tracking-wider">
+                  <span className="text-4xl sm:text-5xl font-mono font-bold text-white tracking-wider tabular-nums">
                     {String(Math.floor(secondsRemaining / 60)).padStart(2, '0')}:
                     {String(secondsRemaining % 60).padStart(2, '0')}
                   </span>
-                  <span className="text-[11px] text-slate-400 font-bold uppercase tracking-widest mt-1">
+                  <span className="text-xs text-slate-400 font-medium mt-1">
                     {isRunning ? tr('Em Execução', 'Running', 'En Ejecución') : tr('Pausado', 'Paused', 'Pausado')}
                   </span>
                 </div>
@@ -379,10 +372,10 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
                   <button
                     type="button"
                     onClick={handleToggleTimer}
-                    className={`min-h-[42px] px-6 py-2.5 rounded-xl font-black text-xs sm:text-sm flex items-center gap-2 shadow-lg transition-all cursor-pointer active:scale-95 ${
+                    className={`min-h-[42px] px-6 py-2.5 rounded-xl font-bold text-xs sm:text-sm flex items-center gap-2 shadow-md transition-all cursor-pointer active:scale-95 ${
                       isRunning
-                        ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-amber-500/20'
-                        : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/20'
+                        ? 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-amber-500/15'
+                        : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/15'
                     }`}
                   >
                     {isRunning ? (
@@ -402,7 +395,7 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
 
               {/* Instrução Biomecânica / Como Fazer */}
               <div className="p-3.5 rounded-2xl bg-[#0b1220] border border-slate-800 space-y-1.5">
-                <span className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider block">
+                <span className="text-xs font-semibold text-emerald-400 block">
                   {tr('Como Executar com Precisão:', 'How to Perform Accurately:', 'Cómo Ejecutar con Precisión:')}
                 </span>
                 <p className="text-xs text-slate-300 leading-relaxed font-normal">

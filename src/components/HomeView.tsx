@@ -409,12 +409,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
   );
 
   return (
-    <div className="space-y-4 sm:space-y-5 animate-fadeIn pb-[max(6.5rem,calc(5rem+env(safe-area-inset-bottom)))] sm:pb-16 w-full max-w-full min-w-0 touch-pan-y">
-      {/* 1. Card Principal "Treino de Hoje" + Ações Rápidas */}
-      <section className="rounded-3xl bg-[#0e1628] border border-slate-800/80 p-4 sm:p-6 shadow-sm space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5">
+    <div className="space-y-2.5 sm:space-y-5 animate-fadeIn pb-[max(6.5rem,calc(5rem+env(safe-area-inset-bottom)))] sm:pb-16 w-full max-w-full min-w-0 touch-pan-y">
+      {/* 1. Card Principal "Treino de Hoje" + Ações Rápidas (enxuto acima da dobra no mobile) */}
+      <section className="rounded-2xl sm:rounded-3xl bg-[#0e1628] border border-slate-800/80 p-3 sm:p-6 shadow-sm space-y-2.5 sm:space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
           <div className="min-w-0">
-            <h1 className="text-xl sm:text-2xl font-extrabold text-white tracking-tight truncate">
+            <h1 className="text-lg sm:text-2xl font-extrabold text-white tracking-tight truncate">
               {t.homeGreeting}, {user?.name || 'Atleta'}
             </h1>
             <p className="text-xs sm:text-sm text-slate-400 mt-0.5 truncate">
@@ -436,7 +436,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   onGoToWorkout();
                 }
               }}
-              className="min-h-[46px] flex-1 sm:flex-none px-4 sm:px-5 py-2.5 rounded-xl font-bold text-sm bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] sm:min-h-[46px] flex-1 sm:flex-none px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl font-bold text-sm bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap touch-manipulation"
             >
               <Dumbbell className="w-4 h-4 stroke-[2.4] shrink-0" />
               <span className="truncate">
@@ -457,7 +457,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <button
                 type="button"
                 onClick={onGoToWorkout}
-                className="min-h-[46px] px-3.5 py-2.5 rounded-xl font-semibold text-xs text-slate-200 bg-slate-800/80 hover:bg-slate-700 border border-slate-700/70 transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap shrink-0"
+                className="min-h-[44px] sm:min-h-[46px] px-3.5 py-2 sm:py-2.5 rounded-xl font-semibold text-xs text-slate-200 bg-slate-800/80 hover:bg-slate-700 border border-slate-700/70 transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap shrink-0 touch-manipulation"
                 title={tr('Escolher outra ficha de treino', 'Choose another workout routine', 'Elegir otra rutina')}
               >
                 {tr('Trocar', 'Switch', 'Cambiar')}
@@ -466,13 +466,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </div>
 
-        {/* Barra de Atalhos Rápidos (2 ações sem redundância com a aba Evolução) */}
-        <div className="grid grid-cols-2 gap-2 pt-3 border-t border-slate-800/75">
+        {/* Barra de Atalhos Rápidos (compacta no mobile) */}
+        <div className="grid grid-cols-2 gap-2 pt-2.5 sm:pt-3 border-t border-slate-800/75">
           <button
             type="button"
             onClick={() => onOpenMeasurements?.()}
             disabled={!onOpenMeasurements}
-            className="min-h-[44px] px-3 rounded-xl bg-[#090f1d]/90 hover:bg-[#131f37] border border-slate-800/80 hover:border-slate-700 flex items-center justify-center gap-2 text-xs font-semibold text-slate-200 transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap disabled:opacity-50"
+            className="min-h-[40px] sm:min-h-[44px] px-3 rounded-xl bg-[#090f1d]/90 hover:bg-[#131f37] border border-slate-800/80 hover:border-slate-700 flex items-center justify-center gap-1.5 sm:gap-2 text-xs font-semibold text-slate-200 transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap disabled:opacity-50 touch-manipulation"
           >
             <Camera className="w-4 h-4 text-emerald-400 shrink-0" />
             <span className="truncate">{t.home.bodyMeasurementsBtn}</span>
@@ -481,7 +481,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <button
             type="button"
             onClick={() => setShowReminderSettings((prev) => !prev)}
-            className={`min-h-[44px] px-3 rounded-xl border flex items-center justify-center gap-2 text-xs font-semibold transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap ${
+            className={`min-h-[40px] sm:min-h-[44px] px-3 rounded-xl border flex items-center justify-center gap-1.5 sm:gap-2 text-xs font-semibold transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap touch-manipulation ${
               reminderConfig.enabled
                 ? 'bg-amber-500/12 border-amber-500/35 text-amber-300'
                 : 'bg-[#090f1d]/90 hover:bg-[#131f37] border-slate-800/80 hover:border-slate-700 text-slate-200'
@@ -522,47 +522,51 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </React.Suspense>
       )}
 
-      {/* 2. Painel Unificado de Métricas + Microciclo Semanal (enxuto para telas menores) */}
-      <section className="bg-[#0e1628] border border-slate-800/80 rounded-2xl p-3.5 sm:p-4 shadow-sm space-y-3">
-        <div className="grid grid-cols-2 sm:grid-cols-4 text-center">
-          <div className="px-2 py-2 sm:px-1.5 sm:py-0.5 min-w-0 border-r border-b sm:border-b-0 border-slate-800/75">
+      {/* 2. Painel Unificado de Métricas (1 linha limpa no mobile) + Microciclo Semanal */}
+      <section className="bg-[#0e1628] border border-slate-800/80 rounded-2xl p-2.5 sm:p-4 shadow-sm space-y-2 sm:space-y-3">
+        <div className="grid grid-cols-4 divide-x divide-slate-800/75 text-center">
+          <div className="px-1 sm:px-1.5 py-0.5 min-w-0">
             <span className="text-[11px] sm:text-xs font-medium text-slate-400 block truncate">
-              {t.kpiCompletedWorkouts}
+              <span className="sm:hidden">{tr('Treinos', 'Workouts', 'Entrenos')}</span>
+              <span className="hidden sm:inline">{t.kpiCompletedWorkouts}</span>
             </span>
-            <strong className="text-lg sm:text-xl font-extrabold font-mono text-white tabular-nums tracking-tight mt-0.5 block">
+            <strong className="text-base sm:text-xl font-extrabold font-mono text-white tabular-nums tracking-tight mt-0.5 block">
               {sessions.length}
             </strong>
           </div>
 
-          <div className="px-2 py-2 sm:px-1.5 sm:py-0.5 min-w-0 border-b sm:border-b-0 sm:border-r border-slate-800/75">
+          <div className="px-1 sm:px-1.5 py-0.5 min-w-0">
             <span className="text-[11px] sm:text-xs font-medium text-slate-400 block truncate">
-              {t.kpiTotalTonnage}
+              <span className="sm:hidden">{tr('Volume', 'Volume', 'Volumen')}</span>
+              <span className="hidden sm:inline">{t.kpiTotalTonnage}</span>
             </span>
-            <strong className="text-lg sm:text-xl font-extrabold font-mono text-emerald-400 tabular-nums tracking-tight mt-0.5 block truncate">
+            <strong className="text-base sm:text-xl font-extrabold font-mono text-emerald-400 tabular-nums tracking-tight mt-0.5 block truncate">
               {formattedTonnage}
             </strong>
           </div>
 
-          <div className="px-2 py-2 sm:px-1.5 sm:py-0.5 min-w-0 border-r border-slate-800/75">
+          <div className="px-1 sm:px-1.5 py-0.5 min-w-0">
             <span className="text-[11px] sm:text-xs font-medium text-slate-400 block truncate">
-              {t.kpiWeeklyTarget}
+              <span className="sm:hidden">{tr('Meta', 'Target', 'Meta')}</span>
+              <span className="hidden sm:inline">{t.kpiWeeklyTarget}</span>
             </span>
-            <strong className="text-lg sm:text-xl font-extrabold font-mono text-slate-100 tabular-nums tracking-tight mt-0.5 block">
+            <strong className="text-base sm:text-xl font-extrabold font-mono text-slate-100 tabular-nums tracking-tight mt-0.5 block">
               {stats.weeklyPercent}%
             </strong>
           </div>
 
-          <div className="px-2 py-2 sm:px-1.5 sm:py-0.5 min-w-0">
+          <div className="px-1 sm:px-1.5 py-0.5 min-w-0">
             <span className="text-[11px] sm:text-xs font-medium text-slate-400 block truncate">
-              {t.kpiMaxLoadPR}
+              <span className="sm:hidden">{tr('PR Máx.', 'Max PR', 'PR Máx.')}</span>
+              <span className="hidden sm:inline">{t.kpiMaxLoadPR}</span>
             </span>
-            <strong className="text-lg sm:text-xl font-extrabold font-mono text-amber-300 tabular-nums tracking-tight mt-0.5 block">
+            <strong className="text-base sm:text-xl font-extrabold font-mono text-amber-300 tabular-nums tracking-tight mt-0.5 block truncate">
               {stats.highestWeight}kg
             </strong>
           </div>
         </div>
 
-        <div className="pt-2.5 border-t border-slate-800/75 space-y-1.5">
+        <div className="pt-2 sm:pt-2.5 border-t border-slate-800/75 space-y-1.5">
           <div className="flex items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-1.5 min-w-0">
               <span className="font-semibold text-slate-300 truncate">
@@ -595,7 +599,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
 
           {weeklyConditioning.sessionsCount > 0 && (
-            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 pt-1">
+            <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 pt-0.5">
               <span className="truncate">
                 {tr('Cardio & HIIT na semana', 'Weekly Cardio & HIIT', 'Cardio y HIIT semanal')}
               </span>
@@ -611,11 +615,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </section>
 
-      {/* 4. Navegação Segmentada dos Módulos da Home */}
+      {/* 4. Navegação Segmentada dos Módulos da Home (sem truncamento em telas de 360px) */}
       <div
         role="tablist"
         aria-label={t.home.tabOverview}
-        className={`grid ${isEssential ? 'grid-cols-2' : 'grid-cols-4'} sm:flex items-center gap-1 p-1 rounded-2xl bg-[#0c1322] border border-slate-800/80`}
+        className={`${
+          isEssential ? 'grid grid-cols-2' : 'flex overflow-x-auto no-scrollbar sm:grid sm:grid-cols-4'
+        } items-center gap-1 p-1 rounded-2xl bg-[#0c1322] border border-slate-800/80`}
       >
         {(
           isEssential
@@ -639,14 +645,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
               role="tab"
               aria-selected={isActive}
               onClick={() => handleChangeSubTab(tab.id)}
-              className={`min-h-[44px] sm:min-h-[40px] sm:flex-1 px-1 sm:px-3.5 py-1.5 sm:py-0 rounded-xl text-[11px] sm:text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition-all cursor-pointer active:scale-[0.98] touch-manipulation min-w-0 ${
+              className={`min-h-[42px] sm:min-h-[40px] px-3 sm:px-3.5 py-1.5 sm:py-0 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] touch-manipulation whitespace-nowrap shrink-0 flex-1 ${
                 isActive
                   ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm'
                   : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
               }`}
             >
               <Icon className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate max-w-full">
+              <span>
                 {tab.label}
                 {tab.count !== null && (
                   <span className="hidden sm:inline"> ({tab.count})</span>

@@ -20,6 +20,7 @@ interface WorkoutConfigProps {
   setEquip: (e: EquipmentRequirement) => void;
   restSeconds: number;
   setRestSeconds: (s: number) => void;
+  embedded?: boolean;
 }
 
 export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
@@ -33,6 +34,7 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
   setEquip,
   restSeconds,
   setRestSeconds,
+  embedded = false,
 }) => {
   const { tr } = useI18n();
   const { isEssential } = useExperienceMode();
@@ -64,25 +66,23 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
   };
 
   return (
-    <div className="bg-[#101828] border border-[#1e2c45] rounded-3xl p-4 sm:p-5 shadow-xl shadow-black/30 mb-6">
-      <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
+    <div
+      className={
+        embedded
+          ? 'pt-4 border-t border-slate-800/75'
+          : 'bg-[#0e1628] border border-slate-800/80 rounded-2xl p-4 sm:p-5 shadow-sm mb-6'
+      }
+    >
+      <div className="flex items-center justify-between mb-3.5 gap-2">
         <div className="flex items-center gap-2">
-          <Sliders className="w-4 h-4 text-emerald-400" />
-          <h2 className="text-xs sm:text-sm font-bold text-emerald-400 tracking-wider uppercase">
-            {tr('Parâmetros de Geração de Treino', 'Workout Generation Parameters', 'Parámetros de Generación de Entreno')}
+          <Sliders className="w-4 h-4 text-emerald-400 shrink-0" />
+          <h2 className="text-xs sm:text-sm font-bold text-slate-200 tracking-tight">
+            {tr('Parâmetros de Geração', 'Generation Parameters', 'Parámetros de Generación')}
           </h2>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="text-[11px] font-mono font-bold text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20">
-            {weeklyBudget} {tr('séries/sem', 'sets/wk', 'series/sem')}
-          </span>
-          <span className="text-[11px] font-mono font-bold text-slate-300 bg-slate-800/80 px-2.5 py-1 rounded-lg border border-slate-700">
-            {restSeconds}s {tr('descanso', 'rest', 'descanso')}
-          </span>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
         {/* 1. Nível do Atleta — Somente os titles solicitados */}
         <div>
           <label className="block text-xs font-semibold text-slate-400 mb-1.5 flex items-center gap-1.5">
@@ -92,7 +92,7 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
           <select
             value={level}
             onChange={(e) => handleLevelChange(e.target.value as LevelOption)}
-            className="w-full bg-[#0d1424] border border-[#223352] text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2.5 font-bold focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
+            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 text-slate-100 text-xs sm:text-sm rounded-xl px-3 py-2 font-semibold focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
           >
             <option value="beginner">{tr('Iniciante', 'Beginner', 'Principiante')}</option>
             <option value="intermediate">{tr('Intermediário', 'Intermediate', 'Intermedio')}</option>
@@ -109,7 +109,7 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
           <select
             value={split}
             onChange={(e) => setSplit(e.target.value as SplitOption)}
-            className="w-full bg-[#0d1424] border border-[#223352] text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2.5 font-medium focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
+            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2 font-medium focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
           >
             <option value="fullbody">{tr('Full Body (Corpo Inteiro)', 'Full Body', 'Full Body (Cuerpo Completo)')}</option>
             <option value="abcde">{tr('ABCDE (5 Dias por Músculo)', 'ABCDE (5-Day Split)', 'ABCDE (5 Días por Músculo)')}</option>
@@ -131,7 +131,7 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
           <select
             value={equip}
             onChange={(e) => setEquip(e.target.value as EquipmentRequirement)}
-            className="w-full bg-[#0d1424] border border-[#223352] text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2.5 font-medium focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
+            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2 font-medium focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
           >
             <option value="full_gym">{tr('Academia Completa', 'Full Gym', 'Gimnasio Completo')}</option>
             <option value="cables_free">{tr('Cabos & Pesos Livres', 'Cables & Free Weights', 'Cables y Pesos Libres')}</option>
@@ -148,7 +148,7 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
           <select
             value={restSeconds}
             onChange={(e) => setRestSeconds(parseInt(e.target.value, 10) || 30)}
-            className="w-full bg-[#0d1424] border border-[#223352] text-emerald-300 font-mono font-bold text-xs sm:text-sm rounded-xl px-3 py-2.5 focus:outline-none focus:border-emerald-400 transition-colors cursor-pointer"
+            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 text-emerald-300 font-mono font-semibold text-xs sm:text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-400 transition-colors cursor-pointer"
           >
             <option value="30">{tr('30s (Automático)', '30s (Auto)', '30s (Automático)')}</option>
             <option value="45">45s</option>

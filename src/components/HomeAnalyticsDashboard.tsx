@@ -532,11 +532,11 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
       </div>
 
       {/* Diagnóstico Biomecânico & Alerta de Estagnação */}
-      <div className={`p-3.5 rounded-2xl border flex items-start gap-3 ${
+      <div className={`px-3.5 py-2.5 rounded-xl border flex items-start gap-2.5 ${
         diagnosis.isPlateau
-          ? 'bg-amber-500/8 border-amber-500/30 text-amber-200'
+          ? 'bg-amber-500/8 border-amber-500/25 text-amber-200'
           : diagnosis.status === 'progressing'
-          ? 'bg-emerald-500/8 border-emerald-500/25 text-emerald-100'
+          ? 'bg-emerald-500/8 border-emerald-500/20 text-emerald-100'
           : 'bg-[#090f1d] border-slate-800/80 text-slate-200'
       }`}>
         <div className={`mt-0.5 shrink-0 ${
@@ -554,13 +554,9 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
             <Sparkles className="w-4 h-4" />
           )}
         </div>
-        <div className="min-w-0">
-          <strong className="text-xs sm:text-sm font-bold block mb-0.5">
-            {diagnosis.badgeTitle}
-          </strong>
-          <p className="text-xs leading-relaxed text-slate-300">
-            {diagnosis.message}
-          </p>
+        <div className="min-w-0 text-xs leading-relaxed">
+          <strong className="font-bold mr-1.5">{diagnosis.badgeTitle}:</strong>
+          <span className="text-slate-300">{diagnosis.message}</span>
         </div>
       </div>
 

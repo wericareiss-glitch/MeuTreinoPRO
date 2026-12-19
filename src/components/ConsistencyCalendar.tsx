@@ -216,9 +216,9 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
         </div>
 
         {/* Badge Streak */}
-        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300">
+        <div className="flex items-center gap-1.5 text-amber-300">
           <Flame className="w-3.5 h-3.5 text-amber-400 fill-amber-400" />
-          <span className="text-xs font-black font-mono">{stats.currentStreak} {t.calendar.daysLabel}</span>
+          <span className="text-xs font-bold font-mono tabular-nums">{stats.currentStreak} {t.calendar.daysLabel}</span>
         </div>
       </div>
 
@@ -240,11 +240,11 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
             if (day.isFuture) {
               bgClass = 'bg-slate-950/30 border-slate-800/40 text-slate-700 opacity-45 cursor-default';
             } else if (hasWorkout && hasCardio) {
-              bgClass = 'bg-gradient-to-br from-emerald-600 to-amber-500 border-emerald-400 text-white font-black shadow-sm shadow-emerald-500/30 ring-1 ring-amber-400/40';
+              bgClass = 'bg-gradient-to-br from-emerald-600 to-amber-500 border-emerald-400 text-white font-bold shadow-sm shadow-emerald-500/20 ring-1 ring-amber-400/30';
             } else if (hasWorkout) {
-              bgClass = 'bg-emerald-600/90 hover:bg-emerald-500 border-emerald-400/80 text-white font-black shadow-sm shadow-emerald-500/20';
+              bgClass = 'bg-emerald-600/90 hover:bg-emerald-500 border-emerald-400/80 text-white font-bold';
             } else if (hasCardio) {
-              bgClass = 'bg-amber-500/90 hover:bg-amber-400 border-amber-300/80 text-slate-950 font-black shadow-sm shadow-amber-500/20';
+              bgClass = 'bg-amber-500/90 hover:bg-amber-400 border-amber-300/80 text-slate-950 font-bold';
             } else if (day.isToday) {
               bgClass = 'bg-slate-800 border-dashed border-emerald-400/80 text-emerald-300 font-bold';
             }

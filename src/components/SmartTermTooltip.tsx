@@ -498,7 +498,7 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
 
             {/* Como sentir a Falha Técnica */}
             <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-1">
-              <div className="flex items-center gap-1 text-[11px] font-black uppercase tracking-wider text-amber-300">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
                 <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 <span>{tr('Como Sentir a Falha Técnica:', 'How to Gauge Technical Failure:', 'Cómo Sentir el Fallo Técnico:')}</span>
               </div>
@@ -509,7 +509,7 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
 
             {/* Exemplos Práticos */}
             <div className="space-y-1 pt-0.5">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400 block">
+              <span className="text-xs font-semibold text-emerald-400 block">
                 {tr('Exemplos na Prática:', 'Practical Examples:', 'Ejemplos Prácticos:')}
               </span>
               {meta.practicalExamples.map((exText, idx) => (

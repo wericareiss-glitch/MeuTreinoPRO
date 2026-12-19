@@ -269,7 +269,7 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
 
       {/* 1. SELEÇÃO DE SEXO (Menu Dropdown) */}
       <div className="bg-[#0b1220] p-3.5 rounded-2xl border border-slate-800">
-        <label htmlFor="profile-gender-select" className="text-xs font-bold text-slate-300 uppercase tracking-wider block mb-2">
+        <label htmlFor="profile-gender-select" className="text-xs font-semibold text-slate-300 block mb-2">
           {tr('Sexo Biológico', 'Biological Sex', 'Sexo Biológico')}
         </label>
         <select

@@ -4,7 +4,7 @@
  */
 
 import React, { useId, useState, useEffect, useMemo } from 'react';
-import { Check, Plus, Dumbbell, Sparkles, Search } from 'lucide-react';
+import { Check, Plus, Dumbbell, Sparkles, Search, BookOpen } from 'lucide-react';
 import { Exercise, EquipmentRequirement, MuscleGroup } from '../types/workout';
 import { EXERCISE_DATABASE, MUSCLE_NAMES } from '../data/exerciseDatabase';
 import { getStoredCustomExercises, saveCustomExercise } from '../utils/exerciseFilters';
@@ -13,6 +13,7 @@ import { useI18n } from '../utils/i18n';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
 import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 import { ModalHeader } from './common/ModalHeader';
+import { ExerciseGuideModal } from './ExerciseGuideModal';
 
 interface SwapExerciseModalProps {
   isOpen: boolean;
@@ -49,6 +50,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
   const [customProfile, setCustomProfile] = useState<'Alongamento' | 'Encurtamento' | 'Tensão Contínua'>('Alongamento');
   const [customEquip, setCustomEquip] = useState<'full_gym' | 'cables_free' | 'dumbbells_only'>('full_gym');
   const [customCategory, setCustomCategory] = useState<'compound' | 'isolation'>('compound');
+  const [guideExercise, setGuideExercise] = useState<Exercise | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -57,19 +59,21 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
     setCustomName('');
     setCustomError(null);
     setCustomCategory('compound');
+    setGuideExercise(null);
   }, [isOpen, targetItemIndex, muscleKey]);
 
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (guideExercise) return;
         setIsCreatingNew(false);
         onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, guideExercise]);
 
   const muscleList = useMemo(() => {
     const dbList = EXERCISE_DATABASE[muscleKey as keyof typeof EXERCISE_DATABASE] || [];
@@ -223,7 +227,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
           ) : (
             <form onSubmit={handleCreateAndSelectCustomExercise} className="bg-[#0b1220] p-4 rounded-2xl border border-emerald-500/40 space-y-3 animate-fadeIn">
               <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-                <span className="text-xs font-black text-white flex items-center gap-1.5">
+                <span className="text-xs font-bold text-white flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
                   <span>{tr(`Novo Exercício para ${muscleName}`, `New Exercise for ${muscleName}`, `Nuevo Ejercicio para ${muscleName}`)}</span>
                 </span>
@@ -237,7 +241,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
               </div>
 
               <div>
-                <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+                <label className="text-xs font-medium text-slate-400 block mb-1">
                   {tr('Nome do Exercício *', 'Exercise Name *', 'Nombre del Ejercicio *')}
                 </label>
                 <input
@@ -261,7 +265,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <div>
-                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+                  <label className="text-xs font-medium text-slate-400 block mb-1">
                     {tr('Tipo', 'Type', 'Tipo')}
                   </label>
                   <select
@@ -275,7 +279,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+                  <label className="text-xs font-medium text-slate-400 block mb-1">
                     {tr('Perfil', 'Profile', 'Perfil')}
                   </label>
                   <select
@@ -290,7 +294,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-1">
+                  <label className="text-xs font-medium text-slate-400 block mb-1">
                     {tr('Equipamento', 'Equipment', 'Equipo')}
                   </label>
                   <select
@@ -307,7 +311,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
 
               <button
                 type="submit"
-                className="w-full py-2.5 rounded-xl text-xs font-black bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/25 active:scale-95 transition-all cursor-pointer"
+                className="w-full py-2.5 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all cursor-pointer"
               >
                 <Check className="w-4 h-4 stroke-[3]" />
                 <span>{tr('Salvar e Selecionar no Treino', 'Save & Select for Workout', 'Guardar y Seleccionar')}</span>
@@ -384,32 +388,50 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                     }`}
                   >
                     <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap mb-1">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded border border-emerald-500/20">
+                      <h4 className="text-xs sm:text-sm font-bold text-white truncate">
+                        {exercise.name}
+                      </h4>
+                      <div className="flex items-center gap-1.5 flex-wrap mt-0.5 text-[11px] text-slate-400">
+                        <span className="font-semibold text-emerald-400">
                           {exercise.profile}
                         </span>
-                        <span className="text-[11px] font-semibold text-slate-300 bg-slate-800/80 px-1.5 py-0.5 rounded border border-slate-700">
+                        <span className="text-slate-600" aria-hidden="true">·</span>
+                        <span className="text-slate-300">
                           {exercise.category === 'compound'
                             ? tr('Composto', 'Compound', 'Compuesto')
                             : exercise.category === 'isolation'
                             ? tr('Isolador', 'Isolation', 'Aislamiento')
                             : exercise.category || tr('Exercício', 'Exercise', 'Ejercicio')}
                         </span>
-                        <span className="text-[11px] text-slate-400 truncate">
-                          • {exercise.target}
-                        </span>
+                        {exercise.target && (
+                          <>
+                            <span className="text-slate-600" aria-hidden="true">·</span>
+                            <span className="truncate">{exercise.target}</span>
+                          </>
+                        )}
                       </div>
-
-                      <h4 className="text-xs sm:text-sm font-bold text-white truncate">
-                        {exercise.name}
-                      </h4>
                     </div>
 
-                    {isSelected && (
-                      <div className="p-1 rounded-full bg-emerald-500 text-slate-950 shrink-0">
-                        <Check className="w-3.5 h-3.5 stroke-[3]" />
-                      </div>
-                    )}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setGuideExercise(exercise);
+                        }}
+                        className="w-9 h-9 rounded-xl bg-slate-800/70 hover:bg-slate-700 text-slate-400 hover:text-emerald-400 flex items-center justify-center transition-colors cursor-pointer"
+                        title={tr('Ver mapa muscular e execução', 'View muscle map & execution', 'Ver mapa muscular y ejecución')}
+                        aria-label={tr(`Ver mapa muscular de ${exercise.name}`, `View muscle map for ${exercise.name}`, `Ver mapa muscular de ${exercise.name}`)}
+                      >
+                        <BookOpen className="w-4 h-4" />
+                      </button>
+
+                      {isSelected && (
+                        <div className="p-1 rounded-full bg-emerald-500 text-slate-950 shrink-0">
+                          <Check className="w-3.5 h-3.5 stroke-[3]" />
+                        </div>
+                      )}
+                    </div>
                   </div>
                 );
               })
@@ -417,6 +439,12 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
           </div>
         </div>
       </div>
+
+      <ExerciseGuideModal
+        exercise={guideExercise}
+        isOpen={Boolean(guideExercise)}
+        onClose={() => setGuideExercise(null)}
+      />
     </div>
   );
 };

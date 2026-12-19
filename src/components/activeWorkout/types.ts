@@ -127,6 +127,9 @@ export interface ActiveWorkoutViewProps {
   onDeleteSet?: (itemIndex: number, setNum: number) => void;
   onOpenAnalytics?: (exerciseName: string) => void;
 
+  isMuted?: boolean;
+  onToggleMute?: () => void;
+
   onFinishSession: () => void;
   onDiscardSession: () => void;
   onBackToList: () => void;

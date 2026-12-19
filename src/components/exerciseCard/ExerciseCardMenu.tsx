@@ -14,6 +14,7 @@ import {
   Dumbbell,
   ArrowUp,
   ArrowDown,
+  BookOpen,
 } from 'lucide-react';
 import { Exercise } from '../../types/workout';
 import { MUSCLE_NAMES } from '../../data/muscleNames';
@@ -36,6 +37,7 @@ interface ExerciseCardMenuProps {
   onMoveDown?: (index: number) => void;
   onDeleteExercise?: (index: number) => void;
   onOpenAnalytics?: (exerciseName: string) => void;
+  onOpenGuide?: () => void;
 }
 
 export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
@@ -54,6 +56,7 @@ export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
   onMoveDown,
   onDeleteExercise,
   onOpenAnalytics,
+  onOpenGuide,
 }) => {
   const { t, tr } = useI18n();
   const [isDeleting, setIsDeleting] = useState(false);
@@ -103,7 +106,20 @@ export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
         description={tr('Trocar por outra variação ou equipamento compatível', 'Switch to another variation or compatible equipment', 'Cambiar por otra variación o equipo compatible')}
       />
 
-      {/* 4. Aquecimento Inteligente */}
+      {/* 4. Mapa Muscular & Execução */}
+      {onOpenGuide && (
+        <ActionSheetItem
+          onClick={() => {
+            onCloseMenu();
+            onOpenGuide();
+          }}
+          icon={<BookOpen className="w-5 h-5 text-emerald-400" />}
+          title={tr('Mapa Muscular & Execução', 'Muscle Map & Execution', 'Mapa Muscular y Ejecución')}
+          description={tr('Visualizar músculos ativados, cadência e dicas de técnica', 'View target muscles, tempo, and execution cues', 'Ver músculos activados, cadencia y consejos técnicos')}
+        />
+      )}
+
+      {/* 5. Aquecimento Inteligente */}
       <ActionSheetItem
         onClick={() => {
           onCloseMenu();

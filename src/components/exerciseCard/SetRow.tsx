@@ -14,6 +14,7 @@ import {
   Zap,
   Trash2,
   History,
+  ArrowRight,
 } from 'lucide-react';
 import { calculate1RM, parseDecimalNumber } from '../../utils/storage';
 import { checkSetPR, ExercisePRData } from '../../utils/prEngine';
@@ -44,6 +45,7 @@ interface SetRowProps {
   onRepeatAndCompleteSet?: (targetSetNum: number, sourceSetNum: number) => void;
   onDeleteSet?: (setNum: number) => void;
   simplifiedMode?: boolean;
+  isNextPendingSet?: boolean;
 }
 
 const SWIPE_REVEAL_WIDTH = 96;
@@ -70,23 +72,74 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
   onRepeatAndCompleteSet,
   onDeleteSet,
   simplifiedMode = false,
+  isNextPendingSet = true,
 }) => {
   const { tr } = useI18n();
   const [swipeOffset, setSwipeOffset] = useState<number>(0);
   const [isSwiping, setIsSwiping] = useState<boolean>(false);
   const [isSwipeRevealed, setIsSwipeRevealed] = useState<boolean>(false);
   const [justCompleted, setJustCompleted] = useState<boolean>(false);
+  const [focusedField, setFocusedField] = useState<'weight' | 'reps' | null>(null);
 
   const pointerStartRef = useRef<{ x: number; y: number; baseOffset: number } | null>(null);
   const swipePointerIdRef = useRef<number | null>(null);
+  const rowRef = useRef<HTMLDivElement | null>(null);
+  const weightInputRef = useRef<HTMLInputElement | null>(null);
   const repsInputRef = useRef<HTMLInputElement | null>(null);
+  const scrollIntoViewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevDoneRef = useRef<boolean>(setLog.done);
+
+  useEffect(() => {
+    return () => {
+      if (scrollIntoViewTimerRef.current) {
+        clearTimeout(scrollIntoViewTimerRef.current);
+      }
+      if (blurTimerRef.current) {
+        clearTimeout(blurTimerRef.current);
+      }
+    };
+  }, []);
+
+  const clearBlurTimer = () => {
+    if (blurTimerRef.current) {
+      clearTimeout(blurTimerRef.current);
+      blurTimerRef.current = null;
+    }
+  };
+
+  const handleFieldFocus = (
+    field: 'weight' | 'reps',
+    e: React.FocusEvent<HTMLInputElement>
+  ) => {
+    clearBlurTimer();
+    setFocusedField(field);
+    e.target.select();
+    if (typeof window !== 'undefined' && window.innerWidth < 640) {
+      if (scrollIntoViewTimerRef.current) {
+        clearTimeout(scrollIntoViewTimerRef.current);
+      }
+      scrollIntoViewTimerRef.current = setTimeout(() => {
+        scrollIntoViewTimerRef.current = null;
+        rowRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      }, 140);
+    }
+  };
+
+  const handleFieldBlur = (field: 'weight' | 'reps') => {
+    clearBlurTimer();
+    blurTimerRef.current = setTimeout(() => {
+      blurTimerRef.current = null;
+      setFocusedField((curr) => (curr === field ? null : curr));
+    }, 150);
+  };
 
   // Feedback visual tátil ao concluir série (compensa ausência de vibração no iOS)
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     if (setLog.done && !prevDoneRef.current) {
       setJustCompleted(true);
+      setFocusedField(null);
       timer = setTimeout(() => setJustCompleted(false), 320);
     }
     prevDoneRef.current = setLog.done;
@@ -178,6 +231,11 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
     if ((e.target as HTMLElement).closest('input, button, select, a')) {
       return;
     }
+    // Zona morta de 24px nas bordas evita conflito com o gesto nativo "Voltar" do Android/iOS
+    const viewportW = typeof window !== 'undefined' ? window.innerWidth : 0;
+    if (!isSwipeRevealed && (e.clientX < 24 || (viewportW > 0 && e.clientX > viewportW - 24))) {
+      return;
+    }
     pointerStartRef.current = {
       x: e.clientX,
       y: e.clientY,
@@ -252,15 +310,27 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
 
   const stepLabel = Number.isInteger(weightStep) ? `${weightStep}` : weightStep.toFixed(1);
   const canRepeatPrevSet = Boolean(
-    sIdx > 0 &&
+    (isNextPendingSet || isExpanded) &&
+      sIdx > 0 &&
       prevSessionSet &&
       (parseDecimalNumber(prevSessionSet.weight || '0') > 0 ||
         (isBodyweight && parseInt(prevSessionSet.reps || '0', 10) > 0))
   );
-  const showMobileLastHistoryBtn = Boolean(prevSetRecord && !setLog.done && !canRepeatPrevSet);
+  const showMobileLastHistoryBtn = Boolean(
+    (isNextPendingSet || isExpanded) && prevSetRecord && !setLog.done && !canRepeatPrevSet
+  );
+  const compactPrevLabel = prevSessionSet
+    ? isBodyweight && (parseDecimalNumber(prevSessionSet.weight || '0') || 0) === 0
+      ? `${tr('Corporal', 'BW', 'Corporal')} × ${prevSessionSet.reps || '0'}`
+      : `${isBodyweight ? '+' : ''}${prevSessionSet.weight || '0'}kg × ${prevSessionSet.reps || '0'}`
+    : '';
+
+  const doubleStep = Math.round(weightStep * 2 * 10) / 10;
+  const doubleStepLabel = Number.isInteger(doubleStep) ? `${doubleStep}` : doubleStep.toFixed(1);
 
   return (
     <div
+      ref={rowRef}
       data-set-row="true"
       className="relative overflow-hidden border-b border-slate-800/60 last:border-b-0 touch-pan-y"
     >
@@ -300,6 +370,11 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
         {setLog.done && !isExpanded ? (
           <div className="px-2.5 py-2 sm:p-2.5 bg-emerald-950/15 transition-colors">
             <div className="flex items-center justify-between gap-2 sm:grid sm:grid-cols-12 sm:gap-1">
+              {/* Índice da série no mobile */}
+              <span className="sm:hidden w-6 text-center font-mono text-xs font-bold text-emerald-400/80 shrink-0 tabular-nums">
+                {setNum}
+              </span>
+
               {/* 1. Anterior */}
               <div className="hidden sm:flex sm:col-span-3 items-center justify-center text-center font-mono text-[11px] text-slate-500 truncate tabular-nums">
                 {prevSetRecord
@@ -321,7 +396,7 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
               </div>
 
               {/* 3. Reps */}
-              <div className="flex-1 sm:col-span-3 text-center min-w-0">
+              <div className="w-[72px] sm:w-auto sm:col-span-3 text-center min-w-0 shrink-0">
                 <span className="font-mono font-bold text-white text-sm truncate block tabular-nums">
                   {currRepsVal || '0'} reps
                 </span>
@@ -365,11 +440,26 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
               MODO B: SÉRIE PENDENTE / EXPANDIDA
               ========================================== */
           <div
-            className={`px-2 py-2.5 sm:p-2.5 transition-colors ${
-              setLog.done ? 'bg-emerald-950/20' : 'bg-transparent hover:bg-slate-900/30'
+            className={`px-2.5 py-2.5 sm:p-2.5 transition-colors ${
+              setLog.done
+                ? 'bg-emerald-950/20'
+                : focusedField !== null
+                ? 'bg-emerald-500/[0.07]'
+                : isNextPendingSet
+                ? 'bg-emerald-500/[0.04]'
+                : 'bg-transparent hover:bg-slate-900/30'
             }`}
           >
-            <div className="flex items-center justify-between gap-1.5 sm:grid sm:grid-cols-12 sm:gap-1">
+            <div className="flex items-center justify-between gap-2 sm:grid sm:grid-cols-12 sm:gap-1">
+              {/* Índice da série no mobile (orientação rápida) */}
+              <span
+                className={`sm:hidden w-6 text-center font-mono text-xs font-bold shrink-0 tabular-nums ${
+                  isNextPendingSet || focusedField !== null ? 'text-emerald-400' : 'text-slate-500'
+                }`}
+              >
+                {setNum}
+              </span>
+
               {/* 1. Anterior (Desktop/Tablet) */}
               <div className="hidden sm:flex sm:col-span-3 items-center justify-center text-center">
                 {prevSetRecord ? (
@@ -390,19 +480,20 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                 )}
               </div>
 
-              {/* 2. Carga (kg indicado no cabeçalho para liberar espaço para dígitos como 122.5) */}
-              <div className="flex-1 sm:col-span-4 flex items-center justify-center gap-1 sm:gap-1.5 min-w-0">
+              {/* 2. Carga (Mobile: campo amplo >=46px sem botões estreitos; Desktop: steppers inline) */}
+              <div className="flex-1 sm:col-span-4 flex items-center justify-center gap-1.5 min-w-0">
                 <button
                   type="button"
                   onClick={() => adjustWeightByStep(-weightStep)}
-                  className="w-10 h-[44px] sm:w-9 sm:h-10 min-w-[38px] min-h-[44px] sm:min-h-[40px] rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-slate-200 flex items-center justify-center text-xs font-bold cursor-pointer transition-colors active:scale-90 touch-manipulation shadow-sm shrink-0"
+                  className="hidden sm:flex w-9 h-10 min-h-[40px] rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-slate-200 items-center justify-center text-xs font-bold cursor-pointer transition-colors active:scale-90 touch-manipulation shadow-sm shrink-0"
                   title={tr(`Diminuir carga (-${stepLabel} kg)`, `Decrease weight (-${stepLabel} kg)`, `Disminuir carga (-${stepLabel} kg)`)}
                   aria-label={tr(`Diminuir carga em ${stepLabel} kg`, `Decrease weight by ${stepLabel} kg`, `Disminuir carga en ${stepLabel} kg`)}
                 >
                   <Minus className="w-3.5 h-3.5 stroke-[2.75]" />
                 </button>
-                <div className="flex items-center justify-center flex-1 min-w-[52px] max-w-[74px] sm:max-w-[88px]">
+                <div className="flex items-center justify-center flex-1 sm:min-w-[58px] sm:max-w-[88px]">
                   <input
+                    ref={weightInputRef}
                     type="text"
                     inputMode="decimal"
                     enterKeyHint="next"
@@ -415,7 +506,8 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                       (isBodyweight ? tr('+kg', '+kg', '+kg') : '0')
                     }
                     value={currWeightVal}
-                    onFocus={(e) => e.target.select()}
+                    onFocus={(e) => handleFieldFocus('weight', e)}
+                    onBlur={() => handleFieldBlur('weight')}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
@@ -429,13 +521,13 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                       onInputChange(logKey, 'weight', sanitized);
                     }}
                     aria-label={tr(`Carga em kg da série ${setNum}`, `Weight in kg for set ${setNum}`, `Carga en kg de la serie ${setNum}`)}
-                    className="w-full h-[44px] sm:h-10 bg-[#060a12] border border-slate-700 focus:border-emerald-500 rounded-xl px-1.5 text-center font-mono font-black text-base tabular-nums text-white focus:outline-none transition-colors"
+                    className="w-full h-[46px] sm:h-10 bg-[#060a12] border border-slate-700 focus:border-emerald-500 rounded-xl px-2 sm:px-1 text-center font-mono font-black text-base tabular-nums text-white focus:outline-none transition-colors"
                   />
                 </div>
                 <button
                   type="button"
                   onClick={() => adjustWeightByStep(weightStep)}
-                  className="w-10 h-[44px] sm:w-9 sm:h-10 min-w-[38px] min-h-[44px] sm:min-h-[40px] rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-slate-200 flex items-center justify-center text-xs font-bold cursor-pointer transition-colors active:scale-90 touch-manipulation shadow-sm shrink-0"
+                  className="hidden sm:flex w-9 h-10 min-h-[40px] rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-slate-200 items-center justify-center text-xs font-bold cursor-pointer transition-colors active:scale-90 touch-manipulation shadow-sm shrink-0"
                   title={tr(`Aumentar carga (+${stepLabel} kg)`, `Increase weight (+${stepLabel} kg)`, `Aumentar carga (+${stepLabel} kg)`)}
                   aria-label={tr(`Aumentar carga em ${stepLabel} kg`, `Increase weight by ${stepLabel} kg`, `Aumentar carga en ${stepLabel} kg`)}
                 >
@@ -443,18 +535,18 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                 </button>
               </div>
 
-              {/* 3. Repetições */}
-              <div className="sm:col-span-3 flex items-center justify-center gap-1 sm:gap-1.5 shrink-0">
+              {/* 3. Repetições (Mobile: campo amplo 96×46px; Desktop: steppers inline) */}
+              <div className="sm:col-span-3 flex items-center justify-center gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={() => adjustRepsByStep(-1)}
-                  className="w-9 h-[44px] sm:w-8 sm:h-10 min-w-[36px] sm:min-w-[32px] min-h-[44px] sm:min-h-[40px] rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-slate-200 flex items-center justify-center text-xs font-bold cursor-pointer transition-colors active:scale-90 touch-manipulation shadow-sm shrink-0"
+                  className="hidden sm:flex w-8 h-10 min-h-[40px] rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-slate-200 items-center justify-center text-xs font-bold cursor-pointer transition-colors active:scale-90 touch-manipulation shadow-sm shrink-0"
                   title={tr('Diminuir 1 repetição', 'Decrease 1 rep', 'Disminuir 1 repetición')}
                   aria-label={tr('Diminuir 1 repetição', 'Decrease 1 rep', 'Disminuir 1 repetición')}
                 >
                   <Minus className="w-3.5 h-3.5 stroke-[2.75]" />
                 </button>
-                <div className="flex items-center justify-center w-[44px] sm:w-[54px] shrink-0">
+                <div className="flex items-center justify-center w-[96px] sm:w-[54px] shrink-0">
                   <input
                     ref={repsInputRef}
                     type="text"
@@ -466,7 +558,8 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                     spellCheck="false"
                     placeholder={smartFallbackReps || targetMaxReps.toString()}
                     value={currRepsVal}
-                    onFocus={(e) => e.target.select()}
+                    onFocus={(e) => handleFieldFocus('reps', e)}
+                    onBlur={() => handleFieldBlur('reps')}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
                         e.preventDefault();
@@ -479,13 +572,13 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                       onInputChange(logKey, 'reps', sanitized);
                     }}
                     aria-label={tr(`Repetições da série ${setNum}`, `Reps for set ${setNum}`, `Repeticiones de la serie ${setNum}`)}
-                    className="w-full h-[44px] sm:h-10 bg-[#060a12] border border-slate-700 focus:border-emerald-500 rounded-xl px-1 text-center font-mono font-bold text-base tabular-nums text-white focus:outline-none transition-colors"
+                    className="w-full h-[46px] sm:h-10 bg-[#060a12] border border-slate-700 focus:border-emerald-500 rounded-xl px-2 sm:px-1 text-center font-mono font-bold text-base tabular-nums text-white focus:outline-none transition-colors"
                   />
                 </div>
                 <button
                   type="button"
                   onClick={() => adjustRepsByStep(1)}
-                  className="w-9 h-[44px] sm:w-8 sm:h-10 min-w-[36px] sm:min-w-[32px] min-h-[44px] sm:min-h-[40px] rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-slate-200 flex items-center justify-center text-xs font-bold cursor-pointer transition-colors active:scale-90 touch-manipulation shadow-sm shrink-0"
+                  className="hidden sm:flex w-8 h-10 min-h-[40px] rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-slate-200 items-center justify-center text-xs font-bold cursor-pointer transition-colors active:scale-90 touch-manipulation shadow-sm shrink-0"
                   title={tr('Aumentar 1 repetição', 'Increase 1 rep', 'Aumentar 1 repetición')}
                   aria-label={tr('Aumentar 1 repetição', 'Increase 1 rep', 'Aumentar 1 repetición')}
                 >
@@ -493,12 +586,12 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                 </button>
               </div>
 
-              {/* 4. Concluir / Desmarcar (alvo principal 44px para uso com uma mão) */}
+              {/* 4. Concluir / Desmarcar (alvo principal 48×46px Material 3 / Apple HIG) */}
               <div className="sm:col-span-2 flex items-center justify-end shrink-0">
                 <button
                   type="button"
                   onClick={handleFinishSetClick}
-                  className={`w-[44px] h-[44px] sm:w-10 sm:h-10 min-w-[44px] min-h-[44px] sm:min-w-[40px] sm:min-h-[40px] rounded-xl font-black text-xs flex items-center justify-center transition-all cursor-pointer shadow-md active:scale-90 touch-manipulation ${
+                  className={`w-[48px] h-[46px] sm:w-10 sm:h-10 min-w-[48px] min-h-[46px] sm:min-w-[40px] sm:min-h-[40px] rounded-xl font-black text-xs flex items-center justify-center transition-all cursor-pointer shadow-md active:scale-90 touch-manipulation ${
                     setLog.done
                       ? 'bg-emerald-500 text-slate-950'
                       : 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/40 hover:bg-emerald-500/25 active:bg-emerald-500/35'
@@ -510,6 +603,141 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                 </button>
               </div>
             </div>
+
+            {/* Barra Rápida de Ajuste & Navegação Mobile (aparece ao tocar em Carga ou Reps — resolve teclado iOS sem botão Próximo/Concluir e elimina steppers estreitos em 360dp) */}
+            {focusedField === 'weight' && (
+              <div
+                className="sm:hidden mt-2 pt-2 border-t border-slate-800/70 flex items-center gap-1.5 animate-fadeIn"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  clearBlurTimer();
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearBlurTimer();
+                    adjustWeightByStep(-doubleStep);
+                    weightInputRef.current?.focus();
+                  }}
+                  className="flex-1 min-h-[40px] rounded-xl bg-slate-800/90 active:bg-slate-700 text-slate-200 font-mono text-xs font-bold tabular-nums cursor-pointer active:scale-95 touch-manipulation"
+                >
+                  −{doubleStepLabel}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearBlurTimer();
+                    adjustWeightByStep(-weightStep);
+                    weightInputRef.current?.focus();
+                  }}
+                  className="flex-1 min-h-[40px] rounded-xl bg-slate-800 active:bg-slate-700 text-white font-mono text-xs font-bold tabular-nums cursor-pointer active:scale-95 touch-manipulation"
+                >
+                  −{stepLabel}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearBlurTimer();
+                    adjustWeightByStep(weightStep);
+                    weightInputRef.current?.focus();
+                  }}
+                  className="flex-1 min-h-[40px] rounded-xl bg-slate-800 active:bg-slate-700 text-white font-mono text-xs font-bold tabular-nums cursor-pointer active:scale-95 touch-manipulation"
+                >
+                  +{stepLabel}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearBlurTimer();
+                    adjustWeightByStep(doubleStep);
+                    weightInputRef.current?.focus();
+                  }}
+                  className="flex-1 min-h-[40px] rounded-xl bg-slate-800/90 active:bg-slate-700 text-slate-200 font-mono text-xs font-bold tabular-nums cursor-pointer active:scale-95 touch-manipulation"
+                >
+                  +{doubleStepLabel}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearBlurTimer();
+                    repsInputRef.current?.focus();
+                  }}
+                  className="min-h-[40px] px-3 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-bold text-xs inline-flex items-center gap-1 shrink-0 cursor-pointer active:scale-95 touch-manipulation"
+                >
+                  <span>Reps</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {focusedField === 'reps' && (
+              <div
+                className="sm:hidden mt-2 pt-2 border-t border-slate-800/70 flex items-center gap-1.5 animate-fadeIn"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  clearBlurTimer();
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearBlurTimer();
+                    adjustRepsByStep(-2);
+                    repsInputRef.current?.focus();
+                  }}
+                  className="flex-1 min-h-[40px] rounded-xl bg-slate-800/90 active:bg-slate-700 text-slate-200 font-mono text-xs font-bold tabular-nums cursor-pointer active:scale-95 touch-manipulation"
+                >
+                  −2
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearBlurTimer();
+                    adjustRepsByStep(-1);
+                    repsInputRef.current?.focus();
+                  }}
+                  className="flex-1 min-h-[40px] rounded-xl bg-slate-800 active:bg-slate-700 text-white font-mono text-xs font-bold tabular-nums cursor-pointer active:scale-95 touch-manipulation"
+                >
+                  −1
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearBlurTimer();
+                    adjustRepsByStep(1);
+                    repsInputRef.current?.focus();
+                  }}
+                  className="flex-1 min-h-[40px] rounded-xl bg-slate-800 active:bg-slate-700 text-white font-mono text-xs font-bold tabular-nums cursor-pointer active:scale-95 touch-manipulation"
+                >
+                  +1
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearBlurTimer();
+                    adjustRepsByStep(2);
+                    repsInputRef.current?.focus();
+                  }}
+                  className="flex-1 min-h-[40px] rounded-xl bg-slate-800/90 active:bg-slate-700 text-slate-200 font-mono text-xs font-bold tabular-nums cursor-pointer active:scale-95 touch-manipulation"
+                >
+                  +2
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearBlurTimer();
+                    repsInputRef.current?.blur();
+                    setFocusedField(null);
+                    handleFinishSetClick();
+                  }}
+                  className="min-h-[40px] px-3 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs inline-flex items-center gap-1 shrink-0 cursor-pointer active:scale-95 touch-manipulation"
+                >
+                  <Check className="w-3.5 h-3.5 stroke-[3]" />
+                  <span>{tr('OK', 'Done', 'OK')}</span>
+                </button>
+              </div>
+            )}
 
             {/* Sugestão de Carga (exibida no máx. na 1ª série quando não há banner no cabeçalho) */}
             {setAutoProgression && !setLog.done && (
@@ -551,10 +779,10 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
               </div>
             )}
 
-            {/* Ação Rápida contextual única por série + 1RM */}
+            {/* Ação Rápida contextual exibida apenas na próxima série ativa (elimina repetição visual) */}
             {(showMobileLastHistoryBtn || canRepeatPrevSet || (!simplifiedMode && est1RM && est1RM > 0)) && (
-              <div className="flex items-center justify-between gap-2 mt-2 px-0.5 text-[11px] text-slate-400">
-                <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+              <div className="flex items-center justify-between gap-1.5 sm:gap-2 mt-2 px-0.5 text-xs sm:text-[11px] text-slate-400">
+                <div className="flex items-center gap-1.5 min-w-0 flex-1">
                   {showMobileLastHistoryBtn && prevSetRecord && (
                     <button
                       type="button"
@@ -563,7 +791,7 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                         onInputChange(logKey, 'reps', prevSetRecord.reps);
                         soundManager.vibrate(15);
                       }}
-                      className="sm:hidden min-h-[38px] px-2.5 py-1 rounded-lg bg-slate-800/75 hover:bg-slate-700/80 border border-slate-700/60 inline-flex items-center gap-1.5 font-mono text-slate-300 hover:text-white transition-colors cursor-pointer active:scale-95 tabular-nums touch-manipulation truncate"
+                      className="sm:hidden min-h-[38px] px-2.5 py-1 rounded-lg bg-slate-800/75 hover:bg-slate-700/80 border border-slate-700/60 inline-flex items-center gap-1.5 font-mono text-xs text-slate-300 hover:text-white transition-colors cursor-pointer active:scale-95 tabular-nums touch-manipulation truncate max-w-full"
                       title={tr('Toque para aplicar a carga do último treino', 'Tap to fill from previous session', 'Toca para aplicar la carga anterior')}
                     >
                       <History className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -582,21 +810,20 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                         <button
                           type="button"
                           onClick={() => onRepeatAndCompleteSet(setNum, setNum - 1)}
-                          className="min-h-[38px] px-2.5 py-1 rounded-lg bg-emerald-500/18 hover:bg-emerald-500/28 border border-emerald-500/40 inline-flex items-center gap-1.5 font-bold text-emerald-300 hover:text-emerald-200 transition-colors cursor-pointer active:scale-95 tabular-nums touch-manipulation whitespace-nowrap"
+                          className="min-h-[38px] px-2.5 py-1 rounded-lg bg-emerald-500/18 hover:bg-emerald-500/28 border border-emerald-500/40 inline-flex items-center gap-1.5 font-bold text-emerald-300 hover:text-emerald-200 transition-colors cursor-pointer active:scale-95 tabular-nums touch-manipulation whitespace-nowrap truncate"
                           title={tr(
                             'Repetir peso e reps da série anterior e concluir agora',
                             'Repeat previous set weight and reps and mark complete',
                             'Repetir peso y reps de la serie anterior y completar'
                           )}
+                          aria-label={`${tr('Repetir e concluir', 'Repeat & done', 'Repetir y completar')} (${compactPrevLabel})`}
                         >
                           <Check className="w-3.5 h-3.5 stroke-[2.75] shrink-0" />
-                          <span>
-                            {tr('Repetir e concluir', 'Repeat & done', 'Repetir y completar')}{' '}
-                            (
-                            {isBodyweight && (parseDecimalNumber(prevSessionSet.weight || '0') || 0) === 0
-                              ? `${tr('Corporal', 'BW', 'Corporal')} × ${prevSessionSet.reps || '0'}`
-                              : `${isBodyweight ? '+' : ''}${prevSessionSet.weight || '0'}kg × ${prevSessionSet.reps || '0'}`}
-                            )
+                          <span className="sm:hidden truncate">
+                            {tr('Repetir', 'Repeat', 'Repetir')} ({compactPrevLabel})
+                          </span>
+                          <span className="hidden sm:inline">
+                            {tr('Repetir e concluir', 'Repeat & done', 'Repetir y completar')} ({compactPrevLabel})
                           </span>
                         </button>
                       )}
@@ -604,18 +831,24 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                       <button
                         type="button"
                         onClick={() => onReplicateSet?.(setNum, setNum - 1)}
-                        className="min-h-[38px] px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700/70 inline-flex items-center gap-1.5 font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer active:scale-95 tabular-nums touch-manipulation whitespace-nowrap"
+                        className="min-h-[38px] px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700/70 inline-flex items-center gap-1.5 font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer active:scale-95 tabular-nums touch-manipulation whitespace-nowrap shrink-0"
                         title={tr('Copiar carga e repetições da série imediatamente anterior', 'Copy weight and reps from the previous set', 'Copiar carga y repeticiones de la serie anterior')}
+                        aria-label={tr('Só copiar', 'Copy only', 'Solo copiar')}
                       >
                         <Copy className="w-3.5 h-3.5 shrink-0" />
-                        <span>{tr('Só copiar', 'Copy only', 'Solo copiar')}</span>
+                        <span className="sm:hidden">{tr('Copiar', 'Copy', 'Copiar')}</span>
+                        <span className="hidden sm:inline">{tr('Só copiar', 'Copy only', 'Solo copiar')}</span>
                       </button>
                     </>
                   )}
                 </div>
 
                 {!simplifiedMode && est1RM && est1RM > 0 && (
-                  <span className="text-[11px] text-slate-500 font-mono tabular-nums ml-auto shrink-0">
+                  <span
+                    className={`text-[11px] text-slate-500 font-mono tabular-nums ml-auto shrink-0 ${
+                      canRepeatPrevSet ? 'hidden sm:inline' : ''
+                    }`}
+                  >
                     1RM ~{est1RM}kg
                   </span>
                 )}

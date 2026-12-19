@@ -17,11 +17,16 @@ import {
   Dumbbell,
   ChevronDown,
   ChevronUp,
-  Copy
+  Copy,
+  BookOpen
 } from 'lucide-react';
+import { Exercise } from '../../types/workout';
 import { MUSCLE_NAMES } from '../../data/muscleNames';
+import { getExerciseAnatomy } from '../../utils/exerciseAnatomy';
 import { useI18n } from '../../utils/i18n';
 import { ActionSheet, ActionSheetItem } from '../common/ActionSheet';
+import { AnatomicalMuscleMap } from '../common/AnatomicalMuscleMap';
+import { ExerciseGuideModal } from '../ExerciseGuideModal';
 import { 
   RoutineCardProps, 
   CarouselItemData, 
@@ -59,6 +64,7 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
   const { routine, visualIdx } = entry;
   const [isExpanded, setIsExpanded] = useState(false);
   const [expandedExIdx, setExpandedExIdx] = useState<number | null>(null);
+  const [guideExercise, setGuideExercise] = useState<Exercise | null>(null);
 
   return (
     <div
@@ -77,7 +83,7 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
           : 'transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.2s ease',
         zIndex: isDraggingThis ? 50 : undefined,
       }}
-      className={`p-5 rounded-3xl border transition-all relative flex flex-col justify-between h-full ${
+      className={`p-4 sm:p-5 rounded-2xl sm:rounded-3xl border transition-all relative flex flex-col justify-between ${
         isDraggingThis ? 'card-dragging' : ''
       } ${isDropTargetThis ? 'card-drop-target' : ''} ${
         isActive
@@ -263,8 +269,8 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
           </div>
         </div>
 
-        {/* Lista de Exercícios limpa com divisores sutis (sem cards dentro de cards) */}
-        <div className="flex-1 min-h-0 overflow-y-auto theme-scrollbar pr-0.5 mb-3">
+        {/* Lista de Exercícios limpa com divisores sutis (sem scroll duplo no mobile) */}
+        <div className="mb-3">
           <div className="divide-y divide-slate-800/60">
             {(isExpanded ? routine.items : routine.items.slice(0, 4)).map((it, idx) => {
               const isExOpen = expandedExIdx === idx;
@@ -299,23 +305,44 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
                     </div>
                   </button>
 
-                  {isExOpen && (
-                    <div className="ml-7 mr-1 mb-2.5 px-3 py-2.5 rounded-xl bg-[#090f1d]/90 border border-slate-800/70 text-xs text-slate-300 space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-slate-400">
-                        <span className="text-emerald-300 font-semibold">{it.exercise.target}</span>
-                        <span aria-hidden="true" className="text-slate-600">·</span>
-                        <span>{it.exercise.profile}</span>
-                        <span aria-hidden="true" className="text-slate-600">·</span>
-                        <span>Estab. {it.exercise.stability}</span>
+                  {isExOpen && (() => {
+                    const anatomy = getExerciseAnatomy(it.exercise);
+                    return (
+                      <div className="ml-5 sm:ml-7 mr-1 mb-2.5 p-3 rounded-xl bg-[#090f1d]/90 border border-slate-800/70 text-xs text-slate-300 flex items-start gap-3">
+                        <div className="shrink-0 pt-0.5">
+                          <AnatomicalMuscleMap
+                            primaryMuscle={anatomy.primary}
+                            secondaryMuscles={anatomy.secondary}
+                            mode="primary-only"
+                            size="sm"
+                            showLabels={false}
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-slate-400">
+                            <span className="text-emerald-300 font-semibold">{it.exercise.target}</span>
+                            <span aria-hidden="true" className="text-slate-600">·</span>
+                            <span>{it.exercise.profile}</span>
+                            <span aria-hidden="true" className="text-slate-600">·</span>
+                            <span className="font-mono text-slate-300">{anatomy.tempo.code}</span>
+                          </div>
+                          <p className="text-slate-200 leading-relaxed font-medium">
+                            {tr('Execução', 'Cue', 'Ejecución')}: {it.exercise.cue}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => setGuideExercise(it.exercise)}
+                            className="inline-flex items-center gap-1.5 pt-1 text-xs font-semibold text-emerald-400 hover:text-emerald-300 transition-colors cursor-pointer"
+                          >
+                            <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {tr('Ver mapa muscular completo', 'View full muscle map', 'Ver mapa muscular completo')}
+                            </span>
+                          </button>
+                        </div>
                       </div>
-                      <p className="text-slate-400 leading-relaxed">
-                        {it.exercise.bio}
-                      </p>
-                      <p className="text-slate-200 leading-relaxed font-medium">
-                        {tr('Execução', 'Cue', 'Ejecución')}: {it.exercise.cue}
-                      </p>
-                    </div>
-                  )}
+                    );
+                  })()}
                 </div>
               );
             })}
@@ -365,6 +392,11 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
           </button>
         )}
       </div>
+      <ExerciseGuideModal
+        exercise={guideExercise}
+        isOpen={Boolean(guideExercise)}
+        onClose={() => setGuideExercise(null)}
+      />
     </div>
   );
 }, areRoutineCardPropsEqual);
@@ -385,10 +417,8 @@ export const HorizontalRoutineSlot = React.memo(({ index, itemWidth, data }: Hor
     <div
       style={{
         width: itemWidth,
-        contentVisibility: 'auto',
-        containIntrinsicSize: `${itemWidth}px 420px`,
       }}
-      className="shrink-0 snap-start pr-3 sm:pr-4 pt-1 pb-3"
+      className="shrink-0 snap-start pr-3 sm:pr-4 pt-1 pb-2"
     >
       <RoutineCard
         entry={entry}

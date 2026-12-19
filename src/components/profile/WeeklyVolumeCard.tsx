@@ -24,7 +24,7 @@ export const WeeklyVolumeCard: React.FC<WeeklyVolumeCardProps> = ({
   const { t, tr } = useI18n();
 
   return (
-    <div className={embedded ? 'space-y-4' : 'bg-[#0f172a]/95 border border-[#1f2b42] rounded-3xl p-5 sm:p-7 shadow-2xl'}>
+    <div className={embedded ? 'space-y-4' : 'bg-[#0f172a]/95 border border-[#1f2b42] rounded-3xl p-5 sm:p-7'}>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-800 mb-4">
         <div className="flex items-center gap-3">
           {!embedded && (
@@ -33,7 +33,7 @@ export const WeeklyVolumeCard: React.FC<WeeklyVolumeCardProps> = ({
             </div>
           )}
           <div>
-            <h2 className="text-sm sm:text-base font-extrabold text-white">
+            <h2 className="text-sm sm:text-base font-bold text-white">
               {t.budgetSectionTitle}
             </h2>
             <p className="text-xs text-slate-400">
@@ -55,10 +55,10 @@ export const WeeklyVolumeCard: React.FC<WeeklyVolumeCardProps> = ({
       {/* Total Budget KPI */}
       <div className="bg-[#0a101d] p-4 rounded-2xl border border-slate-800 mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
+          <span className="text-xs font-medium text-slate-400 block">
             {t.budgetCeilingLabel}
           </span>
-          <span className="text-2xl sm:text-3xl font-black font-mono text-emerald-400">
+          <span className="text-2xl sm:text-3xl font-bold font-mono text-emerald-400 tabular-nums">
             {user.weeklyBudget || 90}{' '}
             <span className="text-sm font-normal text-slate-400">
               {t.seriesLabel} / {tr('semana', 'week', 'semana')}

@@ -245,29 +245,29 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           onConnectGoogle={handleConnectGoogle}
         />
 
-        {/* Resumo rápido em 1 linha com divisores sutis (sempre exibe valores salvos) */}
-        <div className="mt-4 pt-1 grid grid-cols-4 divide-x divide-slate-800/75 text-center">
-          <div className="px-2 py-1">
-            <span className="text-[11px] font-medium text-slate-400 block">{t.profile.weightInputLabel}</span>
-            <strong className="text-sm sm:text-base font-mono font-extrabold text-white tabular-nums tracking-tight mt-0.5 block">
+        {/* Resumo rápido em grade 2x2 no mobile (360px) e 4 colunas no desktop */}
+        <div className="mt-4 pt-2 border-t border-slate-800/70 grid grid-cols-2 sm:grid-cols-4 text-center">
+          <div className="px-2 py-2 sm:py-1 border-r border-b sm:border-b-0 border-slate-800/75">
+            <span className="text-xs font-medium text-slate-400 block truncate">{t.profile.weightInputLabel}</span>
+            <strong className="text-base font-mono font-extrabold text-white tabular-nums tracking-tight mt-0.5 block">
               {user.weightKg}kg
             </strong>
           </div>
-          <div className="px-2 py-1">
-            <span className="text-[11px] font-medium text-slate-400 block">{t.profile.heightInputLabel}</span>
-            <strong className="text-sm sm:text-base font-mono font-extrabold text-white tabular-nums tracking-tight mt-0.5 block">
+          <div className="px-2 py-2 sm:py-1 border-b sm:border-b-0 sm:border-r border-slate-800/75">
+            <span className="text-xs font-medium text-slate-400 block truncate">{t.profile.heightInputLabel}</span>
+            <strong className="text-base font-mono font-extrabold text-white tabular-nums tracking-tight mt-0.5 block">
               {savedHeightCm}cm
             </strong>
           </div>
-          <div className="px-2 py-1">
-            <span className="text-[11px] font-medium text-slate-400 block">{t.bmiLabel}</span>
-            <strong className={`text-sm sm:text-base font-mono font-extrabold tabular-nums tracking-tight mt-0.5 block ${savedBmiCat.color}`}>
+          <div className="px-2 py-2 sm:py-1 border-r border-slate-800/75">
+            <span className="text-xs font-medium text-slate-400 block truncate">{t.bmiLabel}</span>
+            <strong className={`text-base font-mono font-extrabold tabular-nums tracking-tight mt-0.5 block ${savedBmiCat.color}`}>
               {savedImcStr}
             </strong>
           </div>
-          <div className="px-2 py-1">
-            <span className="text-[11px] font-medium text-slate-400 block">{t.kpiWeeklyTarget}</span>
-            <strong className="text-sm sm:text-base font-mono font-extrabold text-emerald-400 tabular-nums tracking-tight mt-0.5 block">
+          <div className="px-2 py-2 sm:py-1">
+            <span className="text-xs font-medium text-slate-400 block truncate">{t.kpiWeeklyTarget}</span>
+            <strong className="text-base font-mono font-extrabold text-emerald-400 tabular-nums tracking-tight mt-0.5 block">
               {user.weeklyBudget || 90}s
             </strong>
           </div>

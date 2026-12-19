@@ -209,6 +209,15 @@ export function applyThemeToDOM(theme: Theme) {
     'content',
     theme === 'light' ? '#f8fafc' : theme === 'oled' ? '#000000' : '#090d16'
   );
+
+  // Mantém ícones da barra de status do iOS PWA legíveis tanto no Tema Claro quanto no Escuro/OLED
+  let metaAppleStatus = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+  if (!metaAppleStatus) {
+    metaAppleStatus = document.createElement('meta');
+    metaAppleStatus.setAttribute('name', 'apple-mobile-web-app-status-bar-style');
+    document.head.appendChild(metaAppleStatus);
+  }
+  metaAppleStatus.setAttribute('content', theme === 'light' ? 'default' : 'black-translucent');
 }
 
 type ThemeListener = (theme: Theme, mode: ThemeMode, accent: AccentColor) => void;

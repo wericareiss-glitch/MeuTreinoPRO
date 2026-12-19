@@ -216,6 +216,8 @@ const ActiveWorkoutTabSlot: React.FC<{
   sessions: WorkoutSessionSummary[];
   periodizationStrategy: PeriodizationStrategy;
   userFocus?: UserProfile['focus'];
+  isMuted: boolean;
+  onToggleMute: () => void;
   onOpenAnalytics: (exerciseName?: string) => void;
   onFinishSession: () => void;
   onDiscardSession: () => void;
@@ -226,6 +228,8 @@ const ActiveWorkoutTabSlot: React.FC<{
   sessions,
   periodizationStrategy,
   userFocus,
+  isMuted,
+  onToggleMute,
   onOpenAnalytics,
   onFinishSession,
   onDiscardSession,
@@ -289,6 +293,8 @@ const ActiveWorkoutTabSlot: React.FC<{
       periodizationStrategy={routine.periodizationStrategy || periodizationStrategy}
       userFocus={userFocus}
       onSelectPeriodizationStrategy={handleSelectPeriodizationStrategy}
+      isMuted={isMuted}
+      onToggleMute={onToggleMute}
       onFinishSession={onFinishSession}
       onDiscardSession={onDiscardSession}
       onBackToList={onBackToList}
@@ -849,7 +855,13 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
       )}
 
       {/* Main Container */}
-      <main className="w-full max-w-6xl mx-auto min-w-0 px-4 sm:px-6 pt-4 sm:pt-6 touch-pan-y">
+      <main
+        className={`w-full max-w-6xl mx-auto min-w-0 touch-pan-y ${
+          activeTab === 'treino_ativo'
+            ? 'px-3 sm:px-6 pt-[max(0.5rem,env(safe-area-inset-top))] sm:pt-6'
+            : 'px-4 sm:px-6 pt-3 sm:pt-6'
+        }`}
+      >
         {/* Banner Rápido de Retorno ao Treino Ativo (oculto na Home, que já destaca o CTA principal) */}
         {activeRoutine && activeTab !== 'treino_ativo' && activeTab !== 'inicio' && (
           <ActiveWorkoutBannerSlot
@@ -967,6 +979,8 @@ function AppContent({ toast, dismissToast, showToast }: AppContentProps) {
                     sessions={sessions}
                     periodizationStrategy={periodizationStrategy}
                     userFocus={currentUser?.focus}
+                    isMuted={isMuted}
+                    onToggleMute={() => setIsMuted(!isMuted)}
                     onOpenAnalytics={handleOpenAnalytics}
                     onFinishSession={() => {
                       setTimerResetKey((k) => k + 1);

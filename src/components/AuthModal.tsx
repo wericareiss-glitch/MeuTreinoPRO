@@ -760,14 +760,14 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
           <form onSubmit={handleLogin} className="space-y-4">
             {/* Acesso Rápido Biométrico (Face ID / Impressão Digital) */}
             {biometricAvailability.isWebAuthnSupported && savedCredentials.length > 0 && (
-              <div className="p-3.5 rounded-2xl bg-gradient-to-r from-emerald-950/50 via-[#0b1324] to-[#0b1324] border border-emerald-500/40 space-y-2.5">
+              <div className="p-3.5 rounded-2xl bg-[#0b1324] border border-emerald-500/30 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                    <div className="p-2 rounded-xl bg-emerald-500/15 text-emerald-400 border border-emerald-500/25">
                       <Fingerprint className="w-4 h-4" />
                     </div>
                     <div>
-                      <span className="text-xs font-extrabold text-white block">
+                      <span className="text-xs font-bold text-white block">
                         {tr('Acesso Rápido sem Senha', 'Passwordless Quick Access', 'Acceso Rápido sin Contraseña')}
                       </span>
                       <span className="text-[11px] text-emerald-300/90 block">
@@ -784,7 +784,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
                       type="button"
                       disabled={isBiometricLoading}
                       onClick={() => handleBiometricQuickLogin(cred.userId)}
-                      className="w-full py-2.5 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-black text-xs shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.98]"
+                      className="w-full py-2.5 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold text-xs shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.98]"
                     >
                       <ScanFace className="w-4 h-4" />
                       <span>
@@ -910,7 +910,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
                     type="button"
                     disabled={isVerifyingPin || pinLoginInput.length < 4}
                     onClick={handlePinProfileUnlock}
-                    className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-black cursor-pointer shrink-0"
+                    className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-bold cursor-pointer shrink-0"
                   >
                     {isVerifyingPin
                       ? tr('Verificando...', 'Verifying...', 'Verificando...')
@@ -1040,7 +1040,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
                       type="button"
                       disabled={isDecryptingBackup || !backupDecryptPassword.trim()}
                       onClick={(e) => handleDecryptAuthBackup(e as unknown as React.FormEvent)}
-                      className="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-black cursor-pointer"
+                      className="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-bold cursor-pointer"
                     >
                       {isDecryptingBackup ? tr('Abrindo...', 'Unlocking...', 'Abriendo...') : tr('Desbloquear', 'Unlock', 'Desbloquear')}
                     </button>

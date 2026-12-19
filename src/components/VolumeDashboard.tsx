@@ -278,7 +278,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                 </span>
               </div>
 
-              <div className="flex items-baseline gap-2 mt-0.5">
+              <div className="flex items-baseline gap-2 flex-wrap mt-0.5">
                 <span className="text-xl sm:text-2xl font-extrabold font-mono tabular-nums text-white">
                   {totalCompletedSets}
                 </span>
@@ -287,6 +287,10 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                   <strong className="text-slate-200">
                     {totalTargetSets} {t.common.setsShort}
                   </strong>
+                </span>
+                <span aria-hidden="true" className="text-slate-600 text-xs">·</span>
+                <span className="text-[11px] font-mono text-slate-400 tabular-nums">
+                  MEV {Math.round(totalTargetSets / 2)}s
                 </span>
               </div>
 
@@ -324,26 +328,6 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                 {activeWorkoutMuscles.length}
               </strong>
             </div>
-          </div>
-        </div>
-
-        {/* Global Horizontal Progress Bar */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-[11px] text-slate-400 font-mono tabular-nums">
-            <span>0%</span>
-            <span>50% MEV ({Math.round(totalTargetSets / 2)}s)</span>
-            <span className="text-emerald-400 font-semibold">
-              100% ({totalTargetSets} {t.common.setsShort})
-            </span>
-          </div>
-
-          <div className="w-full h-1.5 bg-[#080d19] rounded-full overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-all duration-700 ease-out ${
-                globalPercentage >= 100 ? 'bg-amber-400' : 'bg-emerald-400'
-              }`}
-              style={{ width: `${globalPercentage}%` }}
-            />
           </div>
         </div>
       </div>

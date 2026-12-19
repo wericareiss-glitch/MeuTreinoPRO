@@ -137,7 +137,7 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
                 <span className="w-2 h-2 rounded-full bg-slate-400" />
                 {tr('Série 1 · Aquecimento Leve (50%)', 'Set 1 · Light Warm-up (50%)', 'Serie 1 · Calentamiento Ligero (50%)')}
               </span>
-              <span className="text-sm font-black font-mono text-white">
+              <span className="text-sm font-bold font-mono text-white tabular-nums">
                 {w1} kg &times; 5 reps
               </span>
             </div>
@@ -157,7 +157,7 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
                 <span className="w-2 h-2 rounded-full bg-emerald-400" />
                 {tr('Série 2 · Preparação de Carga (70%)', 'Set 2 · Load Preparation (70%)', 'Serie 2 · Preparación de Carga (70%)')}
               </span>
-              <span className="text-sm font-black font-mono text-white">
+              <span className="text-sm font-bold font-mono text-white tabular-nums">
                 {w2} kg &times; 3 reps
               </span>
             </div>
@@ -177,7 +177,7 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
                 <Zap className="w-3.5 h-3.5" />
                 {tr('Série 3 · Teste de Carga (85%)', 'Set 3 · Load Priming (85%)', 'Serie 3 · Prueba de Carga (85%)')}
               </span>
-              <span className="text-sm font-black font-mono text-white">
+              <span className="text-sm font-bold font-mono text-white tabular-nums">
                 {w3} kg &times; 1 rep
               </span>
             </div>

@@ -156,7 +156,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
               <FileText className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base sm:text-lg font-black text-white tracking-tight">
+              <h3 className="text-base sm:text-lg font-bold text-white tracking-tight">
                 {t.modals.pdfExportTitle}
                 {routine ? ` — ${routine.letter}` : ''}
               </h3>
@@ -179,7 +179,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
         {/* Customization Controls (for Routine sheet) */}
         {routine && (
           <div className="print-hidden px-4 sm:px-5 py-3 bg-slate-900/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
-            <span className="font-bold text-slate-300 uppercase tracking-wider text-[11px]">
+            <span className="font-semibold text-slate-300 text-xs">
               {tr('Opções da Ficha A4:', 'A4 Sheet Options:', 'Opciones de la Ficha A4:')}
             </span>
             <div className="flex items-center gap-3 flex-wrap">
@@ -212,10 +212,10 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
             {/* Sheet Header */}
             <div className="theme-preserve-dark-card bg-slate-900 text-white rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <span className="text-[11px] font-mono font-black uppercase tracking-widest text-emerald-400 block">
-                  {tr('MEUTREINO PRO • HIPERTROFIA BASEADA EM EVIDÊNCIAS', 'MEUTREINO PRO • EVIDENCE-BASED HYPERTROPHY', 'MEUTREINO PRO • HIPERTROFIA BASADA EN EVIDENCIA')}
+                <span className="text-[11px] font-mono font-bold tracking-wider text-emerald-400 block">
+                  {tr('MeuTreino Pro · Hipertrofia Baseada em Evidências', 'MeuTreino Pro · Evidence-Based Hypertrophy', 'MeuTreino Pro · Hipertrofia Basada en Evidencia')}
                 </span>
-                <h2 className="text-lg sm:text-xl font-black mt-0.5">
+                <h2 className="text-lg sm:text-xl font-bold mt-0.5">
                   {routine
                     ? `${tr('Treino', 'Workout', 'Entreno')} ${routine.letter}: ${routine.name}`
                     : session?.splitName}
@@ -267,12 +267,12 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                     className="border border-slate-300 rounded-xl p-3.5 bg-slate-50/70 space-y-2"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-1.5">
-                      <div>
-                        <span className="text-xs font-black text-slate-900">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs font-bold text-slate-900">
                           {idx + 1}. {item.exercise.name}
                         </span>
-                        <span className="ml-2 text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
-                          {t.muscles[item.muscleKey] || MUSCLE_NAMES[item.muscleKey] || item.muscleKey}
+                        <span className="text-[11px] font-semibold text-emerald-700">
+                          · {t.muscles[item.muscleKey] || MUSCLE_NAMES[item.muscleKey] || item.muscleKey}
                         </span>
                       </div>
                       <div className="text-[11px] font-mono font-bold text-slate-700">
@@ -324,11 +324,11 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                 {(session.completedExercises || []).length > 0 && (
                   <div className="border border-slate-300 rounded-xl p-3.5 bg-slate-100/80 space-y-2.5">
                     <div className="flex items-center justify-between border-b border-slate-300 pb-1.5">
-                      <span className="text-[11px] font-black uppercase tracking-wider text-slate-900 inline-flex items-center gap-1.5">
+                      <span className="text-xs font-bold text-slate-900 inline-flex items-center gap-1.5">
                         <BarChart3 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                         <span>{tr('Gráfico de Volume Total da Sessão (Tonelagem por Exercício)', 'Session Total Volume Chart (Tonnage per Exercise)', 'Gráfico de Volumen Total de la Sesión (Tonelaje por Ejercicio)')}</span>
                       </span>
-                      <span className="text-xs font-mono font-black text-emerald-700">
+                      <span className="text-xs font-mono font-bold text-emerald-700">
                         Total: {(session.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} kg (100%)
                       </span>
                     </div>
@@ -382,12 +382,12 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                       className="border border-slate-300 rounded-xl p-3.5 bg-slate-50/70 space-y-2"
                     >
                       <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
-                        <div>
-                          <span className="text-xs font-black text-slate-900">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-xs font-bold text-slate-900">
                             {idx + 1}. {ex.name}
                           </span>
-                          <span className="ml-2 text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-100 text-emerald-800">
-                            {ex.muscleGroup}
+                          <span className="text-[11px] font-semibold text-emerald-700">
+                            · {ex.muscleGroup}
                           </span>
                         </div>
                         <span className="text-xs font-mono font-bold text-slate-700">
@@ -430,7 +430,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
               type="button"
               disabled={isDownloading}
               onClick={handleDownloadPdf}
-              className="px-5 py-3 rounded-xl font-black text-xs sm:text-sm bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center gap-2 shadow-lg shadow-emerald-500/20 cursor-pointer transition-all active:scale-95 disabled:opacity-60 disabled:cursor-wait"
+              className="px-5 py-3 rounded-xl font-bold text-xs sm:text-sm bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center gap-2 shadow-md shadow-emerald-500/15 cursor-pointer transition-all active:scale-95 disabled:opacity-60 disabled:cursor-wait"
             >
               <FileDown className="w-4 h-4 stroke-[2.5]" />
               <span>{isDownloading ? t.modals.pdfGenerating : t.modals.pdfDownloadBtn}</span>

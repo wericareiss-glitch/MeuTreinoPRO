@@ -114,7 +114,11 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-50 w-full max-w-full overflow-x-clip bg-[#0d1424]/92 backdrop-blur-xl border-b border-slate-800/80 pt-safe-top">
+    <header
+      className={`sticky top-0 z-50 w-full max-w-full overflow-x-clip bg-[#0d1424]/92 backdrop-blur-xl border-b border-slate-800/80 pt-safe-top ${
+        activeTab === 'treino_ativo' ? 'hidden sm:block' : ''
+      }`}
+    >
       <div className="max-w-6xl mx-auto w-full min-w-0 px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-6">
         {/* Zona 1: Marca (1 linha limpa) */}
         <button
@@ -394,7 +398,7 @@ export const Header: React.FC<HeaderProps> = ({
                   className="absolute top-full mt-2 right-0 w-80 max-w-[calc(100vw-20px)] menu-dropdown-surface border border-theme-menu rounded-2xl shadow-2xl p-2.5 z-50 animate-fadeIn space-y-2 max-h-[82dvh] overflow-y-auto"
                   style={{ overscrollBehavior: 'contain' }}
                 >
-                  <div className="px-2 py-1 border-b border-theme-menu-subtle flex items-center justify-between text-[11px] font-bold text-theme-menu-muted uppercase tracking-wider">
+                  <div className="px-2 py-1 border-b border-theme-menu-subtle flex items-center justify-between text-xs font-semibold text-theme-menu-muted">
                     <span>{t.nav.toolsAndFeatures}</span>
                     <button
                       type="button"

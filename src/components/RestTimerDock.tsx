@@ -434,7 +434,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
               soundManager.vibrate(15);
             }}
             disabled={timeLeft <= 0}
-            className="min-h-[36px] px-2.5 py-1 rounded-xl bg-slate-800/90 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 text-xs sm:text-[11px] font-mono font-semibold border border-slate-700/80 cursor-pointer active:scale-95 transition-colors shrink-0 touch-manipulation"
+            className="min-h-[40px] sm:min-h-[36px] px-2.5 py-1 rounded-xl bg-slate-800/90 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 text-xs font-mono font-semibold border border-slate-700/80 cursor-pointer active:scale-95 transition-colors shrink-0 touch-manipulation"
             title={tr('Menos 15s', 'Minus 15s', 'Menos 15s')}
             aria-label={tr('Subtrair 15 segundos do descanso', 'Subtract 15 seconds from rest', 'Restar 15 segundos al descanso')}
           >
@@ -444,7 +444,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
           <button
             type="button"
             onClick={() => setIsPip(false)}
-            className="min-h-[36px] px-2 py-1 rounded-xl hover:bg-slate-800/75 flex items-center gap-1.5 transition-colors cursor-pointer active:scale-95 shrink-0 touch-manipulation"
+            className="min-h-[40px] sm:min-h-[36px] px-2 py-1 rounded-xl hover:bg-slate-800/75 flex items-center gap-1.5 transition-colors cursor-pointer active:scale-95 shrink-0 touch-manipulation"
             title={tr('Toque para expandir barra de descanso', 'Tap to expand rest timer', 'Toca para expandir barra de descanso')}
             aria-label={tr('Expandir barra de descanso', 'Expand rest timer bar', 'Expandir barra de descanso')}
           >
@@ -461,7 +461,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
               handleAdjust(15);
               soundManager.vibrate(15);
             }}
-            className="min-h-[36px] px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs sm:text-[11px] font-mono font-semibold border border-emerald-500/30 cursor-pointer active:scale-95 transition-colors shrink-0 touch-manipulation"
+            className="min-h-[40px] sm:min-h-[36px] px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-mono font-semibold border border-emerald-500/30 cursor-pointer active:scale-95 transition-colors shrink-0 touch-manipulation"
             title={tr('Mais 15s', 'Add 15s', 'Añadir 15s')}
             aria-label={tr('Adicionar 15 segundos ao descanso', 'Add 15 seconds to rest', 'Añadir 15 segundos al descanso')}
           >
@@ -471,23 +471,23 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
           <button
             type="button"
             onClick={handleToggleRunning}
-            className={`w-9 h-9 rounded-xl flex items-center justify-center transition-colors cursor-pointer active:scale-95 shrink-0 touch-manipulation ${
+            className={`w-10 h-10 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center transition-colors cursor-pointer active:scale-95 shrink-0 touch-manipulation ${
               isRunning ? 'bg-amber-400 hover:bg-amber-300 text-slate-950' : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
             }`}
             title={isRunning ? tr('Pausar', 'Pause', 'Pausar') : tr('Retomar', 'Resume', 'Reanudar')}
             aria-label={isRunning ? tr('Pausar descanso', 'Pause rest', 'Pausar descanso') : tr('Retomar descanso', 'Resume rest', 'Reanudar descanso')}
           >
-            {isRunning ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current ml-0.5" />}
+            {isRunning ? <Pause className="w-4 h-4 sm:w-3.5 sm:h-3.5 fill-current" /> : <Play className="w-4 h-4 sm:w-3.5 sm:h-3.5 fill-current ml-0.5" />}
           </button>
 
           <button
             type="button"
             onClick={handleStopAndClose}
-            className="w-9 h-9 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 flex items-center justify-center transition-colors cursor-pointer shrink-0 touch-manipulation"
+            className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 flex items-center justify-center transition-colors cursor-pointer shrink-0 touch-manipulation"
             title={tr('Fechar descanso', 'Close rest timer', 'Cerrar descanso')}
             aria-label={tr('Fechar descanso', 'Close rest timer', 'Cerrar descanso')}
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
           </button>
         </div>
         <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
@@ -497,7 +497,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
     );
   }
 
-  // 2. MODO PADRÃO COMPACTO & RESPONSIVO (Capsule Moderna)
+  // 2. MODO PADRÃO COMPACTO & RESPONSIVO (Capsule Moderna — 2 linhas limpas no mobile, 1 linha no desktop)
   return (
     <div className={`fixed ${bottomPositionClass} left-1/2 -translate-x-1/2 z-30 w-[calc(100vw-1.5rem)] max-w-md animate-fadeIn transition-all duration-200`}>
       <div
@@ -517,15 +517,15 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
           />
         </div>
 
-        {/* Linha Principal de Controle */}
-        <div className="flex items-center justify-between gap-2.5">
+        {/* Linha Principal de Controle (zero aperto em 360px) */}
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 shrink-0">
             <div className="w-9 h-9 rounded-xl bg-emerald-500/12 border border-emerald-500/25 flex items-center justify-center shrink-0">
               <Clock className="w-4 h-4 text-emerald-400" />
             </div>
 
             <div className="flex flex-col">
-              <span className="text-[11px] font-semibold text-slate-400 leading-none">
+              <span className="text-xs sm:text-[11px] font-semibold text-slate-400 leading-none">
                 {restLabel}
               </span>
               <span
@@ -538,11 +538,13 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          {/* Desktop/Tablet: ajustes inline na mesma linha */}
+          <div className="hidden sm:flex items-center gap-1.5">
             <button
               type="button"
               onClick={() => handleAdjust(-15)}
-              className="min-h-[38px] px-2.5 py-1 bg-slate-800/90 hover:bg-slate-700 text-slate-200 font-mono text-xs font-semibold rounded-xl border border-slate-700/80 transition-colors active:scale-95 cursor-pointer"
+              disabled={timeLeft <= 0}
+              className="min-h-[38px] px-2.5 py-1 bg-slate-800/90 hover:bg-slate-700 disabled:opacity-40 text-slate-200 font-mono text-xs font-semibold rounded-xl border border-slate-700/80 transition-colors active:scale-95 cursor-pointer"
               title={tr('Menos 15s (também disponível na tela de bloqueio)', 'Minus 15s (also available on lock screen)', 'Menos 15s (también disponible en pantalla de bloqueo)')}
             >
               -15s
@@ -561,7 +563,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
             <button
               type="button"
               onClick={handleToggleRunning}
-              className={`w-10 h-10 rounded-xl font-bold flex items-center justify-center transition-colors cursor-pointer shadow-sm active:scale-95 ${
+              className={`w-10 h-10 rounded-xl font-bold flex items-center justify-center transition-colors cursor-pointer shadow-sm active:scale-95 touch-manipulation ${
                 isRunning
                   ? 'bg-amber-400 text-slate-950 hover:bg-amber-300'
                   : 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
@@ -575,50 +577,88 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
             <button
               type="button"
               onClick={() => setIsPip(true)}
-              className="w-9 h-9 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer touch-manipulation"
+              className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer touch-manipulation"
               title={tr('Minimizar para chip compacto', 'Minimize to compact chip', 'Minimizar a chip compacto')}
               aria-label={tr('Minimizar descanso', 'Minimize rest timer', 'Minimizar descanso')}
             >
-              <Minimize2 className="w-3.5 h-3.5" />
+              <Minimize2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
             </button>
 
             <button
               type="button"
               onClick={() => setIsExpanded((prev) => !prev)}
-              className="w-9 h-9 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer touch-manipulation"
+              className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer touch-manipulation"
               title={isExpanded ? tr('Ocultar opções', 'Hide options', 'Ocultar opciones') : tr('Mais opções e presets', 'More options and presets', 'Más opciones y presets')}
               aria-label={isExpanded ? tr('Ocultar opções', 'Hide options', 'Ocultar opciones') : tr('Mais opções e presets', 'More options and presets', 'Más opciones y presets')}
             >
-              {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+              {isExpanded ? <ChevronDown className="w-4 h-4 sm:w-3.5 sm:h-3.5" /> : <ChevronUp className="w-4 h-4 sm:w-3.5 sm:h-3.5" />}
             </button>
 
             <button
               type="button"
               onClick={handleStopAndClose}
-              className="w-9 h-9 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 flex items-center justify-center transition-colors cursor-pointer touch-manipulation"
+              className="w-10 h-10 sm:w-9 sm:h-9 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 flex items-center justify-center transition-colors cursor-pointer touch-manipulation"
               title={tr('Fechar descanso', 'Close rest timer', 'Cerrar descanso')}
               aria-label={tr('Fechar descanso', 'Close rest timer', 'Cerrar descanso')}
             >
-              <X className="w-3.5 h-3.5" />
+              <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
             </button>
           </div>
+        </div>
+
+        {/* Mobile: Linha 2 ergonômica para ajustes rápidos de tempo (-15s / +15s / +30s) */}
+        <div className="mt-2.5 grid grid-cols-3 gap-1.5 sm:hidden">
+          <button
+            type="button"
+            onClick={() => {
+              handleAdjust(-15);
+              soundManager.vibrate(15);
+            }}
+            disabled={timeLeft <= 0}
+            className="min-h-[40px] px-2 py-1.5 bg-slate-800/90 hover:bg-slate-700 disabled:opacity-40 text-slate-200 font-mono text-xs font-bold rounded-xl border border-slate-700/80 transition-colors active:scale-95 cursor-pointer touch-manipulation"
+            title={tr('Menos 15s', 'Minus 15s', 'Menos 15s')}
+          >
+            -15s
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              handleAdjust(15);
+              soundManager.vibrate(15);
+            }}
+            className="min-h-[40px] px-2 py-1.5 bg-slate-800/90 hover:bg-slate-700 text-slate-100 font-mono text-xs font-bold rounded-xl border border-slate-700/80 transition-colors active:scale-95 cursor-pointer touch-manipulation"
+            title={tr('Mais 15s', 'Plus 15s', 'Más 15s')}
+          >
+            +15s
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              handleAdjust(30);
+              soundManager.vibrate(15);
+            }}
+            className="min-h-[40px] px-2 py-1.5 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 font-mono text-xs font-bold rounded-xl border border-emerald-500/30 transition-colors active:scale-95 cursor-pointer touch-manipulation"
+            title={tr('Mais 30s', 'Plus 30s', 'Más 30s')}
+          >
+            +30s
+          </button>
         </div>
 
         {/* Linha Expandida: Presets, MediaSession Lockscreen Info e Configurações Secundárias */}
         {isExpanded && (
           <div className="mt-2.5 pt-2.5 border-t border-slate-800/80 space-y-2.5 animate-fadeIn">
-            {/* Presets de Tempo */}
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <span className="text-[11px] text-slate-400 font-semibold">
-                {tr('Duração', 'Duration', 'Duración')}
+            {/* Presets de Tempo em grade limpa 5 colunas */}
+            <div className="space-y-1.5">
+              <span className="text-xs sm:text-[11px] text-slate-400 font-semibold block">
+                {tr('Duração rápida', 'Quick duration', 'Duración rápida')}
               </span>
-              <div className="flex items-center gap-1">
+              <div className="grid grid-cols-5 gap-1.5">
                 {[30, 45, 60, 90, 120].map((sec) => (
                   <button
                     key={sec}
                     type="button"
                     onClick={() => handlePreset(sec)}
-                    className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold transition-colors cursor-pointer touch-manipulation ${
+                    className={`min-h-[38px] sm:min-h-[34px] px-1 py-1 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-mono font-bold transition-colors cursor-pointer touch-manipulation ${
                       totalTime === sec
                         ? 'bg-emerald-500 text-slate-950'
                         : 'bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700/80'
@@ -631,7 +671,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
             </div>
 
             {isMediaSessionSupported && (
-              <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400 px-0.5">
+              <div className="flex items-center justify-between gap-2 text-xs sm:text-[11px] text-slate-400 px-0.5">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <Smartphone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   <span className="truncate">{lockscreenLabel}</span>
@@ -641,7 +681,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
             )}
 
             {isIOSDevice && (
-              <div className="px-2.5 py-2 rounded-xl bg-slate-900/70 border border-slate-800 flex items-center justify-between gap-2 text-[11px]">
+              <div className="px-2.5 py-2 rounded-xl bg-slate-900/70 border border-slate-800 flex items-center justify-between gap-2 text-xs sm:text-[11px]">
                 <div className="min-w-0">
                   <span className="font-semibold text-slate-200 block">
                     {tr('Áudio contínuo em tela bloqueada (iOS)', 'Background lock-screen audio (iOS)', 'Audio continuo en pantalla bloqueada (iOS)')}
@@ -660,7 +700,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
                       soundManager.startBackgroundKeepAlive();
                     }
                   }}
-                  className={`min-h-[32px] px-2.5 py-1 rounded-lg font-bold shrink-0 border transition-colors cursor-pointer ${
+                  className={`min-h-[36px] px-2.5 py-1 rounded-lg font-bold shrink-0 border transition-colors cursor-pointer touch-manipulation ${
                     iosKeepAliveEnabled
                       ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
                       : 'bg-slate-800 text-slate-400 border-slate-700'
@@ -672,25 +712,25 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
             )}
 
             {/* Ações Secundárias (Reset, Mute, Notificações) */}
-            <div className="flex items-center justify-between pt-2 border-t border-slate-800/60 text-xs">
+            <div className="flex items-center justify-between flex-wrap gap-1.5 pt-2 border-t border-slate-800/60 text-xs">
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   onClick={handleReset}
-                  className="px-2.5 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700/80 flex items-center gap-1 text-[11px] font-medium cursor-pointer"
+                  className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700/80 flex items-center gap-1 text-xs sm:text-[11px] font-medium cursor-pointer touch-manipulation"
                   title={resetLabel}
                 >
-                  <RotateCcw className="w-3 h-3 text-slate-400" />
+                  <RotateCcw className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-slate-400" />
                   <span>{resetLabel}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={onToggleMute}
-                  className="px-2.5 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700/80 flex items-center gap-1 text-[11px] font-medium cursor-pointer"
+                  className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700/80 flex items-center gap-1 text-xs sm:text-[11px] font-medium cursor-pointer touch-manipulation"
                   title={isMuted ? t.nav.enableSounds : t.nav.muteSounds}
                 >
-                  {isMuted ? <VolumeX className="w-3 h-3 text-slate-500" /> : <Volume2 className="w-3 h-3 text-emerald-400" />}
+                  {isMuted ? <VolumeX className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-slate-500" /> : <Volume2 className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-emerald-400" />}
                   <span>{isMuted ? t.nav.offLabel : t.nav.onLabel}</span>
                 </button>
               </div>
@@ -715,7 +755,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
                     setPocketAlertFeedback(null);
                   }, 3000);
                 }}
-                className={`px-2.5 py-1.5 rounded-lg border flex items-center gap-1 text-[11px] font-medium cursor-pointer transition-colors ${
+                className={`min-h-[36px] px-2.5 py-1.5 rounded-lg border flex items-center gap-1 text-xs sm:text-[11px] font-medium cursor-pointer transition-colors touch-manipulation ${
                   pocketAlertFeedback === 'granted'
                     ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
                     : pocketAlertFeedback === 'denied'
@@ -724,7 +764,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
                 }`}
                 title={pocketAlertLabel}
               >
-                <Bell className={`w-3 h-3 ${pocketAlertFeedback === 'granted' ? 'text-emerald-400' : pocketAlertFeedback === 'denied' ? 'text-rose-400' : 'text-amber-400'}`} />
+                <Bell className={`w-3.5 h-3.5 sm:w-3 sm:h-3 ${pocketAlertFeedback === 'granted' ? 'text-emerald-400' : pocketAlertFeedback === 'denied' ? 'text-rose-400' : 'text-amber-400'}`} />
                 <span>{pocketAlertLabel}</span>
               </button>
             </div>

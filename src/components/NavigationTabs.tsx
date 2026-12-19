@@ -28,7 +28,7 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
   completedSetsCount = 0,
   hasActiveWorkout = false,
 }) => {
-  const { t } = useI18n();
+  const { t, tr } = useI18n();
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const longPressTimerRef = useRef<NodeJS.Timeout | null>(null);
   const isLongPressTriggeredRef = useRef(false);
@@ -83,7 +83,8 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
         { id: 'treino' as TabType, label: t.tabWorkout, icon: Dumbbell, badge: null },
         {
           id: 'treino_ativo' as TabType,
-          label: t.tabActiveWorkout,
+          label: tr('Ativo', 'Active', 'Activo'),
+          ariaLabel: t.tabActiveWorkout,
           icon: Zap,
           badge: activeSetsCount > 0 ? `${completedSetsCount}/${activeSetsCount}` : null,
           isHighlight: true,
@@ -118,6 +119,7 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
               <button
                 key={tab.id}
                 type="button"
+                aria-label={'ariaLabel' in tab && tab.ariaLabel ? tab.ariaLabel : tab.label}
                 onClick={() => handleTabClick(tab.id)}
                 onPointerDown={() => startLongPress(tab.id)}
                 onPointerUp={cancelLongPress}
