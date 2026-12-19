@@ -111,10 +111,19 @@ export function sanitizeWorkoutLogsMap(raw: unknown): WorkoutLogs | null {
     const w = v.weight !== undefined && v.weight !== null ? String(v.weight).slice(0, 20) : '';
     const r = v.reps !== undefined && v.reps !== null ? String(v.reps).slice(0, 20) : '';
     const ts = typeof v.timestamp === 'number' && Number.isFinite(v.timestamp) ? v.timestamp : undefined;
+    const rawSetType = v.setType;
+    const validSetType =
+      rawSetType === 'working' ||
+      rawSetType === 'warmup' ||
+      rawSetType === 'drop' ||
+      rawSetType === 'failure'
+        ? rawSetType
+        : undefined;
     clean[k] = {
       weight: w,
       reps: r,
       done: Boolean(v.done),
+      ...(validSetType ? { setType: validSetType } : {}),
       ...(ts !== undefined ? { timestamp: ts } : {}),
     };
   }

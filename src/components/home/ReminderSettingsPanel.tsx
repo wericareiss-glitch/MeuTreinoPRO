@@ -111,7 +111,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
                   type="time"
                   value={slot}
                   onChange={(e) => onUpdatePrimaryTime(idx, e.target.value)}
-                  className="bg-transparent text-xs sm:text-sm font-mono font-bold text-amber-300 focus:outline-none cursor-pointer"
+                  className="bg-transparent text-[16px] sm:text-sm font-mono font-bold text-amber-300 focus:outline-none cursor-pointer"
                 />
                 {configuredTimes.length > 1 && (
                   <button
@@ -132,7 +132,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
               type="time"
               value={newTimeInput}
               onChange={(e) => setNewTimeInput(e.target.value)}
-              className="bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-amber-400"
+              className="min-h-[40px] bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-[16px] sm:text-xs font-mono font-bold text-white focus:outline-none focus:border-amber-400"
             />
             <button
               type="button"
@@ -203,7 +203,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
               value={reminderConfig.customMessage || ''}
               onChange={(e) => onUpdateCustomMessage(e.target.value)}
               placeholder={customMessagePlaceholder}
-              className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+              className="w-full min-h-[42px] bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
             />
           </div>
         </div>

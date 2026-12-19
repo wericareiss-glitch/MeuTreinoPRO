@@ -931,7 +931,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
                   value={loginUsername}
                   onChange={(e) => setLoginUsername(e.target.value)}
                   placeholder="ex: alex"
-                  className="w-full bg-[#0b1220] border border-slate-700/80 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl pl-9 pr-3 py-2.5 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                 />
               </div>
             </div>
@@ -948,7 +948,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
                     value={loginPassword}
                     onChange={(e) => setLoginPassword(e.target.value)}
                     placeholder={tr('Opcional se perfil sem senha', 'Optional for passwordless profiles', 'Opcional si el perfil no tiene contraseña')}
-                    className="w-full bg-[#0b1220] border border-slate-700/80 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                    className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl pl-9 pr-3 py-2.5 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                   />
                 </div>
                 {biometricAvailability.isWebAuthnSupported && (
@@ -1023,7 +1023,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
                       }
                     }}
                     placeholder={tr('Digite a senha do backup...', 'Enter backup passphrase...', 'Ingresa la contraseña del respaldo...')}
-                    className="flex-1 bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="flex-1 min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
                   />
                   <div className="flex items-center gap-1.5">
                     <button
@@ -1083,7 +1083,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
                       value={regName}
                       onChange={(e) => setRegName(e.target.value)}
                       placeholder={tr('Ex: Carlos ou Camila', 'e.g. Alex or Sam', 'Ej: Carlos o Camila')}
-                      className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+                      className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-[16px] sm:text-sm text-white focus:outline-none focus:border-emerald-500"
                     />
                   </div>
 
@@ -1097,7 +1097,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
                       value={regUsername}
                       onChange={(e) => setRegUsername(e.target.value.toLowerCase().replace(/\s+/g, ''))}
                       placeholder="ex: carlos_fit"
-                      className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500 font-mono"
+                      className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-[16px] sm:text-sm text-white focus:outline-none focus:border-emerald-500 font-mono"
                     />
                   </div>
                 </div>
@@ -1149,7 +1149,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
                       required
                       value={regWeight}
                       onChange={(e) => setRegWeight(e.target.value)}
-                      className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-center text-sm font-mono font-bold text-white focus:outline-none focus:border-emerald-500 tabular-nums"
+                      className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-center text-[16px] sm:text-sm font-mono font-bold text-white focus:outline-none focus:border-emerald-500 tabular-nums"
                     />
                   </div>
 
@@ -1166,7 +1166,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
                       required
                       value={regHeight}
                       onChange={(e) => setRegHeight(e.target.value)}
-                      className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-center text-sm font-mono font-bold text-white focus:outline-none focus:border-emerald-500 tabular-nums"
+                      className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-center text-[16px] sm:text-sm font-mono font-bold text-white focus:outline-none focus:border-emerald-500 tabular-nums"
                     />
                   </div>
                 </div>

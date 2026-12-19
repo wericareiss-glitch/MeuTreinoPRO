@@ -94,7 +94,7 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
             required
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="w-full bg-[#0a101d] border border-slate-700/80 rounded-xl px-3 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500 font-medium"
+            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-700/80 rounded-xl px-3 py-2.5 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500 font-medium"
           />
         </div>
 

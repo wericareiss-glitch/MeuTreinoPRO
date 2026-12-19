@@ -15,7 +15,9 @@ import {
   Trash2,
   History,
   ArrowRight,
+  Disc,
 } from 'lucide-react';
+import { SetType } from '../../types/workout';
 import { calculate1RM, parseDecimalNumber } from '../../utils/storage';
 import { checkSetPR, ExercisePRData } from '../../utils/prEngine';
 import { soundManager } from '../../utils/audio';
@@ -40,6 +42,8 @@ interface SetRowProps {
   weightStep?: number;
   isBodyweight?: boolean;
   onInputChange: (logKey: string, field: 'weight' | 'reps', val: string) => void;
+  onChangeSetType?: (logKey: string, nextType: SetType) => void;
+  onOpenPlateCalculator?: (logKey: string, currentWeightKg: number) => void;
   onCompleteSet: (logKey: string, finalWeight: string, finalReps: string) => void;
   onReplicateSet?: (targetSetNum: number, sourceSetNum: number) => void;
   onRepeatAndCompleteSet?: (targetSetNum: number, sourceSetNum: number) => void;
@@ -67,6 +71,8 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
   weightStep = 2.5,
   isBodyweight = false,
   onInputChange,
+  onChangeSetType,
+  onOpenPlateCalculator,
   onCompleteSet,
   onReplicateSet,
   onRepeatAndCompleteSet,
@@ -328,6 +334,48 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
   const doubleStep = Math.round(weightStep * 2 * 10) / 10;
   const doubleStepLabel = Number.isInteger(doubleStep) ? `${doubleStep}` : doubleStep.toFixed(1);
 
+  const currentSetType: SetType = setLog.setType || 'working';
+  const cycleSetType = () => {
+    if (!onChangeSetType) return;
+    const order: SetType[] = ['working', 'warmup', 'drop', 'failure'];
+    const nextIdx = (order.indexOf(currentSetType) + 1) % order.length;
+    onChangeSetType(logKey, order[nextIdx]);
+    soundManager.vibrate(12);
+  };
+
+  const setTypeMeta = (() => {
+    switch (currentSetType) {
+      case 'warmup':
+        return {
+          short: 'W',
+          label: tr('Aquecimento (W)', 'Warm-up (W)', 'Calentamiento (W)'),
+          badgeClass: 'bg-amber-500/15 text-amber-300 border border-amber-500/40',
+        };
+      case 'drop':
+        return {
+          short: 'D',
+          label: tr('Drop-set (D)', 'Drop set (D)', 'Drop-set (D)'),
+          badgeClass: 'bg-violet-500/15 text-violet-300 border border-violet-500/40',
+        };
+      case 'failure':
+        return {
+          short: 'F',
+          label: tr('Até a Falha (F)', 'To Failure (F)', 'Al Fallo (F)'),
+          badgeClass: 'bg-rose-500/15 text-rose-300 border border-rose-500/40',
+        };
+      default:
+        return {
+          short: String(setNum),
+          label: tr(`Série de trabalho #${setNum} (toque p/ W/D/F)`, `Working set #${setNum} (tap for W/D/F)`, `Serie efectiva #${setNum} (toca p/ W/D/F)`),
+          badgeClass: setLog.done
+            ? 'text-emerald-400/85'
+            : isNextPendingSet || focusedField !== null
+              ? 'text-emerald-400 bg-emerald-500/10 border border-emerald-500/25'
+              : 'text-slate-400 hover:text-slate-200 border border-transparent hover:border-slate-700/80',
+        };
+    }
+  })();
+
   return (
     <div
       ref={rowRef}
@@ -370,18 +418,41 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
         {setLog.done && !isExpanded ? (
           <div className="px-2.5 py-2 sm:p-2.5 bg-emerald-950/15 transition-colors">
             <div className="flex items-center justify-between gap-2 sm:grid sm:grid-cols-12 sm:gap-1">
-              {/* Índice da série no mobile */}
-              <span className="sm:hidden w-6 text-center font-mono text-xs font-bold text-emerald-400/80 shrink-0 tabular-nums">
-                {setNum}
-              </span>
+              {/* Índice / Tipo da série no mobile (W = Aquec., D = Drop, F = Falha) */}
+              <button
+                type="button"
+                onClick={cycleSetType}
+                disabled={!onChangeSetType}
+                title={setTypeMeta.label}
+                aria-label={setTypeMeta.label}
+                className={`sm:hidden w-7 h-8 rounded-lg font-mono text-xs font-black shrink-0 tabular-nums flex items-center justify-center transition-colors touch-manipulation ${
+                  onChangeSetType ? 'cursor-pointer active:scale-90' : ''
+                } ${setTypeMeta.badgeClass}`}
+              >
+                {setTypeMeta.short}
+              </button>
 
-              {/* 1. Anterior */}
-              <div className="hidden sm:flex sm:col-span-3 items-center justify-center text-center font-mono text-[11px] text-slate-500 truncate tabular-nums">
-                {prevSetRecord
-                  ? isBodyweight && (parseDecimalNumber(prevSetRecord.weight) || 0) === 0
-                    ? `${tr('Corporal', 'BW', 'Corporal')} × ${prevSetRecord.reps}`
-                    : `${isBodyweight ? '+' : ''}${prevSetRecord.weight}k × ${prevSetRecord.reps}`
-                  : '-'}
+              {/* 1. Anterior + Badge de Tipo (Desktop) */}
+              <div className="hidden sm:flex sm:col-span-3 items-center justify-center gap-1.5 text-center font-mono text-[11px] text-slate-500 truncate tabular-nums">
+                <button
+                  type="button"
+                  onClick={cycleSetType}
+                  disabled={!onChangeSetType}
+                  title={setTypeMeta.label}
+                  aria-label={setTypeMeta.label}
+                  className={`w-6 h-6 rounded-md font-mono text-[11px] font-black shrink-0 flex items-center justify-center transition-colors ${
+                    onChangeSetType ? 'cursor-pointer active:scale-90' : ''
+                  } ${setTypeMeta.badgeClass}`}
+                >
+                  {setTypeMeta.short}
+                </button>
+                <span className="truncate">
+                  {prevSetRecord
+                    ? isBodyweight && (parseDecimalNumber(prevSetRecord.weight) || 0) === 0
+                      ? `${tr('Corporal', 'BW', 'Corporal')} × ${prevSetRecord.reps}`
+                      : `${isBodyweight ? '+' : ''}${prevSetRecord.weight}k × ${prevSetRecord.reps}`
+                    : '-'}
+                </span>
               </div>
 
               {/* 2. Carga */}
@@ -451,17 +522,34 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
             }`}
           >
             <div className="flex items-center justify-between gap-2 sm:grid sm:grid-cols-12 sm:gap-1">
-              {/* Índice da série no mobile (orientação rápida) */}
-              <span
-                className={`sm:hidden w-6 text-center font-mono text-xs font-bold shrink-0 tabular-nums ${
-                  isNextPendingSet || focusedField !== null ? 'text-emerald-400' : 'text-slate-500'
-                }`}
+              {/* Índice / Tipo da série no mobile (toque para alternar Trabalho / W / D / F) */}
+              <button
+                type="button"
+                onClick={cycleSetType}
+                disabled={!onChangeSetType}
+                title={setTypeMeta.label}
+                aria-label={setTypeMeta.label}
+                className={`sm:hidden w-7 h-[42px] rounded-lg font-mono text-xs font-black shrink-0 tabular-nums flex items-center justify-center transition-colors touch-manipulation ${
+                  onChangeSetType ? 'cursor-pointer active:scale-90' : ''
+                } ${setTypeMeta.badgeClass}`}
               >
-                {setNum}
-              </span>
+                {setTypeMeta.short}
+              </button>
 
-              {/* 1. Anterior (Desktop/Tablet) */}
-              <div className="hidden sm:flex sm:col-span-3 items-center justify-center text-center">
+              {/* 1. Anterior + Badge de Tipo (Desktop/Tablet) */}
+              <div className="hidden sm:flex sm:col-span-3 items-center justify-center gap-1.5 text-center">
+                <button
+                  type="button"
+                  onClick={cycleSetType}
+                  disabled={!onChangeSetType}
+                  title={setTypeMeta.label}
+                  aria-label={setTypeMeta.label}
+                  className={`w-6 h-6 rounded-md font-mono text-[11px] font-black shrink-0 flex items-center justify-center transition-colors ${
+                    onChangeSetType ? 'cursor-pointer active:scale-90' : ''
+                  } ${setTypeMeta.badgeClass}`}
+                >
+                  {setTypeMeta.short}
+                </button>
                 {prevSetRecord ? (
                   <button
                     type="button"
@@ -657,6 +745,26 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                 >
                   +{doubleStepLabel}
                 </button>
+                {!isBodyweight && onOpenPlateCalculator && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearBlurTimer();
+                      weightInputRef.current?.blur();
+                      setFocusedField(null);
+                      const wNum =
+                        parseDecimalNumber(currWeightVal) ||
+                        parseDecimalNumber(smartFallbackWeight) ||
+                        60;
+                      onOpenPlateCalculator(logKey, wNum);
+                    }}
+                    className="w-10 min-w-[40px] min-h-[40px] rounded-xl bg-slate-800 border border-slate-700 text-sky-300 hover:text-sky-200 flex items-center justify-center shrink-0 cursor-pointer active:scale-95 touch-manipulation"
+                    title={tr('Calculadora de anilhas', 'Plate calculator', 'Calculadora de discos')}
+                    aria-label={tr('Abrir calculadora de anilhas', 'Open plate calculator', 'Abrir calculadora de discos')}
+                  >
+                    <Disc className="w-4 h-4" />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => {

@@ -91,6 +91,8 @@ export const PERIODIZATION_PHASES: Record<PeriodizationStrategy, PeriodizationPh
   },
 };
 
+export type SetType = 'working' | 'warmup' | 'drop' | 'failure';
+
 export interface WorkoutItem {
   id: string;
   muscleKey: MuscleGroup;
@@ -99,6 +101,7 @@ export interface WorkoutItem {
   reps: string;
   rest: number;
   tagRole?: string;
+  supersetGroup?: string;
 }
 
 export interface GeneratedWorkoutRoutine {
@@ -123,6 +126,7 @@ export interface SetData {
   weight: string;
   reps: string;
   done: boolean;
+  setType?: SetType;
   timestamp?: number;
 }
 
@@ -142,7 +146,7 @@ export interface WorkoutSessionSummary {
     name: string;
     muscleKey?: MuscleGroup;
     muscleGroup: string;
-    sets: { weight: number; reps: number }[];
+    sets: { weight: number; reps: number; setType?: SetType }[];
   }[];
   updatedAt?: string;
 }

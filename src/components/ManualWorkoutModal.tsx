@@ -562,7 +562,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder={tr('Ex: Treino Peitoral & Bíceps', 'E.g. Chest & Biceps Workout', 'Ej: Entreno Pecho y Bíceps')}
-                className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs font-bold text-white focus:outline-none focus:border-emerald-500"
               />
             </div>
 
@@ -575,7 +575,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                 value={subtitle}
                 onChange={(e) => setSubtitle(e.target.value)}
                 placeholder={tr('Ex: Foco Peito & Braços', 'E.g. Chest & Arms Focus', 'Ej: Enfoque Pecho y Brazos')}
-                className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
               />
             </div>
           </div>
@@ -789,7 +789,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                                   return next;
                                 });
                               }}
-                              className="w-full sm:w-14 min-h-[38px] bg-[#070b14] border border-slate-700 focus:border-emerald-500 rounded-lg px-2 py-1.5 text-center font-bold text-emerald-400 text-xs focus:outline-none"
+                              className="w-full sm:w-14 min-h-[42px] sm:min-h-[38px] bg-[#070b14] border border-slate-700 focus:border-emerald-500 rounded-lg px-2 py-1.5 text-center font-bold text-emerald-400 text-[16px] sm:text-xs focus:outline-none"
                             />
                           </label>
 
@@ -799,7 +799,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                               type="text"
                               value={item.reps}
                               onChange={(e) => handleUpdateItem(idx, 'reps', e.target.value)}
-                              className="w-full sm:w-20 min-h-[38px] bg-[#070b14] border border-slate-700 focus:border-emerald-500 rounded-lg px-2 py-1.5 text-center text-slate-200 text-xs focus:outline-none"
+                              className="w-full sm:w-20 min-h-[42px] sm:min-h-[38px] bg-[#070b14] border border-slate-700 focus:border-emerald-500 rounded-lg px-2 py-1.5 text-center text-slate-200 text-[16px] sm:text-xs focus:outline-none"
                             />
                           </label>
 
@@ -839,7 +839,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                                   return next;
                                 });
                               }}
-                              className="w-full sm:w-16 min-h-[38px] bg-[#070b14] border border-slate-700 focus:border-emerald-500 rounded-lg px-2 py-1.5 text-center text-slate-200 text-xs focus:outline-none"
+                              className="w-full sm:w-16 min-h-[42px] sm:min-h-[38px] bg-[#070b14] border border-slate-700 focus:border-emerald-500 rounded-lg px-2 py-1.5 text-center text-slate-200 text-[16px] sm:text-xs focus:outline-none"
                             />
                           </label>
                         </div>
@@ -1035,7 +1035,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder={tr('Pesquisar exercício, músculo alvo ou equipamento...', 'Search exercise, target muscle or equipment...', 'Buscar ejercicio, músculo o equipo...')}
-                      className="w-full bg-[#070b14] border border-slate-700 rounded-xl pl-8 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                      className="w-full min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl pl-8 pr-3 py-2 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                   <span className="text-[11px] font-mono text-slate-400 whitespace-nowrap shrink-0 tabular-nums">
@@ -1100,7 +1100,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                       value={customName}
                       onChange={(e) => setCustomName(e.target.value)}
                       placeholder={tr('Ex: Supino Declinado Halteres Pegada Neutra', 'e.g. Decline Neutral-Grip Dumbbell Press', 'Ej: Press Declinado con Mancuernas Agarre Neutro')}
-                      className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                      className="w-full min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
                     />
                   </div>
 
@@ -1111,7 +1111,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                     <select
                       value={customMuscle}
                       onChange={(e) => setCustomMuscle(e.target.value as MuscleGroup)}
-                      className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-2 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                      className="w-full min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl px-2 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
                     >
                       {ALL_MUSCLES.map((m) => (
                         <option key={m} value={m}>
@@ -1128,7 +1128,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                     <select
                       value={customEquip}
                       onChange={(e) => setCustomEquip(e.target.value as EquipmentRequirement)}
-                      className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-2 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                      className="w-full min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl px-2 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
                     >
                       <option value="full_gym">{tr('Academia Completa', 'Full Gym', 'Gimnasio Completo')}</option>
                       <option value="cables_free">{tr('Cabos & Livres', 'Cables & Free Weights', 'Poleas y Pesos Libres')}</option>

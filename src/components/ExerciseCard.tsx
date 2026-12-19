@@ -19,6 +19,7 @@ import { ExerciseCardHeader } from './exerciseCard/ExerciseCardHeader';
 import { ExerciseCardToolbar } from './exerciseCard/ExerciseCardToolbar';
 import { ExerciseDeleteSheet } from './exerciseCard/ExerciseDeleteSheet';
 import { SetRow } from './exerciseCard/SetRow';
+import { PlateCalculatorModal } from './PlateCalculatorModal';
 import {
   getWorkoutSetLogKey,
   getLegacySetLogKey,
@@ -47,7 +48,8 @@ export function areExerciseLogsEqualForCard(
       if (
         a.weight !== b.weight ||
         a.reps !== b.reps ||
-        a.done !== b.done
+        a.done !== b.done ||
+        a.setType !== b.setType
       ) {
         return false;
       }
@@ -94,6 +96,7 @@ export function areExerciseCardPropsEqual(
       prev.item.reps !== next.item.reps ||
       prev.item.rest !== next.item.rest ||
       prev.item.muscleKey !== next.item.muscleKey ||
+      prev.item.supersetGroup !== next.item.supersetGroup ||
       prev.item.exercise.id !== next.item.exercise.id ||
       prev.item.exercise.name !== next.item.exercise.name
     ) {
@@ -120,6 +123,8 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
   history,
   sessions = [],
   onUpdateLog,
+  onUpdateSetType,
+  onToggleSuperset,
   onToggleSet,
   onOpenWarmup,
   onOpenSwap,
@@ -148,6 +153,11 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
   const { isEssential } = useExperienceMode();
   const [expandedSets, setExpandedSets] = useState<Record<string, boolean>>({});
   const [isCardCollapsed, setIsCardCollapsed] = useState<boolean>(false);
+  const [plateCalcState, setPlateCalcState] = useState<{
+    isOpen: boolean;
+    logKey: string | null;
+    initialWeightKg: number;
+  }>({ isOpen: false, logKey: null, initialWeightKg: 60 });
   const [weightStep, setWeightStep] = useState<number>(() => {
     const saved = safeStorage.get<number>('meutreino_weight_step', 2.5);
     return saved === 1 || saved === 2.5 || saved === 5 ? saved : 2.5;
@@ -782,6 +792,8 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
         } ${isDropTarget ? 'card-drop-target' : ''} ${
           isHoldingDrag ? 'card-holding' : ''
         } ${
+          item.supersetGroup ? 'border-l-[3px] border-l-violet-500' : ''
+        } ${
           isAllSetsDone
             ? 'border-emerald-500/45 ring-1 ring-emerald-500/15'
             : 'border-slate-800 hover:border-slate-700/80'
@@ -817,6 +829,24 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
           onMoveDown={onMoveDown}
           onDeleteExercise={onDeleteExercise}
           onOpenAnalytics={onOpenAnalytics}
+          onOpenPlateCalculator={
+            !isBodyweight
+              ? () => {
+                  const targetSetIdx = firstPendingSetIndex >= 0 ? firstPendingSetIndex : 0;
+                  const targetKey = getWorkoutSetLogKey(item, targetSetIdx + 1);
+                  const currentW =
+                    parseDecimalNumber(localLogs[targetKey]?.weight || firstSetWeight) || 60;
+                  setPlateCalcState({
+                    isOpen: true,
+                    logKey: targetKey,
+                    initialWeightKg: currentW,
+                  });
+                }
+              : undefined
+          }
+          supersetGroup={item.supersetGroup}
+          canToggleSuperset={(allWorkoutItems?.length || 0) >= 2}
+          onToggleSuperset={onToggleSuperset}
         />
 
         {/* 2. Lista de Séries */}
@@ -857,13 +887,28 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
               onSelectWeightStep={handleSelectWeightStep}
               setsCount={item.sets}
               onReplicateFirstSetToAll={handleReplicateFirstSetToAll}
+              onOpenPlateCalculator={
+                !isBodyweight
+                  ? () => {
+                      const targetSetIdx = firstPendingSetIndex >= 0 ? firstPendingSetIndex : 0;
+                      const targetKey = getWorkoutSetLogKey(item, targetSetIdx + 1);
+                      const currentW =
+                        parseDecimalNumber(localLogs[targetKey]?.weight || firstSetWeight) || 60;
+                      setPlateCalcState({
+                        isOpen: true,
+                        logKey: targetKey,
+                        initialWeightKg: currentW,
+                      });
+                    }
+                  : undefined
+              }
             />
 
             {/* CARD ÚNICO UNIFICADO COM TODAS AS SÉRIES DO EXERCÍCIO */}
             <div className="set-table-container bg-[#080d19] border border-slate-800/80 rounded-xl overflow-hidden">
               {/* Cabeçalho Único da Tabela de Séries */}
               <div className="flex items-center justify-between gap-2 sm:grid sm:grid-cols-12 sm:gap-1 px-2.5 sm:px-3 py-2 bg-[#0c1426] border-b border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-500 text-center select-none w-full max-w-full">
-                <div className="sm:hidden w-6 shrink-0">#</div>
+                <div className="sm:hidden w-7 shrink-0" title={tr('Tipo da série: toque no número p/ W/D/F', 'Set type: tap number for W/D/F', 'Tipo de serie: toca el número p/ W/D/F')}>#</div>
                 <div className="hidden sm:block sm:col-span-3">{t.colPrev}</div>
                 <div className="flex-1 sm:col-span-4">
                   {isBodyweight
@@ -944,6 +989,17 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
                       weightStep={weightStep}
                       isBodyweight={isBodyweight}
                       onInputChange={handleInputChange}
+                      onChangeSetType={onUpdateSetType}
+                      onOpenPlateCalculator={
+                        !isBodyweight
+                          ? (targetKey, currentW) =>
+                              setPlateCalcState({
+                                isOpen: true,
+                                logKey: targetKey,
+                                initialWeightKg: currentW,
+                              })
+                          : undefined
+                      }
                       onCompleteSet={handleCompleteSet}
                       onReplicateSet={handleReplicateSet}
                       onRepeatAndCompleteSet={handleRepeatAndCompleteSet}
@@ -958,6 +1014,18 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
           </div>
         )}
       </div>
+
+      {/* Calculadora Visual de Anilhas */}
+      <PlateCalculatorModal
+        isOpen={plateCalcState.isOpen}
+        initialWeightKg={plateCalcState.initialWeightKg}
+        exerciseName={ex.name}
+        onClose={() => setPlateCalcState((prev) => ({ ...prev, isOpen: false }))}
+        onApplyWeight={(appliedKg) => {
+          const targetKey = plateCalcState.logKey || getWorkoutSetLogKey(item, 1);
+          handleInputChange(targetKey, 'weight', String(appliedKg));
+        }}
+      />
 
       {/* Confirmação para evitar exclusão acidental de exercício no treino ativo */}
       {onDeleteExercise && (

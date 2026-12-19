@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect, useRef, Suspense, useMemo, useCallback } from 'react';
+import { Link2, ArrowLeftRight } from 'lucide-react';
 import {
   PeriodizationStrategy,
   PERIODIZATION_PHASES,
@@ -53,6 +54,8 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   onReorderExercises,
   onDeleteExercise,
   onUpdateLog,
+  onUpdateSetType,
+  onToggleSuperset,
   onToggleSet,
   onUpdateRest,
   onOpenWarmup,
@@ -73,7 +76,10 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
   const [dragOffsetY, setDragOffsetY] = useState<number>(0);
   const [dropTargetIdx, setDropTargetIdx] = useState<number | null>(null);
-  const focusSwipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const focusSwipeStartRef = useRef<{ x: number; y: number; locked: 'h' | 'v' | null } | null>(null);
+  const [focusSwipeOffset, setFocusSwipeOffset] = useState<number>(0);
+  const [isFocusSwiping, setIsFocusSwiping] = useState<boolean>(false);
+  const [focusSlideDirection, setFocusSlideDirection] = useState<'left' | 'right' | null>(null);
 
   // Modo de visualização (1 por vez vs Lista) + Exercício em foco para reduzir scroll
   const [viewMode, setViewMode] = useState<ActiveWorkoutViewMode>(() => {
@@ -83,6 +89,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   const [focusedExerciseIdx, setFocusedExerciseIdx] = useState<number>(() =>
     findFirstIncompleteExerciseIndex(workoutItems, logs)
   );
+  const latestFocusedIdxRef = useRef<number>(focusedExerciseIdx);
   const exerciseNavRef = useRef<HTMLDivElement | null>(null);
   const autoAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevItemsLengthRef = useRef<number>(workoutItems.length);
@@ -95,6 +102,10 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   const latestOnToggleSetRef = useRef(onToggleSet);
   const latestOnMoveUpRef = useRef(onMoveUp);
   const latestOnMoveDownRef = useRef(onMoveDown);
+
+  useEffect(() => {
+    latestFocusedIdxRef.current = focusedExerciseIdx;
+  }, [focusedExerciseIdx]);
 
   useEffect(() => {
     latestLogsRef.current = logs;
@@ -137,6 +148,9 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   // Reseta o índice em foco ao trocar para uma rotina diferente (Bug #20)
   useEffect(() => {
     setFocusedExerciseIdx(findFirstIncompleteExerciseIndex(latestItemsRef.current, latestLogsRef.current));
+    setFocusSlideDirection(null);
+    setFocusSwipeOffset(0);
+    setIsFocusSwiping(false);
     prevItemsLengthRef.current = latestItemsRef.current.length;
     prevItemIdsRef.current = latestItemsRef.current.map((it) => it.id);
   }, [routine.id]);
@@ -184,6 +198,11 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
         clearTimeout(autoAdvanceTimerRef.current);
         autoAdvanceTimerRef.current = null;
       }
+      const prevIdx = latestFocusedIdxRef.current;
+      if (idx !== prevIdx) {
+        setFocusSlideDirection(idx > prevIdx ? 'right' : 'left');
+      }
+      latestFocusedIdxRef.current = idx;
       setFocusedExerciseIdx(idx);
       if (latestViewModeRef.current === 'list') {
         scrollToExerciseCard(idx);
@@ -255,6 +274,11 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
             clearTimeout(autoAdvanceTimerRef.current);
           }
           autoAdvanceTimerRef.current = setTimeout(() => {
+            const prevIdx = latestFocusedIdxRef.current;
+            if (nextIncompleteIdx !== prevIdx) {
+              setFocusSlideDirection(nextIncompleteIdx > prevIdx ? 'right' : 'left');
+            }
+            latestFocusedIdxRef.current = nextIncompleteIdx;
             setFocusedExerciseIdx(nextIncompleteIdx);
             if (latestViewModeRef.current === 'list') {
               scrollToExerciseCard(nextIncompleteIdx);
@@ -723,12 +747,22 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       {viewMode === 'focus' && workoutItems.length > 0 ? (() => {
         const safeIdx = Math.max(0, Math.min(focusedExerciseIdx, workoutItems.length - 1));
         const focusedItem = workoutItems[safeIdx];
+        const slideAnimClass =
+          focusSlideDirection === 'right'
+            ? 'animate-focus-slide-right'
+            : focusSlideDirection === 'left'
+              ? 'animate-focus-slide-left'
+              : '';
         return (
           <div
-            className="space-y-3"
+            className="space-y-3 overflow-x-clip"
             onTouchStart={(e) => {
+              if (e.touches.length !== 1) {
+                focusSwipeStartRef.current = null;
+                return;
+              }
               const target = e.target as HTMLElement;
-              if (target.closest('input, button, select, [data-set-row]')) {
+              if (target.closest('input, button, select, textarea, [data-set-row]')) {
                 focusSwipeStartRef.current = null;
                 return;
               }
@@ -740,20 +774,56 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                   focusSwipeStartRef.current = null;
                   return;
                 }
-                focusSwipeStartRef.current = { x: touch.clientX, y: touch.clientY };
+                focusSwipeStartRef.current = { x: touch.clientX, y: touch.clientY, locked: null };
               }
             }}
-            onTouchEnd={(e) => {
-              if (!focusSwipeStartRef.current) return;
-              const touch = e.changedTouches[0];
-              if (!touch) {
-                focusSwipeStartRef.current = null;
-                return;
+            onTouchMove={(e) => {
+              const start = focusSwipeStartRef.current;
+              if (!start || e.touches.length !== 1) return;
+              const touch = e.touches[0];
+              if (!touch) return;
+              const dx = touch.clientX - start.x;
+              const dy = touch.clientY - start.y;
+
+              if (start.locked === null) {
+                if (Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx)) {
+                  start.locked = 'v';
+                  return;
+                }
+                if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+                  start.locked = 'h';
+                  setIsFocusSwiping(true);
+                } else {
+                  return;
+                }
               }
-              const dx = touch.clientX - focusSwipeStartRef.current.x;
-              const dy = touch.clientY - focusSwipeStartRef.current.y;
+
+              if (start.locked !== 'h') return;
+
+              const atStartEdge = safeIdx === 0 && dx > 0;
+              const atEndEdge = safeIdx === workoutItems.length - 1 && dx < 0;
+              const nextOffset =
+                atStartEdge || atEndEdge
+                  ? Math.max(-36, Math.min(36, dx * 0.24))
+                  : Math.max(-96, Math.min(96, dx * 0.65));
+              setFocusSwipeOffset(nextOffset);
+            }}
+            onTouchCancel={() => {
               focusSwipeStartRef.current = null;
-              if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 2) {
+              setIsFocusSwiping(false);
+              setFocusSwipeOffset(0);
+            }}
+            onTouchEnd={(e) => {
+              const start = focusSwipeStartRef.current;
+              focusSwipeStartRef.current = null;
+              setIsFocusSwiping(false);
+              setFocusSwipeOffset(0);
+              if (!start || start.locked === 'v') return;
+              const touch = e.changedTouches[0];
+              if (!touch) return;
+              const dx = touch.clientX - start.x;
+              const dy = touch.clientY - start.y;
+              if (Math.abs(dx) > 58 && Math.abs(dx) > Math.abs(dy) * 1.6) {
                 if (dx < 0 && safeIdx < workoutItems.length - 1) {
                   soundManager.vibrate(12);
                   handleSelectExercise(safeIdx + 1);
@@ -764,39 +834,91 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
               }
             }}
           >
-            <MemoizedWorkoutItemRow
-              key={focusedItem.id}
-              item={focusedItem}
-              allWorkoutItems={workoutItems}
-              index={safeIdx}
-              totalItems={workoutItems.length}
-              logs={logs}
-              history={history}
-              sessions={sessions}
-              isDragging={draggingIdx === safeIdx}
-              dragOffsetY={draggingIdx === safeIdx ? dragOffsetY : 0}
-              isHoldingDrag={holdingIdx === safeIdx}
-              isDropTarget={dropTargetIdx === safeIdx && draggingIdx !== safeIdx}
-              hideDragHandle={true}
-              disableCardSwipeDelete={true}
-              onMoveUp={handleMoveUpWithFocus}
-              onMoveDown={handleMoveDownWithFocus}
-              onDeleteExercise={onDeleteExercise}
-              onUpdateLog={onUpdateLog}
-              onToggleSet={handleToggleSetWithAutoFocus}
-              onUpdateRest={onUpdateRest}
-              onOpenWarmup={onOpenWarmup}
-              onOpenSwap={onOpenSwap}
-              onAddSet={onAddSet}
-              onRemoveSet={onRemoveSet}
-              onDeleteSet={onDeleteSet}
-              onOpenAnalytics={onOpenAnalytics}
-              onDragStartCard={handleDragStartCard}
-              onDragOverCard={handleDragOverCard}
-              onDropCard={handleDropCard}
-              onDragEndCard={handleDragEndCard}
-              onPointerDownDragHandle={handlePointerDownDragHandle}
-            />
+            <div
+              className={isFocusSwiping ? 'transition-none' : 'transition-[transform,opacity] duration-200 ease-out'}
+              style={
+                focusSwipeOffset !== 0
+                  ? {
+                      transform: `translate3d(${focusSwipeOffset}px, 0, 0)`,
+                      opacity: Math.max(0.82, 1 - Math.abs(focusSwipeOffset) / 360),
+                    }
+                  : undefined
+              }
+            >
+              <div
+                key={focusedItem.id}
+                className={slideAnimClass}
+                onAnimationEnd={() => setFocusSlideDirection(null)}
+              >
+                <MemoizedWorkoutItemRow
+                  item={focusedItem}
+                  allWorkoutItems={workoutItems}
+                  index={safeIdx}
+                  totalItems={workoutItems.length}
+                  logs={logs}
+                  history={history}
+                  sessions={sessions}
+                  isDragging={draggingIdx === safeIdx}
+                  dragOffsetY={draggingIdx === safeIdx ? dragOffsetY : 0}
+                  isHoldingDrag={holdingIdx === safeIdx}
+                  isDropTarget={dropTargetIdx === safeIdx && draggingIdx !== safeIdx}
+                  hideDragHandle={true}
+                  disableCardSwipeDelete={true}
+                  onMoveUp={handleMoveUpWithFocus}
+                  onMoveDown={handleMoveDownWithFocus}
+                  onDeleteExercise={onDeleteExercise}
+                  onUpdateLog={onUpdateLog}
+                  onUpdateSetType={onUpdateSetType}
+                  onToggleSuperset={onToggleSuperset}
+                  onToggleSet={handleToggleSetWithAutoFocus}
+                  onUpdateRest={onUpdateRest}
+                  onOpenWarmup={onOpenWarmup}
+                  onOpenSwap={onOpenSwap}
+                  onAddSet={onAddSet}
+                  onRemoveSet={onRemoveSet}
+                  onDeleteSet={onDeleteSet}
+                  onOpenAnalytics={onOpenAnalytics}
+                  onDragStartCard={handleDragStartCard}
+                  onDragOverCard={handleDragOverCard}
+                  onDropCard={handleDropCard}
+                  onDragEndCard={handleDragEndCard}
+                  onPointerDownDragHandle={handlePointerDownDragHandle}
+                />
+              </div>
+            </div>
+
+            {focusedItem.supersetGroup && (() => {
+              const partners = workoutItems
+                .map((it, idx) => ({ it, idx }))
+                .filter(({ it, idx }) => it.supersetGroup === focusedItem.supersetGroup && idx !== safeIdx);
+              if (partners.length === 0) return null;
+              const nextPartner = partners[0];
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundManager.vibrate(14);
+                    handleSelectExercise(nextPartner.idx);
+                  }}
+                  className="w-full min-h-[44px] px-3.5 py-2 rounded-2xl bg-violet-500/12 hover:bg-violet-500/20 border border-violet-500/35 flex items-center justify-between gap-2 text-left transition-colors cursor-pointer active:scale-[0.99] touch-manipulation"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Link2 className="w-4 h-4 text-violet-400 shrink-0" />
+                    <div className="min-w-0">
+                      <span className="text-[11px] font-bold text-violet-300 block leading-tight">
+                        Supersérie {focusedItem.supersetGroup}
+                      </span>
+                      <span className="text-xs font-bold text-white truncate block">
+                        {nextPartner.idx + 1}. {nextPartner.it.exercise.name}
+                      </span>
+                    </div>
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-xs font-bold text-violet-300 shrink-0">
+                    <ArrowLeftRight className="w-3.5 h-3.5" />
+                  </span>
+                </button>
+              );
+            })()}
 
             <FocusExercisePager
               workoutItems={workoutItems}
@@ -808,39 +930,56 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
         );
       })() : (
         <div className="space-y-3">
-          {workoutItems.map((item, index) => (
-            <MemoizedWorkoutItemRow
-              key={item.id}
-              item={item}
-              allWorkoutItems={workoutItems}
-              index={index}
-              totalItems={workoutItems.length}
-              logs={logs}
-              history={history}
-              sessions={sessions}
-              isDragging={draggingIdx === index}
-              dragOffsetY={draggingIdx === index ? dragOffsetY : 0}
-              isHoldingDrag={holdingIdx === index}
-              isDropTarget={dropTargetIdx === index && draggingIdx !== index}
-              onMoveUp={handleMoveUpWithFocus}
-              onMoveDown={handleMoveDownWithFocus}
-              onDeleteExercise={onDeleteExercise}
-              onUpdateLog={onUpdateLog}
-              onToggleSet={handleToggleSetWithAutoFocus}
-              onUpdateRest={onUpdateRest}
-              onOpenWarmup={onOpenWarmup}
-              onOpenSwap={onOpenSwap}
-              onAddSet={onAddSet}
-              onRemoveSet={onRemoveSet}
-              onDeleteSet={onDeleteSet}
-              onOpenAnalytics={onOpenAnalytics}
-              onDragStartCard={handleDragStartCard}
-              onDragOverCard={handleDragOverCard}
-              onDropCard={handleDropCard}
-              onDragEndCard={handleDragEndCard}
-              onPointerDownDragHandle={handlePointerDownDragHandle}
-            />
-          ))}
+          {workoutItems.map((item, index) => {
+            const nextItem = workoutItems[index + 1];
+            const isLinkedToNext = Boolean(
+              item.supersetGroup && nextItem?.supersetGroup === item.supersetGroup
+            );
+            return (
+              <React.Fragment key={item.id}>
+                <MemoizedWorkoutItemRow
+                  item={item}
+                  allWorkoutItems={workoutItems}
+                  index={index}
+                  totalItems={workoutItems.length}
+                  logs={logs}
+                  history={history}
+                  sessions={sessions}
+                  isDragging={draggingIdx === index}
+                  dragOffsetY={draggingIdx === index ? dragOffsetY : 0}
+                  isHoldingDrag={holdingIdx === index}
+                  isDropTarget={dropTargetIdx === index && draggingIdx !== index}
+                  onMoveUp={handleMoveUpWithFocus}
+                  onMoveDown={handleMoveDownWithFocus}
+                  onDeleteExercise={onDeleteExercise}
+                  onUpdateLog={onUpdateLog}
+                  onUpdateSetType={onUpdateSetType}
+                  onToggleSuperset={onToggleSuperset}
+                  onToggleSet={handleToggleSetWithAutoFocus}
+                  onUpdateRest={onUpdateRest}
+                  onOpenWarmup={onOpenWarmup}
+                  onOpenSwap={onOpenSwap}
+                  onAddSet={onAddSet}
+                  onRemoveSet={onRemoveSet}
+                  onDeleteSet={onDeleteSet}
+                  onOpenAnalytics={onOpenAnalytics}
+                  onDragStartCard={handleDragStartCard}
+                  onDragOverCard={handleDragOverCard}
+                  onDropCard={handleDropCard}
+                  onDragEndCard={handleDragEndCard}
+                  onPointerDownDragHandle={handlePointerDownDragHandle}
+                />
+                {isLinkedToNext && (
+                  <div className="-my-1.5 flex items-center justify-center gap-1.5 py-0.5 text-[11px] font-bold text-violet-300 select-none">
+                    <span className="h-3 w-0.5 rounded-full bg-violet-500/60" />
+                    <Link2 className="w-3.5 h-3.5 text-violet-400" />
+                    <span>Supersérie {item.supersetGroup}</span>
+                    <span className="h-3 w-0.5 rounded-full bg-violet-500/60" />
+                  </div>
+                )}
+              </React.Fragment>
+            );
+          })}
         </div>
       )}
 

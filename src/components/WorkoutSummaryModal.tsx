@@ -25,7 +25,8 @@ import {
   Trash2,
   Save,
   AlertTriangle,
-  Timer
+  Timer,
+  Activity
 } from 'lucide-react';
 import { MuscleGroup, WorkoutSessionSummary } from '../types/workout';
 import { generateWorkoutCardImage } from '../utils/generateWorkoutCardImage';
@@ -1599,6 +1600,32 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
           icon={<FileSpreadsheet className="w-4 h-4 text-slate-300" />}
           title={tr('Exportar Planilha CSV', 'Export CSV Spreadsheet', 'Exportar Hoja CSV')}
           description={tr('Dados da sessão para Excel ou Google Planilhas', 'Session data for Excel or Google Sheets', 'Datos para Excel o Google Sheets')}
+        />
+
+        <ActionSheetItem
+          onClick={async () => {
+            setIsShareSheetOpen(false);
+            try {
+              const { downloadTcxFile } = await import('../utils/healthExport');
+              downloadTcxFile([session], 75, 'meutreino-sessao');
+              showShareFeedback(
+                tr(
+                  'Arquivo .TCX exportado (compatível com Apple Health, Health Connect e Strava)!',
+                  '.TCX file exported (compatible with Apple Health, Health Connect & Strava)!',
+                  '¡Archivo .TCX exportado (compatible con Apple Health, Health Connect y Strava)!'
+                )
+              );
+            } catch {
+              showShareFeedback(
+                tr('Não foi possível exportar o arquivo .TCX.', 'Could not export .TCX file.', 'No se pudo exportar el archivo .TCX.'),
+                3500,
+                'error'
+              );
+            }
+          }}
+          icon={<Activity className="w-4 h-4 text-rose-400" />}
+          title={tr('Exportar Health / Strava (.TCX)', 'Export Health / Strava (.TCX)', 'Exportar Health / Strava (.TCX)')}
+          description={tr('Compatível com Apple Health, Google Health Connect, Strava e Garmin', 'Compatible with Apple Health, Google Health Connect, Strava & Garmin', 'Compatible con Apple Health, Google Health Connect, Strava y Garmin')}
         />
 
         <ActionSheetItem

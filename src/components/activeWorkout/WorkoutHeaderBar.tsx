@@ -17,6 +17,8 @@ import {
   Plus,
   Sparkles,
   SlidersHorizontal,
+  HeartPulse,
+  Bluetooth,
 } from 'lucide-react';
 import {
   GeneratedWorkoutRoutine,
@@ -24,6 +26,7 @@ import {
   PERIODIZATION_PHASES,
 } from '../../types/workout';
 import { soundManager } from '../../utils/audio';
+import { heartRateBleManager, isWebBluetoothSupported } from '../../utils/heartRateBle';
 import { useI18n } from '../../utils/i18n';
 import { ActionSheet, ActionSheetItem } from '../common/ActionSheet';
 
@@ -114,7 +117,12 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
   const { t, tr } = useI18n();
   const [isNotesExpanded, setIsNotesExpanded] = useState(false);
   const [isMobileOptionsOpen, setIsMobileOptionsOpen] = useState(false);
+  const [hrState, setHrState] = useState(() => heartRateBleManager.getSnapshot());
   const showNotesBox = localNotes.trim().length > 0 || isNotesExpanded;
+
+  useEffect(() => {
+    return heartRateBleManager.subscribe(setHrState);
+  }, []);
 
   const phaseLabel = (phase: PeriodizationStrategy) => {
     if (phase === 'strength') return tr('Força', 'Strength', 'Fuerza');
@@ -153,12 +161,24 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
           </div>
         </div>
 
-        {/* Desktop: Duração, Progresso & Notas */}
+        {/* Desktop: Duração, BPM (se pareado), Progresso & Notas */}
         <div className="hidden sm:flex items-center gap-3 shrink-0 font-mono tabular-nums">
           <div className="flex items-center gap-1 text-sm text-slate-200 font-bold">
             <Clock className="w-4 h-4 text-emerald-400 shrink-0" />
             <ElapsedWorkoutClock startedAt={startedAt} routineId={routine.id} />
           </div>
+          {hrState.status === 'connected' && (
+            <>
+              <span aria-hidden="true" className="text-slate-700">·</span>
+              <div
+                className="flex items-center gap-1 text-sm text-rose-400 font-bold"
+                title={hrState.deviceName || tr('Sensor cardíaco Bluetooth', 'Bluetooth heart rate sensor', 'Sensor cardíaco Bluetooth')}
+              >
+                <HeartPulse className="w-4 h-4 shrink-0 animate-pulse" />
+                <span>{hrState.bpm ?? '--'} bpm</span>
+              </div>
+            </>
+          )}
           <span aria-hidden="true" className="text-slate-700">·</span>
           <div className="text-sm text-emerald-400 font-bold flex items-baseline gap-1">
             <span>{completedSets}/{totalSets}</span>
@@ -221,13 +241,22 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
         </div>
       </div>
 
-      {/* Mobile: Faixa compacta de tempo, séries e atalho + Exercício (elimina barra extra) */}
+      {/* Mobile: Faixa compacta de tempo, BPM (se pareado), séries e atalho + Exercício */}
       <div className="mt-2 flex sm:hidden items-center justify-between gap-2 text-xs px-0.5">
         <div className="flex items-center gap-2 font-mono tabular-nums min-w-0">
           <span className="inline-flex items-center gap-1 text-slate-200 font-bold">
             <Clock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             <ElapsedWorkoutClock startedAt={startedAt} routineId={routine.id} />
           </span>
+          {hrState.status === 'connected' && (
+            <>
+              <span aria-hidden="true" className="text-slate-700">·</span>
+              <span className="inline-flex items-center gap-1 text-rose-400 font-bold">
+                <HeartPulse className="w-3.5 h-3.5 shrink-0 animate-pulse" />
+                <span>{hrState.bpm ?? '--'}</span>
+              </span>
+            </>
+          )}
           <span aria-hidden="true" className="text-slate-700">·</span>
           <span className="text-emerald-400 font-bold">
             {completedSets}/{totalSets}
@@ -287,6 +316,37 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
             icon={<Sparkles className="w-4 h-4 text-amber-400" />}
             title={tr('Aquecimento & Mobilidade', 'Warm-Up & Mobility', 'Calentamiento y Movilidad')}
             description={tr('Rotina articular guiada (3–5 min)', 'Guided joint routine (3–5 min)', 'Rutina articular guiada (3–5 min)')}
+          />
+        )}
+
+        {isWebBluetoothSupported() && (
+          <ActionSheetItem
+            onClick={() => {
+              setIsMobileOptionsOpen(false);
+              if (hrState.status === 'connected') {
+                heartRateBleManager.disconnect();
+              } else {
+                void heartRateBleManager.connect();
+              }
+            }}
+            icon={
+              hrState.status === 'connected' ? (
+                <HeartPulse className="w-4 h-4 text-rose-400" />
+              ) : (
+                <Bluetooth className="w-4 h-4 text-sky-400" />
+              )
+            }
+            title={
+              hrState.status === 'connected'
+                ? tr(`Desconectar ${hrState.deviceName || 'Sensor BPM'}`, `Disconnect ${hrState.deviceName || 'HR Sensor'}`, `Desconectar ${hrState.deviceName || 'Sensor BPM'}`)
+                : tr('Conectar Sensor Cardíaco (BLE)', 'Connect Heart Rate Sensor (BLE)', 'Conectar Sensor Cardíaco (BLE)')
+            }
+            description={
+              hrState.status === 'connected'
+                ? tr(`Batimentos ao vivo: ${hrState.bpm ?? '--'} bpm`, `Live heart rate: ${hrState.bpm ?? '--'} bpm`, `Ritmo en vivo: ${hrState.bpm ?? '--'} bpm`)
+                : tr('Pareie cinta peitoral ou relógio Bluetooth para ver BPM ao vivo', 'Pair a chest strap or BLE watch for live BPM', 'Vincula banda pectoral o reloj Bluetooth para BPM en vivo')
+            }
+            badge={hrState.status === 'connected' && hrState.bpm ? `${hrState.bpm} bpm` : undefined}
           />
         )}
 

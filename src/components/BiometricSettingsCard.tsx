@@ -518,7 +518,7 @@ export const BiometricSettingsCard: React.FC<BiometricSettingsCardProps> = ({
                   value={pinDraft}
                   onChange={(e) => setPinDraft(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   placeholder={tr('Novo PIN', 'New PIN', 'Nuevo PIN')}
-                  className="w-full bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white text-center font-mono tracking-widest focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white text-center font-mono tracking-widest focus:outline-none focus:border-emerald-500"
                 />
                 <input
                   type="password"
@@ -528,7 +528,7 @@ export const BiometricSettingsCard: React.FC<BiometricSettingsCardProps> = ({
                   value={pinConfirm}
                   onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   placeholder={tr('Confirmar PIN', 'Confirm PIN', 'Confirmar PIN')}
-                  className="w-full bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white text-center font-mono tracking-widest focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white text-center font-mono tracking-widest focus:outline-none focus:border-emerald-500"
                 />
               </div>
               <div className="flex items-center justify-end gap-2">

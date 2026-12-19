@@ -677,12 +677,50 @@ textarea,
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Prevent iOS Safari / Android Chrome auto-zoom when focusing inputs on mobile (< 640px) */
-@media screen and (max-width: 639px) {
+/* Prevent iOS Safari / Android Chrome auto-zoom when focusing inputs on mobile portrait & landscape touch devices */
+@media screen and (max-width: 639px), (hover: none) and (pointer: coarse) {
   input:not([type="checkbox"]):not([type="radio"]),
   select,
   textarea {
     font-size: 16px !important;
+    line-height: 1.35;
+  }
+}
+
+@keyframes focusSlideInRight {
+  from {
+    opacity: 0.45;
+    transform: translate3d(28px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes focusSlideInLeft {
+  from {
+    opacity: 0.45;
+    transform: translate3d(-28px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-focus-slide-right {
+  animation: focusSlideInRight 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.animate-focus-slide-left {
+  animation: focusSlideInLeft 220ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-focus-slide-right,
+  .animate-focus-slide-left {
+    animation: none;
   }
 }
 

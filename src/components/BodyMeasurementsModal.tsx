@@ -638,7 +638,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                     required
                     value={date}
                     onChange={(e) => setDate(e.target.value)}
-                    className="w-full bg-[#090f1d] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full min-h-[42px] bg-[#090f1d] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
                   />
                 </div>
 
@@ -654,7 +654,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                     required
                     value={weightKg}
                     onChange={(e) => setWeightKg(e.target.value)}
-                    className="w-full bg-[#090f1d] border border-slate-700 rounded-xl px-3 py-2 text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full min-h-[42px] bg-[#090f1d] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
                   />
                 </div>
               </div>
@@ -677,7 +677,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                       placeholder="Ex: 38.5"
                       value={armsCm}
                       onChange={(e) => setArmsCm(e.target.value)}
-                      className="w-full bg-[#0e1628] border border-slate-700/80 focus:border-emerald-500 rounded-xl px-2.5 py-1.5 text-xs text-white text-center font-mono focus:outline-none"
+                      className="w-full min-h-[42px] bg-[#0e1628] border border-slate-700/80 focus:border-emerald-500 rounded-xl px-2.5 py-2 text-[16px] sm:text-xs text-white text-center font-mono focus:outline-none"
                     />
                   </div>
                   <div>
@@ -690,7 +690,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                       placeholder="Ex: 82"
                       value={waistCm}
                       onChange={(e) => setWaistCm(e.target.value)}
-                      className="w-full bg-[#0e1628] border border-slate-700/80 focus:border-emerald-500 rounded-xl px-2.5 py-1.5 text-xs text-white text-center font-mono focus:outline-none"
+                      className="w-full min-h-[42px] bg-[#0e1628] border border-slate-700/80 focus:border-emerald-500 rounded-xl px-2.5 py-2 text-[16px] sm:text-xs text-white text-center font-mono focus:outline-none"
                     />
                   </div>
                   <div>
@@ -703,7 +703,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                       placeholder="Ex: 104"
                       value={chestCm}
                       onChange={(e) => setChestCm(e.target.value)}
-                      className="w-full bg-[#0e1628] border border-slate-700/80 focus:border-emerald-500 rounded-xl px-2.5 py-1.5 text-xs text-white text-center font-mono focus:outline-none"
+                      className="w-full min-h-[42px] bg-[#0e1628] border border-slate-700/80 focus:border-emerald-500 rounded-xl px-2.5 py-2 text-[16px] sm:text-xs text-white text-center font-mono focus:outline-none"
                     />
                   </div>
                   <div>
@@ -716,7 +716,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                       placeholder="Ex: 61"
                       value={thighsCm}
                       onChange={(e) => setThighsCm(e.target.value)}
-                      className="w-full bg-[#0e1628] border border-slate-700/80 focus:border-emerald-500 rounded-xl px-2.5 py-1.5 text-xs text-white text-center font-mono focus:outline-none"
+                      className="w-full min-h-[42px] bg-[#0e1628] border border-slate-700/80 focus:border-emerald-500 rounded-xl px-2.5 py-2 text-[16px] sm:text-xs text-white text-center font-mono focus:outline-none"
                     />
                   </div>
                   <div>
@@ -729,7 +729,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                       placeholder="Ex: 98"
                       value={hipsCm}
                       onChange={(e) => setHipsCm(e.target.value)}
-                      className="w-full bg-[#0e1628] border border-slate-700/80 focus:border-emerald-500 rounded-xl px-2.5 py-1.5 text-xs text-white text-center font-mono focus:outline-none"
+                      className="w-full min-h-[42px] bg-[#0e1628] border border-slate-700/80 focus:border-emerald-500 rounded-xl px-2.5 py-2 text-[16px] sm:text-xs text-white text-center font-mono focus:outline-none"
                     />
                   </div>
                   <div>
@@ -742,7 +742,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                       placeholder="Ex: 39"
                       value={calvesCm}
                       onChange={(e) => setCalvesCm(e.target.value)}
-                      className="w-full bg-[#0e1628] border border-slate-700/80 focus:border-emerald-500 rounded-xl px-2.5 py-1.5 text-xs text-white text-center font-mono focus:outline-none"
+                      className="w-full min-h-[42px] bg-[#0e1628] border border-slate-700/80 focus:border-emerald-500 rounded-xl px-2.5 py-2 text-[16px] sm:text-xs text-white text-center font-mono focus:outline-none"
                     />
                   </div>
                 </div>
@@ -852,7 +852,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                   onChange={(e) => setNotes(e.target.value)}
                   placeholder={tr('Ex: Menor retenção, vascularização mais evidente no antebraço e deltóide.', 'E.g., Less water retention, better shoulder and arm definition.', 'Ej.: Menor retención, mejor definición en hombros y brazos.')}
                   rows={2}
-                  className="w-full bg-[#090f1d] border border-slate-700 focus:border-emerald-500 rounded-xl p-2.5 text-xs text-white resize-none focus:outline-none"
+                  className="w-full bg-[#090f1d] border border-slate-700 focus:border-emerald-500 rounded-xl p-2.5 text-[16px] sm:text-xs text-white resize-none focus:outline-none"
                 />
               </div>
 

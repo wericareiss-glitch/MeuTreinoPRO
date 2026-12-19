@@ -244,13 +244,13 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
           <div className="p-5 flex flex-col flex-1 overflow-hidden space-y-3">
             {/* Search & Muscle Filters */}
             <div className="relative">
-              <Search className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+              <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 placeholder={tr('Buscar por nome ou músculo...', 'Search by name or muscle...', 'Buscar por nombre o músculo...')}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full min-h-[40px] bg-[#0b1220] border border-slate-800 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-[42px] bg-[#0b1220] border border-slate-800 rounded-xl pl-9 pr-3 py-2 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
               />
             </div>
 
@@ -365,7 +365,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
                 value={customName}
                 onChange={(e) => setCustomName(e.target.value)}
                 placeholder={tr('Ex: Crucifixo Inclinado no Cabo', 'E.g. Incline Cable Fly', 'Ej: Aperturas Inclinadas en Polea')}
-                className="w-full bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
               />
             </div>
 
@@ -377,7 +377,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
                 <select
                   value={customMuscle}
                   onChange={(e) => setCustomMuscle(e.target.value as MuscleGroup)}
-                  className="w-full bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
                 >
                   {ALL_MUSCLE_GROUPS.map((m) => (
                     <option key={m} value={m}>
@@ -394,7 +394,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
                 <select
                   value={customCategory}
                   onChange={(e) => setCustomCategory(e.target.value)}
-                  className="w-full bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
                 >
                   <option value="Halter">{tr('Halteres', 'Dumbbells', 'Mancuernas')}</option>
                   <option value="Cabo">{tr('Polia / Cabos', 'Cables / Pulley', 'Polea / Cables')}</option>
@@ -420,7 +420,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
                     const parsed = parseInt(customSets, 10);
                     setCustomSets(String(Number.isFinite(parsed) ? Math.min(20, Math.max(1, parsed)) : 3));
                   }}
-                  className="w-full bg-[#0b1220] border border-slate-700/80 rounded-xl px-2 py-1.5 text-center text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-2 py-2 text-center text-[16px] sm:text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>
 
@@ -433,7 +433,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
                   value={customReps}
                   onChange={(e) => setCustomReps(e.target.value)}
                   placeholder="8-10"
-                  className="w-full bg-[#0b1220] border border-slate-700/80 rounded-xl px-2 py-1.5 text-center text-xs font-mono text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-2 py-2 text-center text-[16px] sm:text-xs font-mono text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>
 
@@ -452,7 +452,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
                     const parsed = parseInt(customRest, 10);
                     setCustomRest(String(Number.isFinite(parsed) ? Math.min(600, Math.max(10, parsed)) : 90));
                   }}
-                  className="w-full bg-[#0b1220] border border-slate-700/80 rounded-xl px-2 py-1.5 text-center text-xs font-mono text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-2 py-2 text-center text-[16px] sm:text-xs font-mono text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>
             </div>

@@ -17,11 +17,16 @@ import {
   History,
   Database,
   SlidersHorizontal,
+  Activity,
+  Bluetooth,
+  HeartPulse,
 } from 'lucide-react';
 import { GenderOption } from '../types/workout';
 import { authStorage } from '../utils/auth';
 import { useI18n } from '../utils/i18n';
 import { useExperienceMode } from '../utils/experienceMode';
+import { heartRateBleManager, isWebBluetoothSupported } from '../utils/heartRateBle';
+import { downloadTcxFile } from '../utils/healthExport';
 import { auth, loginWithGoogle } from '../services/firebaseAuth';
 import { markBiometricSessionUnlocked } from '../utils/biometricSession';
 const DonationModal = React.lazy(() =>
@@ -96,6 +101,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [showEncryptedExportForm, setShowEncryptedExportForm] = useState(false);
   const [backupPassword, setBackupPassword] = useState('');
   const [backupPasswordError, setBackupPasswordError] = useState<string | null>(null);
+  const [hrState, setHrState] = useState(() => heartRateBleManager.getSnapshot());
+  const [healthFeedback, setHealthFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    return heartRateBleManager.subscribe(setHrState);
+  }, []);
 
   // Reset transient panels/secrets when active profile changes
   useEffect(() => {
@@ -585,7 +596,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                               value={backupPassword}
                               onChange={(e) => setBackupPassword(e.target.value)}
                               placeholder={tr('Crie uma senha (mín. 4 caracteres)', 'Create passphrase (min 4 chars)', 'Crea una contraseña (mín. 4 caracteres)')}
-                              className="flex-1 bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                              className="flex-1 min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
                             />
                             <div className="flex items-center gap-1.5">
                               <button
@@ -639,6 +650,94 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           </div>
                         </div>
                       )}
+                      {/* Saúde & Wearables: Exportação TCX (Apple Health / Health Connect / Strava) + Sensor BPM Bluetooth */}
+                      <div className="pt-3 border-t border-slate-800/70 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-slate-200 inline-flex items-center gap-1.5">
+                            <Activity className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                            <span>{tr('Saúde & Wearables', 'Health & Wearables', 'Salud y Wearables')}</span>
+                          </span>
+                          {hrState.status === 'connected' && (
+                            <span className="text-[11px] font-mono font-bold text-rose-400 inline-flex items-center gap-1 tabular-nums">
+                              <HeartPulse className="w-3.5 h-3.5 animate-pulse" />
+                              <span>{hrState.bpm ?? '--'} bpm</span>
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          {sessions.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const ok = downloadTcxFile(sessions, user.weightKg || 75);
+                                if (ok) {
+                                  setHealthFeedback(
+                                    tr(
+                                      `${sessions.length} sessão(ões) exportada(s) em .TCX para Apple Health, Health Connect e Strava.`,
+                                      `${sessions.length} session(s) exported as .TCX for Apple Health, Health Connect & Strava.`,
+                                      `${sessions.length} sesión(es) exportada(s) en .TCX para Apple Health, Health Connect y Strava.`
+                                    )
+                                  );
+                                }
+                              }}
+                              className="min-h-[38px] px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                            >
+                              <Activity className="w-3.5 h-3.5" />
+                              <span>{tr('Exportar Health / Strava (.TCX)', 'Export Health / Strava (.TCX)', 'Exportar Health / Strava (.TCX)')}</span>
+                            </button>
+                          )}
+
+                          {isWebBluetoothSupported() ? (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                setHealthFeedback(null);
+                                if (hrState.status === 'connected') {
+                                  heartRateBleManager.disconnect();
+                                  return;
+                                }
+                                const res = await heartRateBleManager.connect();
+                                if (!res.ok && res.error !== 'cancelled') {
+                                  setHealthFeedback(
+                                    tr(
+                                      'Não foi possível parear o sensor Bluetooth. Verifique se o dispositivo está ligado e próximo.',
+                                      'Could not pair Bluetooth sensor. Make sure the device is on and nearby.',
+                                      'No se pudo vincular el sensor Bluetooth. Verifica que esté encendido y cerca.'
+                                    )
+                                  );
+                                }
+                              }}
+                              className={`min-h-[38px] px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors border ${
+                                hrState.status === 'connected'
+                                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                                  : 'bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border-sky-500/30'
+                              }`}
+                            >
+                              <Bluetooth className="w-3.5 h-3.5" />
+                              <span>
+                                {hrState.status === 'connected'
+                                  ? tr(`Conectado: ${hrState.deviceName || 'BPM'} (Desconectar)`, `Connected: ${hrState.deviceName || 'HR'} (Disconnect)`, `Conectado: ${hrState.deviceName || 'BPM'} (Desconectar)`)
+                                  : hrState.status === 'connecting'
+                                    ? tr('Conectando...', 'Connecting...', 'Conectando...')
+                                    : tr('Parear Sensor BPM Bluetooth', 'Pair Bluetooth HR Sensor', 'Vincular Sensor BPM Bluetooth')}
+                              </span>
+                            </button>
+                          ) : (
+                            <span className="text-[11px] text-slate-400">
+                              {tr(
+                                'Sensor BPM Bluetooth ao vivo disponível no Chrome (Android/Desktop). No iOS Safari, use a exportação .TCX acima para integrar ao Apple Health.',
+                                'Live Bluetooth HR pairing is available on Chrome (Android/Desktop). On iOS Safari, use .TCX export above to sync with Apple Health.',
+                                'El sensor BPM Bluetooth en vivo está disponible en Chrome (Android/Escritorio). En iOS Safari usa la exportación .TCX para Apple Health.'
+                              )}
+                            </span>
+                          )}
+                        </div>
+
+                        {healthFeedback && (
+                          <p className="text-[11px] text-emerald-300 font-medium">{healthFeedback}</p>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>

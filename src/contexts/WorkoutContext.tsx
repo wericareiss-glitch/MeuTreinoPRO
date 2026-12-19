@@ -16,7 +16,8 @@ import {
   MuscleGroup,
   Exercise,
   GeneratedWorkoutRoutine,
-  UserProfile
+  UserProfile,
+  SetType,
 } from '../types/workout';
 import {
   safeStorage,
@@ -122,6 +123,8 @@ export interface WorkoutActionsContextType {
   handleDiscardActiveWorkout: (onCancelNav?: () => void) => void;
   finishAndSaveSession: (onFinishedNav?: () => void) => void;
   handleUpdateLog: (key: string, field: 'weight' | 'reps', val: string) => void;
+  handleUpdateSetType: (key: string, setType: SetType) => void;
+  handleToggleSuperset: (itemIndex: number) => void;
   handleToggleSet: (key: string, restSec: number) => void;
   handleAddSet: (itemIndex: number) => void;
   handleRemoveSet: (itemIndex: number) => void;
@@ -936,13 +939,15 @@ export const WorkoutProvider: React.FC<{
 
     const completedExercisesSummary = currentWorkoutItems
       .map((item) => {
-        const itemSets: { weight: number; reps: number }[] = [];
+        const itemSets: { weight: number; reps: number; setType?: SetType }[] = [];
         for (let s = 1; s <= item.sets; s++) {
           const itemKey = getWorkoutSetLogKey(item, s);
           if (completedLogsByItemKey[itemKey]?.done) {
+            const st = completedLogsByItemKey[itemKey].setType;
             itemSets.push({
               weight: parseDecimalNumber(completedLogsByItemKey[itemKey].weight) || 0,
               reps: parseInt(completedLogsByItemKey[itemKey].reps, 10) || 0,
+              ...(st && st !== 'working' ? { setType: st } : {}),
             });
           }
         }
@@ -994,7 +999,8 @@ export const WorkoutProvider: React.FC<{
       sess.completedExercises?.forEach((ex) => {
         const mKey = resolveExerciseMuscleKey(ex);
         if (mKey) {
-          newWeeklyVolume[mKey] = (newWeeklyVolume[mKey] || 0) + (ex.sets?.length || 0);
+          const workingSetsCount = (ex.sets || []).filter((st) => st.setType !== 'warmup').length;
+          newWeeklyVolume[mKey] = (newWeeklyVolume[mKey] || 0) + workingSetsCount;
         }
       });
     });
@@ -1059,6 +1065,93 @@ export const WorkoutProvider: React.FC<{
     logsRef.current = next;
     setLogs(next);
   }, []);
+
+  const handleUpdateSetType = useCallback((key: string, setType: SetType) => {
+    const prev = logsRef.current;
+    const matchIdx = findWorkoutItemIndexByLogKey(workoutItemsRef.current, key);
+    const matchItem = matchIdx >= 0 ? workoutItemsRef.current[matchIdx] : undefined;
+    const lastUnderscore = key.lastIndexOf('_');
+    const setNum = lastUnderscore > 0 ? parseInt(key.slice(lastUnderscore + 1), 10) : NaN;
+    const legacyKey =
+      matchItem && Number.isFinite(setNum) ? getLegacySetLogKey(matchItem.exercise.id, setNum) : null;
+    const hasDuplicateExercise = Boolean(
+      matchItem &&
+        workoutItemsRef.current.some((it, i) => i !== matchIdx && it.exercise.id === matchItem.exercise.id)
+    );
+
+    const current =
+      prev[key] ??
+      (legacyKey && !hasDuplicateExercise ? prev[legacyKey] : undefined) ??
+      { weight: '', reps: '', done: false };
+
+    const updated = { ...current, setType };
+    const next: WorkoutLogs = {
+      ...prev,
+      [key]: updated,
+    };
+    if (legacyKey && legacyKey !== key && !hasDuplicateExercise && legacyKey in next) {
+      delete next[legacyKey];
+    }
+    logsRef.current = next;
+    setLogs(next);
+  }, []);
+
+  const handleToggleSuperset = useCallback(
+    (itemIndex: number) => {
+      const prev = workoutItemsRef.current;
+      const target = prev[itemIndex];
+      if (!target || prev.length < 2) return;
+
+      const copy = prev.map((it) => ({ ...it }));
+      if (target.supersetGroup) {
+        const groupId = target.supersetGroup;
+        delete copy[itemIndex].supersetGroup;
+        const remainingInGroup = copy.filter((it) => it.supersetGroup === groupId);
+        if (remainingInGroup.length === 1) {
+          const orphanIdx = copy.findIndex((it) => it.supersetGroup === groupId);
+          if (orphanIdx >= 0) {
+            delete copy[orphanIdx].supersetGroup;
+          }
+        }
+        workoutItemsRef.current = copy;
+        setWorkoutItems(copy);
+        syncActiveRoutineItems(copy);
+        onShowToast(
+          trRef.current(
+            `Exercício desvinculado da Supersérie ${groupId}.`,
+            `Exercise unlinked from Superset ${groupId}.`,
+            `Ejercicio desvinculado de la Superserie ${groupId}.`
+          )
+        );
+        return;
+      }
+
+      const neighborIdx = itemIndex + 1 < copy.length ? itemIndex + 1 : itemIndex - 1;
+      if (neighborIdx < 0) return;
+
+      const usedGroups = new Set(copy.map((it) => it.supersetGroup).filter(Boolean));
+      const existingNeighborGroup = copy[neighborIdx].supersetGroup;
+      const groupLetter =
+        existingNeighborGroup ||
+        ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'].find((l) => !usedGroups.has(l)) ||
+        'S';
+
+      copy[itemIndex].supersetGroup = groupLetter;
+      copy[neighborIdx].supersetGroup = groupLetter;
+
+      workoutItemsRef.current = copy;
+      setWorkoutItems(copy);
+      syncActiveRoutineItems(copy);
+      onShowToast(
+        trRef.current(
+          `Supersérie ${groupLetter} vinculada com ${copy[neighborIdx].exercise.name}.`,
+          `Superset ${groupLetter} linked with ${copy[neighborIdx].exercise.name}.`,
+          `Superserie ${groupLetter} vinculada con ${copy[neighborIdx].exercise.name}.`
+        )
+      );
+    },
+    [syncActiveRoutineItems, onShowToast]
+  );
 
   const handleToggleSet = useCallback((key: string, restSec?: number) => {
     const prevLogs = logsRef.current;
@@ -2030,6 +2123,8 @@ export const WorkoutProvider: React.FC<{
       handleDiscardActiveWorkout,
       finishAndSaveSession,
       handleUpdateLog,
+      handleUpdateSetType,
+      handleToggleSuperset,
       handleToggleSet,
       handleAddSet,
       handleRemoveSet,
@@ -2058,6 +2153,8 @@ export const WorkoutProvider: React.FC<{
       handleDiscardActiveWorkout,
       finishAndSaveSession,
       handleUpdateLog,
+      handleUpdateSetType,
+      handleToggleSuperset,
       handleToggleSet,
       handleAddSet,
       handleRemoveSet,

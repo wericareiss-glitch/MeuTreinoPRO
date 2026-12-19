@@ -7,7 +7,8 @@ import React from 'react';
 import { 
   WorkoutItem, 
   WorkoutLogs, 
-  WorkoutSessionSummary 
+  WorkoutSessionSummary,
+  SetType,
 } from '../../types/workout';
 
 export interface ExerciseCardProps {
@@ -18,6 +19,8 @@ export interface ExerciseCardProps {
   history: WorkoutLogs;
   sessions?: WorkoutSessionSummary[];
   onUpdateLog: (key: string, field: 'weight' | 'reps', val: string) => void;
+  onUpdateSetType?: (key: string, setType: SetType) => void;
+  onToggleSuperset?: (index: number) => void;
   onToggleSet: (key: string, restSec: number) => void;
   onOpenWarmup: (name: string, targetWeight: string) => void;
   onOpenSwap: (index: number) => void;
@@ -48,6 +51,7 @@ export interface SetLogData {
   weight: string;
   reps: string;
   done: boolean;
+  setType?: SetType;
 }
 
 export interface LocalSetLog {

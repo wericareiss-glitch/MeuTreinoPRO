@@ -15,6 +15,9 @@ import {
   ArrowUp,
   ArrowDown,
   BookOpen,
+  Link2,
+  Unlink,
+  Disc,
 } from 'lucide-react';
 import { Exercise } from '../../types/workout';
 import { MUSCLE_NAMES } from '../../data/muscleNames';
@@ -38,6 +41,10 @@ interface ExerciseCardMenuProps {
   onDeleteExercise?: (index: number) => void;
   onOpenAnalytics?: (exerciseName: string) => void;
   onOpenGuide?: () => void;
+  onOpenPlateCalculator?: () => void;
+  supersetGroup?: string;
+  canToggleSuperset?: boolean;
+  onToggleSuperset?: (index: number) => void;
 }
 
 export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
@@ -57,6 +64,10 @@ export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
   onDeleteExercise,
   onOpenAnalytics,
   onOpenGuide,
+  onOpenPlateCalculator,
+  supersetGroup,
+  canToggleSuperset = false,
+  onToggleSuperset,
 }) => {
   const { t, tr } = useI18n();
   const [isDeleting, setIsDeleting] = useState(false);
@@ -129,6 +140,41 @@ export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
         title={tr('Aquecimento Inteligente', 'Smart Warm-up', 'Calentamiento Inteligente')}
         description={tr('Calcular pirâmide e séries preparatórias com base na carga', 'Calculate ramp-up warm-up sets based on working load', 'Calcular pirámide y series preparatorias según la carga')}
       />
+
+      {/* 5.1 Calculadora de Anilhas */}
+      {onOpenPlateCalculator && (
+        <ActionSheetItem
+          onClick={() => {
+            onCloseMenu();
+            onOpenPlateCalculator();
+          }}
+          icon={<Disc className="w-5 h-5 text-sky-400" />}
+          title={tr('Calculadora de Anilhas', 'Plate Calculator', 'Calculadora de Discos')}
+          description={tr('Ver montagem visual exata de anilhas por lado da barra', 'Visual breakdown of exact plates per side on the barbell', 'Ver montaje visual exacto de discos por lado de la barra')}
+        />
+      )}
+
+      {/* 5.2 Vincular / Remover Supersérie */}
+      {canToggleSuperset && onToggleSuperset && (
+        <ActionSheetItem
+          onClick={() => {
+            onCloseMenu();
+            onToggleSuperset(index);
+          }}
+          icon={supersetGroup ? <Unlink className="w-5 h-5 text-violet-400" /> : <Link2 className="w-5 h-5 text-violet-400" />}
+          title={
+            supersetGroup
+              ? tr(`Remover da Supersérie ${supersetGroup}`, `Unlink from Superset ${supersetGroup}`, `Quitar de Superserie ${supersetGroup}`)
+              : tr('Vincular Supersérie / Bi-set', 'Link Superset / Bi-set', 'Vincular Superserie / Bi-set')
+          }
+          description={
+            supersetGroup
+              ? tr('Desagrupar este exercício do bloco alternado', 'Ungroup this exercise from the alternating block', 'Desagrupar este ejercicio del bloque alternado')
+              : tr('Agrupar com o exercício vizinho para alternar séries sem pausa', 'Pair with adjacent exercise to alternate sets back-to-back', 'Agrupar con el ejercicio vecino para alternar series sin pausa')
+          }
+          badge={supersetGroup ? `SS ${supersetGroup}` : undefined}
+        />
+      )}
 
       {/* 5. Gráficos & Histórico */}
       {onOpenAnalytics && (

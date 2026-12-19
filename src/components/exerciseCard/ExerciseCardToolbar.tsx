@@ -4,7 +4,7 @@
  */
 
 import React from 'react';
-import { Trophy, History, Copy } from 'lucide-react';
+import { Trophy, History, Copy, Disc } from 'lucide-react';
 import { SmartTermTooltip } from '../SmartTermTooltip';
 import { useI18n } from '../../utils/i18n';
 
@@ -18,6 +18,7 @@ interface ExerciseCardToolbarProps {
   onSelectWeightStep: (step: 1 | 2.5 | 5) => void;
   setsCount: number;
   onReplicateFirstSetToAll: () => void;
+  onOpenPlateCalculator?: () => void;
 }
 
 export const ExerciseCardToolbar: React.FC<ExerciseCardToolbarProps> = ({
@@ -30,6 +31,7 @@ export const ExerciseCardToolbar: React.FC<ExerciseCardToolbarProps> = ({
   onSelectWeightStep,
   setsCount,
   onReplicateFirstSetToAll,
+  onOpenPlateCalculator,
 }) => {
   const { tr } = useI18n();
 
@@ -124,6 +126,19 @@ export const ExerciseCardToolbar: React.FC<ExerciseCardToolbarProps> = ({
               ))}
             </div>
           </>
+        )}
+
+        {onOpenPlateCalculator && !isEssential && (
+          <button
+            type="button"
+            onClick={onOpenPlateCalculator}
+            className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold text-sky-300 hover:text-sky-200 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 px-2 py-1 rounded-lg transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
+            title={tr('Abrir calculadora visual de anilhas', 'Open visual plate calculator', 'Abrir calculadora visual de discos')}
+            aria-label={tr('Calculadora de anilhas', 'Plate calculator', 'Calculadora de discos')}
+          >
+            <Disc className="w-3 h-3 shrink-0" />
+            <span>{tr('Anilhas', 'Plates', 'Discos')}</span>
+          </button>
         )}
 
         {setsCount > 1 && (

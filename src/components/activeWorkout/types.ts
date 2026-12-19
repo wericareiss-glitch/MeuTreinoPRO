@@ -11,6 +11,7 @@ import {
   WorkoutSessionSummary,
   PeriodizationStrategy,
   FocusOption,
+  SetType,
 } from '../../types/workout';
 import { areExerciseLogsEqualForCard } from '../ExerciseCard';
 
@@ -32,6 +33,8 @@ export interface WorkoutItemRowProps {
   onMoveDown: (index: number) => void;
   onDeleteExercise: (index: number) => void;
   onUpdateLog: (key: string, field: 'weight' | 'reps', val: string) => void;
+  onUpdateSetType?: (key: string, setType: SetType) => void;
+  onToggleSuperset?: (index: number) => void;
   onToggleSet: (key: string, restSec: number) => void;
   onUpdateRest: (index: number, newRest: number) => void;
   onOpenWarmup: (name: string, weight: string) => void;
@@ -81,6 +84,7 @@ export function areWorkoutItemRowEqual(prev: WorkoutItemRowProps, next: WorkoutI
       prev.item.reps !== next.item.reps ||
       prev.item.rest !== next.item.rest ||
       prev.item.muscleKey !== next.item.muscleKey ||
+      prev.item.supersetGroup !== next.item.supersetGroup ||
       prev.item.exercise.id !== next.item.exercise.id ||
       prev.item.exercise.name !== next.item.exercise.name
     ) {
@@ -118,6 +122,8 @@ export interface ActiveWorkoutViewProps {
   onReorderExercises?: (fromIndex: number, toIndex: number) => void;
   onDeleteExercise: (index: number) => void;
   onUpdateLog: (key: string, field: 'weight' | 'reps', val: string) => void;
+  onUpdateSetType?: (key: string, setType: SetType) => void;
+  onToggleSuperset?: (index: number) => void;
   onToggleSet: (key: string, restSec: number) => void;
   onUpdateRest: (index: number, newRest: number) => void;
   onOpenWarmup: (name: string, weight: string) => void;

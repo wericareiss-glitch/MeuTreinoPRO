@@ -246,6 +246,8 @@ const ActiveWorkoutTabSlot: React.FC<{
     handleReorderExercises,
     handleDeleteExercise,
     handleUpdateLog,
+    handleUpdateSetType,
+    handleToggleSuperset,
     handleToggleSet,
     handleUpdateRest,
     handleAddSet,
@@ -276,6 +278,8 @@ const ActiveWorkoutTabSlot: React.FC<{
       onReorderExercises={handleReorderExercises}
       onDeleteExercise={handleDeleteExercise}
       onUpdateLog={handleUpdateLog}
+      onUpdateSetType={handleUpdateSetType}
+      onToggleSuperset={handleToggleSuperset}
       onToggleSet={handleToggleSet}
       onUpdateRest={handleUpdateRest}
       onOpenWarmup={(name, weight) => setWarmupData({ isOpen: true, name, weight })}

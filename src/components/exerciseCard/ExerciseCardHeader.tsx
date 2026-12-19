@@ -14,6 +14,7 @@ import {
   MoreVertical,
   TrendingUp,
   BookOpen,
+  Link2,
 } from 'lucide-react';
 import { Exercise, ProgressionSuggestion } from '../../types/workout';
 import { ExerciseCardMenu } from './ExerciseCardMenu';
@@ -49,6 +50,10 @@ interface ExerciseCardHeaderProps {
   onMoveDown?: (index: number) => void;
   onDeleteExercise?: (index: number) => void;
   onOpenAnalytics?: (exerciseName: string) => void;
+  onOpenPlateCalculator?: () => void;
+  supersetGroup?: string;
+  canToggleSuperset?: boolean;
+  onToggleSuperset?: (index: number) => void;
 }
 
 export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
@@ -80,6 +85,10 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
   onMoveDown,
   onDeleteExercise,
   onOpenAnalytics,
+  onOpenPlateCalculator,
+  supersetGroup,
+  canToggleSuperset = false,
+  onToggleSuperset,
 }) => {
   const { tr } = useI18n();
   const [showMenu, setShowMenu] = React.useState(false);
@@ -177,6 +186,10 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
                 onDeleteExercise={onDeleteExercise}
                 onOpenAnalytics={onOpenAnalytics}
                 onOpenGuide={() => setShowGuide(true)}
+                onOpenPlateCalculator={onOpenPlateCalculator}
+                supersetGroup={supersetGroup}
+                canToggleSuperset={canToggleSuperset}
+                onToggleSuperset={onToggleSuperset}
               />
             )}
           </div>
@@ -189,6 +202,15 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
           <span className="font-medium text-slate-400 truncate">
             {muscleName}
           </span>
+          {supersetGroup && (
+            <>
+              <span aria-hidden="true" className="text-slate-700 shrink-0">·</span>
+              <span className="inline-flex items-center gap-1 font-bold text-violet-300 shrink-0 whitespace-nowrap">
+                <Link2 className="w-3 h-3 shrink-0" />
+                <span>{tr(`Supersérie ${supersetGroup}`, `Superset ${supersetGroup}`, `Superserie ${supersetGroup}`)}</span>
+              </span>
+            </>
+          )}
           <span aria-hidden="true" className="text-slate-700 shrink-0">·</span>
           <button
             type="button"

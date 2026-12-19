@@ -1,0 +1,154 @@
+import { describe, it, expect } from 'vitest';
+import { calculatePlatesForWeight, formatPlateWeight } from '../plateCalculator';
+import { buildSessionsTcxXml, estimateStrengthCalories } from '../healthExport';
+import { parseHeartRateMeasurement } from '../heartRateBle';
+import {
+  resolveMotionPattern,
+  resolveExerciseIllustration,
+  IllustrationGroup,
+} from '../../components/common/ExerciseMotionVisualizer';
+import { EXERCISE_DATABASE } from '../../data/exerciseDatabase';
+import { MuscleGroup, WorkoutSessionSummary } from '../../types/workout';
+
+describe('Plate Calculator', () => {
+  it('computes exact plates per side for standard barbell weights', () => {
+    const res100 = calculatePlatesForWeight(100, 20);
+    expect(res100.isExact).toBe(true);
+    expect(res100.perSideWeightKg).toBe(40);
+    expect(res100.platesPerSide.map((p) => `${p.count}x${p.plate.weightKg}`)).toEqual(['1x25', '1x15']);
+
+    const res825 = calculatePlatesForWeight(82.5, 20);
+    expect(res825.isExact).toBe(true);
+    expect(res825.achievedWeightKg).toBe(82.5);
+    expect(res825.perSideWeightKg).toBe(31.25);
+    expect(res825.platesPerSide.map((p) => `${p.count}x${p.plate.weightKg}`)).toEqual([
+      '1x25',
+      '1x5',
+      '1x1.25',
+    ]);
+  });
+
+  it('handles bar-only, EZ bar, machine 0kg, and non-exact remainders safely', () => {
+    const barOnly = calculatePlatesForWeight(20, 20);
+    expect(barOnly.platesPerSide).toEqual([]);
+    expect(barOnly.achievedWeightKg).toBe(20);
+    expect(barOnly.isExact).toBe(true);
+
+    const oddLoad = calculatePlatesForWeight(61, 20);
+    expect(oddLoad.isExact).toBe(false);
+    expect(oddLoad.achievedWeightKg).toBe(60);
+    expect(oddLoad.remainderKg).toBe(1);
+
+    expect(formatPlateWeight(82.5)).toBe('82.5');
+    expect(formatPlateWeight(100.0)).toBe('100');
+  });
+});
+
+describe('Exercise Motion Pattern & Anatomical GIF Resolver', () => {
+  it('maps catalog exercises across muscle groups to accurate biomechanical motion patterns', () => {
+    expect(resolveMotionPattern(EXERCISE_DATABASE.chest[0])).toBe('bench_press');
+    expect(resolveMotionPattern(EXERCISE_DATABASE.biceps[0])).toBe('biceps_curl');
+    expect(resolveMotionPattern(EXERCISE_DATABASE.triceps[0])).toBe('triceps_extension');
+    expect(resolveMotionPattern(EXERCISE_DATABASE.calves[0])).toBe('calf_raise');
+    expect(resolveMotionPattern(EXERCISE_DATABASE.abs[0])).toBe('core_crunch');
+    expect(
+      resolveMotionPattern({
+        ...EXERCISE_DATABASE.quadriceps[0],
+        name: 'Cadeira Extensora Unilateral',
+      })
+    ).toBe('leg_extension');
+    expect(
+      resolveMotionPattern({
+        ...EXERCISE_DATABASE.hamstrings[0],
+        name: 'Mesa Flexora Deitada',
+      })
+    ).toBe('leg_curl');
+  });
+
+  it('guarantees all 130 catalog exercises resolve to the exact anatomical GIF group without keyword hijacking', () => {
+    const expectedGroupByMuscle: Record<MuscleGroup, IllustrationGroup> = {
+      chest: 'chest',
+      back: 'back',
+      quadriceps: 'quadriceps',
+      hamstrings: 'posterior_chain',
+      glutes: 'posterior_chain',
+      calves: 'calves',
+      shoulders: 'shoulders',
+      rear_delts: 'rear_delts',
+      biceps: 'biceps',
+      triceps: 'triceps',
+      abs: 'abs',
+    };
+
+    const entries = Object.entries(EXERCISE_DATABASE) as [MuscleGroup, typeof EXERCISE_DATABASE.chest][];
+    let checked = 0;
+
+    for (const [muscleKey, list] of entries) {
+      for (const exercise of list) {
+        const asset = resolveExerciseIllustration(exercise);
+        expect(asset.group, `${exercise.id} (${exercise.name})`).toBe(
+          expectedGroupByMuscle[muscleKey]
+        );
+        expect(asset.startSrc, `${exercise.id} startSrc`).toBeTruthy();
+        expect(asset.endSrc, `${exercise.id} endSrc`).toBeTruthy();
+        checked += 1;
+      }
+    }
+
+    expect(checked).toBe(130);
+  });
+});
+
+describe('Health TCX Export & BLE Heart Rate Parser', () => {
+  const sampleSession: WorkoutSessionSummary = {
+    id: 'sess_tcx_1',
+    date: '2026-12-19T14:00:00.000Z',
+    splitName: 'A — Peito & Tríceps',
+    durationMinutes: 50,
+    totalSets: 16,
+    totalVolumeLoadKg: 9200,
+    notes: 'Supino <top> & boa cadência',
+    completedExercises: [
+      {
+        name: 'Supino Reto',
+        muscleKey: 'chest',
+        muscleGroup: 'Peitoral',
+        sets: [
+          { weight: 80, reps: 10 },
+          { weight: 80, reps: 9, setType: 'failure' },
+        ],
+      },
+    ],
+  };
+
+  it('builds valid XML-escaped TCX payload with calorie estimates', () => {
+    const kcal = estimateStrengthCalories(sampleSession, 80);
+    expect(kcal).toBeGreaterThan(200);
+
+    const xml = buildSessionsTcxXml([sampleSession], 80);
+    expect(xml).toContain('<TrainingCenterDatabase');
+    expect(xml).toContain('<Activity Sport="Other">');
+    expect(xml).toContain('<TotalTimeSeconds>3000</TotalTimeSeconds>');
+    expect(xml).toContain('Supino &lt;top&gt; &amp; boa cadência');
+    expect(xml).toContain('<Name>MeuTreino Pro</Name>');
+  });
+
+  it('decodes Bluetooth SIG GATT 0x2A37 8-bit and 16-bit heart rate packets', () => {
+    const buf8 = new ArrayBuffer(2);
+    const dv8 = new DataView(buf8);
+    dv8.setUint8(0, 0x00); // 8-bit flag
+    dv8.setUint8(1, 142);
+    expect(parseHeartRateMeasurement(dv8)).toBe(142);
+
+    const buf16 = new ArrayBuffer(3);
+    const dv16 = new DataView(buf16);
+    dv16.setUint8(0, 0x01); // 16-bit flag
+    dv16.setUint16(1, 168, true);
+    expect(parseHeartRateMeasurement(dv16)).toBe(168);
+
+    const invalid = new DataView(new ArrayBuffer(2));
+    invalid.setUint8(0, 0x00);
+    invalid.setUint8(1, 5);
+    expect(parseHeartRateMeasurement(invalid)).toBeNull();
+  });
+});

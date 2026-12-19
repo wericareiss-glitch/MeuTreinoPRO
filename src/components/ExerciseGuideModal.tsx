@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useId, useMemo, useRef } from 'react';
+import React, { useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { BookOpen, Wind, Sparkles } from 'lucide-react';
+import { BookOpen, Wind, Sparkles, Image as ImageIcon, User } from 'lucide-react';
 import { Exercise } from '../types/workout';
 import { getExerciseAnatomy } from '../utils/exerciseAnatomy';
 import { useI18n } from '../utils/i18n';
@@ -14,6 +14,7 @@ import { useFocusTrap } from '../hooks/useFocusTrap';
 import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 import { ModalHeader } from './common/ModalHeader';
 import { AnatomicalMuscleMap } from './common/AnatomicalMuscleMap';
+import { ExerciseMotionVisualizer } from './common/ExerciseMotionVisualizer';
 
 interface ExerciseGuideModalProps {
   exercise: Exercise | null;
@@ -29,6 +30,7 @@ export const ExerciseGuideModal: React.FC<ExerciseGuideModalProps> = ({
   const { t, tr } = useI18n();
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const [visualTab, setVisualTab] = useState<'motion' | 'anatomy'>('motion');
   const active = Boolean(isOpen && exercise);
 
   useModalBodyLock(active, { trapFocus: false });
@@ -46,11 +48,6 @@ export const ExerciseGuideModal: React.FC<ExerciseGuideModalProps> = ({
 
   const primaryLabel = t.muscles[anatomy.primary] || anatomy.primary;
   const secondaryLabels = anatomy.secondary.map((m) => t.muscles[m] || m);
-  const tempoLabel = tr(
-    anatomy.tempo.labelPt,
-    anatomy.tempo.labelEn,
-    anatomy.tempo.labelEs
-  );
   const breathingTip = tr(
     anatomy.breathingPt,
     anatomy.breathingEn,
@@ -90,17 +87,56 @@ export const ExerciseGuideModal: React.FC<ExerciseGuideModalProps> = ({
 
         {/* Scrollable Body */}
         <div className="p-4 sm:p-5 overflow-y-auto overscroll-contain theme-scrollbar space-y-5 flex-1">
-          {/* 1. Anatomical Muscle Map Showcase */}
-          <div className="rounded-2xl bg-[#0a101d] border border-slate-800/80 p-4 flex flex-col items-center">
-            <AnatomicalMuscleMap
-              primaryMuscle={anatomy.primary}
-              secondaryMuscles={anatomy.secondary}
-              mode="dual"
-              size="md"
-              showLabels
-              showLegend
-              interactive
-            />
+          {/* 1. Demonstração Animada + Mapa Muscular (Alternador Compacto) */}
+          <div className="rounded-2xl bg-[#0a101d] border border-slate-800/80 p-3.5 sm:p-4 flex flex-col items-center">
+            <div
+              className="w-full grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#060b14] border border-slate-800/90 mb-3.5"
+              role="tablist"
+              aria-label={tr('Visualização do exercício', 'Exercise visualization', 'Visualización del ejercicio')}
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={visualTab === 'motion'}
+                onClick={() => setVisualTab('motion')}
+                className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer touch-manipulation ${
+                  visualTab === 'motion'
+                    ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>{tr('Ilustração 3D', '3D Illustration', 'Ilustración 3D')}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={visualTab === 'anatomy'}
+                onClick={() => setVisualTab('anatomy')}
+                className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer touch-manipulation ${
+                  visualTab === 'anatomy'
+                    ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                    : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <User className="w-3.5 h-3.5 shrink-0" />
+                <span>{tr('Mapa Muscular', 'Muscle Map', 'Mapa Muscular')}</span>
+              </button>
+            </div>
+
+            {visualTab === 'motion' ? (
+              <ExerciseMotionVisualizer exercise={exercise} />
+            ) : (
+              <AnatomicalMuscleMap
+                primaryMuscle={anatomy.primary}
+                secondaryMuscles={anatomy.secondary}
+                mode="dual"
+                size="md"
+                showLabels
+                showLegend
+                interactive
+              />
+            )}
 
             {/* Target & Synergist Summary Strip */}
             <div className="w-full mt-4 pt-3.5 border-t border-slate-800/80 grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
@@ -133,8 +169,8 @@ export const ExerciseGuideModal: React.FC<ExerciseGuideModalProps> = ({
             </div>
           </div>
 
-          {/* 2. Compact 3-Column Biomechanical Metrics Strip */}
-          <div className="grid grid-cols-3 divide-x divide-slate-800/80 rounded-2xl bg-[#0b1220] border border-slate-800/80">
+          {/* 2. Compact 2-Column Biomechanical Metrics Strip */}
+          <div className="grid grid-cols-2 divide-x divide-slate-800/80 rounded-2xl bg-[#0b1220] border border-slate-800/80">
             <div className="px-3 py-2.5 text-center">
               <p className="text-[11px] font-medium text-slate-400">
                 {tr('Perfil', 'Profile', 'Perfil')}
@@ -151,17 +187,6 @@ export const ExerciseGuideModal: React.FC<ExerciseGuideModalProps> = ({
                 {exercise.stability || '—'}
               </p>
             </div>
-            <div className="px-3 py-2.5 text-center">
-              <p className="text-[11px] font-medium text-slate-400">
-                {tr('Cadência', 'Tempo', 'Cadencia')}
-              </p>
-              <p
-                className="text-xs font-extrabold text-emerald-400 font-mono tabular-nums mt-0.5"
-                title={tempoLabel}
-              >
-                {anatomy.tempo.code}
-              </p>
-            </div>
           </div>
 
           {/* 3. Step-by-Step Execution Cues */}
@@ -171,7 +196,6 @@ export const ExerciseGuideModal: React.FC<ExerciseGuideModalProps> = ({
                 <h3 className="text-xs sm:text-sm font-bold text-white">
                   {tr('Execução passo a passo', 'Step-by-step execution', 'Ejecución paso a paso')}
                 </h3>
-                <span className="text-xs text-slate-400">{tempoLabel}</span>
               </div>
 
               <ol className="rounded-2xl bg-[#0b1220] border border-slate-800/80 divide-y divide-slate-800/70">
