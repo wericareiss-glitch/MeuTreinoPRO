@@ -127,9 +127,16 @@ export async function decryptBackupEnvelope(
       ? Math.round(envelope.iterations)
       : BACKUP_KDF_ITERATIONS;
 
-  const salt = base64ToBytes(envelope.salt);
-  const iv = base64ToBytes(envelope.iv);
-  const ciphertext = base64ToBytes(envelope.ciphertext);
+  let salt: Uint8Array;
+  let iv: Uint8Array;
+  let ciphertext: Uint8Array;
+  try {
+    salt = base64ToBytes(envelope.salt);
+    iv = base64ToBytes(envelope.iv);
+    ciphertext = base64ToBytes(envelope.ciphertext);
+  } catch {
+    throw new Error('Arquivo de backup criptografado inválido.');
+  }
 
   if (salt.length < 8 || iv.length !== 12 || ciphertext.length < 16) {
     throw new Error('Arquivo de backup criptografado inválido.');

@@ -107,6 +107,7 @@ export function sanitizeWorkoutLogsMap(raw: unknown): WorkoutLogs | null {
   if (!isPlainObject(raw)) return null;
   const clean: WorkoutLogs = {};
   for (const [k, v] of Object.entries(raw)) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
     if (!isPlainObject(v)) continue;
     const w = v.weight !== undefined && v.weight !== null ? String(v.weight).slice(0, 20) : '';
     const r = v.reps !== undefined && v.reps !== null ? String(v.reps).slice(0, 20) : '';
@@ -162,6 +163,7 @@ function readStringMap(raw: unknown): Record<string, string> {
   if (!isPlainObject(raw)) return {};
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(raw)) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
     if (typeof v === 'string') out[k] = v;
   }
   return out;

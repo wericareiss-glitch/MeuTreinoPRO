@@ -114,7 +114,9 @@ export function getOptimalProgressionSuggestion(
         (e.name || '').trim().toLowerCase() === targetNameLower
     );
     if (foundEx && Array.isArray(foundEx.sets) && foundEx.sets.length > 0) {
-      foundEx.sets.forEach((s) => {
+      const workingSets = foundEx.sets.filter((st) => st?.setType !== 'warmup');
+      const setsToAnalyze = workingSets.length > 0 ? workingSets : foundEx.sets;
+      setsToAnalyze.forEach((s) => {
         const parsedW = parseDecimalNumber(s?.weight);
         const parsedR = parseDecimalNumber(s?.reps);
         prevSets.push({
@@ -130,7 +132,7 @@ export function getOptimalProgressionSuggestion(
   if (prevSets.length === 0) {
     for (let s = 1; s <= 6; s++) {
       const hist = historyLogs[`${exercise.id}_${s}`];
-      if (hist && (hist.weight || hist.reps)) {
+      if (hist && hist.setType !== 'warmup' && (hist.weight || hist.reps)) {
         const parsedW = parseDecimalNumber(hist.weight);
         const parsedR = parseInt(hist.reps, 10);
         prevSets.push({

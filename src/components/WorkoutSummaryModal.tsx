@@ -28,7 +28,7 @@ import {
   Timer,
   Activity
 } from 'lucide-react';
-import { MuscleGroup, WorkoutSessionSummary } from '../types/workout';
+import { MuscleGroup, SetType, WorkoutSessionSummary } from '../types/workout';
 import { generateWorkoutCardImage } from '../utils/generateWorkoutCardImage';
 import { extractSessionPRs, estimate1RM } from '../utils/prEngine';
 import { recalculateSessionSummary } from '../utils/sessionEditor';
@@ -144,7 +144,7 @@ interface EditableExerciseDraft {
   name: string;
   muscleKey?: MuscleGroup;
   muscleGroup: string;
-  sets: { weight: string; reps: string }[];
+  sets: { weight: string; reps: string; setType?: SetType }[];
 }
 
 interface WorkoutSummaryModalProps {
@@ -270,6 +270,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
         sets: (ex.sets || []).map((st) => ({
           weight: String(st.weight ?? 0),
           reps: String(st.reps ?? 0),
+          ...(st.setType && st.setType !== 'working' ? { setType: st.setType } : {}),
         })),
       }))
     );
@@ -430,6 +431,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
         sets: ex.sets.map((st) => ({
           weight: Math.max(0, parseFloat(st.weight.replace(',', '.')) || 0),
           reps: Math.max(0, parseInt(st.reps, 10) || 0),
+          ...(st.setType && st.setType !== 'working' ? { setType: st.setType } : {}),
         })),
       })),
     });
@@ -523,10 +525,15 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
     return extractSessionPRs(session, olderSessions);
   }, [session, previousSessions]);
 
-  // Generate image card automatically whenever modal opens with session or format changes
+  // Reset cached PNG card when session or format changes
   useEffect(() => {
-    if (!isOpen || !session) {
-      setCardImage(null);
+    setCardImage(null);
+  }, [session?.id, session?.updatedAt, cardFormat, athleteName]);
+
+  // Generate heavy PNG card lazily only when user views the PNG tab or opens Share menu
+  const shouldGenerateCardImage = isOpen && Boolean(session) && (activeTab === 'image_card' || isShareSheetOpen);
+  useEffect(() => {
+    if (!shouldGenerateCardImage || !session) {
       return;
     }
 
@@ -554,7 +561,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [isOpen, session, athleteName, cardFormat, sessionPRs.length]);
+  }, [shouldGenerateCardImage, session, athleteName, cardFormat, sessionPRs.length]);
 
   if (!isOpen || !session) return null;
 

@@ -226,10 +226,12 @@ export async function generateWorkoutCardImage(
   const kpiWidth = (width - 128 - 42) / 4;
   const kpiHeight = 118;
 
-  // Max load calculation
+  // Max load calculation (prefer working sets, fallback to all sets if only warmups logged)
   let maxWeight = 0;
   session.completedExercises.forEach((ex) => {
-    ex.sets.forEach((s) => {
+    const workingSets = ex.sets.filter((s) => s.setType !== 'warmup');
+    const setsToScan = workingSets.length > 0 ? workingSets : ex.sets;
+    setsToScan.forEach((s) => {
       if (s.weight > maxWeight) maxWeight = s.weight;
     });
   });
@@ -346,13 +348,20 @@ export async function generateWorkoutCardImage(
     ctx.fillStyle = '#ffffff';
     ctx.fillText(fitCanvasText(ctx, `${i + 1}. ${ex.name}`, maxExTextWidth), 86, rowY + 33);
 
+    const workingSets = ex.sets.filter((s) => s.setType !== 'warmup');
+    const setsForHighlight = workingSets.length > 0 ? workingSets : ex.sets;
+
     ctx.font = `500 13px ${FONT_STACK}`;
     ctx.fillStyle = '#94a3b8';
-    ctx.fillText(fitCanvasText(ctx, `${ex.muscleGroup} • ${ex.sets.length} ${L('séries', 'sets', 'series')}`, maxExTextWidth), 86, rowY + 57);
+    ctx.fillText(
+      fitCanvasText(ctx, `${ex.muscleGroup} • ${setsForHighlight.length} ${L('séries', 'sets', 'series')}`, maxExTextWidth),
+      86,
+      rowY + 57
+    );
 
     // Find top set (highest weight, tie-breaking by highest reps)
-    let topSet = ex.sets[0];
-    ex.sets.forEach((s) => {
+    let topSet = setsForHighlight[0];
+    setsForHighlight.forEach((s) => {
       if (
         !topSet ||
         s.weight > topSet.weight ||

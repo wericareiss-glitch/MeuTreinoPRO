@@ -760,7 +760,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                   <div className="relative h-32">
                     <label className="border border-dashed border-slate-700 hover:border-emerald-400/60 rounded-2xl p-2.5 text-center flex flex-col items-center justify-center cursor-pointer transition-colors bg-[#0e1628] relative overflow-hidden h-full w-full">
                       {photoFront ? (
-                        <img src={photoFront} alt={tr('Frente', 'Front', 'Frente')} className="w-full h-full object-cover rounded-xl" />
+                        <img src={photoFront} alt={tr('Frente', 'Front', 'Frente')} decoding="async" className="w-full h-full object-cover rounded-xl" />
                       ) : (
                         <div className="space-y-1">
                           <ImageIcon className="w-5 h-5 mx-auto text-slate-500" />
@@ -787,7 +787,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                   <div className="relative h-32">
                     <label className="border border-dashed border-slate-700 hover:border-emerald-400/60 rounded-2xl p-2.5 text-center flex flex-col items-center justify-center cursor-pointer transition-colors bg-[#0e1628] relative overflow-hidden h-full w-full">
                       {photoBack ? (
-                        <img src={photoBack} alt={tr('Costas', 'Back', 'Espalda')} className="w-full h-full object-cover rounded-xl" />
+                        <img src={photoBack} alt={tr('Costas', 'Back', 'Espalda')} decoding="async" className="w-full h-full object-cover rounded-xl" />
                       ) : (
                         <div className="space-y-1">
                           <ImageIcon className="w-5 h-5 mx-auto text-slate-500" />
@@ -814,7 +814,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                   <div className="relative h-32">
                     <label className="border border-dashed border-slate-700 hover:border-emerald-400/60 rounded-2xl p-2.5 text-center flex flex-col items-center justify-center cursor-pointer transition-colors bg-[#0e1628] relative overflow-hidden h-full w-full">
                       {photoSide ? (
-                        <img src={photoSide} alt={tr('Perfil', 'Side', 'Perfil')} className="w-full h-full object-cover rounded-xl" />
+                        <img src={photoSide} alt={tr('Perfil', 'Side', 'Perfil')} decoding="async" className="w-full h-full object-cover rounded-xl" />
                       ) : (
                         <div className="space-y-1">
                           <ImageIcon className="w-5 h-5 mx-auto text-slate-500" />
@@ -948,13 +948,13 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                         {/* Miniaturas de fotos e ação de excluir */}
                         <div className="flex items-center gap-2 shrink-0">
                           {m.photoFront && (
-                            <img src={m.photoFront} alt={tr('Frente', 'Front', 'Frente')} className="w-10 h-12 object-cover rounded-lg border border-slate-800" />
+                            <img src={m.photoFront} alt={tr('Frente', 'Front', 'Frente')} loading="lazy" decoding="async" className="w-10 h-12 object-cover rounded-lg border border-slate-800" />
                           )}
                           {m.photoBack && (
-                            <img src={m.photoBack} alt={tr('Costas', 'Back', 'Espalda')} className="w-10 h-12 object-cover rounded-lg border border-slate-800" />
+                            <img src={m.photoBack} alt={tr('Costas', 'Back', 'Espalda')} loading="lazy" decoding="async" className="w-10 h-12 object-cover rounded-lg border border-slate-800" />
                           )}
                           {m.photoSide && (
-                            <img src={m.photoSide} alt={tr('Perfil', 'Side', 'Perfil')} className="w-10 h-12 object-cover rounded-lg border border-slate-800" />
+                            <img src={m.photoSide} alt={tr('Perfil', 'Side', 'Perfil')} loading="lazy" decoding="async" className="w-10 h-12 object-cover rounded-lg border border-slate-800" />
                           )}
 
                           {confirmDeleteId === m.id ? (

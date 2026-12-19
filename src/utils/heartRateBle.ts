@@ -140,6 +140,26 @@ class HeartRateBleManager {
     };
   }
 
+  private disconnectPreviousSilently() {
+    if (this.characteristic) {
+      try {
+        void this.characteristic.stopNotifications();
+      } catch {
+        // ignore
+      }
+    }
+    if (this.device?.gatt?.connected) {
+      try {
+        this.device.gatt.disconnect();
+      } catch {
+        // ignore
+      }
+    }
+    this.cleanupRefs();
+    this.bpm = null;
+    this.deviceName = null;
+  }
+
   async connect(): Promise<{ ok: boolean; error?: string }> {
     if (!isWebBluetoothSupported()) {
       this.status = 'unsupported';
@@ -156,7 +176,7 @@ class HeartRateBleManager {
         filters: [{ services: ['heart_rate'] }],
       });
 
-      this.disconnect();
+      this.disconnectPreviousSilently();
       this.device = device;
       this.deviceName = device.name || 'Sensor BPM';
       device.addEventListener('gattserverdisconnected', this.handleDisconnected);
@@ -172,10 +192,8 @@ class HeartRateBleManager {
       this.emit();
       return { ok: true };
     } catch (err) {
-      this.cleanupRefs();
+      this.disconnectPreviousSilently();
       this.status = 'disconnected';
-      this.bpm = null;
-      this.deviceName = null;
       this.emit();
       const name = err instanceof Error ? err.name : '';
       if (name === 'NotFoundError' || name === 'AbortError') {
@@ -186,24 +204,8 @@ class HeartRateBleManager {
   }
 
   disconnect() {
-    if (this.characteristic) {
-      try {
-        void this.characteristic.stopNotifications();
-      } catch {
-        // ignore
-      }
-    }
-    if (this.device?.gatt?.connected) {
-      try {
-        this.device.gatt.disconnect();
-      } catch {
-        // ignore
-      }
-    }
-    this.cleanupRefs();
+    this.disconnectPreviousSilently();
     this.status = isWebBluetoothSupported() ? 'disconnected' : 'unsupported';
-    this.bpm = null;
-    this.deviceName = null;
     this.emit();
   }
 }

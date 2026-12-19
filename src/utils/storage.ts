@@ -673,7 +673,7 @@ export function parseDecimalNumber(val: string | number | undefined | null): num
 export function calculateVolumeLoad(logs: WorkoutLogs): number {
   let totalVolume = 0;
   Object.values(logs).forEach((entry) => {
-    if (entry.done) {
+    if (entry.done && entry.setType !== 'warmup') {
       const w = parseDecimalNumber(entry.weight) || 0;
       const r = parseInt(entry.reps, 10) || 0;
       if (w > 0 && r > 0) {

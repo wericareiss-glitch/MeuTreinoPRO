@@ -74,11 +74,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [gender, setGender] = useState<GenderOption>(user.gender || 'male');
   const [savedSuccess, setSavedSuccess] = useState(false);
   const savedSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const healthFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     return () => {
       if (savedSuccessTimerRef.current) {
         clearTimeout(savedSuccessTimerRef.current);
+      }
+      if (healthFeedbackTimerRef.current) {
+        clearTimeout(healthFeedbackTimerRef.current);
       }
     };
   }, []);
@@ -108,6 +112,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     return heartRateBleManager.subscribe(setHrState);
   }, []);
 
+  const showHealthFeedback = (msg: string | null) => {
+    if (healthFeedbackTimerRef.current) {
+      clearTimeout(healthFeedbackTimerRef.current);
+      healthFeedbackTimerRef.current = null;
+    }
+    setHealthFeedback(msg);
+    if (msg) {
+      healthFeedbackTimerRef.current = setTimeout(() => {
+        healthFeedbackTimerRef.current = null;
+        setHealthFeedback(null);
+      }, 5000);
+    }
+  };
+
   // Reset transient panels/secrets when active profile changes
   useEffect(() => {
     setOpenSection(null);
@@ -117,6 +135,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setBackupPasswordError(null);
     setLinkGoogleError(null);
     setSavedSuccess(false);
+    showHealthFeedback(null);
   }, [user.id]);
 
   // IMC (BMI) calculation — formulário editável
@@ -672,7 +691,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                               onClick={() => {
                                 const ok = downloadTcxFile(sessions, user.weightKg || 75);
                                 if (ok) {
-                                  setHealthFeedback(
+                                  showHealthFeedback(
                                     tr(
                                       `${sessions.length} sessão(ões) exportada(s) em .TCX para Apple Health, Health Connect e Strava.`,
                                       `${sessions.length} session(s) exported as .TCX for Apple Health, Health Connect & Strava.`,
@@ -692,14 +711,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                             <button
                               type="button"
                               onClick={async () => {
-                                setHealthFeedback(null);
+                                showHealthFeedback(null);
                                 if (hrState.status === 'connected') {
                                   heartRateBleManager.disconnect();
                                   return;
                                 }
                                 const res = await heartRateBleManager.connect();
                                 if (!res.ok && res.error !== 'cancelled') {
-                                  setHealthFeedback(
+                                  showHealthFeedback(
                                     tr(
                                       'Não foi possível parear o sensor Bluetooth. Verifique se o dispositivo está ligado e próximo.',
                                       'Could not pair Bluetooth sensor. Make sure the device is on and nearby.',

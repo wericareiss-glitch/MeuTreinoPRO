@@ -9,6 +9,13 @@ import {
 } from '../../components/common/ExerciseMotionVisualizer';
 import { EXERCISE_DATABASE } from '../../data/exerciseDatabase';
 import { MuscleGroup, WorkoutSessionSummary } from '../../types/workout';
+import { recalculateSessionSummary, recomputeWeeklyVolumeFromSessions } from '../sessionEditor';
+import {
+  recalculateWeeklyVolumeFromSessions,
+  rebuildHistoryLogsFromSessions,
+} from '../sessionRebuilder';
+import { extractSessionPRs } from '../prEngine';
+import { getOptimalProgressionSuggestion } from '../progressiveOverload';
 
 describe('Plate Calculator', () => {
   it('computes exact plates per side for standard barbell weights', () => {
@@ -151,4 +158,119 @@ describe('Health TCX Export & BLE Heart Rate Parser', () => {
     invalid.setUint8(1, 5);
     expect(parseHeartRateMeasurement(invalid)).toBeNull();
   });
+
+  it('strips illegal XML 1.0 control characters from TCX notes', () => {
+    const dirtySession: WorkoutSessionSummary = {
+      ...sampleSession,
+      notes: 'Nota\u0000com\u0007controle\u001Finvalido',
+    };
+    const xml = buildSessionsTcxXml([dirtySession], 75);
+    expect(xml).toContain('Notacomcontroleinvalido');
+    expect(xml).not.toMatch(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/);
+  });
 });
+
+describe('Set Type Integrity & Warmup Exclusion Across Engines', () => {
+  const nowIso = new Date().toISOString();
+  const prevIso = new Date(Date.now() - 86_400_000 * 3).toISOString();
+
+  const sessionWithWarmups: WorkoutSessionSummary = {
+    id: 'sess_warmup_audit',
+    date: nowIso,
+    splitName: 'A — Peito',
+    totalSets: 4,
+    totalVolumeLoadKg: 2600,
+    completedExercises: [
+      {
+        exerciseId: EXERCISE_DATABASE.chest[0].id,
+        name: EXERCISE_DATABASE.chest[0].name,
+        muscleKey: 'chest',
+        muscleGroup: 'Peitoral',
+        sets: [
+          { weight: 40, reps: 15, setType: 'warmup' },
+          { weight: 60, reps: 12, setType: 'warmup' },
+          { weight: 80, reps: 10 },
+          { weight: 70, reps: 12, setType: 'drop' },
+        ],
+      },
+    ],
+  };
+
+  it('preserves setType tags through recalculateSessionSummary and rebuildHistoryLogsFromSessions', () => {
+    const edited = recalculateSessionSummary(sessionWithWarmups);
+    expect(edited.completedExercises[0].sets.map((s) => s.setType)).toEqual([
+      'warmup',
+      'warmup',
+      undefined,
+      'drop',
+    ]);
+
+    const rebuiltHistory = rebuildHistoryLogsFromSessions([edited]);
+    expect(rebuiltHistory[`${EXERCISE_DATABASE.chest[0].id}_1`]?.setType).toBe('warmup');
+    expect(rebuiltHistory[`${EXERCISE_DATABASE.chest[0].id}_3`]?.setType).toBeUndefined();
+    expect(rebuiltHistory[`${EXERCISE_DATABASE.chest[0].id}_4`]?.setType).toBe('drop');
+  });
+
+  it('excludes warmup sets consistently in both weekly volume recalculators', () => {
+    const volEditor = recomputeWeeklyVolumeFromSessions([sessionWithWarmups], new Date(nowIso));
+    const volRebuilder = recalculateWeeklyVolumeFromSessions([sessionWithWarmups]);
+    expect(volEditor.chest).toBe(2);
+    expect(volRebuilder.chest).toBe(2);
+  });
+
+  it('ignores warmup sets in PR extraction and progressive overload analysis', () => {
+    const previousSession: WorkoutSessionSummary = {
+      id: 'sess_prev_baseline',
+      date: prevIso,
+      splitName: 'A — Peito',
+      totalSets: 2,
+      totalVolumeLoadKg: 1600,
+      completedExercises: [
+        {
+          exerciseId: EXERCISE_DATABASE.chest[0].id,
+          name: EXERCISE_DATABASE.chest[0].name,
+          muscleKey: 'chest',
+          muscleGroup: 'Peitoral',
+          sets: [
+            { weight: 80, reps: 8 },
+            { weight: 80, reps: 8 },
+          ],
+        },
+      ],
+    };
+
+    // Only a warmup set exceeds previous reps/weight; working set stays at 80x8 -> no false PR
+    const sessionWithHeavyWarmupOnly: WorkoutSessionSummary = {
+      id: 'sess_curr_warmup_check',
+      date: nowIso,
+      splitName: 'A — Peito',
+      totalSets: 2,
+      totalVolumeLoadKg: 2140,
+      completedExercises: [
+        {
+          exerciseId: EXERCISE_DATABASE.chest[0].id,
+          name: EXERCISE_DATABASE.chest[0].name,
+          muscleKey: 'chest',
+          muscleGroup: 'Peitoral',
+          sets: [
+            { weight: 95, reps: 15, setType: 'warmup' },
+            { weight: 80, reps: 8 },
+          ],
+        },
+      ],
+    };
+
+    expect(extractSessionPRs(sessionWithHeavyWarmupOnly, [previousSession])).toEqual([]);
+
+    const suggestion = getOptimalProgressionSuggestion(
+      EXERCISE_DATABASE.chest[0],
+      '8 a 10',
+      {},
+      {},
+      [sessionWithHeavyWarmupOnly]
+    );
+    expect(suggestion.currentWeight).toBe(80);
+    expect(suggestion.status).toBe('maintain');
+  });
+});
+

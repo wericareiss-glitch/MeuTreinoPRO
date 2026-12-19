@@ -73,6 +73,9 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
   const handleSelectBar = (kg: number) => {
     setBarWeightKg(kg);
     safeStorage.set(STORAGE_BAR_KEY, kg);
+    if (parsedTarget < kg) {
+      setTargetWeightStr(formatPlateWeight(kg));
+    }
     soundManager.vibrate(10);
   };
 

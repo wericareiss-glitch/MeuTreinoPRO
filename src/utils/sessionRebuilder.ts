@@ -7,6 +7,7 @@ import {
   Exercise,
   GeneratedWorkoutRoutine,
   MuscleGroup,
+  SetType,
   WorkoutLogs,
   WorkoutSessionSummary,
 } from '../types/workout';
@@ -128,6 +129,7 @@ export function rebuildHistoryLogsFromSessions(
           reps: set.reps?.toString() || '0',
           done: true,
           timestamp: sessionEventTs,
+          ...(set.setType && set.setType !== 'working' ? { setType: set.setType } : {}),
         };
       });
     }
@@ -154,8 +156,8 @@ export function recalculateWeeklyVolumeFromSessions(
         if (isConditioningExercise(ex)) continue;
         const muscleKey = resolveExerciseMuscleKey(ex);
         if (muscleKey) {
-          const setsCount = ex.sets?.length || 0;
-          weeklyVolume[muscleKey] = (weeklyVolume[muscleKey] || 0) + setsCount;
+          const workingSetsCount = (ex.sets || []).filter((st) => st.setType !== 'warmup').length;
+          weeklyVolume[muscleKey] = (weeklyVolume[muscleKey] || 0) + workingSetsCount;
         }
       }
     }
@@ -169,6 +171,7 @@ export interface SetLogCandidate {
   reps: string;
   done: boolean;
   timestamp?: number;
+  setType?: SetType;
 }
 
 /**

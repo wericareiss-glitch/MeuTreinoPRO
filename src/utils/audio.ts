@@ -190,6 +190,14 @@ class SoundManager {
       osc.connect(gain);
       gain.connect(ctx.destination);
 
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          gain.disconnect();
+        } catch {
+          // Ignore disconnect errors on already-closed contexts
+        }
+      };
       osc.start();
       osc.stop(ctx.currentTime + duration);
     } catch {

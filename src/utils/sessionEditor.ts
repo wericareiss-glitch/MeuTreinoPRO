@@ -34,6 +34,7 @@ export function recalculateSessionSummary(
       sets: (ex.sets || []).map((st) => ({
         weight: sanitizeWeight(Number(st.weight)),
         reps: sanitizeReps(Number(st.reps)),
+        ...(st.setType && st.setType !== 'working' ? { setType: st.setType } : {}),
       })),
     }))
     .filter((ex) => ex.sets.length > 0);
@@ -91,7 +92,8 @@ export function recomputeWeeklyVolumeFromSessions(
       if (isConditioningExercise(ex)) continue;
       const mKey = resolveExerciseMuscleKey(ex);
       if (mKey) {
-        counts[mKey] = (counts[mKey] || 0) + (ex.sets?.length || 0);
+        const workingSetsCount = (ex.sets || []).filter((st) => st.setType !== 'warmup').length;
+        counts[mKey] = (counts[mKey] || 0) + workingSetsCount;
       }
     }
   }

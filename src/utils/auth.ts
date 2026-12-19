@@ -150,6 +150,7 @@ export function verifyPasswordHash(inputPassword: string, storedPassword: string
     const parts = storedPassword.split('$');
     const salt = parts[1] || '';
     const expected = parts[2] || '';
+    if (!salt || !expected) return false;
     const actual = computeSaltedDigestV2(inputPassword, salt);
     return constantTimeEqual(actual, expected);
   }
@@ -157,6 +158,7 @@ export function verifyPasswordHash(inputPassword: string, storedPassword: string
     const parts = storedPassword.split('$');
     const salt = parts[1] || '';
     const expected = parts[2] || '';
+    if (!salt || !expected) return false;
     const actual = computeSaltedDigestV1(inputPassword, salt);
     return constantTimeEqual(actual, expected);
   }
@@ -1182,17 +1184,26 @@ export const authStorage = {
         });
       }
 
-      const sanitizeLogsObj = (raw: unknown): Record<string, { weight: string; reps: string; done: boolean; timestamp?: number }> | null => {
+      const VALID_SET_TYPES = new Set(['working', 'warmup', 'drop', 'failure']);
+      const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+      const sanitizeLogsObj = (
+        raw: unknown
+      ): Record<string, { weight: string; reps: string; done: boolean; timestamp?: number; setType?: 'working' | 'warmup' | 'drop' | 'failure' }> | null => {
         if (!isPlainObj(raw)) return null;
-        const clean: Record<string, { weight: string; reps: string; done: boolean; timestamp?: number }> = {};
+        const clean: Record<string, { weight: string; reps: string; done: boolean; timestamp?: number; setType?: 'working' | 'warmup' | 'drop' | 'failure' }> = {};
         for (const [k, v] of Object.entries(raw)) {
-          if (!isPlainObj(v)) continue;
+          if (DANGEROUS_KEYS.has(k) || !isPlainObj(v)) continue;
           const ts = typeof v.timestamp === 'number' && Number.isFinite(v.timestamp) ? v.timestamp : undefined;
+          const setType =
+            typeof v.setType === 'string' && VALID_SET_TYPES.has(v.setType)
+              ? (v.setType as 'working' | 'warmup' | 'drop' | 'failure')
+              : undefined;
           clean[k] = {
             weight: v.weight !== undefined && v.weight !== null ? String(v.weight).slice(0, 20) : '',
             reps: v.reps !== undefined && v.reps !== null ? String(v.reps).slice(0, 20) : '',
             done: Boolean(v.done),
             ...(ts !== undefined ? { timestamp: ts } : {}),
+            ...(setType ? { setType } : {}),
           };
         }
         return clean;

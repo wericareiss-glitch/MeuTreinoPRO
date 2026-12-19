@@ -154,22 +154,24 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
         let volume = 0;
         let bestReps = 0;
 
-        matches.forEach((match) => {
-          match.sets.forEach((set) => {
-            const w = set.weight || 0;
-            const r = set.reps || 0;
-            volume += w * r;
+        const rawSets = matches.flatMap((m) => m.sets);
+        const workingSets = rawSets.filter((s) => s.setType !== 'warmup');
+        const setsToAnalyze = workingSets.length > 0 ? workingSets : rawSets;
 
-            if (w > maxWeight || (w === maxWeight && r > bestReps)) {
-              maxWeight = w;
-              bestReps = r;
-            }
+        setsToAnalyze.forEach((set) => {
+          const w = set.weight || 0;
+          const r = set.reps || 0;
+          volume += w * r;
 
-            const calc1RM = calculate1RM(w.toString(), r.toString());
-            if (calc1RM && calc1RM > max1RM) {
-              max1RM = calc1RM;
-            }
-          });
+          if (w > maxWeight || (w === maxWeight && r > bestReps)) {
+            maxWeight = w;
+            bestReps = r;
+          }
+
+          const calc1RM = calculate1RM(w.toString(), r.toString());
+          if (calc1RM && calc1RM > max1RM) {
+            max1RM = calc1RM;
+          }
         });
 
         const d = new Date(sess.date);
@@ -220,11 +222,12 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
         let exVolume = 0;
         let exSets = 0;
 
-        matches.forEach((match) => {
-          exSets += match.sets.length;
-          match.sets.forEach((set) => {
-            exVolume += (set.weight || 0) * (set.reps || 0);
-          });
+        const rawSets = matches.flatMap((m) => m.sets);
+        const workingSets = rawSets.filter((s) => s.setType !== 'warmup');
+        const setsToCount = workingSets.length > 0 ? workingSets : rawSets;
+        exSets += setsToCount.length;
+        setsToCount.forEach((set) => {
+          exVolume += (set.weight || 0) * (set.reps || 0);
         });
 
         const current = monthMap.get(key) || {

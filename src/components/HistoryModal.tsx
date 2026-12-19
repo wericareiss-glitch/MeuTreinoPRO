@@ -37,6 +37,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
   useModalBodyLock(isOpen);
   const { handleProps: sheetDragProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<'all' | 'strength' | 'conditioning'>('all');
   const [pdfError, setPdfError] = useState<string | null>(null);
@@ -46,6 +47,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
   useEffect(() => {
     if (!isOpen) {
       setConfirmClear(false);
+      setPendingDeleteId(null);
       setSearchQuery('');
       setTypeFilter('all');
       setPdfError(null);
@@ -61,6 +63,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
 
   useEffect(() => {
     setVisibleCount(25);
+    setPendingDeleteId(null);
   }, [searchQuery, typeFilter]);
 
   const sessionTypeCounts = useMemo(() => {
@@ -76,18 +79,21 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
   }, [sessions]);
 
   const filteredSessions = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const norm = (str: string) =>
+      str
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+    const q = norm(searchQuery.trim());
     return sessions.filter((sess) => {
       const isCond = isConditioningSession(sess);
       if (typeFilter === 'strength' && isCond) return false;
       if (typeFilter === 'conditioning' && !isCond) return false;
       if (!q) return true;
-      if ((sess.splitName || '').toLowerCase().includes(q)) return true;
-      if (sess.notes && sess.notes.toLowerCase().includes(q)) return true;
+      if (norm(sess.splitName || '').includes(q)) return true;
+      if (sess.notes && norm(sess.notes).includes(q)) return true;
       return (sess.completedExercises || []).some(
-        (ex) =>
-          (ex.name || '').toLowerCase().includes(q) ||
-          (ex.muscleGroup || '').toLowerCase().includes(q)
+        (ex) => norm(ex.name || '').includes(q) || norm(ex.muscleGroup || '').includes(q)
       );
     });
   }, [sessions, searchQuery, typeFilter]);
@@ -390,21 +396,42 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                             <span className="hidden sm:inline">{tr('Resumo', 'Summary', 'Resumen')}</span>
                           </button>
                         )}
-                        {onDeleteSession && (
-                          <button
-                            type="button"
-                            onClick={() => onDeleteSession(sess.id)}
-                            className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg bg-slate-800/60 hover:bg-rose-500/15 text-slate-400 hover:text-rose-400 border border-slate-800 hover:border-rose-500/30 transition-colors cursor-pointer"
-                            title={tr('Excluir esta sessão', 'Delete this session', 'Eliminar esta sesión')}
-                            aria-label={tr(
-                              `Excluir sessão ${sess.splitName}`,
-                              `Delete session ${sess.splitName}`,
-                              `Eliminar sesión ${sess.splitName}`
-                            )}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                        {onDeleteSession &&
+                          (pendingDeleteId === sess.id ? (
+                            <div className="flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onDeleteSession(sess.id);
+                                  setPendingDeleteId(null);
+                                }}
+                                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                              >
+                                {tr('Excluir?', 'Delete?', '¿Eliminar?')}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPendingDeleteId(null)}
+                                className="min-h-[32px] px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold transition-colors cursor-pointer"
+                              >
+                                {tr('Não', 'No', 'No')}
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setPendingDeleteId(sess.id)}
+                              className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg bg-slate-800/60 hover:bg-rose-500/15 text-slate-400 hover:text-rose-400 border border-slate-800 hover:border-rose-500/30 transition-colors cursor-pointer"
+                              title={tr('Excluir esta sessão', 'Delete this session', 'Eliminar esta sesión')}
+                              aria-label={tr(
+                                `Excluir sessão ${sess.splitName}`,
+                                `Delete session ${sess.splitName}`,
+                                `Eliminar sesión ${sess.splitName}`
+                              )}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          ))}
                       </div>
                     </div>
 
@@ -451,13 +478,22 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                           {/* Sets breakdown */}
                           <p className="pt-1 border-t border-slate-800/60 font-mono text-[11px] text-slate-300 leading-relaxed tabular-nums">
                             {(ex.sets || [])
-                              .map((s) =>
-                                exCond
-                                  ? `${s.reps} ${s.reps === 1 ? tr('bloco', 'round', 'ronda') : tr('rounds', 'rounds', 'rondas')}`
-                                  : s.weight > 0
-                                    ? `${s.weight}kg×${s.reps}`
-                                    : `${s.reps} reps`
-                              )
+                              .map((s) => {
+                                if (exCond) {
+                                  return `${s.reps} ${s.reps === 1 ? tr('bloco', 'round', 'ronda') : tr('rounds', 'rounds', 'rondas')}`;
+                                }
+                                const tag =
+                                  s.setType === 'warmup'
+                                    ? '[W] '
+                                    : s.setType === 'drop'
+                                    ? '[D] '
+                                    : s.setType === 'failure'
+                                    ? '[F] '
+                                    : '';
+                                return s.weight > 0
+                                  ? `${tag}${s.weight}kg×${s.reps}`
+                                  : `${tag}${s.reps} reps`;
+                              })
                               .join(' · ')}
                           </p>
                         </div>

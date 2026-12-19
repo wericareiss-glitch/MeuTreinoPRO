@@ -398,6 +398,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
                 </span>
                 <input
                   type="text"
+                  inputMode="decimal"
                   value={customValue}
                   onChange={handleCustomChange}
                   placeholder="0,00"

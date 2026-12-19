@@ -69,13 +69,14 @@ export function isOfflineError(err: unknown): boolean {
   );
 }
 
-// Teste de conexão mandatório com Firestore (deduplicado com TTL de 30s)
-const CONNECTION_CHECK_TTL_MS = 30_000;
+// Teste de conexão mandatório com Firestore (deduplicado com TTL de 2min para economizar leituras em trocas de aba)
+const CONNECTION_CHECK_TTL_MS = 120_000;
 let lastConnectedAt = 0;
 let inFlightConnectionCheck: Promise<boolean> | null = null;
 
 export async function testConnection(force = false): Promise<boolean> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    lastConnectedAt = 0;
     return false;
   }
   if (!force && lastConnectedAt > 0 && Date.now() - lastConnectedAt < CONNECTION_CHECK_TTL_MS) {
@@ -92,6 +93,7 @@ export async function testConnection(force = false): Promise<boolean> {
       return true;
     } catch (error) {
       if (isOfflineError(error)) {
+        lastConnectedAt = 0;
         console.warn('Firebase Firestore: cliente offline ou aguardando conexão.');
         return false;
       }
@@ -101,6 +103,7 @@ export async function testConnection(force = false): Promise<boolean> {
         lastConnectedAt = Date.now();
         return true;
       }
+      lastConnectedAt = 0;
       return false;
     } finally {
       inFlightConnectionCheck = null;
@@ -110,6 +113,9 @@ export async function testConnection(force = false): Promise<boolean> {
   return inFlightConnectionCheck;
 }
 if (typeof window !== 'undefined') {
+  window.addEventListener('offline', () => {
+    lastConnectedAt = 0;
+  });
   testConnection().catch(() => {});
 }
 
@@ -226,6 +232,17 @@ function clampNumberOpt(val: unknown, min: number, max: number): number | undefi
 function trimStringOpt(val: unknown, maxLen: number): string | undefined {
   if (typeof val !== 'string') return undefined;
   return val.slice(0, maxLen);
+}
+
+/**
+ * Valida fotos em base64 antes do envio ao Firestore sem truncar no meio (o que corromperia a imagem).
+ * Fotos válidas dentro do teto de 250 KB são preservadas integralmente; acima do limite são omitidas com segurança.
+ */
+function safeBase64PhotoOpt(val: unknown, maxLen: number): string | null {
+  if (typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  if (!trimmed || trimmed.length > maxLen) return null;
+  return trimmed;
 }
 
 export const FIRESTORE_SESSIONS_LIMIT = 500;
@@ -379,6 +396,7 @@ export async function commitBatchWrites(ops: BatchWriteOp[]): Promise<BatchCommi
 
 export function normalizeRemoteProfile(raw: Record<string, unknown>): UserProfile {
   const cleaned: Record<string, unknown> = { ...raw };
+  delete cleaned.serverTimestamp;
   if (cleaned.bodyFatPercent === null) cleaned.bodyFatPercent = undefined;
   if (cleaned.nutritionPlan === null) cleaned.nutritionPlan = undefined;
   if (cleaned.age === null) cleaned.age = undefined;
@@ -515,9 +533,9 @@ function buildAllowedMeasurementPayload(measurement: BodyMeasurement, currentUid
     calvesCm: clampNumberOpt(m.calvesCm, 0, 150) ?? null,
     hipsCm: clampNumberOpt(m.hipsCm, 0, 300) ?? null,
     bodyFatPercent: clampNumberOpt(m.bodyFatPercent, 0, 100) ?? null,
-    photoFront: localOnlyPhotos ? undefined : (trimStringOpt(m.photoFront, 250000) ?? null),
-    photoBack: localOnlyPhotos ? undefined : (trimStringOpt(m.photoBack, 250000) ?? null),
-    photoSide: localOnlyPhotos ? undefined : (trimStringOpt(m.photoSide, 250000) ?? null),
+    photoFront: localOnlyPhotos ? undefined : safeBase64PhotoOpt(m.photoFront, 250000),
+    photoBack: localOnlyPhotos ? undefined : safeBase64PhotoOpt(m.photoBack, 250000),
+    photoSide: localOnlyPhotos ? undefined : safeBase64PhotoOpt(m.photoSide, 250000),
     notes: trimStringOpt(m.notes, 2000) ?? null,
     createdAt: trimStringOpt(m.createdAt, 64),
     updatedAt: trimStringOpt(m.updatedAt, 64) || new Date().toISOString(),

@@ -83,6 +83,17 @@ describe('storage utility', () => {
       };
       expect(calculateVolumeLoad(logs)).toBe(500);
     });
+
+    it('excludes warmup sets while counting working, drop, and failure sets', () => {
+      const logs: WorkoutLogs = {
+        ex1_1: { weight: '40', reps: '15', done: true, setType: 'warmup' },
+        ex1_2: { weight: '100', reps: '8', done: true, setType: 'working' },
+        ex1_3: { weight: '80', reps: '10', done: true, setType: 'drop' },
+        ex1_4: { weight: '70', reps: '12', done: true, setType: 'failure' },
+      };
+      // (100*8) + (80*10) + (70*12) = 800 + 800 + 840 = 2440
+      expect(calculateVolumeLoad(logs)).toBe(2440);
+    });
   });
 
   describe('calculate1RM and calculate6RM', () => {

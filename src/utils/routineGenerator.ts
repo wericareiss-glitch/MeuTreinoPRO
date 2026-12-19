@@ -866,8 +866,11 @@ export function generateQuickWorkoutRoutine(
     });
     if (pool.length === 0) pool = list;
     if (preferredProfile) {
-      const match = pool.find((e) => e.profile.toLowerCase().includes(preferredProfile.toLowerCase()));
-      if (match) return match;
+      const needle = preferredProfile.toLowerCase();
+      const matches = pool.filter((e) => e.profile.toLowerCase().includes(needle));
+      if (matches.length > 0) {
+        return matches[Math.floor(Math.random() * matches.length)] || matches[0];
+      }
     }
     // Random selection for variety
     return pool[Math.floor(Math.random() * pool.length)] || pool[0];

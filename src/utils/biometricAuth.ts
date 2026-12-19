@@ -407,7 +407,9 @@ export async function verifyUserPin(
   try {
     const salt = base64UrlToUint8Array(rec.saltB64);
     const expectedHash = base64UrlToUint8Array(rec.hashB64);
-    const candidateHash = await derivePinHash(pin, salt, rec.iterations || PIN_PBKDF2_ITERATIONS);
+    const rawIter = typeof rec.iterations === 'number' && Number.isFinite(rec.iterations) ? Math.round(rec.iterations) : PIN_PBKDF2_ITERATIONS;
+    const safeIterations = Math.min(500000, Math.max(100000, rawIter));
+    const candidateHash = await derivePinHash(pin, salt, safeIterations);
     const isMatch = constantTimeEquals(candidateHash, expectedHash);
     if (isMatch) {
       clearPinAttemptState(userId);

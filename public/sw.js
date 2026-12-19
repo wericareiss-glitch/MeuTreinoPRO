@@ -6,7 +6,7 @@
  */
 
 // Identificador único da versão do Service Worker e dos Caches
-const SW_VERSION = 'meutreino-sw-v6.8';
+const SW_VERSION = 'meutreino-sw-v6.9';
 const ASSETS_CACHE_NAME = `${SW_VERSION}-assets`;
 const APP_SHELL_CACHE_NAME = `${SW_VERSION}-shell`;
 const RUNTIME_CACHE_NAME = `${SW_VERSION}-runtime`;
@@ -701,9 +701,11 @@ self.addEventListener('notificationclick', (event) => {
     return;
   }
 
-  const targetUrl =
-    (event.notification.data && typeof event.notification.data.url === 'string' && event.notification.data.url) ||
-    '/?action=start-workout';
+  const rawUrl =
+    event.notification.data && typeof event.notification.data.url === 'string'
+      ? event.notification.data.url.trim()
+      : '';
+  const targetUrl = /^\/(?!\/)/.test(rawUrl) ? rawUrl : '/?action=start-workout';
 
   event.waitUntil(
     self.clients

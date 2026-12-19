@@ -39,6 +39,7 @@ import {
 import { MUSCLE_NAMES } from '../data/muscleNames';
 import { resolveExerciseMuscleKey } from '../utils/sessionEditor';
 import { resolveCompletedSetForSave } from '../utils/sessionRebuilder';
+import { isConditioningExercise } from '../utils/conditioningFilter';
 import {
   getWorkoutSetLogKey,
   getLegacySetLogKey,
@@ -757,16 +758,19 @@ export const WorkoutProvider: React.FC<{
     const thisWeekSessions = sessions.filter((s) => new Date(s.date).getTime() >= startOfWeekMs);
     thisWeekSessions.forEach((sess) => {
       sess.completedExercises?.forEach((ex) => {
+        if (isConditioningExercise(ex)) return;
         const mKey = resolveExerciseMuscleKey(ex);
         if (mKey) {
-          counts[mKey] = (counts[mKey] || 0) + (ex.sets?.length || 0);
+          const workingSetsCount = (ex.sets || []).filter((st) => st.setType !== 'warmup').length;
+          counts[mKey] = (counts[mKey] || 0) + workingSetsCount;
         }
       });
     });
 
     workoutItems.forEach((item) => {
       for (let s = 1; s <= item.sets; s++) {
-        if (getWorkoutSetLog(logs, item, s, workoutItems)?.done) {
+        const setLog = getWorkoutSetLog(logs, item, s, workoutItems);
+        if (setLog?.done && setLog.setType !== 'warmup') {
           counts[item.muscleKey] = (counts[item.muscleKey] || 0) + 1;
         }
       }
@@ -961,7 +965,10 @@ export const WorkoutProvider: React.FC<{
       })
       .filter((ex) => ex.sets.length > 0);
 
-    const actualTotalSets = completedExercisesSummary.reduce((acc, ex) => acc + ex.sets.length, 0);
+    const actualTotalSets = completedExercisesSummary.reduce(
+      (acc, ex) => acc + ex.sets.filter((st) => st.setType !== 'warmup').length,
+      0
+    );
 
     const resolvedSplitName = activeRoutine
       ? `${activeRoutine.letter} — ${activeRoutine.name}`
@@ -997,6 +1004,7 @@ export const WorkoutProvider: React.FC<{
     [newSession, ...sessions].forEach((sess) => {
       if (new Date(sess.date).getTime() < startOfWeekMs) return;
       sess.completedExercises?.forEach((ex) => {
+        if (isConditioningExercise(ex)) return;
         const mKey = resolveExerciseMuscleKey(ex);
         if (mKey) {
           const workingSetsCount = (ex.sets || []).filter((st) => st.setType !== 'warmup').length;
@@ -1431,7 +1439,21 @@ export const WorkoutProvider: React.FC<{
       logsRef.current = nextLogs;
       setLogs(nextLogs);
     }
-    const next = prev.filter((_, i) => i !== index);
+    let orphanedPartnerId: string | null = null;
+    const removedSupersetGroup = removed.supersetGroup;
+    let next = prev.filter((_, i) => i !== index);
+    if (removedSupersetGroup) {
+      const remainingSameGroup = next.filter((it) => it.supersetGroup === removedSupersetGroup);
+      if (remainingSameGroup.length === 1) {
+        orphanedPartnerId = remainingSameGroup[0].id;
+        next = next.map((it) => {
+          if (it.id !== orphanedPartnerId) return it;
+          const cleaned = { ...it };
+          delete cleaned.supersetGroup;
+          return cleaned;
+        });
+      }
+    }
     workoutItemsRef.current = next;
     setWorkoutItems(next);
     syncActiveRoutineItems(next);
@@ -1451,7 +1473,11 @@ export const WorkoutProvider: React.FC<{
           if (currentItems.some((it) => it.id === removed.id)) return;
           undoApplied = true;
 
-          const restoredItems = [...currentItems];
+          const restoredItems = currentItems.map((it) =>
+            orphanedPartnerId && removedSupersetGroup && it.id === orphanedPartnerId && !it.supersetGroup
+              ? { ...it, supersetGroup: removedSupersetGroup }
+              : it
+          );
           const insertAt = Math.min(index, restoredItems.length);
           restoredItems.splice(insertAt, 0, removed);
 

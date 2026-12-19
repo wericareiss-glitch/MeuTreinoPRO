@@ -61,7 +61,9 @@ export function getExerciseHistoricalPR(
       const nameMatches = ex.name.trim().toLowerCase() === targetName;
 
       if ((idMatches || nameMatches) && ex.sets) {
-        for (const s of ex.sets) {
+        const workingSets = ex.sets.filter((st) => st.setType !== 'warmup');
+        const setsToEvaluate = workingSets.length > 0 ? workingSets : ex.sets;
+        for (const s of setsToEvaluate) {
           const w = typeof s.weight === 'number' ? s.weight : parseDecimalNumber(s.weight);
           const r = typeof s.reps === 'number' ? s.reps : parseInt(String(s.reps ?? ''), 10) || 0;
 
@@ -109,7 +111,7 @@ export function getExerciseHistoricalPR(
       if (!matchesExercise) return;
 
       const entry = historyLogs[k];
-      if (entry && entry.weight && entry.reps) {
+      if (entry && entry.setType !== 'warmup' && entry.weight && entry.reps) {
         const w = parseDecimalNumber(entry.weight);
         const r = parseInt(entry.reps, 10) || 0;
         if (w > 0 && r > 0) {
@@ -196,7 +198,8 @@ export function extractSessionPRs(
     let bestWeightResult: PRCheckResult | null = null;
     let best1RMResult: PRCheckResult | null = null;
 
-    for (const s of ex.sets || []) {
+    const candidateSets = (ex.sets || []).filter((st) => st.setType !== 'warmup');
+    for (const s of candidateSets) {
       const w = typeof s.weight === 'number' ? s.weight : parseDecimalNumber(s.weight);
       const r = typeof s.reps === 'number' ? s.reps : parseInt(String(s.reps ?? ''), 10) || 0;
 

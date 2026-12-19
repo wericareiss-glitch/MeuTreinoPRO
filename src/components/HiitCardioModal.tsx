@@ -82,6 +82,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
   // Wall-clock and live-state refs so the tick loop never restarts on phase/round transitions
   const lastTickAtRef = useRef<number>(0);
   const phaseEndAtRef = useRef<number>(0);
+  const pausedRemainingMsRef = useRef<number | null>(null);
   const lastCountdownBeepRef = useRef<number>(-1);
   const stateRef = useRef({
     phase,
@@ -120,13 +121,16 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
 
   const requestClose = useCallback(() => {
     if (hasUnsavedProgress) {
+      if (isRunning && stateRef.current.protocol !== 'cardio') {
+        pausedRemainingMsRef.current = Math.max(0, phaseEndAtRef.current - Date.now());
+      }
       setIsRunning(false);
       setConfirmExitOpen(true);
       return;
     }
     setConfirmExitOpen(false);
     onClose();
-  }, [hasUnsavedProgress, onClose]);
+  }, [hasUnsavedProgress, isRunning, onClose]);
 
   const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, requestClose);
 
@@ -195,6 +199,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
     setAmrapCompletedRounds(0);
     setPhaseDurationSec(PREP_SECONDS);
     setPhaseRemainingSec(PREP_SECONDS);
+    pausedRemainingMsRef.current = null;
     lastCountdownBeepRef.current = -1;
   }, []);
 
@@ -222,6 +227,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
     setPhaseDurationSec(durationSec);
     setPhaseRemainingSec(durationSec);
     phaseEndAtRef.current = now + durationSec * 1000;
+    pausedRemainingMsRef.current = null;
     lastTickAtRef.current = now;
     lastCountdownBeepRef.current = -1;
   }, []);
@@ -321,14 +327,20 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
       return;
     }
 
-    // Resume from pause
-    phaseEndAtRef.current = now + phaseRemainingSec * 1000;
+    // Resume from pause without fractional-second drift
+    const resumeMs =
+      pausedRemainingMsRef.current !== null ? pausedRemainingMsRef.current : phaseRemainingSec * 1000;
+    phaseEndAtRef.current = now + resumeMs;
+    pausedRemainingMsRef.current = null;
     lastTickAtRef.current = now;
     setIsRunning(true);
     soundManager.playTone(580, 0.08);
   };
 
   const handlePause = () => {
+    if (stateRef.current.protocol !== 'cardio') {
+      pausedRemainingMsRef.current = Math.max(0, phaseEndAtRef.current - Date.now());
+    }
     setIsRunning(false);
     soundManager.vibrate(20);
   };
@@ -337,7 +349,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
   useEffect(() => {
     if (!isRunning || !isOpen) return;
 
-    const timer = window.setInterval(() => {
+    const tick = () => {
       const now = Date.now();
       const deltaSec = Math.max(0, (now - lastTickAtRef.current) / 1000);
       lastTickAtRef.current = now;
@@ -363,9 +375,18 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
       if (remMs <= 0) {
         advanceToNextInterval();
       }
-    }, 200);
+    };
 
-    return () => window.clearInterval(timer);
+    const timer = window.setInterval(tick, 200);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [isRunning, isOpen, advanceToNextInterval]);
 
   const handleToggleMute = () => {
@@ -373,9 +394,6 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
     setIsMuted(next);
     soundManager.setMuted(next);
     safeStorage.set('alex_muted', next);
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('meutreino:mute-changed', { detail: { muted: next } }));
-    }
   };
 
   const handleFinishAndSave = () => {

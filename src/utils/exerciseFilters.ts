@@ -101,6 +101,13 @@ export function matchesEquipmentFilter(
   }
 }
 
+function normalizeSearchText(str: string): string {
+  return str
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
 export function filterExercisesCatalog(params: {
   muscle: MuscleGroup | 'all';
   equipment: EquipmentFilterOption;
@@ -108,7 +115,7 @@ export function filterExercisesCatalog(params: {
   userId?: string | null;
 }): Exercise[] {
   const { muscle, equipment, searchQuery, userId } = params;
-  const query = searchQuery.trim().toLowerCase();
+  const query = normalizeSearchText(searchQuery.trim());
 
   const customExercises = getStoredCustomExercises(userId).filter(
     (ex) => muscle === 'all' || ex.muscleKey === muscle
@@ -132,12 +139,12 @@ export function filterExercisesCatalog(params: {
 
     if (!query) return true;
 
-    const muscleLabel = (MUSCLE_NAMES[ex.muscleKey] || '').toLowerCase();
+    const muscleLabel = normalizeSearchText(MUSCLE_NAMES[ex.muscleKey] || '');
     return (
-      ex.name.toLowerCase().includes(query) ||
-      ex.category.toLowerCase().includes(query) ||
-      ex.target.toLowerCase().includes(query) ||
-      ex.profile.toLowerCase().includes(query) ||
+      normalizeSearchText(ex.name).includes(query) ||
+      normalizeSearchText(ex.category).includes(query) ||
+      normalizeSearchText(ex.target).includes(query) ||
+      normalizeSearchText(ex.profile).includes(query) ||
       muscleLabel.includes(query)
     );
   });

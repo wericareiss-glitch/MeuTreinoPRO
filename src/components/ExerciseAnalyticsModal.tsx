@@ -257,7 +257,9 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
         (e) => !isConditioningExercise(e) && (e.name || '').trim().toLowerCase() === targetKey && Array.isArray(e.sets) && e.sets.length > 0
       );
       if (matchedExercises.length > 0) {
-        const allSets = matchedExercises.flatMap((m) => m.sets);
+        const rawSets = matchedExercises.flatMap((m) => m.sets);
+        const workingSets = rawSets.filter((s) => s.setType !== 'warmup');
+        const allSets = workingSets.length > 0 ? workingSets : rawSets;
         let maxWeight = 0;
         let sumWeight = 0;
         let max1RM = 0;

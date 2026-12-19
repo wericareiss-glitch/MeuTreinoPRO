@@ -14,6 +14,7 @@ import { safeStorage, parseDecimalNumber } from '../utils/storage';
 import { authStorage } from '../utils/auth';
 import { soundManager } from '../utils/audio';
 import { useExperienceMode } from '../utils/experienceMode';
+import { useI18n } from '../utils/i18n';
 import {
   getWorkoutSetLog,
   getLegacySetLogKey,
@@ -71,6 +72,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   onBackToList,
 }) => {
   const { isEssential } = useExperienceMode();
+  const { tr } = useI18n();
   const [isMobilityOpen, setIsMobilityOpen] = useState(false);
   const [holdingIdx, setHoldingIdx] = useState<number | null>(null);
   const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
@@ -906,7 +908,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                     <Link2 className="w-4 h-4 text-violet-400 shrink-0" />
                     <div className="min-w-0">
                       <span className="text-[11px] font-bold text-violet-300 block leading-tight">
-                        Supersérie {focusedItem.supersetGroup}
+                        {tr(`Supersérie ${focusedItem.supersetGroup}`, `Superset ${focusedItem.supersetGroup}`, `Superserie ${focusedItem.supersetGroup}`)}
                       </span>
                       <span className="text-xs font-bold text-white truncate block">
                         {nextPartner.idx + 1}. {nextPartner.it.exercise.name}
@@ -973,7 +975,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                   <div className="-my-1.5 flex items-center justify-center gap-1.5 py-0.5 text-[11px] font-bold text-violet-300 select-none">
                     <span className="h-3 w-0.5 rounded-full bg-violet-500/60" />
                     <Link2 className="w-3.5 h-3.5 text-violet-400" />
-                    <span>Supersérie {item.supersetGroup}</span>
+                    <span>{tr(`Supersérie ${item.supersetGroup}`, `Superset ${item.supersetGroup}`, `Superserie ${item.supersetGroup}`)}</span>
                     <span className="h-3 w-0.5 rounded-full bg-violet-500/60" />
                   </div>
                 )}

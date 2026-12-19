@@ -254,13 +254,51 @@ export const ExerciseMotionVisualizer: React.FC<ExerciseMotionVisualizerProps> =
     setActiveFrame(0);
   }, [exercise.id]);
 
-  // Loop contínuo e natural estilo GIF
+  // Loop contínuo e natural estilo GIF (pausa automaticamente em segundo plano para economizar bateria)
   useEffect(() => {
     if (!hasLoop) return;
-    const interval = setInterval(() => {
-      setActiveFrame((prev) => (prev === 0 ? 1 : 0));
-    }, 950);
-    return () => clearInterval(interval);
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const frameIntervalMs = prefersReducedMotion ? 1800 : 950;
+
+    let interval: ReturnType<typeof setInterval> | null = null;
+
+    const startLoop = () => {
+      if (interval !== null) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      interval = setInterval(() => {
+        setActiveFrame((prev) => (prev === 0 ? 1 : 0));
+      }, frameIntervalMs);
+    };
+
+    const stopLoop = () => {
+      if (interval !== null) {
+        clearInterval(interval);
+        interval = null;
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        stopLoop();
+      } else {
+        startLoop();
+      }
+    };
+
+    startLoop();
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
+    return () => {
+      stopLoop();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+    };
   }, [exercise.id, hasLoop]);
 
   const caption = tr(asset.captionPt, asset.captionEn, asset.captionEs);
@@ -279,6 +317,7 @@ export const ExerciseMotionVisualizer: React.FC<ExerciseMotionVisualizerProps> =
             )}
             referrerPolicy="no-referrer"
             loading="eager"
+            decoding="async"
             className={`absolute inset-0 w-full h-full object-contain p-2 transition-opacity duration-300 ease-in-out select-none ${flipStartClass} ${
               !hasLoop || activeFrame === 0 ? 'opacity-100' : 'opacity-0'
             }`}
@@ -291,6 +330,7 @@ export const ExerciseMotionVisualizer: React.FC<ExerciseMotionVisualizerProps> =
               aria-hidden="true"
               referrerPolicy="no-referrer"
               loading="eager"
+              decoding="async"
               className={`absolute inset-0 w-full h-full object-contain p-2 transition-opacity duration-300 ease-in-out select-none ${
                 activeFrame === 1 ? 'opacity-100' : 'opacity-0'
               }`}

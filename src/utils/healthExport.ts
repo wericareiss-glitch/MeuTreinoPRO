@@ -7,6 +7,8 @@ import { WorkoutSessionSummary } from '../types/workout';
 
 function escapeXml(raw: string): string {
   return String(raw || '')
+    // Remove caracteres de controle inválidos em XML 1.0
+    .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -115,7 +117,11 @@ export function downloadTcxFile(
   const dateStamp = new Date().toISOString().slice(0, 10);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${filenamePrefix}-${dateStamp}.tcx`;
+  const safePrefix =
+    String(filenamePrefix || 'meutreino-health')
+      .replace(/[^a-zA-Z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'meutreino-health';
+  a.download = `${safePrefix}-${dateStamp}.tcx`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

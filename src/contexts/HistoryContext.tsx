@@ -185,6 +185,10 @@ export const HistoryProvider: React.FC<{
         if (detail.sessions) {
           sessionsRef.current = detail.sessions;
           setSessions(detail.sessions);
+          setSummaryModalSession((curr) => {
+            if (!curr) return null;
+            return detail.sessions.find((s: WorkoutSessionSummary) => s.id === curr.id) || null;
+          });
         }
         if (detail.measurements) {
           const sortedM = sortMeasurementsDesc(detail.measurements);
@@ -273,6 +277,7 @@ export const HistoryProvider: React.FC<{
     const isCloudEligible = Boolean(currentUser && !currentUser.isVisitor);
 
     recordDeletedTombstone(deleteUid, 'measurements', id);
+    clearDirtySyncItem(deleteUid, 'measurements', id);
     const updated = currentList.filter((m) => m.id !== id);
     measurementsRef.current = updated;
     setMeasurements(updated);
@@ -368,6 +373,7 @@ export const HistoryProvider: React.FC<{
     setSessions(updatedSessions);
     safeStorage.set(`alex_u_${deleteUid}_sessions`, updatedSessions);
     recordDeletedTombstone(deleteUid, 'sessions', sessionId);
+    clearDirtySyncItem(deleteUid, 'sessions', sessionId);
 
     const nextWeekly = recomputeWeeklyVolumeFromSessions(updatedSessions);
     setWeeklyCompletedSets(nextWeekly);
@@ -483,6 +489,7 @@ export const HistoryProvider: React.FC<{
     const removedIds = sessionsRef.current.map((s) => s.id).filter(Boolean);
     if (removedIds.length > 0) {
       recordDeletedTombstones(uid, 'sessions', removedIds);
+      removedIds.forEach((removedId) => clearDirtySyncItem(uid, 'sessions', removedId));
     }
     sessionsRef.current = [];
     historyRef.current = {};

@@ -453,12 +453,13 @@ export async function exportCompletedSessionToPDF(
   if (completedExercises.length > 0) {
     const exerciseVolumes = completedExercises.map((ex, i) => {
       const sets = Array.isArray(ex?.sets) ? ex.sets : [];
-      const vol = sets.reduce((acc, s) => acc + (Number(s?.weight) || 0) * (Number(s?.reps) || 0), 0);
+      const workingSets = sets.filter((s) => s?.setType !== 'warmup');
+      const vol = workingSets.reduce((acc, s) => acc + (Number(s?.weight) || 0) * (Number(s?.reps) || 0), 0);
       return {
         index: i + 1,
         name: sanitizePdfText(ex?.name),
         muscleGroup: sanitizePdfText(ex?.muscleGroup),
-        setsCount: sets.length,
+        setsCount: workingSets.length,
         volumeKg: vol,
       };
     });
@@ -555,7 +556,10 @@ export async function exportCompletedSessionToPDF(
     const exSets = Array.isArray(ex?.sets) ? ex.sets : [];
     const cleanName = sanitizePdfText(ex?.name);
     const cleanMuscle = sanitizePdfText(ex?.muscleGroup);
-    const exVol = exSets.reduce((acc, s) => acc + (Number(s?.weight) || 0) * (Number(s?.reps) || 0), 0);
+    const exVol = exSets.reduce(
+      (acc, s) => (s?.setType === 'warmup' ? acc : acc + (Number(s?.weight) || 0) * (Number(s?.reps) || 0)),
+      0
+    );
     const fullBoxHeight = 14 + exSets.length * 6;
     const fitsSinglePage = fullBoxHeight <= pageHeight - 36;
 
@@ -588,6 +592,25 @@ export async function exportCompletedSessionToPDF(
       doc.text(fitPdfLine(doc, `${idx + 1}. ${cleanName}`, maxTitleW), margin + 4, y + 6);
     };
 
+    const formatSetRowText = (s: { weight?: number; reps?: number; setType?: string }, sIdx: number) => {
+      const safeW = Number(s?.weight) || 0;
+      const safeR = Number(s?.reps) || 0;
+      const isWarmup = s?.setType === 'warmup';
+      const setTag =
+        s?.setType === 'warmup'
+          ? '[W] '
+          : s?.setType === 'drop'
+          ? '[D] '
+          : s?.setType === 'failure'
+          ? '[F] '
+          : '';
+      const leftText = `${setTag}${L('Serie', 'Set', 'Serie')} #${sIdx + 1}:   ${safeW} kg  x  ${safeR} ${L('repeticoes', 'reps', 'repeticiones')}`;
+      const rightText = isWarmup
+        ? L('Aquecimento', 'Warm-up', 'Calentamiento')
+        : `${L('1RM Est.', 'Est. 1RM', '1RM Est.')}: ~${calculate1RM(safeW, safeR) || safeW} kg   |   Vol: ${(safeW * safeR).toLocaleString(locale)} kg`;
+      return { leftText, rightText };
+    };
+
     if (fitsSinglePage) {
       drawExerciseHeader(fullBoxHeight);
       let setY = y + 11;
@@ -595,24 +618,13 @@ export async function exportCompletedSessionToPDF(
       doc.setFontSize(8.5);
 
       exSets.forEach((s, sIdx) => {
-        const safeW = Number(s?.weight) || 0;
-        const safeR = Number(s?.reps) || 0;
-        const est1RM = calculate1RM(safeW, safeR);
+        const { leftText, rightText } = formatSetRowText(s, sIdx);
         doc.setDrawColor(226, 232, 240);
         doc.line(margin + 4, setY, pageWidth - margin - 4, setY);
         doc.setTextColor(30, 41, 59);
-        doc.text(
-          `${L('Serie', 'Set', 'Serie')} #${sIdx + 1}:   ${safeW} kg  x  ${safeR} ${L('repeticoes', 'reps', 'repeticiones')}`,
-          margin + 6,
-          setY + 4.2
-        );
+        doc.text(leftText, margin + 6, setY + 4.2);
         doc.setTextColor(100, 116, 139);
-        doc.text(
-          `${L('1RM Est.', 'Est. 1RM', '1RM Est.')}: ~${est1RM || safeW} kg   |   Vol: ${(safeW * safeR).toLocaleString(locale)} kg`,
-          pageWidth - margin - 6,
-          setY + 4.2,
-          { align: 'right' }
-        );
+        doc.text(rightText, pageWidth - margin - 6, setY + 4.2, { align: 'right' });
         setY += 6;
       });
 
@@ -623,27 +635,16 @@ export async function exportCompletedSessionToPDF(
 
       exSets.forEach((s, sIdx) => {
         checkPageBreak(7);
-        const safeW = Number(s?.weight) || 0;
-        const safeR = Number(s?.reps) || 0;
-        const est1RM = calculate1RM(safeW, safeR);
+        const { leftText, rightText } = formatSetRowText(s, sIdx);
         doc.setFillColor(248, 250, 252);
         doc.setDrawColor(226, 232, 240);
         doc.rect(margin, y, contentWidth, 6, 'FD');
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(8.5);
         doc.setTextColor(30, 41, 59);
-        doc.text(
-          `${L('Serie', 'Set', 'Serie')} #${sIdx + 1}:   ${safeW} kg  x  ${safeR} ${L('repeticoes', 'reps', 'repeticiones')}`,
-          margin + 6,
-          y + 4.2
-        );
+        doc.text(leftText, margin + 6, y + 4.2);
         doc.setTextColor(100, 116, 139);
-        doc.text(
-          `${L('1RM Est.', 'Est. 1RM', '1RM Est.')}: ~${est1RM || safeW} kg   |   Vol: ${(safeW * safeR).toLocaleString(locale)} kg`,
-          pageWidth - margin - 6,
-          y + 4.2,
-          { align: 'right' }
-        );
+        doc.text(rightText, pageWidth - margin - 6, y + 4.2, { align: 'right' });
         y += 6;
       });
 

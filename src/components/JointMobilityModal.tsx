@@ -29,6 +29,8 @@ import {
   generateJointWarmupRoutine,
 } from '../utils/jointMobilityEngine';
 import { soundManager } from '../utils/audio';
+import { safeStorage } from '../utils/storage';
+import { wakeLockManager } from '../utils/wakeLock';
 import { useI18n } from '../utils/i18n';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
 import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
@@ -151,6 +153,18 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
     };
   }, [isRunning, isOpen]);
 
+  // Mantém a tela acesa enquanto o cronômetro de mobilidade está ativo
+  useEffect(() => {
+    if (isOpen && isRunning) {
+      wakeLockManager.request('mobility_timer').catch(() => {});
+    } else {
+      wakeLockManager.release('mobility_timer').catch(() => {});
+    }
+    return () => {
+      wakeLockManager.release('mobility_timer').catch(() => {});
+    };
+  }, [isOpen, isRunning]);
+
   // Transição segura quando o cronômetro zera
   useEffect(() => {
     if (!isOpen || !isRunning || isCompleted || secondsRemaining > 0) return;
@@ -251,9 +265,11 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
                 const nextMuted = !isMuted;
                 setIsMuted(nextMuted);
                 soundManager.setMuted(nextMuted);
+                safeStorage.set('alex_muted', nextMuted);
               }}
               className="w-10 h-10 flex items-center justify-center rounded-xl text-slate-400 hover:text-white bg-slate-800/80 border border-slate-700 transition-colors cursor-pointer touch-manipulation"
               title={isMuted ? tr('Ativar avisos sonoros', 'Enable sound cues', 'Activar avisos sonoros') : tr('Silenciar', 'Mute', 'Silenciar')}
+              aria-label={isMuted ? tr('Ativar avisos sonoros', 'Enable sound cues', 'Activar avisos sonoros') : tr('Silenciar', 'Mute', 'Silenciar')}
             >
               {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4 text-emerald-400" />}
             </button>
@@ -263,6 +279,7 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
               onClick={onClose}
               className="w-10 h-10 flex items-center justify-center rounded-xl text-slate-400 hover:text-white bg-slate-800/80 border border-slate-700 transition-colors cursor-pointer touch-manipulation"
               title={tr('Fechar', 'Close', 'Cerrar')}
+              aria-label={tr('Fechar', 'Close', 'Cerrar')}
             >
               <X className="w-4 h-4" />
             </button>
@@ -365,6 +382,7 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
                     onClick={handleResetCurrent}
                     className="w-10 h-10 flex items-center justify-center rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700 transition-colors cursor-pointer"
                     title={tr('Reiniciar tempo', 'Reset timer', 'Reiniciar tiempo')}
+                    aria-label={tr('Reiniciar tempo', 'Reset timer', 'Reiniciar tiempo')}
                   >
                     <RotateCcw className="w-4 h-4" />
                   </button>

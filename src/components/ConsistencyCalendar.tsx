@@ -7,6 +7,7 @@ import React, { useState, useMemo, useEffect } from 'react';
 import { Calendar, Flame, Dumbbell, Activity } from 'lucide-react';
 import { WorkoutSessionSummary, CardioSession } from '../types/workout';
 import { useI18n } from '../utils/i18n';
+import { isConditioningSession } from '../utils/conditioningFilter';
 
 interface ConsistencyCalendarProps {
   sessions: WorkoutSessionSummary[];
@@ -22,6 +23,7 @@ interface DayData {
   isToday: boolean;
   isFuture: boolean;
   workouts: WorkoutSessionSummary[];
+  conditioningWorkouts: WorkoutSessionSummary[];
   cardios: CardioSession[];
 }
 
@@ -57,8 +59,31 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
     };
   }, []);
 
-  // Mapeia 5 semanas completas (Domingo a Sábado) terminando na semana atual
+  // Mapeia 5 semanas completas (Domingo a Sábado) terminando na semana atual em O(N)
   const days = useMemo(() => {
+    const strengthByDate = new Map<string, WorkoutSessionSummary[]>();
+    const conditioningByDate = new Map<string, WorkoutSessionSummary[]>();
+    const cardiosByDate = new Map<string, CardioSession[]>();
+
+    for (const s of sessions) {
+      const sDate = new Date(s.date);
+      if (Number.isNaN(sDate.getTime())) continue;
+      const key = toLocalDateKey(sDate);
+      const targetMap = isConditioningSession(s) ? conditioningByDate : strengthByDate;
+      const arr = targetMap.get(key);
+      if (arr) arr.push(s);
+      else targetMap.set(key, [s]);
+    }
+
+    for (const c of cardioSessions) {
+      const cDate = new Date(c.date);
+      if (Number.isNaN(cDate.getTime())) continue;
+      const key = toLocalDateKey(cDate);
+      const arr = cardiosByDate.get(key);
+      if (arr) arr.push(c);
+      else cardiosByDate.set(key, [c]);
+    }
+
     const list: DayData[] = [];
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -76,44 +101,9 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
       d.setDate(startDate.getDate() + i);
       d.setHours(0, 0, 0, 0);
 
-      const yyyy = d.getFullYear();
-      const mm = String(d.getMonth() + 1).padStart(2, '0');
-      const dd = String(d.getDate()).padStart(2, '0');
-      const dateStr = `${yyyy}-${mm}-${dd}`;
+      const dateStr = toLocalDateKey(d);
       const isToday = d.getTime() === today.getTime();
       const isFuture = d.getTime() > today.getTime();
-
-      // Encontra treinos nessa data
-      const matchedWorkouts = isFuture
-        ? []
-        : sessions.filter((s) => {
-            try {
-              const sDate = new Date(s.date);
-              if (isNaN(sDate.getTime())) return false;
-              const sy = sDate.getFullYear();
-              const sm = String(sDate.getMonth() + 1).padStart(2, '0');
-              const sd = String(sDate.getDate()).padStart(2, '0');
-              return `${sy}-${sm}-${sd}` === dateStr;
-            } catch {
-              return false;
-            }
-          });
-
-      // Encontra cardios nessa data
-      const matchedCardios = isFuture
-        ? []
-        : cardioSessions.filter((c) => {
-            try {
-              const cDate = new Date(c.date);
-              if (isNaN(cDate.getTime())) return false;
-              const cy = cDate.getFullYear();
-              const cm = String(cDate.getMonth() + 1).padStart(2, '0');
-              const cd = String(cDate.getDate()).padStart(2, '0');
-              return `${cy}-${cm}-${cd}` === dateStr;
-            } catch {
-              return false;
-            }
-          });
 
       list.push({
         dateStr,
@@ -122,8 +112,9 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
         dayOfWeek: d.getDay(),
         isToday,
         isFuture,
-        workouts: matchedWorkouts,
-        cardios: matchedCardios,
+        workouts: isFuture ? [] : strengthByDate.get(dateStr) || [],
+        conditioningWorkouts: isFuture ? [] : conditioningByDate.get(dateStr) || [],
+        cardios: isFuture ? [] : cardiosByDate.get(dateStr) || [],
       });
     }
 
@@ -175,12 +166,14 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
           totalTonnageKg += w.totalVolumeLoadKg || 0;
         });
       }
-      if (d.cardios.length > 0) {
+      if (d.cardios.length > 0 || d.conditioningWorkouts.length > 0) {
         daysWithCardio++;
       }
     });
 
-    const totalActiveDays = elapsedDays.filter((d) => d.workouts.length > 0 || d.cardios.length > 0).length;
+    const totalActiveDays = elapsedDays.filter(
+      (d) => d.workouts.length > 0 || d.cardios.length > 0 || d.conditioningWorkouts.length > 0
+    ).length;
     const expectedDays = Math.max(1, elapsedDays.length * (weeklyFrequencyGoal / 7));
     const consistencyRate = Math.min(100, Math.round((totalActiveDays / expectedDays) * 100));
 
@@ -233,7 +226,7 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
         <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
           {days.map((day) => {
             const hasWorkout = day.workouts.length > 0;
-            const hasCardio = day.cardios.length > 0;
+            const hasCardio = day.cardios.length > 0 || day.conditioningWorkouts.length > 0;
             const isSelected = selectedDay?.dateStr === day.dateStr;
 
             let bgClass = 'bg-slate-900/60 border-slate-800/80 text-slate-500 hover:border-slate-700';
@@ -311,7 +304,9 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
             </button>
           </div>
 
-          {selectedDay.workouts.length === 0 && selectedDay.cardios.length === 0 ? (
+          {selectedDay.workouts.length === 0 &&
+          selectedDay.cardios.length === 0 &&
+          selectedDay.conditioningWorkouts.length === 0 ? (
             <p className="text-xs text-slate-400 italic">{t.calendar.noTrainingDay} {t.calendar.restDayHint}</p>
           ) : (
             <div className="space-y-1.5">
@@ -323,6 +318,22 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
                       <span className="font-bold text-white">{w.splitName || t.calendar.legendStrength}</span>
                       <span className="text-[11px] text-slate-400 block font-mono">
                         {w.totalSets || 0} {t.calendar.setsCountLabel} · {(w.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} {t.calendar.kgLifted}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+
+              {selectedDay.conditioningWorkouts.map((cw, cwIdx) => (
+                <div key={`cw_${cwIdx}`} className="bg-amber-950/30 border border-amber-500/30 rounded-lg p-2 text-xs flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Activity className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <div>
+                      <span className="font-bold text-white">{cw.splitName || t.calendar.legendCardio}</span>
+                      <span className="text-[11px] text-slate-400 block font-mono">
+                        {cw.durationMinutes
+                          ? `${cw.durationMinutes} ${t.workout.minutesAbbr}`
+                          : `${cw.totalSets || 0} ${tr('blocos', 'rounds', 'rondas')}`}
                       </span>
                     </div>
                   </div>

@@ -55,7 +55,8 @@ type CompactItemTuple = [
   muscleKey: MuscleGroup,
   sets: number,
   reps: string,
-  rest: number
+  rest: number,
+  supersetGroup?: string
 ];
 
 interface CompactRoutinePayloadV1 {
@@ -131,7 +132,8 @@ function getExerciseById(id: string): Exercise | undefined {
 export function encodeRoutineShareToken(routine: GeneratedWorkoutRoutine): string {
   const items: CompactItemTuple[] = (routine.items || []).slice(0, 25).map((item) => {
     const known = getExerciseById(item.exercise.id);
-    return [
+    const superset = typeof item.supersetGroup === 'string' ? item.supersetGroup.trim().slice(0, 16) : '';
+    const tuple: CompactItemTuple = [
       item.exercise.id.slice(0, 48),
       known ? '' : item.exercise.name.trim().slice(0, 80),
       item.muscleKey,
@@ -139,6 +141,8 @@ export function encodeRoutineShareToken(routine: GeneratedWorkoutRoutine): strin
       String(item.reps || '8-12').trim().slice(0, 16),
       clampInt(item.rest, 15, 600, 90),
     ];
+    if (superset) tuple.push(superset);
+    return tuple;
   });
 
   const payload: CompactRoutinePayloadV1 = {
@@ -184,7 +188,7 @@ export function decodeRoutineShareToken(rawInput: string): GeneratedWorkoutRouti
       const tuple = record.i[idx];
       if (!Array.isArray(tuple) || tuple.length < 6) continue;
 
-      const [rawExId, rawName, rawMuscle, rawSets, rawReps, rawRest] = tuple;
+      const [rawExId, rawName, rawMuscle, rawSets, rawReps, rawRest, rawSuperset] = tuple;
       const muscleKey: MuscleGroup = isMuscleGroup(rawMuscle) ? rawMuscle : 'chest';
       const exId = typeof rawExId === 'string' && rawExId.trim() ? rawExId.trim().slice(0, 48) : `shared_ex_${idx}`;
       const catalogMatch = getExerciseById(exId);
@@ -215,6 +219,10 @@ export function decodeRoutineShareToken(rawInput: string): GeneratedWorkoutRouti
       const reps =
         typeof rawReps === 'string' && rawReps.trim() ? rawReps.trim().slice(0, 16) : '8-12';
       const rest = clampInt(rawRest, 15, 600, 90);
+      const supersetGroup =
+        typeof rawSuperset === 'string' && rawSuperset.trim()
+          ? rawSuperset.trim().slice(0, 16)
+          : undefined;
 
       seenMuscles.add(muscleKey);
       items.push({
@@ -224,10 +232,24 @@ export function decodeRoutineShareToken(rawInput: string): GeneratedWorkoutRouti
         sets,
         reps,
         rest,
+        ...(supersetGroup ? { supersetGroup } : {}),
       });
     }
 
     if (items.length === 0) return null;
+
+    // Remove orphan superset tags if fewer than 2 items share the same group
+    const groupCounts = new Map<string, number>();
+    for (const it of items) {
+      if (it.supersetGroup) {
+        groupCounts.set(it.supersetGroup, (groupCounts.get(it.supersetGroup) || 0) + 1);
+      }
+    }
+    for (const it of items) {
+      if (it.supersetGroup && (groupCounts.get(it.supersetGroup) || 0) < 2) {
+        delete it.supersetGroup;
+      }
+    }
 
     const totalSets = items.reduce((sum, it) => sum + it.sets, 0);
     const estimatedMinutes = Math.max(

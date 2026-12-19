@@ -53,7 +53,10 @@ const ElapsedWorkoutClock: React.FC<{ startedAt?: number | null; routineId: stri
       };
 
       updateElapsed();
-      const interval = setInterval(updateElapsed, 1000);
+      const interval = setInterval(() => {
+        if (typeof document !== 'undefined' && document.hidden) return;
+        updateElapsed();
+      }, 1000);
       document.addEventListener('visibilitychange', updateElapsed);
       window.addEventListener('focus', updateElapsed);
       window.addEventListener('pageshow', updateElapsed);
@@ -167,18 +170,36 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
             <Clock className="w-4 h-4 text-emerald-400 shrink-0" />
             <ElapsedWorkoutClock startedAt={startedAt} routineId={routine.id} />
           </div>
-          {hrState.status === 'connected' && (
+          {hrState.status === 'connected' ? (
             <>
               <span aria-hidden="true" className="text-slate-700">·</span>
-              <div
-                className="flex items-center gap-1 text-sm text-rose-400 font-bold"
-                title={hrState.deviceName || tr('Sensor cardíaco Bluetooth', 'Bluetooth heart rate sensor', 'Sensor cardíaco Bluetooth')}
+              <button
+                type="button"
+                onClick={() => heartRateBleManager.disconnect()}
+                className="flex items-center gap-1 text-sm text-rose-400 hover:text-rose-300 font-bold cursor-pointer transition-colors"
+                title={tr(
+                  `${hrState.deviceName || 'Sensor cardíaco Bluetooth'} (clique para desconectar)`,
+                  `${hrState.deviceName || 'Bluetooth heart rate sensor'} (click to disconnect)`,
+                  `${hrState.deviceName || 'Sensor cardíaco Bluetooth'} (clic para desconectar)`
+                )}
+                aria-label={tr('Desconectar sensor cardíaco Bluetooth', 'Disconnect Bluetooth heart rate sensor', 'Desconectar sensor cardíaco Bluetooth')}
               >
                 <HeartPulse className="w-4 h-4 shrink-0 animate-pulse" />
                 <span>{hrState.bpm ?? '--'} bpm</span>
-              </div>
+              </button>
             </>
-          )}
+          ) : isWebBluetoothSupported() ? (
+            <button
+              type="button"
+              onClick={() => void heartRateBleManager.connect()}
+              disabled={hrState.status === 'connecting'}
+              className="w-9 h-9 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-sky-400 hover:text-sky-300 disabled:opacity-50 flex items-center justify-center cursor-pointer transition-colors active:scale-95"
+              title={tr('Conectar Sensor Cardíaco (BLE)', 'Connect Heart Rate Sensor (BLE)', 'Conectar Sensor Cardíaco (BLE)')}
+              aria-label={tr('Conectar Sensor Cardíaco (BLE)', 'Connect Heart Rate Sensor (BLE)', 'Conectar Sensor Cardíaco (BLE)')}
+            >
+              <Bluetooth className="w-4 h-4" />
+            </button>
+          ) : null}
           <span aria-hidden="true" className="text-slate-700">·</span>
           <div className="text-sm text-emerald-400 font-bold flex items-baseline gap-1">
             <span>{completedSets}/{totalSets}</span>
