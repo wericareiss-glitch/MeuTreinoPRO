@@ -12,6 +12,12 @@ import {
 import { MUSCLE_NAMES } from '../data/muscleNames';
 import { calculate1RM } from './storage';
 import { getCurrentLanguage, getDateLocale, getTranslations, pickLang } from './i18n';
+import {
+  getConditioningSetUnit,
+  isConditioningExercise,
+  isConditioningSession,
+  resolveConditioningRounds,
+} from './conditioningFilter';
 
 export interface PdfExportOptions {
   includeBiomechanicalCues?: boolean;
@@ -342,6 +348,7 @@ export async function exportCompletedSessionToPDF(
   const { jsPDF: JsPDFCtor } = await import('jspdf');
   const lang = getCurrentLanguage();
   const locale = getDateLocale(lang);
+  const trMuscles = getTranslations(lang).muscles;
   const L = (pt: string, en: string, es: string) => pickLang(lang, pt, en, es);
   const doc = new JsPDFCtor({
     orientation: 'portrait',
@@ -407,16 +414,14 @@ export async function exportCompletedSessionToPDF(
     y + 22
   );
   const completedExercises = Array.isArray(session.completedExercises) ? session.completedExercises : [];
+  const isCondSession = isConditioningSession(session);
   const safeTotalVolKg = Number(session.totalVolumeLoadKg) || 0;
-  doc.text(
-    fitPdfLine(
-      doc,
-      `${L('Tonelagem Total', 'Total Tonnage', 'Tonelaje Total')}: ${safeTotalVolKg.toLocaleString(locale)} kg | ${L('Series Efetivas', 'Working Sets', 'Series Efectivas')}: ${Number(session.totalSets) || 0} | ${L('Exercicios', 'Exercises', 'Ejercicios')}: ${completedExercises.length}`,
-      contentWidth - 10
-    ),
-    margin + 5,
-    y + 27
-  );
+  const safeCondRounds =
+    typeof session.totalSets === 'number' && Number.isFinite(session.totalSets) ? session.totalSets : 0;
+  const headerStatsLine = isCondSession
+    ? `${L('Duracao', 'Duration', 'Duracion')}: ${Math.max(1, Math.round(Number(session.durationMinutes) || 0))} min | ${L('Rounds / Blocos', 'Rounds / Blocks', 'Rondas / Bloques')}: ${safeCondRounds} | ${L('Modalidade', 'Modality', 'Modalidad')}: Cardio & HIIT`
+    : `${L('Tonelagem Total', 'Total Tonnage', 'Tonelaje Total')}: ${safeTotalVolKg.toLocaleString(locale)} kg | ${L('Series Efetivas', 'Working Sets', 'Series Efectivas')}: ${Number(session.totalSets) || 0} | ${L('Exercicios', 'Exercises', 'Ejercicios')}: ${completedExercises.length}`;
+  doc.text(fitPdfLine(doc, headerStatsLine, contentWidth - 10), margin + 5, y + 27);
 
   y += 36;
 
@@ -450,15 +455,18 @@ export async function exportCompletedSessionToPDF(
   // ============================================================================
   // GRÁFICO DE VOLUME TOTAL DA SESSÃO (com paginação segura para sessões longas)
   // ============================================================================
-  if (completedExercises.length > 0) {
+  if (completedExercises.length > 0 && !isCondSession) {
     const exerciseVolumes = completedExercises.map((ex, i) => {
       const sets = Array.isArray(ex?.sets) ? ex.sets : [];
       const workingSets = sets.filter((s) => s?.setType !== 'warmup');
       const vol = workingSets.reduce((acc, s) => acc + (Number(s?.weight) || 0) * (Number(s?.reps) || 0), 0);
+      const rawMuscle = ex?.muscleKey
+        ? trMuscles[ex.muscleKey] || MUSCLE_NAMES[ex.muscleKey] || ex?.muscleGroup
+        : ex?.muscleGroup;
       return {
         index: i + 1,
         name: sanitizePdfText(ex?.name),
-        muscleGroup: sanitizePdfText(ex?.muscleGroup),
+        muscleGroup: sanitizePdfText(rawMuscle),
         setsCount: workingSets.length,
         volumeKg: vol,
       };
@@ -554,12 +562,22 @@ export async function exportCompletedSessionToPDF(
   // Completed Exercises Breakdown (paginates gracefully even if an exercise has many sets)
   completedExercises.forEach((ex, idx) => {
     const exSets = Array.isArray(ex?.sets) ? ex.sets : [];
+    const exCond = isConditioningExercise(ex);
+    const condUnit = exCond ? getConditioningSetUnit(ex) : 's';
+    const condRounds = exCond
+      ? resolveConditioningRounds(ex, completedExercises.length === 1 ? session.totalSets : undefined)
+      : 0;
     const cleanName = sanitizePdfText(ex?.name);
-    const cleanMuscle = sanitizePdfText(ex?.muscleGroup);
-    const exVol = exSets.reduce(
-      (acc, s) => (s?.setType === 'warmup' ? acc : acc + (Number(s?.weight) || 0) * (Number(s?.reps) || 0)),
-      0
-    );
+    const rawMuscle = ex?.muscleKey
+      ? trMuscles[ex.muscleKey] || MUSCLE_NAMES[ex.muscleKey] || ex?.muscleGroup
+      : ex?.muscleGroup;
+    const cleanMuscle = sanitizePdfText(rawMuscle);
+    const exVol = exCond
+      ? 0
+      : exSets.reduce(
+          (acc, s) => (s?.setType === 'warmup' ? acc : acc + (Number(s?.weight) || 0) * (Number(s?.reps) || 0)),
+          0
+        );
     const fullBoxHeight = 14 + exSets.length * 6;
     const fitsSinglePage = fullBoxHeight <= pageHeight - 36;
 
@@ -579,7 +597,13 @@ export async function exportCompletedSessionToPDF(
       doc.setTextColor(14, 116, 144);
       const rightLabel = fitPdfLine(
         doc,
-        `${cleanMuscle} | ${L('Volume', 'Volume', 'Volumen')}: ${exVol.toLocaleString(locale)} kg`,
+        exCond
+          ? `${cleanMuscle} | ${
+              session.durationMinutes
+                ? `${session.durationMinutes} min`
+                : `${condRounds} ${condRounds === 1 ? L('round', 'round', 'ronda') : L('rounds', 'rounds', 'rondas')}`
+            }`
+          : `${cleanMuscle} | ${L('Volume', 'Volume', 'Volumen')}: ${exVol.toLocaleString(locale)} kg`,
         contentWidth * 0.45
       );
       const rightW = doc.getTextWidth(rightLabel);
@@ -595,6 +619,14 @@ export async function exportCompletedSessionToPDF(
     const formatSetRowText = (s: { weight?: number; reps?: number; setType?: string }, sIdx: number) => {
       const safeW = Number(s?.weight) || 0;
       const safeR = Number(s?.reps) || 0;
+      if (exCond) {
+        const isFreeCardio = ex?.exerciseId === 'conditioning_cardio';
+        const leftText = isFreeCardio
+          ? `${L('Bloco Cardio', 'Cardio Block', 'Bloque Cardio')} #${sIdx + 1}:   ${safeR} min`
+          : `${L('Round', 'Round', 'Ronda')} #${sIdx + 1}:   ${safeR} ${condUnit === 'min' ? 'min' : 's'}`;
+        const rightText = L('Cardio & HIIT', 'Cardio & HIIT', 'Cardio y HIIT');
+        return { leftText, rightText };
+      }
       const isWarmup = s?.setType === 'warmup';
       const setTag =
         s?.setType === 'warmup'
@@ -604,10 +636,15 @@ export async function exportCompletedSessionToPDF(
           : s?.setType === 'failure'
           ? '[F] '
           : '';
-      const leftText = `${setTag}${L('Serie', 'Set', 'Serie')} #${sIdx + 1}:   ${safeW} kg  x  ${safeR} ${L('repeticoes', 'reps', 'repeticiones')}`;
+      const leftText =
+        safeW > 0
+          ? `${setTag}${L('Serie', 'Set', 'Serie')} #${sIdx + 1}:   ${safeW} kg  x  ${safeR} ${L('repeticoes', 'reps', 'repeticiones')}`
+          : `${setTag}${L('Serie', 'Set', 'Serie')} #${sIdx + 1}:   ${safeR} ${L('repeticoes', 'reps', 'repeticiones')}`;
       const rightText = isWarmup
         ? L('Aquecimento', 'Warm-up', 'Calentamiento')
-        : `${L('1RM Est.', 'Est. 1RM', '1RM Est.')}: ~${calculate1RM(safeW, safeR) || safeW} kg   |   Vol: ${(safeW * safeR).toLocaleString(locale)} kg`;
+        : safeW > 0
+        ? `${L('1RM Est.', 'Est. 1RM', '1RM Est.')}: ~${calculate1RM(safeW, safeR) || safeW} kg   |   Vol: ${(safeW * safeR).toLocaleString(locale)} kg`
+        : L('Peso corporal', 'Bodyweight', 'Peso corporal');
       return { leftText, rightText };
     };
 

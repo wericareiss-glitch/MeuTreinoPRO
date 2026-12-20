@@ -19,46 +19,81 @@ export function getDirtyQueueKey(userId: string): string {
   return `alex_u_${userId}_dirty_sync_queue`;
 }
 
+function normalizeBucketId(bucket: SyncBucket, id: string): string {
+  const prefix = bucket === 'sessions' ? 'session' : bucket === 'routines' ? 'routine' : 'm';
+  return sanitizeFirestoreDocId(id, prefix);
+}
+
+function normalizeTombstoneBucket(
+  bucket: SyncBucket,
+  rawMap: unknown
+): Record<string, string> {
+  const normalized: Record<string, string> = {};
+  if (!rawMap || typeof rawMap !== 'object') return normalized;
+  for (const [rawId, ts] of Object.entries(rawMap as Record<string, unknown>)) {
+    if (!rawId || typeof ts !== 'string' || !ts) continue;
+    const key = normalizeBucketId(bucket, rawId);
+    const existing = normalized[key];
+    if (!existing || ts > existing) {
+      normalized[key] = ts;
+    }
+  }
+  return normalized;
+}
+
 export function readTombstones(userId: string): TombstoneStore {
   const raw = safeStorage.get<Partial<TombstoneStore>>(getTombstonesKey(userId), {});
   return {
-    routines: raw?.routines && typeof raw.routines === 'object' ? { ...raw.routines } : {},
-    sessions: raw?.sessions && typeof raw.sessions === 'object' ? { ...raw.sessions } : {},
-    measurements: raw?.measurements && typeof raw.measurements === 'object' ? { ...raw.measurements } : {},
+    routines: normalizeTombstoneBucket('routines', raw?.routines),
+    sessions: normalizeTombstoneBucket('sessions', raw?.sessions),
+    measurements: normalizeTombstoneBucket('measurements', raw?.measurements),
   };
 }
 
 export function recordDeletedTombstone(userId: string, bucket: SyncBucket, id: string): void {
   if (!userId || !id) return;
   const store = readTombstones(userId);
-  store[bucket][id] = new Date().toISOString();
+  const key = normalizeBucketId(bucket, id);
+  store[bucket][key] = new Date().toISOString();
   safeStorage.set(getTombstonesKey(userId), store);
-  clearDirtySyncItem(userId, bucket, id);
+  clearDirtySyncItem(userId, bucket, key);
 }
 
 export function recordDeletedTombstones(userId: string, bucket: SyncBucket, ids: string[]): void {
   if (!userId || !ids.length) return;
   const store = readTombstones(userId);
   const nowIso = new Date().toISOString();
+  const normalizedIds: string[] = [];
   ids.forEach((id) => {
-    if (id) store[bucket][id] = nowIso;
+    if (!id) return;
+    const key = normalizeBucketId(bucket, id);
+    store[bucket][key] = nowIso;
+    normalizedIds.push(key);
   });
   safeStorage.set(getTombstonesKey(userId), store);
-  clearDirtySyncItems(userId, bucket, ids);
+  clearDirtySyncItems(userId, bucket, normalizedIds);
 }
 
 export function clearDeletedTombstone(userId: string, bucket: SyncBucket, id: string): void {
   if (!userId || !id) return;
   const store = readTombstones(userId);
+  const key = normalizeBucketId(bucket, id);
+  let changed = false;
+  if (key in store[bucket]) {
+    delete store[bucket][key];
+    changed = true;
+  }
   if (id in store[bucket]) {
     delete store[bucket][id];
+    changed = true;
+  }
+  if (changed) {
     safeStorage.set(getTombstonesKey(userId), store);
   }
 }
 
 function normalizeDirtyId(bucket: SyncBucket, id: string): string {
-  const prefix = bucket === 'sessions' ? 'session' : bucket === 'routines' ? 'routine' : 'm';
-  return sanitizeFirestoreDocId(id, prefix);
+  return normalizeBucketId(bucket, id);
 }
 
 export function readDirtySyncQueue(userId: string): DirtySyncQueue {

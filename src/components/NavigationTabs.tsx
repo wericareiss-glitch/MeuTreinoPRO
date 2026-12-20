@@ -9,6 +9,11 @@ import { TabType } from '../types/navigation';
 import { useI18n } from '../utils/i18n';
 import { soundManager } from '../utils/audio';
 import { ActionSheet } from './common/ActionSheet';
+import {
+  prefetchActiveWorkoutView,
+  prefetchProfileView,
+  prefetchWorkoutListView,
+} from '../utils/prefetchViews';
 
 interface NavigationTabsProps {
   activeTab: TabType;
@@ -107,17 +112,24 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
       {/* Mobile Sticky Bottom Navigation Dock (Thumb-Optimized, Compact) */}
       <nav
         aria-label={t.nav.mobileNavAria}
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 max-w-full overflow-x-clip bg-[#090f1d]/94 backdrop-blur-xl border-t border-slate-800/80 pb-[max(0.35rem,env(safe-area-inset-bottom))] pt-1 px-2 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] touch-manipulation"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 max-w-full overflow-x-clip bg-[#090f1d]/[0.97] border-t border-slate-800/80 pb-[max(0.35rem,env(safe-area-inset-bottom))] pt-1 px-2 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] touch-manipulation"
       >
         <div className={`grid ${hasActiveWorkout ? 'grid-cols-4' : 'grid-cols-3'} gap-1 max-w-md mx-auto`}>
           {mobileTabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             const isHighlight = 'isHighlight' in tab && tab.isHighlight;
+            const handlePrefetch = () => {
+              if (tab.id === 'treino') prefetchWorkoutListView();
+              else if (tab.id === 'treino_ativo') prefetchActiveWorkoutView();
+              else if (tab.id === 'perfil') prefetchProfileView();
+            };
 
             return (
               <button
                 key={tab.id}
+                onMouseEnter={handlePrefetch}
+                onTouchStart={handlePrefetch}
                 type="button"
                 aria-label={'ariaLabel' in tab && tab.ariaLabel ? tab.ariaLabel : tab.label}
                 onClick={() => handleTabClick(tab.id)}

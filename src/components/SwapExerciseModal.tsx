@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useId, useState, useEffect, useMemo } from 'react';
+import React, { useId, useState, useEffect, useMemo, useDeferredValue } from 'react';
 import { Check, Plus, Dumbbell, Sparkles, Search, BookOpen } from 'lucide-react';
 import { Exercise, EquipmentRequirement, MuscleGroup } from '../types/workout';
 import { EXERCISE_DATABASE, MUSCLE_NAMES } from '../data/exerciseDatabase';
@@ -91,6 +91,8 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
     return combined;
   }, [muscleKey, isOpen, activeUserId]);
 
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+
   if (!isOpen || targetItemIndex === null) return null;
 
   const muscleName =
@@ -109,7 +111,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
   });
 
   const baseList = filteredExercises.length > 0 ? filteredExercises : muscleList;
-  const cleanSearch = searchQuery.trim().toLowerCase();
+  const cleanSearch = deferredSearchQuery.trim().toLowerCase();
   const displayList = cleanSearch
     ? baseList.filter(
         (ex) =>
@@ -253,7 +255,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                     setCustomName(e.target.value);
                     if (customError) setCustomError(null);
                   }}
-                  className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs font-bold text-white focus:outline-none focus:border-emerald-500"
                   autoFocus
                 />
                 {customError && (
@@ -271,7 +273,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                   <select
                     value={customCategory}
                     onChange={(e) => setCustomCategory(e.target.value as 'compound' | 'isolation')}
-                    className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
                   >
                     <option value="compound">{tr('Composto (Multiarticular)', 'Compound (Multi-joint)', 'Compuesto (Multiarticular)')}</option>
                     <option value="isolation">{tr('Isolador (Monoarticular)', 'Isolation (Single-joint)', 'Aislamiento (Monoarticular)')}</option>
@@ -285,7 +287,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                   <select
                     value={customProfile}
                     onChange={(e) => setCustomProfile(e.target.value as 'Alongamento' | 'Encurtamento' | 'Tensão Contínua')}
-                    className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
                   >
                     <option value="Alongamento">{tr('Alongamento (Pico excêntrico)', 'Lengthened (Eccentric peak)', 'Estiramiento (Pico excéntrico)')}</option>
                     <option value="Encurtamento">{tr('Encurtamento (Pico concêntrico)', 'Shortened (Concentric peak)', 'Acortamiento (Pico concéntrico)')}</option>
@@ -300,7 +302,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                   <select
                     value={customEquip}
                     onChange={(e) => setCustomEquip(e.target.value as EquipmentRequirement)}
-                    className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
                   >
                     <option value="full_gym">{tr('Academia Completa', 'Full Gym', 'Gimnasio Completo')}</option>
                     <option value="cables_free">{tr('Cabos & Halteres', 'Cables & Free Weights', 'Cables y Mancuernas')}</option>
@@ -331,7 +333,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                 `Search ${baseList.length} ${muscleName} exercises...`,
                 `Buscar entre ${baseList.length} ejercicios de ${muscleName}...`
               )}
-              className="w-full bg-[#0a101d] border border-slate-800 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+              className="w-full bg-[#0a101d] border border-slate-800 rounded-xl pl-9 pr-3 py-2 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
             />
           </div>
 

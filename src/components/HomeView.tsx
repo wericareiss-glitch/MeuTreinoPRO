@@ -24,8 +24,13 @@ import {
 import { useI18n } from '../utils/i18n';
 import { useExperienceMode } from '../utils/experienceMode';
 import { safeStorage } from '../utils/storage';
-import { computeWeeklyConditioningStats } from '../utils/conditioningFilter';
+import {
+  computeWeeklyConditioningStats,
+  isConditioningExercise,
+  isConditioningSession,
+} from '../utils/conditioningFilter';
 import { RecentSessionsList } from './home/RecentSessionsList';
+import { MuscleRecoveryCard } from './home/MuscleRecoveryCard';
 
 const ReminderSettingsPanel = React.lazy(() =>
   import('./home/ReminderSettingsPanel').then((m) => ({ default: m.ReminderSettingsPanel }))
@@ -90,13 +95,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onOpenAnalytics,
   onOpenMeasurements,
 }) => {
-  const { t, tr, language } = useI18n();
+  const { t, tr, language, dateLocale } = useI18n();
   const { isEssential } = useExperienceMode();
 
   // Sugere automaticamente o próximo treino na sequência (rotação após o último concluído)
   const suggestedNextRoutine = useMemo<GeneratedWorkoutRoutine | null>(() => {
     if (!routines || routines.length === 0) return null;
-    const lastSession = sessions[0];
+    const lastSession = sessions.find((s) => !isConditioningSession(s));
     if (!lastSession) return routines[0];
 
     // 1. Correspondência exata por routineId salvo na sessão
@@ -254,8 +259,16 @@ export const HomeView: React.FC<HomeViewProps> = ({
       setReminderConfig(nextConfig);
       saveReminderConfig(user.id, nextConfig);
       sendAppNotification(
-        'MeuTreino Pro ⚡ • Lembretes Ativos',
-        `Lembretes agendados para: ${times.join(', ')} nos dias selecionados!`
+        tr(
+          'MeuTreino Pro ⚡ • Lembretes Ativos',
+          'MeuTreino Pro ⚡ • Reminders Active',
+          'MeuTreino Pro ⚡ • Recordatorios Activos'
+        ),
+        tr(
+          `Lembretes agendados para: ${times.join(', ')} nos dias selecionados!`,
+          `Reminders scheduled for: ${times.join(', ')} on the selected days!`,
+          `Recordatorios programados para: ${times.join(', ')} en los días seleccionados!`
+        )
       );
       setNotifStatus('success');
       if (notifTimerRef.current) clearTimeout(notifTimerRef.current);
@@ -341,8 +354,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
     const msg =
       reminderConfig.customMessage && reminderConfig.customMessage.trim().length > 0
         ? reminderConfig.customMessage.trim()
-        : `Hora do treino! Seus horários definidos (${configuredTimes.join(', ')}) estão ativos`;
-    const sent = await sendAppNotification('MeuTreino Pro • Aviso de Teste', msg);
+        : tr(
+            `Hora do treino! Seus horários definidos (${configuredTimes.join(', ')}) estão ativos`,
+            `Time to train! Your scheduled times (${configuredTimes.join(', ')}) are active`,
+            `¡Hora de entrenar! Tus horarios definidos (${configuredTimes.join(', ')}) están activos`
+          );
+    const sent = await sendAppNotification(
+      tr(
+        'MeuTreino Pro • Aviso de Teste',
+        'MeuTreino Pro • Test Notification',
+        'MeuTreino Pro • Aviso de Prueba'
+      ),
+      msg
+    );
     if (sent) {
       setTestNotifSuccess(true);
       if (testNotifTimerRef.current) clearTimeout(testNotifTimerRef.current);
@@ -357,7 +381,9 @@ export const HomeView: React.FC<HomeViewProps> = ({
     sessions.forEach((s) => {
       totalTonnage += s.totalVolumeLoadKg || 0;
       (s.completedExercises || []).forEach((ex) => {
+        if (isConditioningExercise(ex)) return;
         (ex.sets || []).forEach((set) => {
+          if (set.setType === 'warmup') return;
           if (set.weight > highestWeight) highestWeight = set.weight;
         });
       });
@@ -400,8 +426,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
     if (stats.totalTonnage >= 10000) {
       return `${(stats.totalTonnage / 1000).toFixed(1)}t`;
     }
-    return `${stats.totalTonnage.toLocaleString()}kg`;
-  }, [stats.totalTonnage]);
+    return `${stats.totalTonnage.toLocaleString(dateLocale)}kg`;
+  }, [stats.totalTonnage, dateLocale]);
 
   const weeklyConditioning = useMemo(
     () => computeWeeklyConditioningStats(sessions),
@@ -415,7 +441,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
           <div className="min-w-0">
             <h1 className="text-lg sm:text-2xl font-extrabold text-white tracking-tight truncate">
-              {t.homeGreeting}, {user?.name || 'Atleta'}
+              {t.homeGreeting}, {user?.name || tr('Atleta', 'Athlete', 'Atleta')}
             </h1>
             <p className="text-xs sm:text-sm text-slate-400 mt-0.5 truncate">
               {totalSetsInWorkout > 0 && activeRoutineName
@@ -466,13 +492,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </div>
         </div>
 
-        {/* Barra de Atalhos Rápidos (compacta no mobile) */}
-        <div className="grid grid-cols-2 gap-2 pt-2.5 sm:pt-3 border-t border-slate-800/75">
+        {/* Barra de Atalhos Rápidos (limpa com divisor hairline no mobile, sem caixas aninhadas) */}
+        <div className="grid grid-cols-2 divide-x divide-slate-800/75 sm:divide-x-0 sm:gap-2 pt-2 sm:pt-3 border-t border-slate-800/75">
           <button
             type="button"
             onClick={() => onOpenMeasurements?.()}
             disabled={!onOpenMeasurements}
-            className="min-h-[40px] sm:min-h-[44px] px-3 rounded-xl bg-[#090f1d]/90 hover:bg-[#131f37] border border-slate-800/80 hover:border-slate-700 flex items-center justify-center gap-1.5 sm:gap-2 text-xs font-semibold text-slate-200 transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap disabled:opacity-50 touch-manipulation"
+            className="min-h-[44px] px-2 sm:px-3 sm:rounded-xl sm:bg-[#090f1d]/90 hover:bg-slate-800/50 sm:hover:bg-[#131f37] sm:border sm:border-slate-800/80 sm:hover:border-slate-700 flex items-center justify-center gap-1.5 sm:gap-2 text-xs font-semibold text-slate-200 transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap disabled:opacity-50 touch-manipulation rounded-l-xl"
           >
             <Camera className="w-4 h-4 text-emerald-400 shrink-0" />
             <span className="truncate">{t.home.bodyMeasurementsBtn}</span>
@@ -481,10 +507,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <button
             type="button"
             onClick={() => setShowReminderSettings((prev) => !prev)}
-            className={`min-h-[40px] sm:min-h-[44px] px-3 rounded-xl border flex items-center justify-center gap-1.5 sm:gap-2 text-xs font-semibold transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap touch-manipulation ${
+            className={`min-h-[44px] px-2 sm:px-3 sm:rounded-xl sm:border flex items-center justify-center gap-1.5 sm:gap-2 text-xs font-semibold transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap touch-manipulation rounded-r-xl ${
               reminderConfig.enabled
-                ? 'bg-amber-500/12 border-amber-500/35 text-amber-300'
-                : 'bg-[#090f1d]/90 hover:bg-[#131f37] border-slate-800/80 hover:border-slate-700 text-slate-200'
+                ? 'text-amber-300 sm:bg-amber-500/12 sm:border-amber-500/35'
+                : 'text-slate-200 hover:bg-slate-800/50 sm:bg-[#090f1d]/90 sm:hover:bg-[#131f37] sm:border-slate-800/80 sm:hover:border-slate-700'
             }`}
           >
             <Bell className={`w-4 h-4 shrink-0 ${reminderConfig.enabled ? 'text-amber-400' : 'text-slate-400'}`} />
@@ -522,51 +548,51 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </React.Suspense>
       )}
 
-      {/* 2. Painel Unificado de Métricas (1 linha limpa no mobile) + Microciclo Semanal */}
-      <section className="bg-[#0e1628] border border-slate-800/80 rounded-2xl p-2.5 sm:p-4 shadow-sm space-y-2 sm:space-y-3">
-        <div className="grid grid-cols-4 divide-x divide-slate-800/75 text-center">
+      {/* 2. Painel Unificado de Métricas (grade 2×2 respirável no mobile, 4 colunas no tablet/desktop) + Microciclo Semanal */}
+      <section className="bg-[#0e1628] border border-slate-800/80 rounded-2xl p-3 sm:p-4 shadow-sm space-y-2.5 sm:space-y-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2.5 sm:gap-0 sm:divide-x sm:divide-slate-800/75 text-left sm:text-center">
           <div className="px-1 sm:px-1.5 py-0.5 min-w-0">
-            <span className="text-[11px] sm:text-xs font-medium text-slate-400 block truncate">
+            <span className="text-xs font-medium text-slate-400 block truncate">
               <span className="sm:hidden">{tr('Treinos', 'Workouts', 'Entrenos')}</span>
               <span className="hidden sm:inline">{t.kpiCompletedWorkouts}</span>
             </span>
-            <strong className="text-base sm:text-xl font-extrabold font-mono text-white tabular-nums tracking-tight mt-0.5 block">
+            <strong className="text-lg sm:text-xl font-extrabold font-mono text-white tabular-nums tracking-tight mt-0.5 block">
               {sessions.length}
             </strong>
           </div>
 
           <div className="px-1 sm:px-1.5 py-0.5 min-w-0">
-            <span className="text-[11px] sm:text-xs font-medium text-slate-400 block truncate">
-              <span className="sm:hidden">{tr('Volume', 'Volume', 'Volumen')}</span>
+            <span className="text-xs font-medium text-slate-400 block truncate">
+              <span className="sm:hidden">{tr('Volume total', 'Total volume', 'Volumen total')}</span>
               <span className="hidden sm:inline">{t.kpiTotalTonnage}</span>
             </span>
-            <strong className="text-base sm:text-xl font-extrabold font-mono text-emerald-400 tabular-nums tracking-tight mt-0.5 block truncate">
+            <strong className="text-lg sm:text-xl font-extrabold font-mono text-emerald-400 tabular-nums tracking-tight mt-0.5 block truncate">
               {formattedTonnage}
             </strong>
           </div>
 
           <div className="px-1 sm:px-1.5 py-0.5 min-w-0">
-            <span className="text-[11px] sm:text-xs font-medium text-slate-400 block truncate">
-              <span className="sm:hidden">{tr('Meta', 'Target', 'Meta')}</span>
+            <span className="text-xs font-medium text-slate-400 block truncate">
+              <span className="sm:hidden">{tr('Meta semanal', 'Weekly target', 'Meta semanal')}</span>
               <span className="hidden sm:inline">{t.kpiWeeklyTarget}</span>
             </span>
-            <strong className="text-base sm:text-xl font-extrabold font-mono text-slate-100 tabular-nums tracking-tight mt-0.5 block">
+            <strong className="text-lg sm:text-xl font-extrabold font-mono text-slate-100 tabular-nums tracking-tight mt-0.5 block">
               {stats.weeklyPercent}%
             </strong>
           </div>
 
           <div className="px-1 sm:px-1.5 py-0.5 min-w-0">
-            <span className="text-[11px] sm:text-xs font-medium text-slate-400 block truncate">
-              <span className="sm:hidden">{tr('PR Máx.', 'Max PR', 'PR Máx.')}</span>
+            <span className="text-xs font-medium text-slate-400 block truncate">
+              <span className="sm:hidden">{tr('Maior carga', 'Max PR', 'Carga máx.')}</span>
               <span className="hidden sm:inline">{t.kpiMaxLoadPR}</span>
             </span>
-            <strong className="text-base sm:text-xl font-extrabold font-mono text-amber-300 tabular-nums tracking-tight mt-0.5 block truncate">
+            <strong className="text-lg sm:text-xl font-extrabold font-mono text-amber-300 tabular-nums tracking-tight mt-0.5 block truncate">
               {stats.highestWeight}kg
             </strong>
           </div>
         </div>
 
-        <div className="pt-2 sm:pt-2.5 border-t border-slate-800/75 space-y-1.5">
+        <div className="pt-2.5 border-t border-slate-800/75 space-y-1.5">
           <div className="flex items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-1.5 min-w-0">
               <span className="font-semibold text-slate-300 truncate">
@@ -615,12 +641,20 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
       </section>
 
-      {/* 4. Navegação Segmentada dos Módulos da Home (sem truncamento em telas de 360px) */}
+      {/* 3. Mapa de Recuperação Muscular (48h–72h) + Ficha Mais Descansada Hoje */}
+      <MuscleRecoveryCard
+        sessions={sessions}
+        routines={routines}
+        isWorkoutActive={totalSetsInWorkout > 0}
+        onStartRoutine={onStartRoutine}
+      />
+
+      {/* 4. Navegação Segmentada dos Módulos da Home (100% visível sem rolagem horizontal em 360px) */}
       <div
         role="tablist"
         aria-label={t.home.tabOverview}
-        className={`${
-          isEssential ? 'grid grid-cols-2' : 'flex overflow-x-auto no-scrollbar sm:grid sm:grid-cols-4'
+        className={`grid ${
+          isEssential ? 'grid-cols-2' : 'grid-cols-4'
         } items-center gap-1 p-1 rounded-2xl bg-[#0c1322] border border-slate-800/80`}
       >
         {(
@@ -645,14 +679,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
               role="tab"
               aria-selected={isActive}
               onClick={() => handleChangeSubTab(tab.id)}
-              className={`min-h-[42px] sm:min-h-[40px] px-3 sm:px-3.5 py-1.5 sm:py-0 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-[0.98] touch-manipulation whitespace-nowrap shrink-0 flex-1 ${
+              className={`min-h-[46px] sm:min-h-[40px] px-1 sm:px-3.5 py-1.5 sm:py-0 rounded-xl text-[11px] sm:text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition-all cursor-pointer active:scale-[0.98] touch-manipulation min-w-0 ${
                 isActive
                   ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm'
                   : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
               }`}
             >
               <Icon className="w-3.5 h-3.5 shrink-0" />
-              <span>
+              <span className="truncate max-w-full leading-tight">
                 {tab.label}
                 {tab.count !== null && (
                   <span className="hidden sm:inline"> ({tab.count})</span>

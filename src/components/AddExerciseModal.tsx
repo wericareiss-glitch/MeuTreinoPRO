@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useId, useState, useEffect, useMemo } from 'react';
+import React, { useId, useState, useEffect, useMemo, useDeferredValue } from 'react';
 import { Plus, Search, BookOpen } from 'lucide-react';
 import { EquipmentRequirement, Exercise, MuscleGroup, PeriodizationStrategy, WorkoutItem } from '../types/workout';
 import { EXERCISE_DATABASE, MUSCLE_NAMES } from '../data/exerciseDatabase';
@@ -105,9 +105,11 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
     return list;
   }, [isOpen, activeUserId]);
 
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+
   if (!isOpen) return null;
 
-  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const normalizedQuery = deferredSearchQuery.trim().toLowerCase();
   const filteredExercises = allExercises.filter((ex) => {
     const matchesMuscle = selectedMuscle === 'all' || ex.muscleKey === selectedMuscle;
     const muscleLabel = (t.muscles[ex.muscleKey] || MUSCLE_NAMES[ex.muscleKey] || ex.muscleKey || '').toLowerCase();

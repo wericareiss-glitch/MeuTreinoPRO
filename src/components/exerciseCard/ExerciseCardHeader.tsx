@@ -93,9 +93,10 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
   const { tr } = useI18n();
   const [showMenu, setShowMenu] = React.useState(false);
   const [showGuide, setShowGuide] = React.useState(false);
+  const [isRestEditing, setIsRestEditing] = React.useState(false);
 
   return (
-    <div className="px-3 py-2.5 sm:px-4 sm:py-3.5 bg-[#0e1628] border-b border-slate-800/80 space-y-1.5 sm:space-y-2">
+    <div className="px-3 py-2.5 sm:px-4 sm:py-3.5 bg-[#0e1628] border-b border-slate-800/80 space-y-1 sm:space-y-2">
       {/* Linha 1: Posição/Arrastar + Nome do Exercício + Progresso + Menu */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -126,7 +127,7 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
           </h3>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
           <span role="status" aria-live="polite" aria-atomic="true" className="contents">
             {autoSaveStatus === 'saving' ? (
               <span className="text-[11px] text-slate-400 font-mono mr-1">
@@ -142,9 +143,9 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
           <button
             type="button"
             onClick={onToggleCardCollapsed}
-            className={`min-h-[38px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition-colors cursor-pointer shrink-0 active:scale-95 tabular-nums touch-manipulation ${
+            className={`min-h-[40px] sm:min-h-[38px] inline-flex items-center gap-1 px-2 sm:px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition-colors cursor-pointer shrink-0 active:scale-95 tabular-nums touch-manipulation ${
               isAllSetsDone
-                ? 'bg-emerald-500/15 text-emerald-300'
+                ? 'text-emerald-400 sm:bg-emerald-500/15 sm:text-emerald-300'
                 : 'text-slate-300 hover:bg-slate-800/70'
             }`}
             title={isCardCollapsed ? tr('Expandir séries deste exercício', 'Expand sets', 'Expandir series') : tr('Recolher séries deste exercício', 'Collapse sets', 'Contraer series')}
@@ -161,7 +162,7 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
             <button
               type="button"
               onClick={() => setShowMenu((prev) => !prev)}
-              className="w-9 h-9 rounded-lg hover:bg-slate-800/70 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer active:scale-95"
+              className="w-10 h-10 min-w-[40px] min-h-[40px] sm:w-9 sm:h-9 sm:min-w-[36px] sm:min-h-[36px] -mr-1 sm:mr-0 rounded-lg hover:bg-slate-800/70 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer active:scale-95 touch-manipulation"
               title={tr('Opções do exercício', 'Exercise options', 'Opciones del ejercicio')}
               aria-label={tr('Opções do exercício', 'Exercise options', 'Opciones del ejercicio')}
             >
@@ -196,7 +197,7 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
         </div>
       </div>
 
-      {/* Linha 2: Metadados limpos sem pílulas (Grupo muscular · Guia · Descanso inline) */}
+      {/* Linha 2: Metadados limpos sem pílulas (Grupo muscular · Guia · Descanso sob demanda no mobile) */}
       <div className="flex items-center justify-between gap-2 text-xs text-slate-400">
         <div className="flex items-center gap-2 min-w-0">
           <span className="font-medium text-slate-400 truncate">
@@ -215,7 +216,7 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
           <button
             type="button"
             onClick={() => setShowGuide(true)}
-            className="inline-flex items-center gap-1 py-1 text-xs font-semibold text-slate-400 hover:text-emerald-400 transition-colors cursor-pointer shrink-0 touch-manipulation"
+            className="min-h-[36px] inline-flex items-center gap-1 py-1 text-xs font-semibold text-slate-400 hover:text-emerald-400 transition-colors cursor-pointer shrink-0 touch-manipulation"
             title={tr('Abrir mapa muscular e guia de execução', 'Open muscle map and execution guide', 'Abrir mapa muscular y guía de ejecución')}
             aria-label={tr(`Ver mapa muscular e execução de ${exercise.name}`, `View muscle map and execution for ${exercise.name}`, `Ver mapa muscular y ejecución de ${exercise.name}`)}
           >
@@ -224,12 +225,58 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
           </button>
         </div>
 
-        <div className="inline-flex items-center gap-1 shrink-0">
+        {/* Mobile: gatilho limpo que expande -15s/+15s apenas quando tocado */}
+        <div className="inline-flex sm:hidden items-center gap-1 shrink-0">
+          {isRestEditing ? (
+            <>
+              <button
+                type="button"
+                onClick={() => onAdjustRest(-15)}
+                className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer active:scale-90 transition-colors touch-manipulation"
+                title={tr('-15s descanso', '-15s rest', '-15s descanso')}
+                aria-label={tr('Diminuir 15 segundos de descanso', 'Decrease rest by 15 seconds', 'Disminuir 15 segundos de descanso')}
+              >
+                <Minus className="w-3.5 h-3.5 stroke-[2.5]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsRestEditing(false)}
+                className="min-h-[36px] px-1.5 text-emerald-300 font-mono font-bold text-xs min-w-[36px] text-center tabular-nums cursor-pointer touch-manipulation"
+                title={tr('Fechar ajuste de descanso', 'Close rest adjustment', 'Cerrar ajuste de descanso')}
+              >
+                {restSeconds}s
+              </button>
+              <button
+                type="button"
+                onClick={() => onAdjustRest(15)}
+                className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer active:scale-90 transition-colors touch-manipulation"
+                title={tr('+15s descanso', '+15s rest', '+15s descanso')}
+                aria-label={tr('Aumentar 15 segundos de descanso', 'Increase rest by 15 seconds', 'Aumentar 15 segundos de descanso')}
+              >
+                <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsRestEditing(true)}
+              className="min-h-[36px] px-2 -mr-1 rounded-lg hover:bg-slate-800/70 text-slate-300 hover:text-white inline-flex items-center gap-1 font-mono font-semibold text-xs tabular-nums transition-colors cursor-pointer active:scale-95 touch-manipulation"
+              title={tr('Toque para ajustar o tempo de descanso', 'Tap to adjust rest time', 'Toca para ajustar el descanso')}
+              aria-label={tr(`Descanso ${restSeconds} segundos. Toque para ajustar`, `Rest ${restSeconds} seconds. Tap to adjust`, `Descanso ${restSeconds} segundos. Toca para ajustar`)}
+            >
+              <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              <span>{restSeconds}s</span>
+            </button>
+          )}
+        </div>
+
+        {/* Desktop/Tablet: controle inline direto */}
+        <div className="hidden sm:inline-flex items-center gap-1 shrink-0">
           <Clock className="w-3.5 h-3.5 text-slate-500 shrink-0 mr-0.5" />
           <button
             type="button"
             onClick={() => onAdjustRest(-15)}
-            className="w-10 h-10 min-w-[40px] min-h-[40px] sm:w-9 sm:h-9 sm:min-w-[36px] sm:min-h-[36px] rounded-xl sm:rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer active:scale-90 transition-colors touch-manipulation"
+            className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer active:scale-90 transition-colors touch-manipulation"
             title={tr('-15s descanso', '-15s rest', '-15s descanso')}
             aria-label={tr('Diminuir 15 segundos de descanso', 'Decrease rest by 15 seconds', 'Disminuir 15 segundos de descanso')}
           >
@@ -244,7 +291,7 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
           <button
             type="button"
             onClick={() => onAdjustRest(15)}
-            className="w-10 h-10 min-w-[40px] min-h-[40px] sm:w-9 sm:h-9 sm:min-w-[36px] sm:min-h-[36px] rounded-xl sm:rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer active:scale-90 transition-colors touch-manipulation"
+            className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer active:scale-90 transition-colors touch-manipulation"
             title={tr('+15s descanso', '+15s rest', '+15s descanso')}
             aria-label={tr('Aumentar 15 segundos de descanso', 'Increase rest by 15 seconds', 'Aumentar 15 segundos de descanso')}
           >
@@ -255,7 +302,10 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
 
       {/* Linha 3 (opcional): Sugestão única e enxuta de Sobrecarga Progressiva */}
       {progression && progression.status === 'progress' && (
-        <div className="pt-2 border-t border-slate-800/70 flex items-center justify-between gap-2 text-xs">
+        <div
+          className="pt-2 border-t border-slate-800/70 flex items-center justify-between gap-2 text-xs"
+          title={progression.reason}
+        >
           <div className="flex items-center gap-1.5 min-w-0 text-slate-300">
             <TrendingUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             <span className="truncate">
@@ -273,6 +323,25 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
           >
             {tr('Aplicar', 'Apply', 'Aplicar')}
           </button>
+        </div>
+      )}
+      {progression && progression.rirAdjusted && progression.status !== 'progress' && (
+        <div
+          className="pt-2 border-t border-slate-800/70 flex items-center justify-between gap-2 text-xs"
+          title={progression.reason}
+        >
+          <span className="text-amber-300/90 font-medium truncate">
+            {progression.actionText}
+          </span>
+          {progression.status === 'deload' && progression.suggestedWeight > 0 && (
+            <button
+              type="button"
+              onClick={() => onApplySuggestedWeight(progression.suggestedWeight)}
+              className="min-h-[36px] px-3 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-bold text-xs transition-colors cursor-pointer shrink-0 active:scale-95 whitespace-nowrap touch-manipulation"
+            >
+              {tr('Aplicar', 'Apply', 'Aplicar')}
+            </button>
+          )}
         </div>
       )}
       <ExerciseGuideModal

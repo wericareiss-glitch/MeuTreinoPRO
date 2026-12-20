@@ -352,6 +352,7 @@ export const esTranslations: Translations = {
     title: 'Calendario de Consistencia',
     subtitle: 'Sigue tus días de fuerza, cardio y racha activa.',
     streakLabel: 'Racha Actual',
+    consistencyLabel: 'Constancia',
     daysLabel: 'días',
     monthWorkouts: 'entrenamientos en el mes',
     prevMonth: 'Mes anterior',

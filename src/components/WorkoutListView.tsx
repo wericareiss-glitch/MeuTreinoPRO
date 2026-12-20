@@ -785,7 +785,7 @@ export const WorkoutListView: React.FC<WorkoutListViewProps> = ({
                 const isSelected = selectedRoutineTab === routine.id;
                 const isActiveRoutine = routine.id === activeRoutineId;
                 const cleanSubtitle =
-                  routine.name.replace(/^Treino\s+[A-Z0-9]+\s*[-–—:]?\s*/i, '').trim() ||
+                  routine.name.replace(/^(?:Treino|Workout|Entreno)\s+[A-Z0-9]+\s*[-–—:]?\s*/i, '').trim() ||
                   routine.subtitle;
 
                 return (

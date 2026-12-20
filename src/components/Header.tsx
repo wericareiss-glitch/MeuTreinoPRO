@@ -363,7 +363,7 @@ export const Header: React.FC<HeaderProps> = ({
                       >
                         <div className="flex items-center gap-2">
                           <Sparkles className="w-3.5 h-3.5 menu-item-icon" />
-                          <span>{t.nav.setTargets} ({user.weeklyBudget}s)</span>
+                          <span>{t.nav.setTargets} ({user.weeklyBudget} {t.common.setsShort})</span>
                         </div>
                         <ChevronRight className="w-3.5 h-3.5 opacity-60" />
                       </button>
@@ -579,7 +579,7 @@ export const Header: React.FC<HeaderProps> = ({
               onOpenVolumeBudget();
             }}
             icon={<Sparkles className="w-4 h-4" />}
-            title={`${t.nav.setTargets} (${user.weeklyBudget}s)`}
+            title={`${t.nav.setTargets} (${user.weeklyBudget} ${t.common.setsShort})`}
             description={t.nav.profileData}
           />
         )}

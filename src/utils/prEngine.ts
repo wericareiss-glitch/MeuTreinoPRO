@@ -62,8 +62,7 @@ export function getExerciseHistoricalPR(
 
       if ((idMatches || nameMatches) && ex.sets) {
         const workingSets = ex.sets.filter((st) => st.setType !== 'warmup');
-        const setsToEvaluate = workingSets.length > 0 ? workingSets : ex.sets;
-        for (const s of setsToEvaluate) {
+        for (const s of workingSets) {
           const w = typeof s.weight === 'number' ? s.weight : parseDecimalNumber(s.weight);
           const r = typeof s.reps === 'number' ? s.reps : parseInt(String(s.reps ?? ''), 10) || 0;
 
@@ -169,10 +168,7 @@ export function checkSetPR(
 /**
  * Extrai todos os recordes pessoais batidos em uma sessão de treino
  */
-export function extractSessionPRs(
-  session: WorkoutSessionSummary,
-  previousSessions: WorkoutSessionSummary[]
-): Array<{
+export interface SessionPR {
   exerciseName: string;
   weight: number;
   reps: number;
@@ -180,16 +176,13 @@ export function extractSessionPRs(
   is1RMPR: boolean;
   diffWeight: number;
   diff1RM: number;
-}> {
-  const prs: Array<{
-    exerciseName: string;
-    weight: number;
-    reps: number;
-    isWeightPR: boolean;
-    is1RMPR: boolean;
-    diffWeight: number;
-    diff1RM: number;
-  }> = [];
+}
+
+export function extractSessionPRs(
+  session: WorkoutSessionSummary,
+  previousSessions: WorkoutSessionSummary[]
+): SessionPR[] {
+  const prs: SessionPR[] = [];
 
   if (!session.completedExercises) return prs;
 

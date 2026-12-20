@@ -295,7 +295,7 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder={tr('Digite sua senha...', 'Enter your password...', 'Escribe tu contraseña...')}
-                  className="w-full bg-[#0b1220] border border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full bg-[#0b1220] border border-slate-700 rounded-xl pl-9 pr-3 py-2.5 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
                 />
               </div>
             </div>

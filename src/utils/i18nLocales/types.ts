@@ -340,6 +340,7 @@ export interface Translations {
     title: string;
     subtitle: string;
     streakLabel: string;
+    consistencyLabel: string;
     daysLabel: string;
     monthWorkouts: string;
     prevMonth: string;

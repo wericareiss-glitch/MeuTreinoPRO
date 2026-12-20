@@ -402,7 +402,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
                   value={customValue}
                   onChange={handleCustomChange}
                   placeholder="0,00"
-                  className="w-full min-h-[40px] pl-10 pr-3 py-2 rounded-xl bg-theme-surface-secondary border border-theme-subtle text-theme-heading font-mono font-bold text-sm focus:outline-none focus:border-emerald-500 transition-colors"
+                  className="w-full min-h-[40px] pl-10 pr-3 py-2 rounded-xl bg-theme-surface-secondary border border-theme-subtle text-theme-heading font-mono font-bold text-[16px] sm:text-sm focus:outline-none focus:border-emerald-500 transition-colors"
                 />
               </div>
               <div className="flex items-center gap-1">

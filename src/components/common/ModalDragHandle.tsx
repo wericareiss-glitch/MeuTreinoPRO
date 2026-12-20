@@ -95,7 +95,8 @@ export function useSheetDragToClose(isOpen: boolean, onClose: () => void) {
 
   const sheetStyle: React.CSSProperties = {
     overscrollBehavior: 'contain',
-    transform: dragOffsetY > 0 ? `translateY(${dragOffsetY}px)` : undefined,
+    transform: dragOffsetY > 0 ? `translate3d(0, ${dragOffsetY}px, 0)` : undefined,
+    willChange: isDragging ? 'transform' : undefined,
     transition: isDragging ? 'none' : 'transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1)',
   };
 

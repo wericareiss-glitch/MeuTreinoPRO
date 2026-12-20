@@ -7,8 +7,6 @@ import React, { createContext, useContext, useState, useEffect, useRef, useCallb
 import { UserProfile, MuscleGroup } from '../types/workout';
 import { authStorage } from '../utils/auth';
 import { getCurrentLanguage, pickLang } from '../utils/i18n';
-import { auth, logoutFirebase } from '../services/firebaseAuth';
-import { onAuthStateChanged } from 'firebase/auth';
 import {
   checkAndTriggerScheduledNotification,
   checkAndTriggerQuickReminder,
@@ -50,7 +48,9 @@ export const AuthProvider: React.FC<{
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => authStorage.getActiveUser());
   const [isAuthOpen, setIsAuthOpen] = useState<boolean>(() => !authStorage.getActiveUser());
   const [isBudgetOpen, setIsBudgetOpen] = useState(false);
-  const [firebaseAuthUid, setFirebaseAuthUid] = useState<string | null>(() => auth.currentUser?.uid || null);
+  const [firebaseAuthUid, setFirebaseAuthUid] = useState<string | null>(null);
+  const firebaseAuthUidRef = useRef<string | null>(null);
+  firebaseAuthUidRef.current = firebaseAuthUid;
   const [isBiometricLocked, setIsBiometricLocked] = useState<boolean>(() => {
     const u = authStorage.getActiveUser();
     if (!u) return false;
@@ -228,15 +228,66 @@ export const AuthProvider: React.FC<{
     };
   }, [currentUser?.id, currentUser?.isVisitor, firebaseAuthUid]);
 
+  // Carrega Firebase Auth sob demanda após o primeiro render (evita ~428 KB no bundle inicial para visitantes/offline)
+  const shouldConnectFirebaseAuth = Boolean(
+    currentUser && !currentUser.isVisitor && !currentUser.id.startsWith('user_guest_')
+  );
+
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
-      setFirebaseAuthUid(fbUser?.uid || null);
-      if (!fbUser) {
-        lastSyncedUidRef.current = null;
+    if (!shouldConnectFirebaseAuth) {
+      setFirebaseAuthUid(null);
+      return undefined;
+    }
+
+    let cancelled = false;
+    let unsubscribe: (() => void) | undefined;
+    let idleHandle: number | null = null;
+    let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+
+    const attachAuthListener = () => {
+      if (cancelled) return;
+      void import('../services/firebaseAuth')
+        .then(({ auth, subscribeToFirebaseAuth }) => {
+          if (cancelled) return;
+          if (auth.currentUser?.uid) {
+            setFirebaseAuthUid(auth.currentUser.uid);
+          }
+          unsubscribe = subscribeToFirebaseAuth((fbUser) => {
+            if (cancelled) return;
+            setFirebaseAuthUid(fbUser?.uid || null);
+            if (!fbUser) {
+              lastSyncedUidRef.current = null;
+            }
+          });
+        })
+        .catch(() => {});
+    };
+
+    const win =
+      typeof window !== 'undefined'
+        ? (window as Window & {
+            requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+            cancelIdleCallback?: (id: number) => void;
+          })
+        : null;
+
+    if (win && typeof win.requestIdleCallback === 'function') {
+      idleHandle = win.requestIdleCallback(attachAuthListener, { timeout: 250 });
+    } else {
+      timeoutHandle = setTimeout(attachAuthListener, 50);
+    }
+
+    return () => {
+      cancelled = true;
+      if (idleHandle !== null && win && typeof win.cancelIdleCallback === 'function') {
+        win.cancelIdleCallback(idleHandle);
       }
-    });
-    return () => unsubscribe();
-  }, []);
+      if (timeoutHandle !== null) {
+        clearTimeout(timeoutHandle);
+      }
+      unsubscribe?.();
+    };
+  }, [shouldConnectFirebaseAuth]);
 
   const handleAuthSuccess = useCallback((user: UserProfile) => {
     setCurrentUser(user);
@@ -267,14 +318,70 @@ export const AuthProvider: React.FC<{
     clearServiceWorkerHabitSchedule();
     lastSyncedUidRef.current = null;
     authStorage.logout();
-    logoutFirebase().catch(() => {});
+    if (firebaseAuthUidRef.current || (prevUid && !prevUid.startsWith('user_guest_'))) {
+      void import('../services/firebaseAuth')
+        .then(({ logoutFirebase }) => logoutFirebase())
+        .catch(() => {});
+    }
+    setFirebaseAuthUid(null);
     setCurrentUser(null);
     setIsAuthOpen(true);
     const lang = getCurrentLanguage();
     onShowToast(pickLang(lang, 'Sessão encerrada.', 'Signed out.', 'Sesión cerrada.'));
   }, [onShowToast]);
 
-  const handleDeleteProfile = useCallback((userId: string) => {
+  const handleDeleteProfile = useCallback(async (userId: string) => {
+    const lang = getCurrentLanguage();
+    let shouldDeleteCloud = firebaseAuthUidRef.current === userId;
+    if (!shouldDeleteCloud && !userId.startsWith('user_guest_')) {
+      try {
+        const { auth } = await import('../services/firebaseAuth');
+        shouldDeleteCloud = Boolean(auth.currentUser && auth.currentUser.uid === userId);
+      } catch {
+        shouldDeleteCloud = false;
+      }
+    }
+
+    if (shouldDeleteCloud) {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        onShowToast(
+          pickLang(
+            lang,
+            'Conecte-se à internet para excluir sua conta e apagar seus dados da nuvem com segurança.',
+            'Connect to the internet to delete your account and erase your cloud data safely.',
+            'Conéctate a internet para eliminar tu cuenta y borrar tus datos en la nube con seguridad.'
+          )
+        );
+        return;
+      }
+
+      try {
+        const { deleteAllUserDataFromCloud } = await import('../services/firebase');
+        const cloudDeleted = await deleteAllUserDataFromCloud(userId);
+        if (!cloudDeleted) {
+          onShowToast(
+            pickLang(
+              lang,
+              'Não foi possível apagar os dados da nuvem agora. Verifique sua conexão e tente novamente.',
+              'Could not erase your cloud data right now. Check your connection and try again.',
+              'No se pudieron borrar los datos de la nube ahora. Verifica tu conexión e inténtalo de nuevo.'
+            )
+          );
+          return;
+        }
+      } catch {
+        onShowToast(
+          pickLang(
+            lang,
+            'Falha ao excluir os dados na nuvem. Tente novamente em instantes.',
+            'Failed to delete cloud data. Please try again shortly.',
+            'Error al eliminar los datos en la nube. Inténtalo de nuevo en un momento.'
+          )
+        );
+        return;
+      }
+    }
+
     const prevUid = currentUserRef.current?.id;
     if (prevUid) {
       markBiometricSessionUnlocked(prevUid, false);
@@ -283,23 +390,18 @@ export const AuthProvider: React.FC<{
     clearServiceWorkerHabitSchedule();
     lastSyncedUidRef.current = null;
 
-    const shouldDeleteCloud = Boolean(auth.currentUser && auth.currentUser.uid === userId);
     authStorage.deleteUser(userId);
     authStorage.logout();
     setCurrentUser(null);
     setIsAuthOpen(true);
 
-    if (shouldDeleteCloud) {
-      void import('../services/firebase')
-        .then(({ deleteAllUserDataFromCloud }) => deleteAllUserDataFromCloud(userId))
-        .catch(() => {})
-        .finally(() => {
-          logoutFirebase().catch(() => {});
-        });
-    } else {
-      logoutFirebase().catch(() => {});
+    if (shouldDeleteCloud || firebaseAuthUidRef.current) {
+      void import('../services/firebaseAuth')
+        .then(({ logoutFirebase }) => logoutFirebase())
+        .catch(() => {});
     }
-    const lang = getCurrentLanguage();
+    setFirebaseAuthUid(null);
+
     onShowToast(
       pickLang(
         lang,
@@ -318,7 +420,12 @@ export const AuthProvider: React.FC<{
     clearServiceWorkerHabitSchedule();
     lastSyncedUidRef.current = null;
     authStorage.logout();
-    logoutFirebase().catch(() => {});
+    if (firebaseAuthUidRef.current || (prevUid && !prevUid.startsWith('user_guest_'))) {
+      void import('../services/firebaseAuth')
+        .then(({ logoutFirebase }) => logoutFirebase())
+        .catch(() => {});
+    }
+    setFirebaseAuthUid(null);
     setCurrentUser(null);
     setIsAuthOpen(true);
     const lang = getCurrentLanguage();
@@ -335,7 +442,7 @@ export const AuthProvider: React.FC<{
   const updateUser = useCallback((updated: UserProfile) => {
     const saved = authStorage.updateUserPreservingPassword(updated);
     setCurrentUser(saved);
-    if (!saved.isVisitor && auth.currentUser?.uid === saved.id) {
+    if (!saved.isVisitor && firebaseAuthUidRef.current === saved.id) {
       void import('../services/firebase')
         .then(({ syncUserProfileToCloud }) => syncUserProfileToCloud(saved))
         .catch(() => {});
@@ -359,7 +466,7 @@ export const AuthProvider: React.FC<{
           `¡Metas de volumen actualizadas a ${weekly} series/semana!`
         )
       );
-      if (!updated.isVisitor && auth.currentUser?.uid === updated.id) {
+      if (!updated.isVisitor && firebaseAuthUidRef.current === updated.id) {
         void import('../services/firebase')
           .then(({ syncUserProfileToCloud }) => syncUserProfileToCloud(updated))
           .catch(() => {});

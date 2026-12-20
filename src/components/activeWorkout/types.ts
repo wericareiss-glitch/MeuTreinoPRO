@@ -34,6 +34,7 @@ export interface WorkoutItemRowProps {
   onDeleteExercise: (index: number) => void;
   onUpdateLog: (key: string, field: 'weight' | 'reps', val: string) => void;
   onUpdateSetType?: (key: string, setType: SetType) => void;
+  onUpdateSetRir?: (key: string, rir: number | undefined) => void;
   onToggleSuperset?: (index: number) => void;
   onToggleSet: (key: string, restSec: number) => void;
   onUpdateRest: (index: number, newRest: number) => void;
@@ -123,6 +124,7 @@ export interface ActiveWorkoutViewProps {
   onDeleteExercise: (index: number) => void;
   onUpdateLog: (key: string, field: 'weight' | 'reps', val: string) => void;
   onUpdateSetType?: (key: string, setType: SetType) => void;
+  onUpdateSetRir?: (key: string, rir: number | undefined) => void;
   onToggleSuperset?: (index: number) => void;
   onToggleSet: (key: string, restSec: number) => void;
   onUpdateRest: (index: number, newRest: number) => void;

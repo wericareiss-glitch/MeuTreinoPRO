@@ -143,7 +143,7 @@ class HeartRateBleManager {
   private disconnectPreviousSilently() {
     if (this.characteristic) {
       try {
-        void this.characteristic.stopNotifications();
+        void Promise.resolve(this.characteristic.stopNotifications()).catch(() => {});
       } catch {
         // ignore
       }
@@ -166,8 +166,15 @@ class HeartRateBleManager {
       this.emit();
       return { ok: false, error: 'unsupported' };
     }
+    if (this.status === 'connecting') {
+      return { ok: false, error: 'already_connecting' };
+    }
 
     const nav = navigator as Navigator & { bluetooth?: NavigatorBluetoothLike };
+    const prevStatus = this.status;
+    const hadConnectedDevice = Boolean(this.device?.gatt?.connected);
+    let switchedDevice = false;
+
     try {
       this.status = 'connecting';
       this.emit();
@@ -176,6 +183,7 @@ class HeartRateBleManager {
         filters: [{ services: ['heart_rate'] }],
       });
 
+      switchedDevice = true;
       this.disconnectPreviousSilently();
       this.device = device;
       this.deviceName = device.name || 'Sensor BPM';
@@ -192,10 +200,15 @@ class HeartRateBleManager {
       this.emit();
       return { ok: true };
     } catch (err) {
+      const name = err instanceof Error ? err.name : '';
+      if (!switchedDevice && (name === 'NotFoundError' || name === 'AbortError')) {
+        this.status = hadConnectedDevice ? 'connected' : prevStatus;
+        this.emit();
+        return { ok: false, error: 'cancelled' };
+      }
       this.disconnectPreviousSilently();
       this.status = 'disconnected';
       this.emit();
-      const name = err instanceof Error ? err.name : '';
       if (name === 'NotFoundError' || name === 'AbortError') {
         return { ok: false, error: 'cancelled' };
       }

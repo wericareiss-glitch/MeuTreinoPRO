@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useId, useState, useMemo, useEffect, useRef } from 'react';
+import React, { useId, useState, useMemo, useEffect, useRef, useDeferredValue } from 'react';
 import { X, Calendar, Dumbbell, Trash2, Award, FileText, Share2, FileDown, Search, Pencil, Timer, Flame } from 'lucide-react';
 import { WorkoutSessionSummary } from '../types/workout';
 import { authStorage } from '../utils/auth';
@@ -11,7 +11,14 @@ import { useI18n } from '../utils/i18n';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
 import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 import { EmptyState } from './common/EmptyState';
-import { isConditioningExercise, isConditioningSession } from '../utils/conditioningFilter';
+import { MUSCLE_NAMES } from '../data/muscleNames';
+import { resolveExerciseMuscleKey } from '../utils/sessionEditor';
+import {
+  formatConditioningSummaryLine,
+  isConditioningExercise,
+  isConditioningSession,
+  resolveConditioningRounds,
+} from '../utils/conditioningFilter';
 
 interface HistoryModalProps {
   isOpen: boolean;
@@ -78,13 +85,15 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
     };
   }, [sessions]);
 
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+
   const filteredSessions = useMemo(() => {
     const norm = (str: string) =>
       str
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
         .toLowerCase();
-    const q = norm(searchQuery.trim());
+    const q = norm(deferredSearchQuery.trim());
     return sessions.filter((sess) => {
       const isCond = isConditioningSession(sess);
       if (typeFilter === 'strength' && isCond) return false;
@@ -92,11 +101,24 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
       if (!q) return true;
       if (norm(sess.splitName || '').includes(q)) return true;
       if (sess.notes && norm(sess.notes).includes(q)) return true;
-      return (sess.completedExercises || []).some(
-        (ex) => norm(ex.name || '').includes(q) || norm(ex.muscleGroup || '').includes(q)
-      );
+      return (sess.completedExercises || []).some((ex) => {
+        if (norm(ex.name || '').includes(q) || norm(ex.muscleGroup || '').includes(q)) {
+          return true;
+        }
+        if (isConditioningExercise(ex)) {
+          return norm('cardio hiit').includes(q);
+        }
+        const mKey = ex.muscleKey || resolveExerciseMuscleKey(ex);
+        if (mKey) {
+          const localizedMuscle = t.muscles?.[mKey] || MUSCLE_NAMES[mKey] || '';
+          if (localizedMuscle && norm(localizedMuscle).includes(q)) {
+            return true;
+          }
+        }
+        return false;
+      });
     });
-  }, [sessions, searchQuery, typeFilter]);
+  }, [sessions, deferredSearchQuery, typeFilter, t.muscles]);
 
   const filteredStats = useMemo(() => {
     let totalTonnageKg = 0;
@@ -452,6 +474,16 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-300">
                       {(sess.completedExercises || []).map((ex, idx) => {
                         const exCond = isConditioningExercise(ex);
+                        const workingSetsCount = (ex.sets || []).filter((s) => s.setType !== 'warmup').length;
+                        const condRounds = exCond
+                          ? resolveConditioningRounds(
+                              ex,
+                              (sess.completedExercises || []).length === 1 ? sess.totalSets : undefined
+                            )
+                          : 0;
+                        const muscleLabel = ex.muscleKey
+                          ? t.muscles[ex.muscleKey] || MUSCLE_NAMES[ex.muscleKey] || ex.muscleGroup
+                          : ex.muscleGroup;
                         return (
                         <div
                           key={idx}
@@ -463,38 +495,45 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                                 {ex.name}
                               </span>
                               <span className="text-[11px] text-slate-400">
-                                {ex.muscleGroup}
+                                {muscleLabel}
                               </span>
                             </div>
                             <span className="font-mono text-slate-400 text-[11px] shrink-0 font-semibold tabular-nums">
                               {exCond
                                 ? sess.durationMinutes
                                   ? `${sess.durationMinutes} min`
-                                  : `${(ex.sets || []).reduce((acc, st) => acc + (st.reps || 0), 0)} ${tr('rounds', 'rounds', 'rondas')}`
-                                : `${(ex.sets || []).length} ${(ex.sets || []).length === 1 ? tr('série', 'set', 'serie') : tr('séries', 'sets', 'series')}`}
+                                  : `${condRounds} ${condRounds === 1 ? tr('round', 'round', 'ronda') : tr('rounds', 'rounds', 'rondas')}`
+                                : workingSetsCount > 0
+                                ? `${workingSetsCount} ${workingSetsCount === 1 ? tr('série', 'set', 'serie') : tr('séries', 'sets', 'series')}`
+                                : `${(ex.sets || []).length} ${tr('aquec.', 'warm-up', 'calent.')}`}
                             </span>
                           </div>
 
                           {/* Sets breakdown */}
                           <p className="pt-1 border-t border-slate-800/60 font-mono text-[11px] text-slate-300 leading-relaxed tabular-nums">
-                            {(ex.sets || [])
-                              .map((s) => {
-                                if (exCond) {
-                                  return `${s.reps} ${s.reps === 1 ? tr('bloco', 'round', 'ronda') : tr('rounds', 'rounds', 'rondas')}`;
-                                }
-                                const tag =
-                                  s.setType === 'warmup'
-                                    ? '[W] '
-                                    : s.setType === 'drop'
-                                    ? '[D] '
-                                    : s.setType === 'failure'
-                                    ? '[F] '
-                                    : '';
-                                return s.weight > 0
-                                  ? `${tag}${s.weight}kg×${s.reps}`
-                                  : `${tag}${s.reps} reps`;
-                              })
-                              .join(' · ')}
+                            {exCond
+                              ? formatConditioningSummaryLine(ex, {
+                                  durationMinutes: sess.durationMinutes,
+                                  totalRounds: (sess.completedExercises || []).length === 1 ? sess.totalSets : undefined,
+                                  roundSingular: tr('round', 'round', 'ronda'),
+                                  roundPlural: tr('rounds', 'rounds', 'rondas'),
+                                  cardioLabel: tr('Cardio contínuo', 'Steady cardio', 'Cardio continuo'),
+                                })
+                              : (ex.sets || [])
+                                  .map((s) => {
+                                    const tag =
+                                      s.setType === 'warmup'
+                                        ? '[W] '
+                                        : s.setType === 'drop'
+                                        ? '[D] '
+                                        : s.setType === 'failure'
+                                        ? '[F] '
+                                        : '';
+                                    return s.weight > 0
+                                      ? `${tag}${s.weight}kg×${s.reps}`
+                                      : `${tag}${s.reps} reps`;
+                                  })
+                                  .join(' · ')}
                           </p>
                         </div>
                         );

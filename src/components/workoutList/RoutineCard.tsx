@@ -106,8 +106,16 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
                     ? 'bg-amber-500/20 text-amber-300 border-amber-400/70 ring-2 ring-amber-400/30'
                     : 'bg-transparent hover:bg-slate-800/70 text-slate-500 hover:text-emerald-400 border-transparent'
                 }`}
-                title="Mantenha pressionado e arraste para mover este card de treino"
-                aria-label={`Mantenha pressionado e arraste ${routine.name}`}
+                title={tr(
+                  'Mantenha pressionado e arraste para mover este card de treino',
+                  'Press and hold to drag and reorder this workout card',
+                  'Mantén presionado y arrastra para mover esta tarjeta de entreno'
+                )}
+                aria-label={tr(
+                  `Mantenha pressionado e arraste ${routine.name}`,
+                  `Press and hold to drag ${routine.name}`,
+                  `Mantén presionado y arrastra ${routine.name}`
+                )}
               >
                 <GripVertical className="w-4 h-4" />
               </button>

@@ -360,7 +360,9 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
             id: targetUserId,
             password: '',
           };
-          authStorage.updateUserPreservingPassword(restoredProfile);
+          restoredProfile = authStorage.updateUserPreservingPassword(restoredProfile, {
+            preserveUpdatedAt: true,
+          });
         }
         safeStorage.set(`alex_u_${targetUserId}_routines`, restoredRoutines);
         safeStorage.set(`alex_u_${targetUserId}_has_init_routines`, true);

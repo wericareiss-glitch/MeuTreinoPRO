@@ -92,7 +92,9 @@ export const ActionSheet: React.FC<ActionSheetProps> = ({
     <div className="fixed inset-0 z-[999] flex flex-col justify-end sm:justify-center sm:items-center sm:p-4">
       {/* Backdrop escurecido com toque para fechar */}
       <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-xs cursor-pointer animate-fadeIn"
+        className={`fixed inset-0 bg-black/70 cursor-pointer animate-fadeIn ${
+          isDragging ? '' : 'sm:backdrop-blur-xs'
+        }`}
         onClick={onClose}
         aria-hidden="true"
       />
@@ -106,7 +108,8 @@ export const ActionSheet: React.FC<ActionSheetProps> = ({
         }`}
         style={{
           overscrollBehavior: 'contain',
-          transform: dragOffsetY > 0 ? `translateY(${dragOffsetY}px)` : undefined,
+          transform: dragOffsetY > 0 ? `translate3d(0, ${dragOffsetY}px, 0)` : undefined,
+          willChange: isDragging ? 'transform' : undefined,
         }}
         role="dialog"
         aria-modal="true"

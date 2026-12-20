@@ -50,7 +50,7 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
     ...initialMuscles,
   }));
   const [redistributeNotice, setRedistributeNotice] = useState<string | null>(null);
-  const [lastEditedTarget, setLastEditedTarget] = useState<'budget' | 'muscles'>('budget');
+  const [lastEditedTarget, setLastEditedTarget] = useState<'budget' | 'muscles' | null>(null);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -59,7 +59,7 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
     setTargetBudget(syncedBudget);
     setBudgetInput(String(syncedBudget));
     setBudgets({ ...initialMuscles });
-    setLastEditedTarget('budget');
+    setLastEditedTarget(null);
     setRedistributeNotice(null);
   }, [isOpen, initialBudget, initialMuscles]);
 
@@ -392,7 +392,7 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
                   }
                 }}
                 onBlur={() => commitBudgetInput(budgetInput, true)}
-                className="w-16 bg-[#131d31] border border-slate-700 rounded-xl px-2 py-1 text-center font-mono font-bold text-amber-400 text-sm focus:outline-none focus:border-amber-400"
+                className="w-16 bg-[#131d31] border border-slate-700 rounded-xl px-2 py-1 text-center font-mono font-bold text-amber-400 text-[16px] sm:text-sm focus:outline-none focus:border-amber-400"
               />
             </div>
           </div>

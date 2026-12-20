@@ -352,6 +352,7 @@ export const enTranslations: Translations = {
     title: 'Consistency Calendar',
     subtitle: 'Track your strength days, cardio sessions, and active streak.',
     streakLabel: 'Current Streak',
+    consistencyLabel: 'Consistency',
     daysLabel: 'days',
     monthWorkouts: 'workouts this month',
     prevMonth: 'Previous month',

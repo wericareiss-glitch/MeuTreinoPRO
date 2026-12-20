@@ -43,6 +43,7 @@ interface SetRowProps {
   isBodyweight?: boolean;
   onInputChange: (logKey: string, field: 'weight' | 'reps', val: string) => void;
   onChangeSetType?: (logKey: string, nextType: SetType) => void;
+  onChangeSetRir?: (logKey: string, nextRir: number | undefined) => void;
   onOpenPlateCalculator?: (logKey: string, currentWeightKg: number) => void;
   onCompleteSet: (logKey: string, finalWeight: string, finalReps: string) => void;
   onReplicateSet?: (targetSetNum: number, sourceSetNum: number) => void;
@@ -72,6 +73,7 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
   isBodyweight = false,
   onInputChange,
   onChangeSetType,
+  onChangeSetRir,
   onOpenPlateCalculator,
   onCompleteSet,
   onReplicateSet,
@@ -160,10 +162,13 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
   // 1RM Estimado puro
   const est1RM = calculate1RM(currWeightVal, currRepsVal);
 
-  // Detecção de PR na série
+  // Detecção de PR na série (séries de aquecimento nunca contam como PR)
   const setWeightNum = parseDecimalNumber(currWeightVal) || 0;
   const setRepsNum = parseInt(currRepsVal, 10) || 0;
-  const prResult = checkSetPR(exerciseName, setWeightNum, setRepsNum, historicalPR);
+  const prResult =
+    setLog.setType === 'warmup'
+      ? null
+      : checkSetPR(exerciseName, setWeightNum, setRepsNum, historicalPR);
 
   // Valores de fallback inteligentes
   const smartFallbackWeight =
@@ -376,6 +381,29 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
     }
   })();
 
+  const rirOptions = [
+    {
+      value: 3,
+      short: '3+',
+      activeClass: 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300',
+    },
+    {
+      value: 2,
+      short: '2',
+      activeClass: 'bg-sky-500/20 border-sky-500/50 text-sky-300',
+    },
+    {
+      value: 1,
+      short: '1',
+      activeClass: 'bg-amber-500/20 border-amber-500/50 text-amber-300',
+    },
+    {
+      value: 0,
+      short: tr('0 Falha', '0 Fail', '0 Fallo'),
+      activeClass: 'bg-rose-500/20 border-rose-500/50 text-rose-300',
+    },
+  ];
+
   return (
     <div
       ref={rowRef}
@@ -466,11 +494,30 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                 </span>
               </div>
 
-              {/* 3. Reps */}
-              <div className="w-[72px] sm:w-auto sm:col-span-3 text-center min-w-0 shrink-0">
+              {/* 3. Reps + RIR opcional */}
+              <div className="w-[78px] sm:w-auto sm:col-span-3 text-center min-w-0 shrink-0">
                 <span className="font-mono font-bold text-white text-sm truncate block tabular-nums">
                   {currRepsVal || '0'} reps
                 </span>
+                {currentSetType !== 'warmup' && typeof setLog.rir === 'number' && (
+                  <span
+                    className={`font-mono text-[11px] font-semibold block leading-tight tabular-nums truncate ${
+                      setLog.rir === 0
+                        ? 'text-rose-400'
+                        : setLog.rir === 1
+                        ? 'text-amber-300'
+                        : setLog.rir === 2
+                        ? 'text-sky-300'
+                        : 'text-emerald-400'
+                    }`}
+                  >
+                    {setLog.rir === 0
+                      ? tr('RIR 0 · Falha', 'RIR 0 · Fail', 'RIR 0 · Fallo')
+                      : setLog.rir >= 3
+                      ? 'RIR 3+'
+                      : `RIR ${setLog.rir}`}
+                  </span>
+                )}
               </div>
 
               {/* 4. Ações (alvos táteis ≥ 40px) */}
@@ -561,7 +608,9 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                     className="font-mono text-[11px] text-slate-400 hover:text-emerald-300 transition-colors cursor-pointer truncate tabular-nums"
                     title={tr('Toque para preencher com o treino anterior', 'Tap to fill from previous session', 'Toca para rellenar con la sesión anterior')}
                   >
-                    {prevSetRecord.weight}k × {prevSetRecord.reps}
+                    {isBodyweight && (parseDecimalNumber(prevSetRecord.weight) || 0) === 0
+                      ? `${tr('Corporal', 'BW', 'Corporal')} × ${prevSetRecord.reps}`
+                      : `${isBodyweight ? '+' : ''}${prevSetRecord.weight}k × ${prevSetRecord.reps}`}
                   </button>
                 ) : (
                   <span className="font-mono text-[11px] text-slate-600">-</span>
@@ -846,6 +895,74 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                 </button>
               </div>
             )}
+
+            {/* Seletor rápido opcional de RIR / Esforço percebido (1 toque para marcar ou limpar; oculto em aquecimentos) */}
+            {onChangeSetRir &&
+              currentSetType !== 'warmup' &&
+              focusedField === null &&
+              (isNextPendingSet || isExpanded || typeof setLog.rir === 'number') && (
+                <div
+                  className="mt-2 pt-2 border-t border-slate-800/60 flex items-center justify-between gap-2"
+                  aria-label={tr('Esforço percebido (RIR)', 'Perceived effort (RIR)', 'Esfuerzo percibido (RIR)')}
+                >
+                  <span className="text-[11px] font-semibold text-slate-400 shrink-0">
+                    RIR
+                    <span className="hidden sm:inline text-slate-500 font-normal">
+                      {' '}· {tr('opcional', 'optional', 'opcional')}
+                    </span>
+                  </span>
+                  <div className="flex items-center gap-1 flex-1 justify-end max-w-[270px]">
+                    {rirOptions.map((opt) => {
+                      const isSelected =
+                        typeof setLog.rir === 'number' &&
+                        (opt.value === 3 ? setLog.rir >= 3 : setLog.rir === opt.value);
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          aria-pressed={isSelected}
+                          onClick={() => {
+                            onChangeSetRir(logKey, isSelected ? undefined : opt.value);
+                            soundManager.vibrate(10);
+                          }}
+                          title={
+                            opt.value === 0
+                              ? tr(
+                                  'RIR 0 (RPE 10) — Até a falha',
+                                  'RIR 0 (RPE 10) — To failure',
+                                  'RIR 0 (RPE 10) — Al fallo'
+                                )
+                              : opt.value === 1
+                              ? tr(
+                                  'RIR 1 (RPE 9) — 1 rep na reserva',
+                                  'RIR 1 (RPE 9) — 1 rep in reserve',
+                                  'RIR 1 (RPE 9) — 1 rep en reserva'
+                                )
+                              : opt.value === 2
+                              ? tr(
+                                  'RIR 2 (RPE 8) — 2 reps na reserva',
+                                  'RIR 2 (RPE 8) — 2 reps in reserve',
+                                  'RIR 2 (RPE 8) — 2 reps en reserva'
+                                )
+                              : tr(
+                                  'RIR 3+ (RPE ≤7) — Com sobra',
+                                  'RIR 3+ (RPE ≤7) — Easy reserve',
+                                  'RIR 3+ (RPE ≤7) — Con margen'
+                                )
+                          }
+                          className={`flex-1 min-h-[40px] sm:min-h-[34px] px-1.5 rounded-lg border font-mono text-[11px] font-bold tabular-nums transition-colors cursor-pointer active:scale-95 touch-manipulation whitespace-nowrap ${
+                            isSelected
+                              ? opt.activeClass
+                              : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
+                          }`}
+                        >
+                          {opt.short}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
             {/* Sugestão de Carga (exibida no máx. na 1ª série quando não há banner no cabeçalho) */}
             {setAutoProgression && !setLog.done && (

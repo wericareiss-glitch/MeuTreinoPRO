@@ -9,6 +9,7 @@ class SoundManager {
   private silentAudioEl: HTMLAudioElement | null = null;
   private isKeepAliveActive: boolean = false;
   private wantsKeepAlive: boolean = false;
+  private keepAliveTokens: Set<string> = new Set();
 
   private getContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -118,10 +119,11 @@ class SoundManager {
    * No Android Chrome impede que o SO suspenda timers em segundo plano.
    * No iOS/iPadOS, é opt-in (desativado por padrão) para não pausar nem reduzir volume do Spotify / Apple Music.
    */
-  public startBackgroundKeepAlive() {
+  public startBackgroundKeepAlive(token: string = 'default') {
     if (typeof window === 'undefined') return;
     if (this.isIOSDevice() && !this.getIOSKeepAliveEnabled()) return;
-    this.wantsKeepAlive = true;
+    this.keepAliveTokens.add(token);
+    this.wantsKeepAlive = this.keepAliveTokens.size > 0;
     if (this.isKeepAliveActive && this.silentAudioEl) return;
 
     try {
@@ -161,8 +163,16 @@ class SoundManager {
     }
   }
 
-  public stopBackgroundKeepAlive() {
-    this.wantsKeepAlive = false;
+  public stopBackgroundKeepAlive(token?: string) {
+    if (token) {
+      this.keepAliveTokens.delete(token);
+    } else {
+      this.keepAliveTokens.clear();
+    }
+    this.wantsKeepAlive = this.keepAliveTokens.size > 0;
+    if (this.wantsKeepAlive) {
+      return;
+    }
     if (this.silentAudioEl) {
       try {
         this.silentAudioEl.pause();

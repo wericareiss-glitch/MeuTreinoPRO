@@ -129,7 +129,7 @@ export const RoutineGeneratorPanel: React.FC<RoutineGeneratorPanelProps> = ({
           <select
             value={userFrequency}
             onChange={(e) => setUserFrequency(parseInt(e.target.value, 10))}
-            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold text-emerald-300 focus:outline-none focus:border-emerald-500 cursor-pointer transition-colors"
+            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-sm font-semibold text-emerald-300 focus:outline-none focus:border-emerald-500 cursor-pointer transition-colors"
           >
             {[1, 2, 3, 4, 5, 6].map((freq) => (
               <option key={freq} value={freq}>
@@ -146,7 +146,7 @@ export const RoutineGeneratorPanel: React.FC<RoutineGeneratorPanelProps> = ({
           <select
             value={userFocus}
             onChange={(e) => setUserFocus(e.target.value as FocusOption)}
-            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold text-emerald-300 focus:outline-none focus:border-emerald-500 cursor-pointer transition-colors"
+            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-sm font-semibold text-emerald-300 focus:outline-none focus:border-emerald-500 cursor-pointer transition-colors"
           >
             <option value="v_taper">{tr('Shape em V', 'V-Taper', 'Forma en V')}</option>
             <option value="glutes">{tr('Glúteos & Pernas', 'Glutes & Legs', 'Glúteos y Piernas')}</option>

@@ -232,7 +232,7 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl bg-gradient-to-b from-[#0f172a] to-[#0a101f] border border-b-0 sm:border-b border-slate-700/80 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh]"
+        className="w-full max-w-xl bg-gradient-to-b from-[#0f172a] to-[#0a101f] border border-b-0 sm:border-b border-slate-700/80 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] pb-[env(safe-area-inset-bottom)] sm:pb-0"
         style={sheetStyle}
         onClick={(e) => e.stopPropagation()}
       >

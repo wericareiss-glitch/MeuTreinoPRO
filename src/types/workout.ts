@@ -127,6 +127,7 @@ export interface SetData {
   reps: string;
   done: boolean;
   setType?: SetType;
+  rir?: number;
   timestamp?: number;
 }
 
@@ -146,7 +147,7 @@ export interface WorkoutSessionSummary {
     name: string;
     muscleKey?: MuscleGroup;
     muscleGroup: string;
-    sets: { weight: number; reps: number; setType?: SetType }[];
+    sets: { weight: number; reps: number; setType?: SetType; rir?: number }[];
   }[];
   updatedAt?: string;
 }
@@ -238,4 +239,5 @@ export interface ProgressionSuggestion {
   status: 'progress' | 'maintain' | 'deload' | 'baseline';
   reason: string;
   actionText: string;
+  rirAdjusted?: boolean;
 }

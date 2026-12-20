@@ -122,14 +122,23 @@ export function rebuildHistoryLogsFromSessions(
       if (isConditioningExercise(ex)) continue;
       if (!ex.sets || !Array.isArray(ex.sets)) continue;
       const resolvedId = resolveExerciseIdForHistory(ex, routines, userId);
+      const prefix = `${resolvedId}_`;
+      for (const existingKey of Object.keys(history)) {
+        if (existingKey.startsWith(prefix) && /^\d+$/.test(existingKey.slice(prefix.length))) {
+          delete history[existingKey];
+        }
+      }
       ex.sets.forEach((set, sIdx) => {
         const key = `${resolvedId}_${sIdx + 1}`;
+        const hasValidRir =
+          typeof set.rir === 'number' && Number.isFinite(set.rir) && set.setType !== 'warmup';
         history[key] = {
           weight: set.weight?.toString() || '0',
           reps: set.reps?.toString() || '0',
           done: true,
           timestamp: sessionEventTs,
           ...(set.setType && set.setType !== 'working' ? { setType: set.setType } : {}),
+          ...(hasValidRir ? { rir: Math.max(0, Math.min(4, Math.round(set.rir as number))) } : {}),
         };
       });
     }
@@ -172,6 +181,7 @@ export interface SetLogCandidate {
   done: boolean;
   timestamp?: number;
   setType?: SetType;
+  rir?: number;
 }
 
 /**

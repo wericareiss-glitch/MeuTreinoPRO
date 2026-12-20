@@ -284,7 +284,7 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
         </div>
 
         <span className="font-mono font-bold text-slate-300">
-          {t.calendar.streakLabel}: <strong className="text-emerald-400">{stats.consistencyRate}%</strong>
+          {t.calendar.consistencyLabel}: <strong className="text-emerald-400">{stats.consistencyRate}%</strong>
         </span>
       </div>
 

@@ -5,7 +5,7 @@
 
 import { MUSCLE_NAMES } from '../data/muscleNames';
 import { MuscleGroup, WorkoutSessionSummary } from '../types/workout';
-import { isConditioningExercise } from './conditioningFilter';
+import { isConditioningExercise, isConditioningSession } from './conditioningFilter';
 
 const MUSCLE_NAME_TO_KEY: Record<string, MuscleGroup> = Object.entries(MUSCLE_NAMES).reduce(
   (acc, [key, label]) => {
@@ -31,22 +31,45 @@ export function recalculateSessionSummary(
   const normalizedExercises = (session.completedExercises || [])
     .map((ex) => ({
       ...ex,
-      sets: (ex.sets || []).map((st) => ({
-        weight: sanitizeWeight(Number(st.weight)),
-        reps: sanitizeReps(Number(st.reps)),
-        ...(st.setType && st.setType !== 'working' ? { setType: st.setType } : {}),
-      })),
+      sets: (ex.sets || []).map((st) => {
+        const hasValidRir =
+          typeof st.rir === 'number' && Number.isFinite(st.rir) && st.setType !== 'warmup';
+        return {
+          weight: sanitizeWeight(Number(st.weight)),
+          reps: sanitizeReps(Number(st.reps)),
+          ...(st.setType && st.setType !== 'working' ? { setType: st.setType } : {}),
+          ...(hasValidRir ? { rir: Math.max(0, Math.min(4, Math.round(st.rir as number))) } : {}),
+        };
+      }),
     }))
     .filter((ex) => ex.sets.length > 0);
 
   let totalSets = 0;
   let volumeLoad = 0;
+  const conditioningOnly =
+    normalizedExercises.length > 0 &&
+    normalizedExercises.every((ex) => isConditioningExercise(ex));
 
   for (const ex of normalizedExercises) {
+    const exIsCond = isConditioningExercise(ex);
     for (const st of ex.sets) {
+      if (!exIsCond && st.setType === 'warmup') continue;
       totalSets += 1;
-      volumeLoad += st.weight * st.reps;
+      if (!exIsCond) {
+        volumeLoad += st.weight * st.reps;
+      }
     }
+  }
+
+  // Preserve 0-round AMRAP sessions that store a single duration placeholder block
+  if (
+    conditioningOnly &&
+    normalizedExercises.length === 1 &&
+    normalizedExercises[0].exerciseId === 'conditioning_amrap' &&
+    session.totalSets === 0 &&
+    normalizedExercises[0].sets.length === 1
+  ) {
+    totalSets = 0;
   }
 
   const trimmedNotes = (session.notes ?? '').trim();
@@ -54,7 +77,7 @@ export function recalculateSessionSummary(
   return {
     ...session,
     totalSets,
-    totalVolumeLoadKg: Math.round(volumeLoad),
+    totalVolumeLoadKg: conditioningOnly ? 0 : Math.round(volumeLoad),
     notes: trimmedNotes ? trimmedNotes : undefined,
     completedExercises: normalizedExercises,
     updatedAt: new Date().toISOString(),
@@ -108,6 +131,17 @@ export function getTotalSessionSetsCount(session: WorkoutSessionSummary): number
   );
 }
 
+export function getWorkingSessionSetsCount(session: WorkoutSessionSummary): number {
+  return (session.completedExercises || []).reduce(
+    (sum, ex) =>
+      sum +
+      (isConditioningExercise(ex)
+        ? ex.sets?.length || 0
+        : (ex.sets || []).filter((st) => st.setType !== 'warmup').length),
+    0
+  );
+}
+
 export function updateSessionSetValue(
   session: WorkoutSessionSummary,
   exerciseIdx: number,
@@ -148,8 +182,14 @@ export function addSetToSessionExercise(
     };
   });
 
+  const isLegacyZeroAmrap =
+    session.totalSets === 0 &&
+    session.completedExercises.length === 1 &&
+    session.completedExercises[0].exerciseId === 'conditioning_amrap';
+
   return recalculateSessionSummary({
     ...session,
+    totalSets: isLegacyZeroAmrap ? nextExercises[0].sets.length : session.totalSets,
     completedExercises: nextExercises,
   });
 }
@@ -160,6 +200,19 @@ export function removeSetFromSessionExercise(
   setIdx: number
 ): WorkoutSessionSummary {
   if (getTotalSessionSetsCount(session) <= 1) {
+    return session;
+  }
+
+  const targetExercise = session.completedExercises[exerciseIdx];
+  const targetSet = targetExercise?.sets?.[setIdx];
+  if (
+    !isConditioningSession(session) &&
+    targetExercise &&
+    !isConditioningExercise(targetExercise) &&
+    targetSet &&
+    targetSet.setType !== 'warmup' &&
+    getWorkingSessionSetsCount(session) <= 1
+  ) {
     return session;
   }
 

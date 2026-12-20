@@ -63,8 +63,18 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
   const [importedPreview, setImportedPreview] = useState<GeneratedWorkoutRoutine | null>(
     initialImportedRoutine
   );
-  const [importLetter, setImportLetter] = useState<string>(
-    initialImportedRoutine?.letter || 'A'
+  const existingLettersRef = useRef<string[]>(existingLetters);
+  existingLettersRef.current = existingLetters;
+
+  const suggestImportLetter = (preferred?: string): string => {
+    const letters = existingLettersRef.current;
+    const base = (preferred || 'A').trim().toUpperCase() || 'A';
+    if (!letters.includes(base)) return base;
+    return ['A', 'B', 'C', 'D', 'E', 'F', 'G'].find((l) => !letters.includes(l)) || base;
+  };
+
+  const [importLetter, setImportLetter] = useState<string>(() =>
+    suggestImportLetter(initialImportedRoutine?.letter)
   );
   const [importError, setImportError] = useState<string | null>(null);
 
@@ -88,7 +98,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
     if (initialImportedRoutine) {
       setMode('import');
       setImportedPreview(initialImportedRoutine);
-      setImportLetter(initialImportedRoutine.letter || 'A');
+      setImportLetter(suggestImportLetter(initialImportedRoutine.letter));
       setImportError(null);
       setPasteInput('');
     } else if (routineToShare && initialMode === 'share') {
@@ -121,9 +131,11 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
 
   useEffect(() => {
     if (!isOpen || mode !== 'share' || !shareData) {
+      setQrDataUrl(null);
       return;
     }
     let cancelled = false;
+    setQrDataUrl(null);
     setQrError(null);
 
     void import('qrcode')
@@ -161,17 +173,16 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
 
   if (!isOpen) return null;
 
-  const buildPlainText = (routine: GeneratedWorkoutRoutine, url: string) => {
+  const buildPlainText = (routine: GeneratedWorkoutRoutine, url?: string) => {
     const workoutLabel = tr('Treino', 'Workout', 'Entreno');
     const setsLabel = tr('séries', 'sets', 'series');
     const importHint = tr('Importe em 1 toque:', 'Import in 1 tap:', 'Importa en 1 toque:');
-    return (
+    const body =
       `${workoutLabel} ${routine.letter} — ${routine.name}\n` +
       routine.items
         .map((it, idx) => `${idx + 1}. ${it.exercise.name}: ${it.sets} ${setsLabel} × ${it.reps}`)
-        .join('\n') +
-      `\n\n${importHint}\n${url}`
-    );
+        .join('\n');
+    return url ? `${body}\n\n${importHint}\n${url}` : `${body}\n\n${importHint}`;
   };
 
   const handleCopy = async (kind: 'link' | 'text') => {
@@ -218,7 +229,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
     navigator
       .share({
         title: `${tr('Treino', 'Workout', 'Entreno')} ${routineToShare.letter} — ${routineToShare.name}`,
-        text: buildPlainText(routineToShare, shareData.url),
+        text: buildPlainText(routineToShare),
         url: shareData.url,
       })
       .catch(() => {});
@@ -245,10 +256,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
       return;
     }
     setImportedPreview(decoded);
-    const suggestedLetter = existingLetters.includes(decoded.letter)
-      ? (['A', 'B', 'C', 'D', 'E', 'F', 'G'].find((l) => !existingLetters.includes(l)) || decoded.letter)
-      : decoded.letter;
-    setImportLetter(suggestedLetter);
+    setImportLetter(suggestImportLetter(decoded.letter));
   };
 
   const handleConfirmImport = () => {
@@ -446,7 +454,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
                       'https://...?importRoutine=eyJ2Ijox...',
                       'https://...?importRoutine=eyJ2Ijox...'
                     )}
-                    className="w-full rounded-xl bg-[#070b14] border border-slate-700 px-3.5 py-2.5 text-xs font-mono text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 resize-none"
+                    className="w-full rounded-xl bg-[#070b14] border border-slate-700 px-3.5 py-2.5 text-[16px] sm:text-xs font-mono text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 resize-none"
                   />
                   {importError && (
                     <p className="text-xs text-rose-400 flex items-center gap-1.5">
@@ -478,7 +486,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
                           maxLength={3}
                           value={importLetter}
                           onChange={(e) => setImportLetter(e.target.value.toUpperCase())}
-                          className="w-14 text-center rounded-lg bg-[#0f172a] border border-slate-700 px-2 py-1.5 text-xs font-bold font-mono text-emerald-400"
+                          className="w-14 text-center rounded-lg bg-[#0f172a] border border-slate-700 px-2 py-1.5 text-[16px] sm:text-xs font-bold font-mono text-emerald-400"
                         />
                       </div>
                     </div>

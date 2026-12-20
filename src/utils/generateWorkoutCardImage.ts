@@ -4,7 +4,15 @@
  */
 
 import { WorkoutSessionSummary } from '../types/workout';
-import { getCurrentLanguage, getDateLocale, pickLang } from './i18n';
+import { MUSCLE_NAMES } from '../data/muscleNames';
+import { getCurrentLanguage, getDateLocale, getTranslations, pickLang } from './i18n';
+import {
+  formatConditioningSummaryLine,
+  getConditioningSetUnit,
+  isConditioningExercise,
+  isConditioningSession,
+  resolveConditioningRounds,
+} from './conditioningFilter';
 
 // Helper to draw rounded rectangle with cross-browser fallback
 function drawRoundedRect(
@@ -83,12 +91,16 @@ export async function generateWorkoutCardImage(
   const format = options.format || 'story';
   const lang = getCurrentLanguage();
   const locale = getDateLocale(lang);
+  const trMuscles = getTranslations(lang).muscles;
   const L = (pt: string, en: string, es: string) => pickLang(lang, pt, en, es);
   const prsCount = options.prsCount ?? 0;
+  const isCondSession = isConditioningSession(session);
   const rawDuration = options.durationMinutes ?? session.durationMinutes;
   const estimatedDuration =
     typeof rawDuration === 'number' && Number.isFinite(rawDuration) && rawDuration > 0
       ? Math.round(rawDuration)
+      : isCondSession
+      ? 10
       : Math.max(15, Math.round((session.totalSets || 0) * 2.5));
 
   const canvas = document.createElement('canvas');
@@ -226,50 +238,91 @@ export async function generateWorkoutCardImage(
   const kpiWidth = (width - 128 - 42) / 4;
   const kpiHeight = 118;
 
-  // Max load calculation (prefer working sets, fallback to all sets if only warmups logged)
+  // Max load calculation (strictly working sets; ignores conditioning & warmup sets)
   let maxWeight = 0;
-  session.completedExercises.forEach((ex) => {
-    const workingSets = ex.sets.filter((s) => s.setType !== 'warmup');
-    const setsToScan = workingSets.length > 0 ? workingSets : ex.sets;
-    setsToScan.forEach((s) => {
-      if (s.weight > maxWeight) maxWeight = s.weight;
+  if (!isCondSession) {
+    session.completedExercises.forEach((ex) => {
+      if (isConditioningExercise(ex)) return;
+      ex.sets
+        .filter((s) => s.setType !== 'warmup')
+        .forEach((s) => {
+          if (s.weight > maxWeight) maxWeight = s.weight;
+        });
     });
-  });
+  }
 
-  const kpis = [
-    {
-      label: L('VOLUME MOVIDO', 'VOLUME MOVED', 'VOLUMEN MOVIDO'),
-      value: `${session.totalVolumeLoadKg.toLocaleString(locale)} kg`,
-      sub: L('Tonelagem Total', 'Total Tonnage', 'Tonelaje Total'),
-      accent: '#10b981', // emerald
-      bg: 'rgba(16, 185, 129, 0.10)',
-      border: 'rgba(16, 185, 129, 0.32)',
-    },
-    {
-      label: L('PRs BATIDOS', 'PRs BROKEN', 'PRs SUPERADOS'),
-      value: prsCount > 0 ? `${prsCount} PR${prsCount > 1 ? 's' : ''} 🔥` : `${session.totalSets} ${L('séries', 'sets', 'series')}`,
-      sub: prsCount > 0 ? L('Recordes Superados', 'Records Broken', 'Récords Superados') : L('100% Concluído', '100% Completed', '100% Completado'),
-      accent: '#f59e0b', // gold/amber
-      bg: 'rgba(245, 158, 11, 0.10)',
-      border: 'rgba(245, 158, 11, 0.35)',
-    },
-    {
-      label: L('DURAÇÃO', 'DURATION', 'DURACIÓN'),
-      value: `${estimatedDuration} min`,
-      sub: L('Tempo de Sessão', 'Session Time', 'Tiempo de Sesión'),
-      accent: '#38bdf8', // sky
-      bg: 'rgba(56, 189, 248, 0.10)',
-      border: 'rgba(56, 189, 248, 0.32)',
-    },
-    {
-      label: L('PICO / SÉRIES', 'PEAK / SETS', 'PICO / SERIES'),
-      value: maxWeight > 0 ? `${maxWeight} kg` : `${session.totalSets}x`,
-      sub: `${session.totalSets} ${L('séries válidas', 'working sets', 'series válidas')}`,
-      accent: '#c084fc', // purple
-      bg: 'rgba(192, 132, 252, 0.10)',
-      border: 'rgba(192, 132, 252, 0.30)',
-    },
-  ];
+  const kpis = isCondSession
+    ? [
+        {
+          label: L('DURAÇÃO', 'DURATION', 'DURACIÓN'),
+          value: `${estimatedDuration} min`,
+          sub: L('Tempo Total', 'Total Time', 'Tiempo Total'),
+          accent: '#10b981',
+          bg: 'rgba(16, 185, 129, 0.10)',
+          border: 'rgba(16, 185, 129, 0.32)',
+        },
+        {
+          label: L('ROUNDS / BLOCOS', 'ROUNDS / BLOCKS', 'RONDAS / BLOQUES'),
+          value: `${typeof session.totalSets === 'number' && Number.isFinite(session.totalSets) ? session.totalSets : 0}x`,
+          sub:
+            (typeof session.totalSets === 'number' && Number.isFinite(session.totalSets) ? session.totalSets : 0) === 1
+              ? L('Bloco Concluído', 'Block Completed', 'Bloque Completado')
+              : L('Rounds Concluídos', 'Rounds Completed', 'Rondas Completadas'),
+          accent: '#f59e0b',
+          bg: 'rgba(245, 158, 11, 0.10)',
+          border: 'rgba(245, 158, 11, 0.35)',
+        },
+        {
+          label: L('MODALIDADE', 'MODALITY', 'MODALIDAD'),
+          value: 'HIIT / Cardio',
+          sub: L('Condicionamento', 'Conditioning', 'Acondicionamiento'),
+          accent: '#38bdf8',
+          bg: 'rgba(56, 189, 248, 0.10)',
+          border: 'rgba(56, 189, 248, 0.32)',
+        },
+        {
+          label: L('STATUS', 'STATUS', 'ESTADO'),
+          value: '100% 🔥',
+          sub: L('Sessão Concluída', 'Session Complete', 'Sesión Completada'),
+          accent: '#c084fc',
+          bg: 'rgba(192, 132, 252, 0.10)',
+          border: 'rgba(192, 132, 252, 0.30)',
+        },
+      ]
+    : [
+        {
+          label: L('VOLUME MOVIDO', 'VOLUME MOVED', 'VOLUMEN MOVIDO'),
+          value: `${session.totalVolumeLoadKg.toLocaleString(locale)} kg`,
+          sub: L('Tonelagem Total', 'Total Tonnage', 'Tonelaje Total'),
+          accent: '#10b981', // emerald
+          bg: 'rgba(16, 185, 129, 0.10)',
+          border: 'rgba(16, 185, 129, 0.32)',
+        },
+        {
+          label: L('PRs BATIDOS', 'PRs BROKEN', 'PRs SUPERADOS'),
+          value: prsCount > 0 ? `${prsCount} PR${prsCount > 1 ? 's' : ''} 🔥` : `${session.totalSets} ${L('séries', 'sets', 'series')}`,
+          sub: prsCount > 0 ? L('Recordes Superados', 'Records Broken', 'Récords Superados') : L('100% Concluído', '100% Completed', '100% Completado'),
+          accent: '#f59e0b', // gold/amber
+          bg: 'rgba(245, 158, 11, 0.10)',
+          border: 'rgba(245, 158, 11, 0.35)',
+        },
+        {
+          label: L('DURAÇÃO', 'DURATION', 'DURACIÓN'),
+          value: `${estimatedDuration} min`,
+          sub: L('Tempo de Sessão', 'Session Time', 'Tiempo de Sesión'),
+          accent: '#38bdf8', // sky
+          bg: 'rgba(56, 189, 248, 0.10)',
+          border: 'rgba(56, 189, 248, 0.32)',
+        },
+        {
+          label: L('PICO / SÉRIES', 'PEAK / SETS', 'PICO / SERIES'),
+          value: maxWeight > 0 ? `${maxWeight} kg` : `${session.totalSets}x`,
+          sub: `${session.totalSets} ${L('séries válidas', 'working sets', 'series válidas')}`,
+          accent: '#c084fc', // purple
+          bg: 'rgba(192, 132, 252, 0.10)',
+          border: 'rgba(192, 132, 252, 0.30)',
+        },
+      ];
 
   kpis.forEach((kpi, idx) => {
     const kX = 64 + idx * (kpiWidth + 14);
@@ -323,7 +376,13 @@ export async function generateWorkoutCardImage(
   ctx.font = '800 16px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.fillStyle = '#cbd5e1';
   ctx.textAlign = 'left';
-  ctx.fillText(L('📋 PERFORMANCE POR EXERCÍCIO & TOP SETS', '📋 EXERCISE PERFORMANCE & TOP SETS', '📋 RENDIMIENTO POR EJERCICIO Y TOP SETS'), 64, currentY);
+  ctx.fillText(
+    isCondSession
+      ? L('⚡ RESUMO DO CONDICIONAMENTO & BLOCOS', '⚡ CONDITIONING & INTERVAL SUMMARY', '⚡ RESUMEN DE ACONDICIONAMIENTO Y BLOQUES')
+      : L('📋 PERFORMANCE POR EXERCÍCIO & TOP SETS', '📋 EXERCISE PERFORMANCE & TOP SETS', '📋 RENDIMIENTO POR EJERCICIO Y TOP SETS'),
+    64,
+    currentY
+  );
 
   currentY += 20;
 
@@ -331,6 +390,10 @@ export async function generateWorkoutCardImage(
   const maxExercises = Math.min(session.completedExercises.length, format === 'story' ? 9 : 8);
   for (let i = 0; i < maxExercises; i++) {
     const ex = session.completedExercises[i];
+    const exCond = isConditioningExercise(ex);
+    const localizedMuscle = ex.muscleKey
+      ? trMuscles[ex.muscleKey] || MUSCLE_NAMES[ex.muscleKey] || ex.muscleGroup
+      : ex.muscleGroup;
     const rowY = currentY + i * exerciseRowHeight;
 
     // Background card for exercise
@@ -341,27 +404,87 @@ export async function generateWorkoutCardImage(
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // Exercise Name & Muscle Group (clamped strictly left of the Top Set pill)
+    // Exercise Name & Muscle Group (clamped strictly left of the right pill)
     const maxExTextWidth = width - 128 - 270;
     ctx.textAlign = 'left';
     ctx.font = `700 18px ${FONT_STACK}`;
     ctx.fillStyle = '#ffffff';
     ctx.fillText(fitCanvasText(ctx, `${i + 1}. ${ex.name}`, maxExTextWidth), 86, rowY + 33);
 
+    if (exCond) {
+      const condRounds = resolveConditioningRounds(
+        ex,
+        session.completedExercises.length === 1 ? session.totalSets : undefined
+      );
+      const condSummary = formatConditioningSummaryLine(ex, {
+        durationMinutes: session.durationMinutes,
+        totalRounds: session.completedExercises.length === 1 ? session.totalSets : undefined,
+        roundSingular: L('round', 'round', 'ronda'),
+        roundPlural: L('rounds', 'rounds', 'rondas'),
+        cardioLabel: L('Cardio contínuo', 'Steady cardio', 'Cardio continuo'),
+      });
+      const condUnit = getConditioningSetUnit(ex);
+      const firstVal = Number(ex.sets[0]?.reps) || 0;
+      const condPillText =
+        session.durationMinutes && session.durationMinutes > 0
+          ? `⚡ ${session.durationMinutes} min`
+          : firstVal > 0 && condRounds > 0
+          ? `⚡ ${condRounds}×${firstVal}${condUnit}`
+          : `⚡ ${condRounds} ${condRounds === 1 ? L('round', 'round', 'ronda') : L('rounds', 'rounds', 'rondas')}`;
+
+      ctx.font = `500 13px ${FONT_STACK}`;
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText(
+        fitCanvasText(ctx, `${localizedMuscle} • ${condSummary}`, maxExTextWidth),
+        86,
+        rowY + 57
+      );
+
+      const pillWidth = 230;
+      const pillX = width - 64 - pillWidth - 20;
+      const pillY = rowY + 19;
+
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.14)';
+      drawRoundedRect(ctx, pillX, pillY, pillWidth, 40, 12);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.38)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#38bdf8';
+      drawFittedCanvasText(
+        ctx,
+        condPillText,
+        pillX + pillWidth / 2,
+        pillY + 25,
+        pillWidth - 20,
+        '700',
+        14,
+        11
+      );
+      continue;
+    }
+
     const workingSets = ex.sets.filter((s) => s.setType !== 'warmup');
-    const setsForHighlight = workingSets.length > 0 ? workingSets : ex.sets;
 
     ctx.font = `500 13px ${FONT_STACK}`;
     ctx.fillStyle = '#94a3b8';
     ctx.fillText(
-      fitCanvasText(ctx, `${ex.muscleGroup} • ${setsForHighlight.length} ${L('séries', 'sets', 'series')}`, maxExTextWidth),
+      fitCanvasText(
+        ctx,
+        workingSets.length > 0
+          ? `${localizedMuscle} • ${workingSets.length} ${L('séries', 'sets', 'series')}`
+          : `${localizedMuscle} • ${ex.sets.length} ${L('aquec.', 'warm-up', 'calent.')}`,
+        maxExTextWidth
+      ),
       86,
       rowY + 57
     );
 
-    // Find top set (highest weight, tie-breaking by highest reps)
-    let topSet = setsForHighlight[0];
-    setsForHighlight.forEach((s) => {
+    // Find top set strictly among working sets (highest weight, tie-breaking by highest reps)
+    let topSet = workingSets[0];
+    workingSets.forEach((s) => {
       if (
         !topSet ||
         s.weight > topSet.weight ||
@@ -386,9 +509,13 @@ export async function generateWorkoutCardImage(
 
       ctx.textAlign = 'center';
       ctx.fillStyle = '#fbbf24';
+      const topLabel =
+        topSet.weight > 0
+          ? `⭐ TOP: ${topSet.weight}kg × ${topSet.reps}`
+          : `⭐ TOP: ${topSet.reps} reps`;
       drawFittedCanvasText(
         ctx,
-        `⭐ TOP: ${topSet.weight}kg × ${topSet.reps}`,
+        topLabel,
         pillX + pillWidth / 2,
         pillY + 25,
         pillWidth - 20,

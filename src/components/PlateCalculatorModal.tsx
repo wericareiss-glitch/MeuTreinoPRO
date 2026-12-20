@@ -310,6 +310,16 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
               </p>
             )}
 
+            {parsedTarget > 0 && parsedTarget < barWeightKg && (
+              <p className="text-[11px] text-amber-300 font-medium">
+                {tr(
+                  `A carga alvo (${formatPlateWeight(parsedTarget)} kg) é menor que a barra selecionada (${barWeightKg} kg). Escolha uma barra mais leve ou "0 kg" abaixo.`,
+                  `Target load (${formatPlateWeight(parsedTarget)} kg) is lighter than the selected bar (${barWeightKg} kg). Pick a lighter bar or "0 kg" below.`,
+                  `La carga objetivo (${formatPlateWeight(parsedTarget)} kg) es menor que la barra seleccionada (${barWeightKg} kg). Elige una barra más ligera o "0 kg" abajo.`
+                )}
+              </p>
+            )}
+
             {!result.isExact && parsedTarget > barWeightKg && (
               <p className="text-[11px] text-amber-300 font-medium">
                 {tr(

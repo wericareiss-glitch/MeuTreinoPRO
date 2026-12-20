@@ -163,6 +163,7 @@ export const ActiveExerciseNav: React.FC<ActiveExerciseNavProps> = ({
           {workoutItems.map((item, idx) => {
             const { doneSets, totalSets, isComplete } = getExerciseCompletionStats(item, logs, workoutItems);
             const isActive = idx === safeFocused;
+            const showCompactCount = isActive || doneSets > 0;
 
             return (
               <button
@@ -174,30 +175,32 @@ export const ActiveExerciseNav: React.FC<ActiveExerciseNavProps> = ({
                 role="tab"
                 aria-selected={isActive}
                 onClick={() => onSelectExercise(idx)}
-                className={`min-h-[42px] px-2.5 sm:px-3 py-1.5 rounded-xl border text-left inline-flex items-center gap-1.5 sm:gap-2 transition-colors cursor-pointer shrink-0 active:scale-[0.98] ${
+                className={`min-h-[40px] sm:min-h-[42px] px-2.5 sm:px-3 py-1.5 rounded-xl border text-left inline-flex items-center gap-1.5 sm:gap-2 transition-colors cursor-pointer shrink-0 active:scale-[0.98] touch-manipulation ${
                   isActive
-                    ? 'bg-emerald-500/15 border-emerald-400/70 text-white'
+                    ? 'bg-emerald-500/15 border-emerald-400/60 text-white'
                     : isComplete
-                    ? 'bg-emerald-500/8 border-emerald-500/30 text-emerald-300/90 hover:border-emerald-500/50'
-                    : 'bg-[#0e1628] border-slate-800/80 text-slate-300 hover:border-slate-700 hover:text-white'
+                    ? 'bg-emerald-500/6 border-emerald-500/25 text-emerald-300/90 hover:border-emerald-500/50'
+                    : 'bg-slate-900/55 sm:bg-[#0e1628] border-slate-800/60 sm:border-slate-800/80 text-slate-400 sm:text-slate-300 hover:border-slate-700 hover:text-white'
                 }`}
               >
                 <span
                   className={`w-5 h-5 rounded-md text-[11px] font-bold flex items-center justify-center shrink-0 tabular-nums ${
                     isComplete || isActive
                       ? 'bg-emerald-500 text-slate-950'
-                      : 'bg-slate-800 text-slate-300'
+                      : 'bg-slate-800/90 text-slate-400'
                   }`}
                 >
                   {isComplete ? <Check className="w-3.5 h-3.5 stroke-[3]" /> : idx + 1}
                 </span>
 
-                <span className="text-xs font-semibold whitespace-nowrap max-w-[120px] sm:max-w-[140px] truncate">
+                <span className="text-xs font-semibold whitespace-nowrap max-w-[104px] sm:max-w-[140px] truncate">
                   {item.exercise.name}
                 </span>
 
                 <span
                   className={`text-[11px] font-mono tabular-nums whitespace-nowrap shrink-0 ${
+                    showCompactCount ? 'inline' : 'hidden sm:inline'
+                  } ${
                     isComplete || isActive
                       ? 'text-emerald-300 font-bold'
                       : 'text-slate-500'
@@ -214,7 +217,7 @@ export const ActiveExerciseNav: React.FC<ActiveExerciseNavProps> = ({
         <button
           type="button"
           onClick={() => onChangeViewMode(viewMode === 'focus' ? 'list' : 'focus')}
-          className="sm:hidden min-h-[42px] min-w-[42px] px-2.5 rounded-xl bg-[#0e1628] border border-slate-800/80 text-slate-200 hover:text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-colors"
+          className="sm:hidden min-h-[44px] min-w-[44px] px-2.5 rounded-xl bg-[#0e1628] border border-slate-800/80 text-slate-200 hover:text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-colors touch-manipulation"
           title={viewMode === 'focus' ? t.active.viewModeList : t.active.viewModeFocus}
           aria-label={viewMode === 'focus' ? t.active.viewModeList : t.active.viewModeFocus}
         >

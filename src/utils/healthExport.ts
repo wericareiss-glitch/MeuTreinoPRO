@@ -4,6 +4,18 @@
  */
 
 import { WorkoutSessionSummary } from '../types/workout';
+import { isConditioningExercise } from './conditioningFilter';
+
+export type TcxExportLang = 'pt' | 'en' | 'es';
+
+const TCX_LABELS: Record<
+  TcxExportLang,
+  { defaultSplit: string; sets: string; volume: string }
+> = {
+  pt: { defaultSplit: 'Treino de Força', sets: 'Séries', volume: 'Volume' },
+  en: { defaultSplit: 'Strength Workout', sets: 'Sets', volume: 'Volume' },
+  es: { defaultSplit: 'Entrenamiento de Fuerza', sets: 'Series', volume: 'Volumen' },
+};
 
 function escapeXml(raw: string): string {
   return String(raw || '')
@@ -40,8 +52,10 @@ export function estimateStrengthCalories(
  */
 export function buildSessionsTcxXml(
   sessions: WorkoutSessionSummary[],
-  athleteWeightKg: number = 75
+  athleteWeightKg: number = 75,
+  lang: TcxExportLang = 'pt'
 ): string {
+  const labels = TCX_LABELS[lang] || TCX_LABELS.pt;
   const validSessions = sessions.filter((s) => s && s.date);
   const activitiesXml = validSessions
     .map((session) => {
@@ -57,16 +71,24 @@ export function buildSessionsTcxXml(
 
       const exSummary = (session.completedExercises || [])
         .map((ex) => {
-          const setsCount = ex.sets?.length || 0;
-          const maxW = (ex.sets || []).reduce((m, st) => Math.max(m, Number(st.weight) || 0), 0);
+          const allSets = ex.sets || [];
+          const exIsCond = isConditioningExercise(ex);
+          const workingSets = exIsCond
+            ? allSets
+            : allSets.filter((st) => st.setType !== 'warmup');
+          const effectiveSets = workingSets.length > 0 ? workingSets : allSets;
+          const setsCount = effectiveSets.length;
+          const maxW = exIsCond
+            ? 0
+            : effectiveSets.reduce((m, st) => Math.max(m, Number(st.weight) || 0), 0);
           return `${ex.name} (${setsCount}x${maxW > 0 ? ` @ ${maxW}kg` : ''})`;
         })
         .join(' · ');
 
       const notesParts = [
-        session.splitName || 'Treino de Força',
-        `Séries: ${session.totalSets || 0}`,
-        `Volume: ${Math.round(session.totalVolumeLoadKg || 0)} kg`,
+        session.splitName || labels.defaultSplit,
+        `${labels.sets}: ${session.totalSets || 0}`,
+        `${labels.volume}: ${Math.round(session.totalVolumeLoadKg || 0)} kg`,
         exSummary,
         session.notes?.trim() || '',
       ].filter(Boolean);
@@ -108,10 +130,11 @@ ${activitiesXml}
 export function downloadTcxFile(
   sessions: WorkoutSessionSummary[],
   athleteWeightKg: number = 75,
-  filenamePrefix: string = 'meutreino-health'
+  filenamePrefix: string = 'meutreino-health',
+  lang: TcxExportLang = 'pt'
 ): boolean {
   if (typeof document === 'undefined' || sessions.length === 0) return false;
-  const xml = buildSessionsTcxXml(sessions, athleteWeightKg);
+  const xml = buildSessionsTcxXml(sessions, athleteWeightKg, lang);
   const blob = new Blob([xml], { type: 'application/vnd.garmin.tcx+xml;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const dateStamp = new Date().toISOString().slice(0, 10);

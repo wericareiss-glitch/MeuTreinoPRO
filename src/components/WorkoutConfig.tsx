@@ -92,7 +92,7 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
           <select
             value={level}
             onChange={(e) => handleLevelChange(e.target.value as LevelOption)}
-            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 text-slate-100 text-xs sm:text-sm rounded-xl px-3 py-2 font-semibold focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
+            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 text-slate-100 text-[16px] sm:text-sm rounded-xl px-3 py-2 font-semibold focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
           >
             <option value="beginner">{tr('Iniciante', 'Beginner', 'Principiante')}</option>
             <option value="intermediate">{tr('Intermediário', 'Intermediate', 'Intermedio')}</option>
@@ -109,7 +109,7 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
           <select
             value={split}
             onChange={(e) => setSplit(e.target.value as SplitOption)}
-            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2 font-medium focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
+            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 text-slate-200 text-[16px] sm:text-sm rounded-xl px-3 py-2 font-medium focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
           >
             <option value="fullbody">{tr('Full Body (Corpo Inteiro)', 'Full Body', 'Full Body (Cuerpo Completo)')}</option>
             <option value="abcde">{tr('ABCDE (5 Dias por Músculo)', 'ABCDE (5-Day Split)', 'ABCDE (5 Días por Músculo)')}</option>
@@ -131,7 +131,7 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
           <select
             value={equip}
             onChange={(e) => setEquip(e.target.value as EquipmentRequirement)}
-            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 text-slate-200 text-xs sm:text-sm rounded-xl px-3 py-2 font-medium focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
+            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 text-slate-200 text-[16px] sm:text-sm rounded-xl px-3 py-2 font-medium focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
           >
             <option value="full_gym">{tr('Academia Completa', 'Full Gym', 'Gimnasio Completo')}</option>
             <option value="cables_free">{tr('Cabos & Pesos Livres', 'Cables & Free Weights', 'Cables y Pesos Libres')}</option>
@@ -148,7 +148,7 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
           <select
             value={restSeconds}
             onChange={(e) => setRestSeconds(parseInt(e.target.value, 10) || 30)}
-            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 text-emerald-300 font-mono font-semibold text-xs sm:text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-400 transition-colors cursor-pointer"
+            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 text-emerald-300 font-mono font-semibold text-[16px] sm:text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-400 transition-colors cursor-pointer"
           >
             <option value="30">{tr('30s (Automático)', '30s (Auto)', '30s (Automático)')}</option>
             <option value="45">45s</option>

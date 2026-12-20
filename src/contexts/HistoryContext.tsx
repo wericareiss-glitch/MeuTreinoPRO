@@ -252,7 +252,9 @@ export const HistoryProvider: React.FC<{
       recordDirtySyncItem(uid, 'measurements', stampedItem.id);
       void import('../services/firebase')
         .then(({ syncMeasurementToCloud }) => syncMeasurementToCloud(uid, stampedItem))
-        .then(() => clearDirtySyncItem(uid, 'measurements', stampedItem.id))
+        .then((synced) => {
+          if (synced) clearDirtySyncItem(uid, 'measurements', stampedItem.id);
+        })
         .catch(() => {});
     }
     const lang = getCurrentLanguage();
@@ -339,7 +341,9 @@ export const HistoryProvider: React.FC<{
               recordDirtySyncItem(deleteUid, 'measurements', restoredItem.id);
               void import('../services/firebase')
                 .then(({ syncMeasurementToCloud }) => syncMeasurementToCloud(deleteUid, restoredItem))
-                .then(() => clearDirtySyncItem(deleteUid, 'measurements', restoredItem.id))
+                .then((synced) => {
+                  if (synced) clearDirtySyncItem(deleteUid, 'measurements', restoredItem.id);
+                })
                 .catch(() => {});
             }
           }
@@ -456,7 +460,9 @@ export const HistoryProvider: React.FC<{
               recordDirtySyncItem(deleteUid, 'sessions', restoredSession.id);
               void import('../services/firebase')
                 .then(({ syncSessionToCloud }) => syncSessionToCloud(deleteUid, restoredSession))
-                .then(() => clearDirtySyncItem(deleteUid, 'sessions', restoredSession.id))
+                .then((synced) => {
+                  if (synced) clearDirtySyncItem(deleteUid, 'sessions', restoredSession.id);
+                })
                 .catch(() => {});
             }
           }
@@ -545,7 +551,9 @@ export const HistoryProvider: React.FC<{
       recordDirtySyncItem(uid, 'sessions', stampedSession.id);
       void import('../services/firebase')
         .then(({ syncSessionToCloud }) => syncSessionToCloud(uid, stampedSession))
-        .then(() => clearDirtySyncItem(uid, 'sessions', stampedSession.id))
+        .then((synced) => {
+          if (synced) clearDirtySyncItem(uid, 'sessions', stampedSession.id);
+        })
         .catch(() => {});
     }
   }, [uid, currentUser]);
@@ -589,7 +597,9 @@ export const HistoryProvider: React.FC<{
       recordDirtySyncItem(uid, 'sessions', normalized.id);
       void import('../services/firebase')
         .then(({ syncSessionToCloud }) => syncSessionToCloud(uid, normalized))
-        .then(() => clearDirtySyncItem(uid, 'sessions', normalized.id))
+        .then((synced) => {
+          if (synced) clearDirtySyncItem(uid, 'sessions', normalized.id);
+        })
         .catch(() => {});
     }
 

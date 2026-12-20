@@ -136,11 +136,11 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
   return (
     <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl sm:rounded-3xl p-2.5 sm:p-5 landscape:p-3 shadow-sm">
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0 flex-1">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <button
             type="button"
             onClick={onBackToList}
-            className="flex w-10 h-10 min-w-[40px] min-h-[40px] rounded-xl bg-slate-800/80 text-slate-300 hover:text-white hover:bg-slate-700 transition-colors cursor-pointer shrink-0 items-center justify-center active:scale-95 touch-manipulation"
+            className="flex w-11 h-11 min-w-[44px] min-h-[44px] sm:w-10 sm:h-10 sm:min-w-[40px] sm:min-h-[40px] rounded-xl bg-slate-800/70 text-slate-300 hover:text-white hover:bg-slate-700 transition-colors cursor-pointer shrink-0 items-center justify-center active:scale-95 touch-manipulation"
             title={tr('Voltar à lista de treinos', 'Back to workouts', 'Volver a la lista de entrenos')}
             aria-label={tr('Voltar à lista de treinos', 'Back to workouts', 'Volver a la lista de entrenos')}
           >
@@ -148,13 +148,34 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
           </button>
 
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <span className="w-6 h-6 rounded-lg bg-emerald-500 text-slate-950 font-mono font-extrabold text-xs flex items-center justify-center shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <span className="w-5 h-5 sm:w-6 sm:h-6 rounded-md sm:rounded-lg bg-emerald-500 text-slate-950 font-mono font-extrabold text-[11px] sm:text-xs flex items-center justify-center shrink-0">
                 {routine.letter}
               </span>
               <h1 className="text-sm sm:text-xl font-extrabold text-white tracking-tight truncate">
                 {routine.name}
               </h1>
+            </div>
+            {/* Mobile: Metadados enxutos na linha de apoio (sem 2ª barra separada) */}
+            <div className="flex sm:hidden items-center gap-1.5 mt-0.5 text-[11px] font-mono tabular-nums text-slate-400 min-w-0">
+              <span className="inline-flex items-center gap-1 text-slate-200 font-semibold shrink-0">
+                <Clock className="w-3 h-3 text-emerald-400 shrink-0" />
+                <ElapsedWorkoutClock startedAt={startedAt} routineId={routine.id} />
+              </span>
+              {hrState.status === 'connected' && (
+                <>
+                  <span aria-hidden="true" className="text-slate-700">·</span>
+                  <span className="inline-flex items-center gap-0.5 text-rose-400 font-semibold shrink-0">
+                    <HeartPulse className="w-3 h-3 shrink-0 animate-pulse" />
+                    <span>{hrState.bpm ?? '--'}</span>
+                  </span>
+                </>
+              )}
+              <span aria-hidden="true" className="text-slate-700">·</span>
+              <span className="text-emerald-400 font-bold shrink-0">
+                {completedSets}/{totalSets}
+              </span>
+              <span className="text-slate-500 shrink-0">({progressPercent}%)</span>
             </div>
             {routine.subtitle && (
               <p className="text-xs text-slate-400 truncate mt-0.5 hidden sm:block">
@@ -218,95 +239,29 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
           )}
         </div>
 
-        {/* Mobile: Som + Notas + Opções do Treino (unifica Header global + WorkoutToolbar) */}
-        <div className="flex sm:hidden items-center gap-1.5 shrink-0">
-          {onToggleMute && (
-            <button
-              type="button"
-              onClick={onToggleMute}
-              className={`w-10 h-10 min-w-[40px] min-h-[40px] rounded-xl border flex items-center justify-center cursor-pointer transition-colors active:scale-95 touch-manipulation ${
-                isMuted
-                  ? 'bg-rose-500/10 text-rose-400 border-rose-500/30'
-                  : 'bg-slate-800/80 text-emerald-400 border-slate-700/80'
-              }`}
-              title={isMuted ? t.nav.enableSounds : t.nav.muteSounds}
-              aria-label={isMuted ? t.nav.enableSounds : t.nav.muteSounds}
-            >
-              {isMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-            </button>
-          )}
-
-          {!showNotesBox && (
-            <button
-              type="button"
-              onClick={() => setIsNotesExpanded(true)}
-              className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white border border-slate-700/80 flex items-center justify-center cursor-pointer transition-colors active:scale-95 touch-manipulation"
-              title={tr('Adicionar anotações do treino', 'Add workout notes', 'Agregar notas del entreno')}
-              aria-label={tr('Adicionar anotações do treino', 'Add workout notes', 'Agregar notas del entreno')}
-            >
-              <FileEdit className="w-4 h-4" />
-            </button>
-          )}
-
-          {(onOpenMobility || onOpenAddExercise || onSelectPeriodizationStrategy) && (
-            <button
-              type="button"
-              onClick={() => setIsMobileOptionsOpen(true)}
-              className="w-10 h-10 min-w-[40px] min-h-[40px] rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 flex items-center justify-center cursor-pointer transition-colors active:scale-95 touch-manipulation"
-              title={tr('Ferramentas do treino', 'Workout tools', 'Herramientas del entreno')}
-              aria-label={tr('Ferramentas do treino', 'Workout tools', 'Herramientas del entreno')}
-            >
-              <SlidersHorizontal className="w-4 h-4 text-emerald-400" />
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Mobile: Faixa compacta de tempo, BPM (se pareado), séries e atalho + Exercício */}
-      <div className="mt-2 flex sm:hidden items-center justify-between gap-2 text-xs px-0.5">
-        <div className="flex items-center gap-2 font-mono tabular-nums min-w-0">
-          <span className="inline-flex items-center gap-1 text-slate-200 font-bold">
-            <Clock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <ElapsedWorkoutClock startedAt={startedAt} routineId={routine.id} />
-          </span>
-          {hrState.status === 'connected' && (
-            <>
-              <span aria-hidden="true" className="text-slate-700">·</span>
-              <span className="inline-flex items-center gap-1 text-rose-400 font-bold">
-                <HeartPulse className="w-3.5 h-3.5 shrink-0 animate-pulse" />
-                <span>{hrState.bpm ?? '--'}</span>
-              </span>
-            </>
-          )}
-          <span aria-hidden="true" className="text-slate-700">·</span>
-          <span className="text-emerald-400 font-bold">
-            {completedSets}/{totalSets}
-          </span>
-          <span className="text-slate-400 font-medium">({progressPercent}%)</span>
-        </div>
-
-        {onOpenAddExercise && (
+        {/* Mobile: Botão contextual único de Ferramentas (Som, Notas, +Exercício, Mobilidade, Periodização) */}
+        <div className="flex sm:hidden items-center shrink-0">
           <button
             type="button"
-            onClick={onOpenAddExercise}
-            className="min-h-[32px] px-2 py-0.5 -mr-1 rounded-lg text-xs font-bold text-emerald-400 hover:text-emerald-300 inline-flex items-center gap-1 cursor-pointer active:scale-95 shrink-0 whitespace-nowrap touch-manipulation"
-            title={tr('Adicionar novo exercício ao treino ativo', 'Add a new exercise to active workout', 'Agregar nuevo ejercicio al entreno activo')}
+            onClick={() => setIsMobileOptionsOpen(true)}
+            className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-slate-800/70 hover:bg-slate-700 text-slate-200 flex items-center justify-center cursor-pointer transition-colors active:scale-95 touch-manipulation"
+            title={tr('Ferramentas do treino', 'Workout tools', 'Herramientas del entreno')}
+            aria-label={tr('Ferramentas do treino', 'Workout tools', 'Herramientas del entreno')}
           >
-            <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
-            <span>{tr('Exercício', 'Exercise', 'Ejercicio')}</span>
+            <SlidersHorizontal className="w-4 h-4 text-emerald-400" />
           </button>
-        )}
+        </div>
       </div>
 
       {/* Barra de Progresso */}
-      <div className="w-full h-1.5 bg-[#080d19] rounded-full overflow-hidden mt-2 sm:mt-3.5">
+      <div className="w-full h-1 sm:h-1.5 bg-[#080d19] rounded-full overflow-hidden mt-2.5 sm:mt-3.5">
         <div
           className="h-full bg-emerald-400 rounded-full transition-all duration-300"
           style={{ width: `${progressPercent}%` }}
         />
       </div>
 
-      {/* ActionSheet Mobile: Mobilidade, + Exercício e Fase de Periodização */}
+      {/* ActionSheet Mobile: + Exercício, Notas, Som, Mobilidade, Sensor BLE e Fase de Periodização */}
       <ActionSheet
         isOpen={isMobileOptionsOpen}
         onClose={() => setIsMobileOptionsOpen(false)}
@@ -328,6 +283,43 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
           />
         )}
 
+        <ActionSheetItem
+          onClick={() => {
+            setIsMobileOptionsOpen(false);
+            setIsNotesExpanded((prev) => !prev);
+          }}
+          icon={<FileEdit className="w-4 h-4 text-emerald-400" />}
+          title={
+            showNotesBox
+              ? tr('Anotações do treino (abertas)', 'Workout notes (open)', 'Notas del entreno (abiertas)')
+              : tr('Anotações do treino', 'Workout notes', 'Notas del entreno')
+          }
+          description={tr('Registrar sensação, dor articular ou observações da sessão', 'Log feel, joint comfort or session notes', 'Registrar sensaciones u observaciones de la sesión')}
+          badge={localNotes.trim().length > 0 ? tr('Com nota', 'Has note', 'Con nota') : undefined}
+        />
+
+        {onToggleMute && (
+          <ActionSheetItem
+            onClick={() => {
+              onToggleMute();
+            }}
+            icon={
+              isMuted ? (
+                <VolumeX className="w-4 h-4 text-rose-400" />
+              ) : (
+                <Volume2 className="w-4 h-4 text-emerald-400" />
+              )
+            }
+            title={isMuted ? t.nav.enableSounds : t.nav.muteSounds}
+            description={
+              isMuted
+                ? tr('Sons de descanso e alertas desativados', 'Rest timer and alert sounds muted', 'Sonidos de descanso silenciados')
+                : tr('Avisos sonoros e vibração do timer ativados', 'Timer sounds and vibration active', 'Sonidos y vibración del temporizador activos')
+            }
+            badge={isMuted ? tr('Mudo', 'Muted', 'Mudo') : tr('Ativo', 'On', 'Activo')}
+          />
+        )}
+
         {onOpenMobility && (
           <ActionSheetItem
             onClick={() => {
@@ -342,7 +334,9 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
 
         {isWebBluetoothSupported() && (
           <ActionSheetItem
+            disabled={hrState.status === 'connecting'}
             onClick={() => {
+              if (hrState.status === 'connecting') return;
               setIsMobileOptionsOpen(false);
               if (hrState.status === 'connected') {
                 heartRateBleManager.disconnect();
@@ -358,12 +352,16 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
               )
             }
             title={
-              hrState.status === 'connected'
+              hrState.status === 'connecting'
+                ? tr('Conectando Sensor Cardíaco...', 'Connecting Heart Rate Sensor...', 'Conectando Sensor Cardíaco...')
+                : hrState.status === 'connected'
                 ? tr(`Desconectar ${hrState.deviceName || 'Sensor BPM'}`, `Disconnect ${hrState.deviceName || 'HR Sensor'}`, `Desconectar ${hrState.deviceName || 'Sensor BPM'}`)
                 : tr('Conectar Sensor Cardíaco (BLE)', 'Connect Heart Rate Sensor (BLE)', 'Conectar Sensor Cardíaco (BLE)')
             }
             description={
-              hrState.status === 'connected'
+              hrState.status === 'connecting'
+                ? tr('Aguarde o pareamento Bluetooth...', 'Waiting for Bluetooth pairing...', 'Esperando vinculación Bluetooth...')
+                : hrState.status === 'connected'
                 ? tr(`Batimentos ao vivo: ${hrState.bpm ?? '--'} bpm`, `Live heart rate: ${hrState.bpm ?? '--'} bpm`, `Ritmo en vivo: ${hrState.bpm ?? '--'} bpm`)
                 : tr('Pareie cinta peitoral ou relógio Bluetooth para ver BPM ao vivo', 'Pair a chest strap or BLE watch for live BPM', 'Vincula banda pectoral o reloj Bluetooth para BPM en vivo')
             }
@@ -450,16 +448,16 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
             onBlur={onNotesBlur}
             placeholder={tr('Observações rápidas: carga subiu fácil, dor articular zero, sensação geral...', 'Quick notes: load felt smooth, zero joint pain, energy level...', 'Notas rápidas: carga fluida, sin dolor articular, sensación general...')}
             rows={2}
-            className="w-full bg-[#080d19] border border-slate-800 rounded-xl p-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors resize-none font-medium leading-relaxed"
+            className="w-full bg-[#080d19] border border-slate-800 rounded-xl p-2.5 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors resize-none font-medium leading-relaxed"
           />
         </div>
       )}
 
-      {/* Alerta de Recordes Batidos */}
+      {/* Alerta de Recordes Batidos (enxuto sem caixa extra no mobile) */}
       {beatenSetsCount > 0 && (
-        <div className="mt-2.5 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2 text-emerald-300 font-semibold min-w-0">
-            <Flame className="w-4 h-4 text-emerald-400 fill-emerald-400 shrink-0" />
+        <div className="mt-2 pt-2 border-t border-slate-800/70 sm:mt-2.5 sm:px-3 sm:py-2 sm:rounded-xl sm:bg-emerald-500/10 sm:border sm:border-emerald-500/25 flex items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-1.5 sm:gap-2 text-emerald-300 font-semibold min-w-0">
+            <Flame className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 fill-emerald-400 shrink-0" />
             <span className="truncate">
               {beatenSetsCount}{' '}
               {beatenSetsCount === 1

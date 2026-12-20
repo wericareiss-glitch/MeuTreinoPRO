@@ -97,7 +97,7 @@ export function getOptimalProgressionSuggestion(
     : (matchedReps[0] || 10);
 
   // 1. Verificar registros em sessões anteriores ordenadas da mais recente para a mais antiga
-  const prevSets: { weight: number; reps: number }[] = [];
+  const prevSets: { weight: number; reps: number; rir?: number }[] = [];
   const targetNameLower = exercise.name.trim().toLowerCase();
 
   const sortedSessions = [...(sessions || [])].sort((a, b) => {
@@ -119,9 +119,14 @@ export function getOptimalProgressionSuggestion(
       setsToAnalyze.forEach((s) => {
         const parsedW = parseDecimalNumber(s?.weight);
         const parsedR = parseDecimalNumber(s?.reps);
+        const validRir =
+          typeof s?.rir === 'number' && Number.isFinite(s.rir)
+            ? Math.max(0, Math.min(4, Math.round(s.rir)))
+            : undefined;
         prevSets.push({
           weight: Number.isFinite(parsedW) && parsedW > 0 ? parsedW : 0,
           reps: Number.isFinite(parsedR) && parsedR > 0 ? Math.round(parsedR) : 0,
+          ...(validRir !== undefined ? { rir: validRir } : {}),
         });
       });
       break;
@@ -135,9 +140,14 @@ export function getOptimalProgressionSuggestion(
       if (hist && hist.setType !== 'warmup' && (hist.weight || hist.reps)) {
         const parsedW = parseDecimalNumber(hist.weight);
         const parsedR = parseInt(hist.reps, 10);
+        const validRir =
+          typeof hist.rir === 'number' && Number.isFinite(hist.rir)
+            ? Math.max(0, Math.min(4, Math.round(hist.rir)))
+            : undefined;
         prevSets.push({
           weight: Number.isFinite(parsedW) && parsedW > 0 ? parsedW : 0,
           reps: Number.isFinite(parsedR) && parsedR > 0 ? parsedR : 0,
+          ...(validRir !== undefined ? { rir: validRir } : {}),
         });
       }
     }
@@ -162,7 +172,7 @@ export function getOptimalProgressionSuggestion(
     };
   }
 
-  // Analisar os pesos e repetições pareados corretamente na carga de topo
+  // Analisar os pesos, repetições e RIR pareados corretamente na carga de topo
   const safeWeightOf = (w: number | string) => {
     const parsed = parseDecimalNumber(w);
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
@@ -173,6 +183,14 @@ export function getOptimalProgressionSuggestion(
   const topWeightAvgReps =
     topWeightSets.reduce((acc, s) => acc + Math.max(0, Number(s.reps) || 0), 0) /
     Math.max(1, topWeightSets.length);
+
+  const recordedTopRirs = topWeightSets
+    .map((s) => s.rir)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  const topWeightAvgRir =
+    recordedTopRirs.length > 0
+      ? recordedTopRirs.reduce((sum, v) => sum + v, 0) / recordedTopRirs.length
+      : null;
 
   // Exercício com peso corporal (0 kg): sugerir progressão por repetições em vez de "+1kg"
   if (maxWeight <= 0) {
@@ -203,7 +221,34 @@ export function getOptimalProgressionSuggestion(
 
   // REGRA 1: Séries na carga de topo atingiram o teto de repetições
   if (topWeightAvgReps >= repCeiling || topWeightBestReps >= repCeiling) {
+    // Se bateu a meta no limite absoluto (RIR 0 / Falha), consolida a carga antes de aumentar o peso
+    if (topWeightAvgRir !== null && topWeightAvgRir <= 0.5) {
+      return {
+        exerciseId: exercise.id,
+        exerciseName: exercise.name,
+        currentWeight: maxWeight,
+        suggestedWeight: maxWeight,
+        suggestedReps: targetRepsRange,
+        suggestedRestSeconds: smartRest + 15,
+        status: 'maintain',
+        rirAdjusted: true,
+        reason: L(
+          `Meta de reps atingida, mas no limite (RIR 0 / Falha) com ${maxWeight}kg. Consolide esta carga buscando 1–2 reps na reserva antes de subir o peso.`,
+          `Rep target reached, but at failure (RIR 0) with ${maxWeight}kg. Consolidate this load with 1–2 reps in reserve before adding weight.`,
+          `Meta de reps alcanzada, pero al fallo (RIR 0) con ${maxWeight}kg. Consolida esta carga buscando 1–2 reps en reserva antes de subir peso.`
+        ),
+        actionText: L(
+          `Consolidar ${maxWeight}kg (RIR 1–2)`,
+          `Consolidate ${maxWeight}kg (RIR 1–2)`,
+          `Consolidar ${maxWeight}kg (RIR 1–2)`
+        ),
+      };
+    }
+
     const newWeight = Math.round((maxWeight + loadIncrement) * 10) / 10;
+    const hasHighReserve = topWeightAvgRir !== null && topWeightAvgRir >= 2;
+    const roundedRir = topWeightAvgRir !== null ? Math.round(topWeightAvgRir) : 0;
+
     return {
       exerciseId: exercise.id,
       exerciseName: exercise.name,
@@ -212,11 +257,18 @@ export function getOptimalProgressionSuggestion(
       suggestedReps: L(`${repFloor} a ${repFloor + 2}`, `${repFloor}–${repFloor + 2}`, `${repFloor} a ${repFloor + 2}`),
       suggestedRestSeconds: smartRest,
       status: 'progress',
-      reason: L(
-        `Meta batida com folga! Na sessão anterior você completou ${topWeightBestReps} reps com ${maxWeight}kg. Sua força aumentou!`,
-        `Target hit! Last session you completed ${topWeightBestReps} reps at ${maxWeight}kg. Time to progress!`,
-        `¡Meta superada! En la sesión anterior hiciste ${topWeightBestReps} reps con ${maxWeight}kg. ¡Tu fuerza aumentó!`
-      ),
+      rirAdjusted: hasHighReserve || undefined,
+      reason: hasHighReserve
+        ? L(
+            `Meta batida com folga (RIR ${roundedRir >= 3 ? '3+' : roundedRir} na reserva)! Na sessão anterior você completou ${topWeightBestReps} reps com ${maxWeight}kg. Momento ideal para subir a carga!`,
+            `Target hit with reserve (RIR ${roundedRir >= 3 ? '3+' : roundedRir})! Last session you completed ${topWeightBestReps} reps at ${maxWeight}kg. Ideal time to progress!`,
+            `¡Meta superada con margen (RIR ${roundedRir >= 3 ? '3+' : roundedRir} en reserva)! Hiciste ${topWeightBestReps} reps con ${maxWeight}kg. ¡Momento ideal para subir carga!`
+          )
+        : L(
+            `Meta batida com folga! Na sessão anterior você completou ${topWeightBestReps} reps com ${maxWeight}kg. Sua força aumentou!`,
+            `Target hit! Last session you completed ${topWeightBestReps} reps at ${maxWeight}kg. Time to progress!`,
+            `¡Meta superada! En la sesión anterior hiciste ${topWeightBestReps} reps con ${maxWeight}kg. ¡Tu fuerza aumentó!`
+          ),
       actionText: L(
         `Subir para ${newWeight}kg (+${loadIncrement}kg)`,
         `Increase to ${newWeight}kg (+${loadIncrement}kg)`,
@@ -228,46 +280,74 @@ export function getOptimalProgressionSuggestion(
   // REGRA 2: Repetições na carga de topo abaixo do teto, mas dentro da faixa útil
   if (topWeightAvgReps >= repFloor) {
     const targetNextReps = Math.min(repCeiling, Math.round(topWeightAvgReps + 1));
+    const hitFailure = topWeightAvgRir !== null && topWeightAvgRir <= 0.5;
     return {
       exerciseId: exercise.id,
       exerciseName: exercise.name,
       currentWeight: maxWeight,
       suggestedWeight: maxWeight,
       suggestedReps: `${targetNextReps} reps`,
-      suggestedRestSeconds: smartRest,
+      suggestedRestSeconds: hitFailure ? smartRest + 15 : smartRest,
       status: 'maintain',
-      reason: L(
-        `Na sessão anterior você fez ${topWeightAvgReps.toFixed(0)} reps com ${maxWeight}kg. Hoje busque ${targetNextReps} reps com a mesma carga antes de subir peso.`,
-        `Last session you averaged ${topWeightAvgReps.toFixed(0)} reps at ${maxWeight}kg. Aim for ${targetNextReps} reps before adding load.`,
-        `En la sesión anterior hiciste ${topWeightAvgReps.toFixed(0)} reps con ${maxWeight}kg. Hoy busca ${targetNextReps} reps antes de subir peso.`
-      ),
-      actionText: L(
-        `Manter ${maxWeight}kg (Buscar +1 rep)`,
-        `Hold ${maxWeight}kg (Aim for +1 rep)`,
-        `Mantener ${maxWeight}kg (Buscar +1 rep)`
-      ),
+      rirAdjusted: hitFailure || undefined,
+      reason: hitFailure
+        ? L(
+            `Na sessão anterior você fez ${topWeightAvgReps.toFixed(0)} reps no limite (RIR 0) com ${maxWeight}kg. Descanse um pouco mais (${smartRest + 15}s) e busque ${targetNextReps} reps com a mesma carga antes de subir peso.`,
+            `Last session you averaged ${topWeightAvgReps.toFixed(0)} reps at failure (RIR 0) with ${maxWeight}kg. Rest a bit longer (${smartRest + 15}s) and aim for ${targetNextReps} reps before adding load.`,
+            `En la sesión anterior hiciste ${topWeightAvgReps.toFixed(0)} reps al fallo (RIR 0) con ${maxWeight}kg. Descansa un poco más (${smartRest + 15}s) y busca ${targetNextReps} reps antes de subir peso.`
+          )
+        : L(
+            `Na sessão anterior você fez ${topWeightAvgReps.toFixed(0)} reps com ${maxWeight}kg. Hoje busque ${targetNextReps} reps com a mesma carga antes de subir peso.`,
+            `Last session you averaged ${topWeightAvgReps.toFixed(0)} reps at ${maxWeight}kg. Aim for ${targetNextReps} reps before adding load.`,
+            `En la sesión anterior hiciste ${topWeightAvgReps.toFixed(0)} reps con ${maxWeight}kg. Hoy busca ${targetNextReps} reps antes de subir peso.`
+          ),
+      actionText: hitFailure
+        ? L(
+            `Manter ${maxWeight}kg · Descansar ${smartRest + 15}s`,
+            `Hold ${maxWeight}kg · Rest ${smartRest + 15}s`,
+            `Mantener ${maxWeight}kg · Descansar ${smartRest + 15}s`
+          )
+        : L(
+            `Manter ${maxWeight}kg (Buscar +1 rep)`,
+            `Hold ${maxWeight}kg (Aim for +1 rep)`,
+            `Mantener ${maxWeight}kg (Buscar +1 rep)`
+          ),
     };
   }
 
   // REGRA 3: Não atingiu o piso de repetições na carga de topo
   const adjustedWeight = Math.max(1, Math.round((maxWeight - (isCompound ? 2.5 : 1)) * 10) / 10);
+  const failedBelowFloor = topWeightAvgRir !== null && topWeightAvgRir <= 0.5;
   return {
     exerciseId: exercise.id,
     exerciseName: exercise.name,
     currentWeight: maxWeight,
-    suggestedWeight: maxWeight,
+    suggestedWeight: failedBelowFloor ? adjustedWeight : maxWeight,
     suggestedReps: targetRepsRange,
     suggestedRestSeconds: smartRest + 30,
-    status: 'maintain',
-    reason: L(
-      `Repetições ficaram em ${topWeightAvgReps.toFixed(0)} (abaixo da meta). Descanse bem entre séries (${smartRest + 30}s) e mantenha a execução limpa. Se necessário reduza para ${adjustedWeight}kg.`,
-      `Reps averaged ${topWeightAvgReps.toFixed(0)} (below target). Rest well (${smartRest + 30}s) and keep clean form, or drop to ${adjustedWeight}kg if needed.`,
-      `Las reps quedaron en ${topWeightAvgReps.toFixed(0)} (bajo la meta). Descansa bien (${smartRest + 30}s) y mantén buena técnica, o baja a ${adjustedWeight}kg si hace falta.`
-    ),
-    actionText: L(
-      `Manter ${maxWeight}kg com foco na forma`,
-      `Hold ${maxWeight}kg with strict form`,
-      `Mantener ${maxWeight}kg cuidando la técnica`
-    ),
+    status: failedBelowFloor ? 'deload' : 'maintain',
+    rirAdjusted: failedBelowFloor || undefined,
+    reason: failedBelowFloor
+      ? L(
+          `Atingiu falha (RIR 0) abaixo da meta (${topWeightAvgReps.toFixed(0)} reps). Reduza para ${adjustedWeight}kg para recuperar a faixa ideal com técnica limpa.`,
+          `Reached failure (RIR 0) below target (${topWeightAvgReps.toFixed(0)} reps). Drop to ${adjustedWeight}kg to hit the target range with clean form.`,
+          `Llegaste al fallo (RIR 0) bajo la meta (${topWeightAvgReps.toFixed(0)} reps). Baja a ${adjustedWeight}kg para recuperar el rango ideal con buena técnica.`
+        )
+      : L(
+          `Repetições ficaram em ${topWeightAvgReps.toFixed(0)} (abaixo da meta). Descanse bem entre séries (${smartRest + 30}s) e mantenha a execução limpa. Se necessário reduza para ${adjustedWeight}kg.`,
+          `Reps averaged ${topWeightAvgReps.toFixed(0)} (below target). Rest well (${smartRest + 30}s) and keep clean form, or drop to ${adjustedWeight}kg if needed.`,
+          `Las reps quedaron en ${topWeightAvgReps.toFixed(0)} (bajo la meta). Descansa bien (${smartRest + 30}s) y mantén buena técnica, o baja a ${adjustedWeight}kg si hace falta.`
+        ),
+    actionText: failedBelowFloor
+      ? L(
+          `Ajustar para ${adjustedWeight}kg (RIR 0 anterior)`,
+          `Adjust to ${adjustedWeight}kg (prior RIR 0)`,
+          `Ajustar a ${adjustedWeight}kg (RIR 0 anterior)`
+        )
+      : L(
+          `Manter ${maxWeight}kg com foco na forma`,
+          `Hold ${maxWeight}kg with strict form`,
+          `Mantener ${maxWeight}kg cuidando la técnica`
+        ),
   };
 }

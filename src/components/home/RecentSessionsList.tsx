@@ -19,6 +19,12 @@ import {
 } from 'lucide-react';
 import { WorkoutSessionSummary } from '../../types/workout';
 import { useI18n } from '../../utils/i18n';
+import {
+  formatConditioningSummaryLine,
+  isConditioningExercise,
+  isConditioningSession,
+  resolveConditioningRounds,
+} from '../../utils/conditioningFilter';
 import { EmptyState } from '../common/EmptyState';
 
 interface RecentSessionsListProps {
@@ -78,12 +84,17 @@ export const RecentSessionsList: React.FC<RecentSessionsListProps> = ({
         <div className="divide-y divide-slate-800/70">
           {visibleSessions.map((sess) => {
             const exercises = sess.completedExercises || [];
+            const isCond = isConditioningSession(sess);
             let sessionMax = 0;
-            exercises.forEach((ex) => {
-              (ex.sets || []).forEach((st) => {
-                if (st.weight > sessionMax) sessionMax = st.weight;
+            if (!isCond) {
+              exercises.forEach((ex) => {
+                if (isConditioningExercise(ex)) return;
+                (ex.sets || []).forEach((st) => {
+                  if (st.setType === 'warmup') return;
+                  if (st.weight > sessionMax) sessionMax = st.weight;
+                });
               });
-            });
+            }
 
             const isExpanded = expandedSessionId === sess.id;
             const formattedDate = new Date(sess.date).toLocaleDateString(
@@ -124,30 +135,62 @@ export const RecentSessionsList: React.FC<RecentSessionsListProps> = ({
                     </div>
 
                     <div className="flex items-center flex-wrap gap-x-2.5 gap-y-1 mt-1.5 text-xs font-mono tabular-nums text-slate-300">
-                      <span>{sess.totalSets} {t.seriesLabel}</span>
-                      <span aria-hidden="true" className="text-slate-700">·</span>
-                      <span className="text-emerald-400 font-semibold inline-flex items-center gap-1">
-                        <Award className="w-3.5 h-3.5" />
-                        {(sess.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} kg
-                      </span>
-                      {sessionMax > 0 && (
+                      {isCond ? (
                         <>
+                          <span className="text-sky-400 font-semibold">
+                            {sess.durationMinutes
+                              ? `${sess.durationMinutes} min`
+                              : `${sess.totalSets} ${sess.totalSets === 1 ? tr('round', 'round', 'ronda') : tr('rounds', 'rounds', 'rondas')}`}
+                          </span>
+                          {sess.totalSets > 0 && sess.durationMinutes ? (
+                            <>
+                              <span aria-hidden="true" className="text-slate-700">·</span>
+                              <span>
+                                {sess.totalSets}{' '}
+                                {sess.totalSets === 1
+                                  ? tr('round', 'round', 'ronda')
+                                  : tr('rounds', 'rounds', 'rondas')}
+                              </span>
+                            </>
+                          ) : null}
                           <span aria-hidden="true" className="text-slate-700">·</span>
-                          <span className="text-amber-400 font-semibold inline-flex items-center gap-1">
-                            <Trophy className="w-3.5 h-3.5" />
-                            {t.home.maxAbbr} {sessionMax}kg
+                          <span className="text-slate-400 inline-flex items-center gap-1 font-sans">
+                            <span>{tr('Cardio & HIIT', 'Cardio & HIIT', 'Cardio y HIIT')}</span>
+                            {isExpanded ? (
+                              <ChevronUp className="w-3.5 h-3.5 text-emerald-400" />
+                            ) : (
+                              <ChevronDown className="w-3.5 h-3.5 text-slate-500 group-hover:text-slate-300" />
+                            )}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <span>{sess.totalSets} {t.seriesLabel}</span>
+                          <span aria-hidden="true" className="text-slate-700">·</span>
+                          <span className="text-emerald-400 font-semibold inline-flex items-center gap-1">
+                            <Award className="w-3.5 h-3.5" />
+                            {(sess.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} kg
+                          </span>
+                          {sessionMax > 0 && (
+                            <>
+                              <span aria-hidden="true" className="text-slate-700">·</span>
+                              <span className="text-amber-400 font-semibold inline-flex items-center gap-1">
+                                <Trophy className="w-3.5 h-3.5" />
+                                {t.home.maxAbbr} {sessionMax}kg
+                              </span>
+                            </>
+                          )}
+                          <span aria-hidden="true" className="text-slate-700">·</span>
+                          <span className="text-slate-400 inline-flex items-center gap-1 font-sans">
+                            <span>{exercises.length} {t.home.exAbbr}</span>
+                            {isExpanded ? (
+                              <ChevronUp className="w-3.5 h-3.5 text-emerald-400" />
+                            ) : (
+                              <ChevronDown className="w-3.5 h-3.5 text-slate-500 group-hover:text-slate-300" />
+                            )}
                           </span>
                         </>
                       )}
-                      <span aria-hidden="true" className="text-slate-700">·</span>
-                      <span className="text-slate-400 inline-flex items-center gap-1 font-sans">
-                        <span>{exercises.length} {t.home.exAbbr}</span>
-                        {isExpanded ? (
-                          <ChevronUp className="w-3.5 h-3.5 text-emerald-400" />
-                        ) : (
-                          <ChevronDown className="w-3.5 h-3.5 text-slate-500 group-hover:text-slate-300" />
-                        )}
-                      </span>
                     </div>
                   </button>
 
@@ -187,32 +230,67 @@ export const RecentSessionsList: React.FC<RecentSessionsListProps> = ({
                     )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
-                      {exercises.map((ex, exIdx) => (
-                        <div
-                          key={exIdx}
-                          className="bg-[#090f1d]/90 px-3 py-2.5 rounded-xl border border-slate-800/70 flex flex-col justify-between gap-1.5"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold text-white truncate" title={ex.name}>
-                              {ex.name}
-                            </span>
-                            <span className="font-mono text-[11px] text-slate-400 font-semibold shrink-0 tabular-nums">
-                              {(ex.sets || []).length}s
-                            </span>
-                          </div>
+                      {exercises.map((ex, exIdx) => {
+                        const exCond = isConditioningExercise(ex);
+                        const workingSetsCount = (ex.sets || []).filter((s) => s.setType !== 'warmup').length;
+                        const condRounds = exCond
+                          ? resolveConditioningRounds(ex, exercises.length === 1 ? sess.totalSets : undefined)
+                          : 0;
+                        return (
+                          <div
+                            key={exIdx}
+                            className="bg-[#090f1d]/90 px-3 py-2.5 rounded-xl border border-slate-800/70 flex flex-col justify-between gap-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-white truncate" title={ex.name}>
+                                {ex.name}
+                              </span>
+                              <span className="font-mono text-[11px] text-slate-400 font-semibold shrink-0 tabular-nums">
+                                {exCond
+                                  ? sess.durationMinutes
+                                    ? `${sess.durationMinutes} min`
+                                    : `${condRounds} ${tr('rds', 'rds', 'rds')}`
+                                  : workingSetsCount > 0
+                                  ? `${workingSetsCount} ${t.common.setsShort}`
+                                  : `${(ex.sets || []).length} ${tr('aquec.', 'warm-up', 'calent.')}`}
+                              </span>
+                            </div>
 
-                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-slate-400 tabular-nums">
-                            {(ex.sets || []).map((s, sIdx) => (
-                              <React.Fragment key={sIdx}>
-                                {sIdx > 0 && <span aria-hidden="true" className="text-slate-700">·</span>}
-                                <span className="text-slate-300">
-                                  {s.weight}kg × {s.reps}
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] text-slate-400 tabular-nums">
+                              {exCond ? (
+                                <span className="text-sky-300">
+                                  {formatConditioningSummaryLine(ex, {
+                                    durationMinutes: sess.durationMinutes,
+                                    totalRounds: exercises.length === 1 ? sess.totalSets : undefined,
+                                    roundSingular: tr('round', 'round', 'ronda'),
+                                    roundPlural: tr('rounds', 'rounds', 'rondas'),
+                                    cardioLabel: tr('Cardio contínuo', 'Steady cardio', 'Cardio continuo'),
+                                  })}
                                 </span>
-                              </React.Fragment>
-                            ))}
+                              ) : (
+                                (ex.sets || []).map((s, sIdx) => {
+                                  const tag =
+                                    s.setType === 'warmup'
+                                      ? '[W] '
+                                      : s.setType === 'drop'
+                                      ? '[D] '
+                                      : s.setType === 'failure'
+                                      ? '[F] '
+                                      : '';
+                                  return (
+                                    <React.Fragment key={sIdx}>
+                                      {sIdx > 0 && <span aria-hidden="true" className="text-slate-700">·</span>}
+                                      <span className="text-slate-300">
+                                        {s.weight > 0 ? `${tag}${s.weight}kg × ${s.reps}` : `${tag}${s.reps} reps`}
+                                      </span>
+                                    </React.Fragment>
+                                  );
+                                })
+                              )}
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 )}

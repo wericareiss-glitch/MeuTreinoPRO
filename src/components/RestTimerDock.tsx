@@ -156,7 +156,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
       setTotalTime(initialSeconds);
       timeLeftRef.current = initialSeconds;
       totalTimeRef.current = initialSeconds;
-      soundManager.stopBackgroundKeepAlive();
+      soundManager.stopBackgroundKeepAlive('rest_timer');
       wakeLockManager.release('rest_timer').catch(() => {});
       if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
         try {
@@ -172,14 +172,14 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
   // Gerenciamento de WakeLock (por token) e Áudio contínuo em background somente durante o descanso ativo
   useEffect(() => {
     if (isRunning) {
-      soundManager.startBackgroundKeepAlive();
+      soundManager.startBackgroundKeepAlive('rest_timer');
       wakeLockManager.request('rest_timer').catch(() => {});
     } else {
-      soundManager.stopBackgroundKeepAlive();
+      soundManager.stopBackgroundKeepAlive('rest_timer');
       wakeLockManager.release('rest_timer').catch(() => {});
     }
     return () => {
-      soundManager.stopBackgroundKeepAlive();
+      soundManager.stopBackgroundKeepAlive('rest_timer');
       wakeLockManager.release('rest_timer').catch(() => {});
     };
   }, [isRunning]);
@@ -681,12 +681,12 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
             )}
 
             {isIOSDevice && (
-              <div className="px-2.5 py-2 rounded-xl bg-slate-900/70 border border-slate-800 flex items-center justify-between gap-2 text-xs sm:text-[11px]">
+              <div className="px-2.5 py-1.5 sm:py-2 rounded-xl bg-slate-900/70 border border-slate-800 flex items-center justify-between gap-2 text-xs sm:text-[11px]">
                 <div className="min-w-0">
-                  <span className="font-semibold text-slate-200 block">
-                    {tr('Áudio contínuo em tela bloqueada (iOS)', 'Background lock-screen audio (iOS)', 'Audio continuo en pantalla bloqueada (iOS)')}
+                  <span className="font-semibold text-slate-200 block truncate">
+                    {tr('Áudio em tela bloqueada (iOS)', 'Lock-screen audio (iOS)', 'Audio pantalla bloqueada (iOS)')}
                   </span>
-                  <span className="text-slate-400 block truncate">
+                  <span className="hidden sm:block text-slate-400 truncate">
                     {tr('Desativado por padrão para não pausar sua música.', 'Off by default so your music stays playing.', 'Desactivado por defecto para no pausar tu música.')}
                   </span>
                 </div>
@@ -697,7 +697,7 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
                     setIosKeepAliveEnabled(next);
                     soundManager.setIOSKeepAliveEnabled(next);
                     if (next && isRunning) {
-                      soundManager.startBackgroundKeepAlive();
+                      soundManager.startBackgroundKeepAlive('rest_timer');
                     }
                   }}
                   className={`min-h-[36px] px-2.5 py-1 rounded-lg font-bold shrink-0 border transition-colors cursor-pointer touch-manipulation ${

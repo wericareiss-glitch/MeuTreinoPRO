@@ -9,6 +9,7 @@ import {
   signInWithPopup,
   GoogleAuthProvider,
   signOut,
+  onAuthStateChanged,
   User as FirebaseUser,
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -130,4 +131,10 @@ export async function logoutFirebase(): Promise<void> {
   } catch (err) {
     console.error('Erro ao sair do Firebase:', err);
   }
+}
+
+export function subscribeToFirebaseAuth(
+  callback: (user: FirebaseUser | null) => void
+): () => void {
+  return onAuthStateChanged(auth, callback);
 }

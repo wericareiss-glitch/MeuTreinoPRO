@@ -24,7 +24,9 @@ import { safeStorage } from './storage';
 import {
   rebuildHistoryLogsFromSessions,
   recalculateWeeklyVolumeFromSessions,
+  sanitizeFirestoreDocId,
 } from './sessionRebuilder';
+import { readTombstones, recordDirtySyncItems } from './syncQueue';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -159,16 +161,6 @@ function extractStoredIds(key: string): string[] {
   return ids;
 }
 
-function readStringMap(raw: unknown): Record<string, string> {
-  if (!isPlainObject(raw)) return {};
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(raw)) {
-    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
-    if (typeof v === 'string') out[k] = v;
-  }
-  return out;
-}
-
 /**
  * Valida, sanitiza e aplica um objeto de backup JSON no perfil ativo,
  * reconciliando tombstones, histórico e volume semanal com segurança.
@@ -202,16 +194,16 @@ export async function applyRestoredBackup(
   const nowIso = new Date().toISOString();
 
   // Captura IDs locais anteriores para reconciliar tombstones corretamente (evita ressurreição na nuvem)
-  const prevRoutineIds = extractStoredIds(`alex_u_${uid}_routines`);
-  const prevSessionIds = extractStoredIds(`alex_u_${uid}_sessions`);
-  const prevMeasurementIds = extractStoredIds(`alex_u_${uid}_measurements`);
-  const existingTombstonesRaw = safeStorage.get<unknown>(`alex_u_${uid}_deleted_tombstones`, {});
-  const tombstonesObj = isPlainObject(existingTombstonesRaw) ? existingTombstonesRaw : {};
-  const nextTombstones = {
-    routines: readStringMap(tombstonesObj.routines),
-    sessions: readStringMap(tombstonesObj.sessions),
-    measurements: readStringMap(tombstonesObj.measurements),
-  };
+  const prevRoutineIds = extractStoredIds(`alex_u_${uid}_routines`).map((id) =>
+    sanitizeFirestoreDocId(id, 'routine')
+  );
+  const prevSessionIds = extractStoredIds(`alex_u_${uid}_sessions`).map((id) =>
+    sanitizeFirestoreDocId(id, 'session')
+  );
+  const prevMeasurementIds = extractStoredIds(`alex_u_${uid}_measurements`).map((id) =>
+    sanitizeFirestoreDocId(id, 'm')
+  );
+  const nextTombstones = readTombstones(uid);
 
   const settingsObj = isPlainObject(parsed.settings) ? parsed.settings : null;
 
@@ -354,13 +346,16 @@ export async function applyRestoredBackup(
     if (restoredRoutines.length > 0) {
       safeStorage.set(`alex_u_${uid}_has_init_routines`, true);
     }
-    const restoredRoutineIds = new Set(restoredRoutines.map((r) => r.id));
+    const restoredRoutineIds = new Set(
+      restoredRoutines.map((r) => sanitizeFirestoreDocId(r.id, 'routine', r.letter || 'A'))
+    );
     restoredRoutineIds.forEach((id) => {
       delete nextTombstones.routines[id];
     });
     prevRoutineIds.forEach((id) => {
       if (!restoredRoutineIds.has(id)) nextTombstones.routines[id] = nowIso;
     });
+    recordDirtySyncItems(uid, 'routines', Array.from(restoredRoutineIds));
   }
 
   let stampedSessions: WorkoutSessionSummary[] = [];
@@ -370,13 +365,16 @@ export async function applyRestoredBackup(
       .map((s) => ({ ...s, updatedAt: nowIso }))
       .sort((a, b) => parseDateMs(b.date) - parseDateMs(a.date));
     safeStorage.set(`alex_u_${uid}_sessions`, stampedSessions);
-    const restoredSessionIds = new Set(stampedSessions.map((s) => s.id));
+    const restoredSessionIds = new Set(
+      stampedSessions.map((s) => sanitizeFirestoreDocId(s.id, 'session', s.date))
+    );
     restoredSessionIds.forEach((id) => {
       delete nextTombstones.sessions[id];
     });
     prevSessionIds.forEach((id) => {
       if (!restoredSessionIds.has(id)) nextTombstones.sessions[id] = nowIso;
     });
+    recordDirtySyncItems(uid, 'sessions', Array.from(restoredSessionIds));
   }
 
   const cleanHistoryLogs = sanitizeWorkoutLogsMap(parsed.historyLogs);
@@ -401,16 +399,20 @@ export async function applyRestoredBackup(
       .map((m) => ({ ...m, updatedAt: nowIso }))
       .sort((a, b) => parseDateMs(b.date) - parseDateMs(a.date));
     safeStorage.set(`alex_u_${uid}_measurements`, stampedMeasurements);
-    const restoredMeasurementIds = new Set(stampedMeasurements.map((m) => m.id));
+    const restoredMeasurementIds = new Set(
+      stampedMeasurements.map((m) => sanitizeFirestoreDocId(m.id, 'm', m.date))
+    );
     restoredMeasurementIds.forEach((id) => {
       delete nextTombstones.measurements[id];
     });
     prevMeasurementIds.forEach((id) => {
       if (!restoredMeasurementIds.has(id)) nextTombstones.measurements[id] = nowIso;
     });
+    recordDirtySyncItems(uid, 'measurements', Array.from(restoredMeasurementIds));
   }
 
   safeStorage.set(`alex_u_${uid}_deleted_tombstones`, nextTombstones);
+  safeStorage.remove(`firebase_last_incremental_sync_${uid}`);
 
   const validWorkoutItems: WorkoutItem[] | null = Array.isArray(parsed.workoutItems)
     ? parsed.workoutItems.filter(isValidWorkoutItemRecord)

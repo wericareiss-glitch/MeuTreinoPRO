@@ -41,6 +41,7 @@ interface ProgressionPoint {
   max1RM: number;
   volume: number;
   reps: number;
+  totalReps: number;
 }
 
 export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
@@ -50,14 +51,15 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
 }) => {
   const { t, language, dateLocale, tr } = useI18n();
   const { isLight } = useTheme();
-  // Lista de todos os exercícios registrados em sessões concluídas (normalizados sem duplicatas por caixa)
+  // Lista de todos os exercícios registrados em sessões concluídas com ao menos 1 série efetiva (sem duplicatas por caixa)
   const loggedExercises = useMemo(() => {
     const map = new Map<string, { displayName: string; count: number; lastDate: string }>();
     sessions.forEach((s) => {
       (s.completedExercises || []).forEach((ex) => {
         if (isConditioningExercise(ex)) return;
         const cleanName = ex.name?.trim();
-        if (cleanName && Array.isArray(ex.sets) && ex.sets.length > 0) {
+        const hasWorkingSets = Array.isArray(ex.sets) && ex.sets.some((set) => set.setType !== 'warmup');
+        if (cleanName && hasWorkingSets) {
           const normKey = cleanName.toLowerCase();
           const prev = map.get(normKey);
           if (prev) {
@@ -107,23 +109,46 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
   // Tipo de gráfico ativo: 'progression' (1RM e Cargas) | 'monthly' (Volume Mensal)
   const [activeChartType, setActiveChartType] = useState<'progression' | 'monthly'>('progression');
 
-  // Dados sintéticos de demonstração para quando o app ainda está vazio
-  const demoProgressionData: ProgressionPoint[] = useMemo(() => [
-    { date: '01/Set', fullDate: '01/09/2026', maxWeight: 70, max1RM: 84, volume: 1680, reps: 8 },
-    { date: '08/Set', fullDate: '08/09/2026', maxWeight: 72.5, max1RM: 87, volume: 1740, reps: 8 },
-    { date: '15/Set', fullDate: '15/09/2026', maxWeight: 75, max1RM: 90, volume: 1800, reps: 8 },
-    { date: '22/Set', fullDate: '22/09/2026', maxWeight: 75, max1RM: 90, volume: 1800, reps: 8 },
-    { date: '29/Set', fullDate: '29/09/2026', maxWeight: 75, max1RM: 90, volume: 1800, reps: 8 },
-    { date: '06/Out', fullDate: '06/10/2026', maxWeight: 77.5, max1RM: 93, volume: 1860, reps: 8 },
-    { date: '13/Out', fullDate: '13/10/2026', maxWeight: 80, max1RM: 96, volume: 1920, reps: 8 },
-  ], []);
+  // Dados sintéticos de demonstração para quando o app ainda está vazio (datas localizadas pelo idioma ativo)
+  const demoProgressionData: ProgressionPoint[] = useMemo(() => {
+    const raw = [
+      { m: 8, d: 1, maxWeight: 70, max1RM: 84, volume: 1680, reps: 8, totalReps: 24 },
+      { m: 8, d: 8, maxWeight: 72.5, max1RM: 87, volume: 1740, reps: 8, totalReps: 24 },
+      { m: 8, d: 15, maxWeight: 75, max1RM: 90, volume: 1800, reps: 8, totalReps: 24 },
+      { m: 8, d: 22, maxWeight: 75, max1RM: 90, volume: 1800, reps: 8, totalReps: 24 },
+      { m: 8, d: 29, maxWeight: 75, max1RM: 90, volume: 1800, reps: 8, totalReps: 24 },
+      { m: 9, d: 6, maxWeight: 77.5, max1RM: 93, volume: 1860, reps: 8, totalReps: 24 },
+      { m: 9, d: 13, maxWeight: 80, max1RM: 96, volume: 1920, reps: 8, totalReps: 24 },
+    ];
+    return raw.map((item) => {
+      const dt = new Date(2026, item.m, item.d);
+      return {
+        date: dt.toLocaleDateString(dateLocale, { day: '2-digit', month: 'short' }),
+        fullDate: dt.toLocaleDateString(dateLocale, { day: '2-digit', month: 'short', year: 'numeric' }),
+        maxWeight: item.maxWeight,
+        max1RM: item.max1RM,
+        volume: item.volume,
+        reps: item.reps,
+        totalReps: item.totalReps,
+      };
+    });
+  }, [dateLocale]);
 
-  const demoMonthlyData = useMemo(() => [
-    { month: 'Jul/26', volume: 5200, sets: 48, sessionsCount: 4 },
-    { month: 'Ago/26', volume: 6800, sets: 60, sessionsCount: 5 },
-    { month: 'Set/26', volume: 7220, sets: 64, sessionsCount: 5 },
-    { month: 'Out/26', volume: 8400, sets: 72, sessionsCount: 6 },
-  ], []);
+  const demoMonthlyData = useMemo(() => {
+    const raw = [
+      { m: 6, volume: 5200, sets: 48, sessionsCount: 4, totalReps: 96 },
+      { m: 7, volume: 6800, sets: 60, sessionsCount: 5, totalReps: 120 },
+      { m: 8, volume: 7220, sets: 64, sessionsCount: 5, totalReps: 128 },
+      { m: 9, volume: 8400, sets: 72, sessionsCount: 6, totalReps: 144 },
+    ];
+    return raw.map((item) => ({
+      month: new Date(2026, item.m, 1).toLocaleDateString(dateLocale, { month: 'short', year: '2-digit' }),
+      volume: item.volume,
+      sets: item.sets,
+      sessionsCount: item.sessionsCount,
+      totalReps: item.totalReps,
+    }));
+  }, [dateLocale]);
 
   // 1. Processamento dos dados de Progressão de Carga e 1RM
   const progressionData: ProgressionPoint[] = useMemo(() => {
@@ -153,15 +178,17 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
         let max1RM = 0;
         let volume = 0;
         let bestReps = 0;
+        let totalReps = 0;
 
         const rawSets = matches.flatMap((m) => m.sets);
-        const workingSets = rawSets.filter((s) => s.setType !== 'warmup');
-        const setsToAnalyze = workingSets.length > 0 ? workingSets : rawSets;
+        const setsToAnalyze = rawSets.filter((s) => s.setType !== 'warmup');
+        if (setsToAnalyze.length === 0) return;
 
         setsToAnalyze.forEach((set) => {
           const w = set.weight || 0;
           const r = set.reps || 0;
           volume += w * r;
+          totalReps += r;
 
           if (w > maxWeight || (w === maxWeight && r > bestReps)) {
             maxWeight = w;
@@ -187,6 +214,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
           max1RM,
           volume,
           reps: bestReps,
+          totalReps,
         });
       }
     });
@@ -203,7 +231,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
       return [];
     }
 
-    const monthMap = new Map<string, { label: string; volume: number; sets: number; sessionsCount: number; timestamp: number }>();
+    const monthMap = new Map<string, { label: string; volume: number; sets: number; sessionsCount: number; totalReps: number; timestamp: number }>();
 
     const targetNorm = selectedExercise.trim().toLowerCase();
 
@@ -221,13 +249,16 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
       if (matches.length > 0) {
         let exVolume = 0;
         let exSets = 0;
+        let exTotalReps = 0;
 
         const rawSets = matches.flatMap((m) => m.sets);
-        const workingSets = rawSets.filter((s) => s.setType !== 'warmup');
-        const setsToCount = workingSets.length > 0 ? workingSets : rawSets;
+        const setsToCount = rawSets.filter((s) => s.setType !== 'warmup');
+        if (setsToCount.length === 0) return;
         exSets += setsToCount.length;
         setsToCount.forEach((set) => {
-          exVolume += (set.weight || 0) * (set.reps || 0);
+          const r = set.reps || 0;
+          exVolume += (set.weight || 0) * r;
+          exTotalReps += r;
         });
 
         const current = monthMap.get(key) || {
@@ -235,12 +266,14 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
           volume: 0,
           sets: 0,
           sessionsCount: 0,
+          totalReps: 0,
           timestamp: new Date(d.getFullYear(), d.getMonth(), 1).getTime(),
         };
 
         current.volume += exVolume;
         current.sets += exSets;
         current.sessionsCount += 1;
+        current.totalReps += exTotalReps;
         monthMap.set(key, current);
       }
     });
@@ -252,6 +285,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
       volume: item.volume,
       sets: item.sets,
       sessionsCount: item.sessionsCount,
+      totalReps: item.totalReps,
     }));
   }, [sessions, selectedExercise, loggedExercises.length, showDemoData, demoMonthlyData, dateLocale]);
 
@@ -269,11 +303,23 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
         color: 'sky',
         prWeight: 0,
         pr1RM: 0,
+        prReps: 0,
+        bestSessionReps: 0,
+        totalRepsAccumulated: 0,
+        isBodyweightOnly: false,
         totalVolume: 0,
         growthPercent: 0,
         isPlateau: false,
       };
     }
+
+    const prWeight = Math.max(...progressionData.map((p) => p.maxWeight));
+    const pr1RM = Math.max(...progressionData.map((p) => p.max1RM));
+    const prReps = Math.max(...progressionData.map((p) => p.reps));
+    const bestSessionReps = Math.max(...progressionData.map((p) => p.totalReps));
+    const totalRepsAccumulated = progressionData.reduce((acc, p) => acc + p.totalReps, 0);
+    const totalVolume = progressionData.reduce((acc, p) => acc + p.volume, 0);
+    const isBodyweightOnly = prWeight === 0 && (prReps > 0 || totalRepsAccumulated > 0);
 
     if (progressionData.length < 2) {
       return {
@@ -285,9 +331,13 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
           'Pocos datos históricos para determinar un estancamiento. Registra al menos 2 o 3 sesiones para activar el diagnóstico.'
         ),
         color: 'sky',
-        prWeight: progressionData[0]?.maxWeight || 0,
-        pr1RM: progressionData[0]?.max1RM || 0,
-        totalVolume: progressionData.reduce((acc, p) => acc + p.volume, 0),
+        prWeight,
+        pr1RM,
+        prReps,
+        bestSessionReps,
+        totalRepsAccumulated,
+        isBodyweightOnly,
+        totalVolume,
         growthPercent: 0,
         isPlateau: false,
       };
@@ -295,38 +345,97 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
 
     const first = progressionData[0];
     const last = progressionData[progressionData.length - 1];
-    const prWeight = Math.max(...progressionData.map((p) => p.maxWeight));
-    const pr1RM = Math.max(...progressionData.map((p) => p.max1RM));
-    const totalVolume = progressionData.reduce((acc, p) => acc + p.volume, 0);
 
-    const growthPercent = first.maxWeight > 0
+    const growthPercent = isBodyweightOnly
+      ? first.reps > 0
+        ? Math.round(((last.reps - first.reps) / first.reps) * 100)
+        : 0
+      : first.maxWeight > 0
       ? Math.round(((last.maxWeight - first.maxWeight) / first.maxWeight) * 100)
       : 0;
 
-    // Detecção de Estagnação (Bug #28): ignora exercícios peso-corporal (0kg) e verifica se houve ganho em carga, 1RM ou repetições
+    // Detecção de Estagnação: para peso corporal compara repetições; para carga externa compara peso, 1RM e repetições
     const recent = progressionData.slice(-3);
-    const isPlateau =
-      recent.length >= 3 &&
-      last.maxWeight > 0 &&
-      recent.every((p) => p.maxWeight === recent[0].maxWeight) &&
-      recent[2].max1RM <= recent[0].max1RM &&
-      recent[2].reps <= recent[0].reps;
+    const isPlateau = isBodyweightOnly
+      ? recent.length >= 3 &&
+        recent[2].reps <= recent[1].reps &&
+        recent[1].reps <= recent[0].reps &&
+        recent[2].totalReps <= recent[0].totalReps
+      : recent.length >= 3 &&
+        last.maxWeight > 0 &&
+        recent.every((p) => p.maxWeight === recent[0].maxWeight) &&
+        recent[2].max1RM <= recent[0].max1RM &&
+        recent[2].reps <= recent[0].reps;
 
     if (isPlateau) {
       return {
         status: 'plateau' as const,
         badgeTitle: tr('Estagnação de Força Detectada', 'Strength Plateau Detected', 'Estancamiento de Fuerza Detectado'),
-        message: tr(
-          `Carga travada em ${last.maxWeight}kg nas últimas ${recent.length} sessões sem aumento de repetições. Intervenção sugerida: realize um microciclo de deload (-10% a -15% volume), alterne para uma faixa de repetições mais baixa ou varie o ângulo de pegada.`,
-          `Load stalled at ${last.maxWeight}kg for the last ${recent.length} sessions with no rep increase. Suggested action: run a deload week (-10% to -15% volume), switch to a lower rep range, or vary grip/angle.`,
-          `Carga estancada en ${last.maxWeight}kg en las últimas ${recent.length} sesiones sin aumento de repeticiones. Sugerencia: realiza un microciclo de descarga (-10% a -15% volumen) o cambia el rango de repeticiones.`
-        ),
+        message: isBodyweightOnly
+          ? tr(
+              `Repetições estabilizadas em ${last.reps} reps nas últimas ${recent.length} sessões de peso corporal. Sugestão: reduza a cadência, adicione pausa isométrica ou introduza sobrecarga externa leve.`,
+              `Reps have stayed flat at ${last.reps} reps for the last ${recent.length} bodyweight sessions. Suggestion: slow your tempo, add isometric pauses, or introduce light external load.`,
+              `Repeticiones estancadas en ${last.reps} reps en las últimas ${recent.length} sesiones de peso corporal. Sugerencia: frena el tempo, añade pausas isométricas o una carga ligera.`
+            )
+          : tr(
+              `Carga travada em ${last.maxWeight}kg nas últimas ${recent.length} sessões sem aumento de repetições. Intervenção sugerida: realize um microciclo de deload (-10% a -15% volume), alterne para uma faixa de repetições mais baixa ou varie o ângulo de pegada.`,
+              `Load stalled at ${last.maxWeight}kg for the last ${recent.length} sessions with no rep increase. Suggested action: run a deload week (-10% to -15% volume), switch to a lower rep range, or vary grip/angle.`,
+              `Carga estancada en ${last.maxWeight}kg en las últimas ${recent.length} sesiones sin aumento de repeticiones. Sugerencia: realiza un microciclo de descarga (-10% a -15% volumen) o cambia el rango de repeticiones.`
+            ),
         color: 'amber',
         prWeight,
         pr1RM,
+        prReps,
+        bestSessionReps,
+        totalRepsAccumulated,
+        isBodyweightOnly,
         totalVolume,
         growthPercent,
         isPlateau: true,
+      };
+    }
+
+    if (isBodyweightOnly) {
+      const repsGain = last.reps - first.reps;
+      if (repsGain > 0) {
+        return {
+          status: 'progressing' as const,
+          badgeTitle: tr('Sobrecarga Progressiva Ativa', 'Active Progressive Overload', 'Sobrecarga Progresiva Activa'),
+          message: tr(
+            `Evolução de +${repsGain} reps (+${growthPercent}%) na melhor série de peso corporal desde o início. Continue buscando +1 repetição limpa por sessão.`,
+            `Gain of +${repsGain} reps (+${growthPercent}%) on your best bodyweight set since start. Keep aiming for +1 clean rep per session.`,
+            `Progreso de +${repsGain} reps (+${growthPercent}%) en tu mejor serie de peso corporal desde el inicio. Sigue sumando +1 repetición limpia por sesión.`
+          ),
+          color: 'emerald',
+          prWeight,
+          pr1RM,
+          prReps,
+          bestSessionReps,
+          totalRepsAccumulated,
+          isBodyweightOnly,
+          totalVolume,
+          growthPercent,
+          isPlateau: false,
+        };
+      }
+      return {
+        status: 'consolidating' as const,
+        badgeTitle: tr('Adaptação Neural & Consolidação', 'Neural Adaptation & Consolidation', 'Adaptación Neural y Consolidación'),
+        message: tr(
+          'Volume de repetições estável em peso corporal. Busque adicionar +1 repetição limpa na primeira série para engatilhar a próxima sobrecarga.',
+          'Steady bodyweight rep volume. Aim to add +1 clean rep on your first set to trigger your next progression.',
+          'Volumen de repeticiones estable en peso corporal. Busca añadir +1 repetición limpia en la primera serie para activar la próxima sobrecarga.'
+        ),
+        color: 'emerald',
+        prWeight,
+        pr1RM,
+        prReps,
+        bestSessionReps,
+        totalRepsAccumulated,
+        isBodyweightOnly,
+        totalVolume,
+        growthPercent,
+        isPlateau: false,
       };
     }
 
@@ -343,6 +452,10 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
         color: 'emerald',
         prWeight,
         pr1RM,
+        prReps,
+        bestSessionReps,
+        totalRepsAccumulated,
+        isBodyweightOnly,
         totalVolume,
         growthPercent,
         isPlateau: false,
@@ -360,6 +473,10 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
       color: 'emerald',
       prWeight,
       pr1RM,
+      prReps,
+      bestSessionReps,
+      totalRepsAccumulated,
+      isBodyweightOnly,
       totalVolume,
       growthPercent,
       isPlateau: false,
@@ -436,7 +553,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
             value={selectedExercise}
             onChange={(e) => setSelectedExercise(e.target.value)}
             disabled={!hasRealData && !showDemoData}
-            className="w-full bg-[#090f1d] border border-slate-700 hover:border-slate-600 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-white focus:outline-none transition-colors cursor-pointer"
+            className="w-full bg-[#090f1d] border border-slate-700 hover:border-slate-600 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-[16px] sm:text-sm font-semibold text-white focus:outline-none transition-colors cursor-pointer"
           >
             {hasRealData ? (
               loggedExercises.map((name) => (
@@ -464,7 +581,9 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
           >
             <TrendingUp className="w-3.5 h-3.5" />
             <span>
-              {language === 'en'
+              {diagnosis.isBodyweightOnly
+                ? tr('Reps & Sessão', 'Reps & Session', 'Reps y Sesión')
+                : language === 'en'
                 ? 'Loads & 1RM'
                 : language === 'es'
                 ? 'Cargas y 1RM'
@@ -483,7 +602,9 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
           >
             <BarChart3 className="w-3.5 h-3.5" />
             <span>
-              {language === 'en'
+              {diagnosis.isBodyweightOnly
+                ? tr('Reps Mensais', 'Monthly Reps', 'Reps Mensuales')
+                : language === 'en'
                 ? 'Monthly Volume'
                 : language === 'es'
                 ? 'Volumen Mensual'
@@ -497,28 +618,30 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
       <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-800/75 bg-[#090f1d] border border-slate-800/80 rounded-2xl py-3 px-2 text-center">
         <div className="px-2 py-1 min-w-0">
           <span className="text-[11px] font-medium text-slate-400 block truncate">
-            {t.modals.exerciseAnalyticsPR}
+            {diagnosis.isBodyweightOnly ? tr('PR Reps', 'Rep PR', 'PR Reps') : t.modals.exerciseAnalyticsPR}
           </span>
           <strong className="text-lg sm:text-xl font-extrabold font-mono text-emerald-400 tabular-nums mt-0.5 block">
-            {diagnosis.prWeight}kg
+            {diagnosis.isBodyweightOnly ? `${diagnosis.prReps} reps` : `${diagnosis.prWeight}kg`}
           </strong>
         </div>
 
         <div className="px-2 py-1 min-w-0">
           <span className="text-[11px] font-medium text-slate-400 block truncate">
-            {t.modals.exerciseAnalyticsEst1RM}
+            {diagnosis.isBodyweightOnly ? tr('Melhor Sessão', 'Best Session', 'Mejor Sesión') : t.modals.exerciseAnalyticsEst1RM}
           </span>
           <strong className="text-lg sm:text-xl font-extrabold font-mono text-white tabular-nums mt-0.5 block">
-            {diagnosis.pr1RM}kg
+            {diagnosis.isBodyweightOnly ? `${diagnosis.bestSessionReps} reps` : `${diagnosis.pr1RM}kg`}
           </strong>
         </div>
 
         <div className="px-2 py-1 min-w-0">
           <span className="text-[11px] font-medium text-slate-400 block truncate">
-            {t.modals.exerciseAnalyticsTotalVol}
+            {diagnosis.isBodyweightOnly ? tr('Reps Totais', 'Total Reps', 'Reps Totales') : t.modals.exerciseAnalyticsTotalVol}
           </span>
           <strong className="text-lg sm:text-xl font-extrabold font-mono text-slate-100 tabular-nums mt-0.5 block truncate">
-            {diagnosis.totalVolume.toLocaleString(dateLocale)}kg
+            {diagnosis.isBodyweightOnly
+              ? `${diagnosis.totalRepsAccumulated.toLocaleString(dateLocale)} reps`
+              : `${diagnosis.totalVolume.toLocaleString(dateLocale)}kg`}
           </strong>
         </div>
 
@@ -605,6 +728,8 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
               <span className="font-bold text-white">
                 {activeChartType === 'progression'
                   ? tr(`Curva de Evolução: ${selectedExercise}`, `Progression Curve: ${selectedExercise}`, `Curva de Evolución: ${selectedExercise}`)
+                  : diagnosis.isBodyweightOnly
+                  ? tr(`Repetições Mensais: ${selectedExercise}`, `Monthly Reps: ${selectedExercise}`, `Repeticiones Mensuales: ${selectedExercise}`)
                   : tr(`Volume Total Mensal (kg): ${selectedExercise}`, `Monthly Total Volume (kg): ${selectedExercise}`, `Volumen Mensual Total (kg): ${selectedExercise}`)}
               </span>
               <span>
@@ -619,43 +744,79 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
                 <NativeLineChart
                   data={progressionData}
                   getXLabel={(d) => d.date}
+                  yUnit={diagnosis.isBodyweightOnly ? 'reps' : undefined}
                   isLight={isLight}
                   ariaLabel={tr(`Curva de Evolução: ${selectedExercise}`, `Progression Curve: ${selectedExercise}`, `Curva de Evolución: ${selectedExercise}`)}
-                  series={[
-                    {
-                      key: 'maxWeight',
-                      label: `${t.analytics.maxLoadLabel} (kg)`,
-                      getValue: (d) => d.maxWeight,
-                      color: '#10b981',
-                      strokeWidth: 3,
-                      dotRadius: 4,
-                      dotStroke: isLight ? '#047857' : '#022c22',
-                    },
-                    {
-                      key: 'max1RM',
-                      label: `${t.modals.exerciseAnalyticsEst1RM} (kg)`,
-                      getValue: (d) => d.max1RM,
-                      color: isLight ? '#d97706' : '#f59e0b',
-                      strokeWidth: 2.5,
-                      dashed: true,
-                      dotRadius: 3,
-                      dotStroke: isLight ? '#b45309' : '#78350f',
-                    },
-                  ]}
+                  series={
+                    diagnosis.isBodyweightOnly
+                      ? [
+                          {
+                            key: 'reps',
+                            label: tr('Melhor Série (reps)', 'Best Set (reps)', 'Mejor Serie (reps)'),
+                            getValue: (d) => d.reps,
+                            color: '#10b981',
+                            strokeWidth: 3,
+                            dotRadius: 4,
+                            dotStroke: isLight ? '#047857' : '#022c22',
+                          },
+                          {
+                            key: 'totalReps',
+                            label: tr('Total na Sessão (reps)', 'Session Total (reps)', 'Total en Sesión (reps)'),
+                            getValue: (d) => d.totalReps,
+                            color: isLight ? '#d97706' : '#f59e0b',
+                            strokeWidth: 2.5,
+                            dashed: true,
+                            dotRadius: 3,
+                            dotStroke: isLight ? '#b45309' : '#78350f',
+                          },
+                        ]
+                      : [
+                          {
+                            key: 'maxWeight',
+                            label: `${t.analytics.maxLoadLabel} (kg)`,
+                            getValue: (d) => d.maxWeight,
+                            color: '#10b981',
+                            strokeWidth: 3,
+                            dotRadius: 4,
+                            dotStroke: isLight ? '#047857' : '#022c22',
+                          },
+                          {
+                            key: 'max1RM',
+                            label: `${t.modals.exerciseAnalyticsEst1RM} (kg)`,
+                            getValue: (d) => d.max1RM,
+                            color: isLight ? '#d97706' : '#f59e0b',
+                            strokeWidth: 2.5,
+                            dashed: true,
+                            dotRadius: 3,
+                            dotStroke: isLight ? '#b45309' : '#78350f',
+                          },
+                        ]
+                  }
                   renderTooltip={(data) => (
                     <div className="bg-[#0b1220] border border-slate-700 p-3 rounded-xl shadow-2xl text-xs font-mono min-w-[190px]">
                       <span className="text-slate-400 block mb-1 font-sans">{data.fullDate}</span>
-                      <div className="space-y-1">
-                        <div className="text-emerald-400 font-bold">
-                          {t.analytics.maxLoadLabel}: {data.maxWeight} kg ({data.reps} {t.common.repsShort})
+                      {diagnosis.isBodyweightOnly ? (
+                        <div className="space-y-1">
+                          <div className="text-emerald-400 font-bold">
+                            {tr('Melhor Série', 'Best Set', 'Mejor Serie')}: {data.reps} {t.common.repsShort}
+                          </div>
+                          <div className="text-amber-400 font-bold">
+                            {tr('Total na Sessão', 'Session Total', 'Total en Sesión')}: {data.totalReps} {t.common.repsShort}
+                          </div>
                         </div>
-                        <div className="text-amber-400 font-bold">
-                          {t.modals.exerciseAnalyticsEst1RM}: {data.max1RM} kg
+                      ) : (
+                        <div className="space-y-1">
+                          <div className="text-emerald-400 font-bold">
+                            {t.analytics.maxLoadLabel}: {data.maxWeight} kg ({data.reps} {t.common.repsShort})
+                          </div>
+                          <div className="text-amber-400 font-bold">
+                            {t.modals.exerciseAnalyticsEst1RM}: {data.max1RM} kg
+                          </div>
+                          <div className="text-slate-300">
+                            {t.analytics.totalVolume}: {data.volume.toLocaleString(dateLocale)} kg
+                          </div>
                         </div>
-                        <div className="text-slate-300">
-                          {t.analytics.totalVolume}: {data.volume.toLocaleString(dateLocale)} kg
-                        </div>
-                      </div>
+                      )}
                     </div>
                   )}
                 />
@@ -663,18 +824,29 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
                 <NativeBarChart
                   data={monthlyData}
                   getXLabel={(d) => d.month}
-                  getValue={(d) => d.volume}
-                  seriesLabel={`${t.analytics.totalVolume} (kg)`}
+                  getValue={(d) => (diagnosis.isBodyweightOnly ? d.totalReps : d.volume)}
+                  seriesLabel={
+                    diagnosis.isBodyweightOnly
+                      ? tr('Reps Totais', 'Total Reps', 'Reps Totales')
+                      : `${t.analytics.totalVolume} (kg)`
+                  }
+                  yUnit={diagnosis.isBodyweightOnly ? 'reps' : undefined}
                   barColor={isLight ? '#059669' : '#10b981'}
                   barHoverColor={isLight ? '#047857' : '#34d399'}
                   isLight={isLight}
-                  ariaLabel={tr(`Volume Total Mensal: ${selectedExercise}`, `Monthly Total Volume: ${selectedExercise}`, `Volumen Mensual Total: ${selectedExercise}`)}
+                  ariaLabel={
+                    diagnosis.isBodyweightOnly
+                      ? tr(`Repetições Mensais: ${selectedExercise}`, `Monthly Reps: ${selectedExercise}`, `Repeticiones Mensuales: ${selectedExercise}`)
+                      : tr(`Volume Total Mensal: ${selectedExercise}`, `Monthly Total Volume: ${selectedExercise}`, `Volumen Mensual Total: ${selectedExercise}`)
+                  }
                   renderTooltip={(data) => (
                     <div className="bg-[#0b1220] border border-slate-700 p-3 rounded-xl shadow-2xl text-xs font-mono min-w-[180px]">
                       <span className="text-slate-400 block mb-1 font-sans">{data.month}</span>
                       <div className="space-y-1">
                         <div className="text-emerald-400 font-bold">
-                          {t.analytics.totalVolume}: {data.volume.toLocaleString(dateLocale)} kg
+                          {diagnosis.isBodyweightOnly
+                            ? `${tr('Reps Totais', 'Total Reps', 'Reps Totales')}: ${data.totalReps.toLocaleString(dateLocale)} ${t.common.repsShort}`
+                            : `${t.analytics.totalVolume}: ${data.volume.toLocaleString(dateLocale)} kg`}
                         </div>
                         <div className="text-slate-300">
                           {t.analytics.setsSeriesLabel}: {data.sets}

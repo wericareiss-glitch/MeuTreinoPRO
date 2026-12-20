@@ -20,6 +20,7 @@ import {
   getLegacySetLogKey,
   findWorkoutItemIndexByLogKey,
 } from '../utils/workoutLogKeys';
+import { isBodyweightExercise } from '../utils/sessionRebuilder';
 import { 
   ActiveWorkoutViewProps,
   MemoizedWorkoutItemRow,
@@ -56,6 +57,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   onDeleteExercise,
   onUpdateLog,
   onUpdateSetType,
+  onUpdateSetRir,
   onToggleSuperset,
   onToggleSet,
   onUpdateRest,
@@ -646,11 +648,9 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     }
   });
 
-  // Contagem de séries que superaram carga/volume anterior
-  const beatenSetsCount = useMemo(() => {
-    let count = 0;
-    workoutItems.forEach((item) => {
-      let prevEx: { sets: { weight: number; reps: number }[] } | undefined;
+  // Pré-indexa as séries de referência anteriores por exercício (evita varrer sessions/history a cada digitação de carga/reps)
+  const referenceSetsByItemIndex = useMemo(() => {
+    return workoutItems.map((item) => {
       for (const sess of sessions) {
         const found = (sess.completedExercises || []).find(
           (ce) =>
@@ -658,31 +658,55 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
             (ce.name || '').toLowerCase() === item.exercise.name.toLowerCase()
         );
         if (found && Array.isArray(found.sets) && found.sets.length > 0) {
-          prevEx = found;
-          break;
+          const nonWarmup = found.sets.filter((st) => st.setType !== 'warmup');
+          if (nonWarmup.length > 0) {
+            return nonWarmup;
+          }
         }
       }
 
+      const histWorkingSets: { weight: number; reps: number }[] = [];
+      const prefix = `${item.exercise.id}_`;
+      const matchedEntries = Object.entries(history)
+        .filter(([k, v]) => k.startsWith(prefix) && /^\d+$/.test(k.slice(prefix.length)) && v?.setType !== 'warmup')
+        .sort((a, b) => parseInt(a[0].slice(prefix.length), 10) - parseInt(b[0].slice(prefix.length), 10));
+      for (const [, entry] of matchedEntries) {
+        histWorkingSets.push({
+          weight: parseDecimalNumber(entry.weight) || 0,
+          reps: parseInt(entry.reps || '0', 10) || 0,
+        });
+      }
+      return histWorkingSets;
+    });
+  }, [workoutItems, history, sessions]);
+
+  // Contagem de séries efetivas que superaram carga/volume anterior (ignora aquecimentos)
+  const beatenSetsCount = useMemo(() => {
+    let count = 0;
+    workoutItems.forEach((item, idx) => {
+      const isBodyweight = isBodyweightExercise(item.exercise);
+      const referenceSets = referenceSetsByItemIndex[idx] || [];
+      let workingOrdinal = 0;
+
       for (let s = 1; s <= item.sets; s++) {
         const log = getWorkoutSetLog(logs, item, s, workoutItems);
-        const hist = history[getLegacySetLogKey(item.exercise.id, s)];
+        if (log?.setType === 'warmup') continue;
 
-        const currW = parseDecimalNumber(log?.weight);
+        const refSet = referenceSets[workingOrdinal];
+        workingOrdinal++;
+        if (!refSet) continue;
+
+        const currW = parseDecimalNumber(log?.weight) || 0;
         const currR = parseInt(log?.reps || '0', 10) || 0;
         const currVol = currW * currR;
-
-        let histW = 0;
-        let histR = 0;
-        if (prevEx && prevEx.sets[s - 1]) {
-          histW = prevEx.sets[s - 1].weight || 0;
-          histR = prevEx.sets[s - 1].reps || 0;
-        } else if (hist) {
-          histW = parseDecimalNumber(hist.weight);
-          histR = parseInt(hist.reps || '0', 10) || 0;
-        }
+        const histW = refSet.weight || 0;
+        const histR = refSet.reps || 0;
         const histVol = histW * histR;
 
-        if (histW > 0 && histR > 0 && (log?.done || (currW > 0 && currR > 0))) {
+        const hasValidHistory = histR > 0 && (histW > 0 || isBodyweight);
+        const hasValidCurrent = currR > 0 && (currW > 0 || isBodyweight);
+
+        if (hasValidHistory && hasValidCurrent && (log?.done || currW > 0 || (isBodyweight && currR > 0))) {
           if (currW > histW || currVol > histVol || (currW === histW && currR > histR)) {
             count++;
           }
@@ -690,12 +714,12 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       }
     });
     return count;
-  }, [workoutItems, logs, history, sessions]);
+  }, [workoutItems, logs, referenceSetsByItemIndex]);
 
   const progressPercent = totalSets > 0 ? Math.round((completedSets / totalSets) * 100) : 0;
 
   return (
-    <div className="space-y-2.5 sm:space-y-4 animate-fadeIn pb-[max(8rem,calc(6.5rem+env(safe-area-inset-bottom)))] sm:pb-32 w-full max-w-4xl mx-auto min-w-0 touch-pan-y">
+    <div className="space-y-2.5 sm:space-y-4 animate-fadeIn pb-[max(9.5rem,calc(8rem+env(safe-area-inset-bottom)))] sm:pb-32 w-full max-w-4xl mx-auto min-w-0 touch-pan-y">
       {/* 1. Header do Treino Ativo (unificado no mobile com Som, Notas e Ferramentas) */}
       <WorkoutHeaderBar
         routine={routine}
@@ -871,6 +895,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                   onDeleteExercise={onDeleteExercise}
                   onUpdateLog={onUpdateLog}
                   onUpdateSetType={onUpdateSetType}
+                  onUpdateSetRir={onUpdateSetRir}
                   onToggleSuperset={onToggleSuperset}
                   onToggleSet={handleToggleSetWithAutoFocus}
                   onUpdateRest={onUpdateRest}
@@ -956,6 +981,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                   onDeleteExercise={onDeleteExercise}
                   onUpdateLog={onUpdateLog}
                   onUpdateSetType={onUpdateSetType}
+                  onUpdateSetRir={onUpdateSetRir}
                   onToggleSuperset={onToggleSuperset}
                   onToggleSet={handleToggleSetWithAutoFocus}
                   onUpdateRest={onUpdateRest}

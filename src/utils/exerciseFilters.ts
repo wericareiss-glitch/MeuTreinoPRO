@@ -67,6 +67,25 @@ export const EQUIPMENT_FILTERS: EquipmentFilterConfig[] = [
   { id: 'bodyweight', label: 'Peso do Corpo' },
 ];
 
+const EQUIPMENT_FILTER_LABELS: Record<
+  EquipmentFilterOption,
+  { pt: string; en: string; es: string }
+> = {
+  all: { pt: 'Todos', en: 'All', es: 'Todos' },
+  machine: { pt: 'Máquinas', en: 'Machines', es: 'Máquinas' },
+  dumbbell: { pt: 'Halteres', en: 'Dumbbells', es: 'Mancuernas' },
+  barbell: { pt: 'Barras', en: 'Barbells', es: 'Barras' },
+  cable: { pt: 'Cabos / Polia', en: 'Cables / Pulley', es: 'Cables / Polea' },
+  bodyweight: { pt: 'Peso do Corpo', en: 'Bodyweight', es: 'Peso Corporal' },
+};
+
+export function getEquipmentFilterLabel(
+  id: EquipmentFilterOption,
+  lang: 'pt' | 'en' | 'es' = 'pt'
+): string {
+  return EQUIPMENT_FILTER_LABELS[id]?.[lang] || EQUIPMENT_FILTER_LABELS[id]?.pt || id;
+}
+
 export function matchesEquipmentFilter(
   exercise: Exercise,
   filter: EquipmentFilterOption

@@ -16,7 +16,14 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
 
     if (isDevHost) {
       if ('caches' in window) {
-        caches.keys().then((names) => names.forEach((name) => caches.delete(name))).catch(() => {});
+        caches
+          .keys()
+          .then((names) =>
+            names
+              .filter((name) => name !== 'meutreino-habit-reminders')
+              .forEach((name) => caches.delete(name))
+          )
+          .catch(() => {});
       }
       navigator.serviceWorker.getRegistrations().then((regs) => {
         regs.forEach((r) => r.unregister());

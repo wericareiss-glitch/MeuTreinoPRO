@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useId, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import {
   Sparkles,
   SlidersHorizontal,
@@ -55,6 +55,24 @@ export const QuickOnboardingModal: React.FC<QuickOnboardingModalProps> = ({
 
   useModalBodyLock(isOpen);
   const { handleProps: sheetDragProps, sheetStyle } = useSheetDragToClose(isOpen, onDismiss);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setStep(1);
+    setSelectedLevel(initialLevel);
+  }, [isOpen, initialLevel]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onDismiss();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onDismiss]);
 
   if (!isOpen) return null;
 

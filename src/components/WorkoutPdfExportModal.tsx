@@ -28,6 +28,12 @@ import {
 } from '../utils/pdfExport';
 import { calculate1RM } from '../utils/storage';
 import { useI18n } from '../utils/i18n';
+import {
+  getConditioningSetUnit,
+  isConditioningExercise,
+  isConditioningSession,
+  resolveConditioningRounds,
+} from '../utils/conditioningFilter';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
 import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 
@@ -224,6 +230,16 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                   {tr('Atleta:', 'Athlete:', 'Atleta:')} <strong>{athleteName}</strong> ·{' '}
                   {routine
                     ? `${routine.totalSets} ${tr('séries totais', 'total sets', 'series totales')} · ~${routine.estimatedMinutes} min`
+                    : session && isConditioningSession(session)
+                    ? (() => {
+                        const condRounds =
+                          typeof session.totalSets === 'number' && Number.isFinite(session.totalSets)
+                            ? session.totalSets
+                            : 0;
+                        return `${Math.max(1, Math.round(session.durationMinutes || 0))} min · ${condRounds} ${
+                          condRounds === 1 ? tr('round', 'round', 'ronda') : tr('rounds', 'rounds', 'rondas')
+                        } · Cardio & HIIT`;
+                      })()
                     : `${session?.totalSets} ${tr('séries concluídas', 'sets completed', 'series completadas')} · ${tr('Tonelagem', 'Tonnage', 'Tonelaje')}: ${(session?.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} kg`}
                 </p>
               </div>
@@ -321,7 +337,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                 )}
 
                 {/* Gráfico de Volume Total da Sessão na Folha A4 */}
-                {(session.completedExercises || []).length > 0 && (
+                {(session.completedExercises || []).length > 0 && !isConditioningSession(session) && (
                   <div className="border border-slate-300 rounded-xl p-3.5 bg-slate-100/80 space-y-2.5">
                     <div className="flex items-center justify-between border-b border-slate-300 pb-1.5">
                       <span className="text-xs font-bold text-slate-900 inline-flex items-center gap-1.5">
@@ -337,7 +353,13 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                       {(() => {
                         const completedList = session.completedExercises || [];
                         const vols = completedList.map((ex) =>
-                          (ex.sets || []).reduce((acc, s) => acc + (Number(s?.weight) || 0) * (Number(s?.reps) || 0), 0)
+                          (ex.sets || []).reduce(
+                            (acc, s) =>
+                              s?.setType === 'warmup'
+                                ? acc
+                                : acc + (Number(s?.weight) || 0) * (Number(s?.reps) || 0),
+                            0
+                          )
                         );
                         const maxVol = Math.max(...vols, 1);
                         const totalVol = Math.max(session.totalVolumeLoadKg || 0, 1);
@@ -372,10 +394,26 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
 
                 {(session.completedExercises || []).map((ex, idx) => {
                   const exSets = ex.sets || [];
-                  const exVol = exSets.reduce(
-                    (acc, s) => acc + (Number(s?.weight) || 0) * (Number(s?.reps) || 0),
-                    0
-                  );
+                  const exCond = isConditioningExercise(ex);
+                  const condUnit = exCond ? getConditioningSetUnit(ex) : 's';
+                  const condRounds = exCond
+                    ? resolveConditioningRounds(
+                        ex,
+                        (session.completedExercises || []).length === 1 ? session.totalSets : undefined
+                      )
+                    : 0;
+                  const localizedMuscle = ex.muscleKey
+                    ? t.muscles[ex.muscleKey] || MUSCLE_NAMES[ex.muscleKey] || ex.muscleGroup
+                    : ex.muscleGroup;
+                  const exVol = exCond
+                    ? 0
+                    : exSets.reduce(
+                        (acc, s) =>
+                          s?.setType === 'warmup'
+                            ? acc
+                            : acc + (Number(s?.weight) || 0) * (Number(s?.reps) || 0),
+                        0
+                      );
                   return (
                     <div
                       key={idx}
@@ -387,11 +425,15 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                             {idx + 1}. {ex.name}
                           </span>
                           <span className="text-[11px] font-semibold text-emerald-700">
-                            · {ex.muscleGroup}
+                            · {localizedMuscle}
                           </span>
                         </div>
                         <span className="text-xs font-mono font-bold text-slate-700">
-                          {tr('Volume:', 'Volume:', 'Volumen:')} {exVol.toLocaleString(dateLocale)} kg
+                          {exCond
+                            ? session.durationMinutes
+                              ? `${session.durationMinutes} min`
+                              : `${condRounds} ${condRounds === 1 ? tr('round', 'round', 'ronda') : tr('rounds', 'rounds', 'rondas')}`
+                            : `${tr('Volume:', 'Volume:', 'Volumen:')} ${exVol.toLocaleString(dateLocale)} kg`}
                         </span>
                       </div>
 
@@ -399,6 +441,35 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                         {exSets.map((s, sIdx) => {
                           const safeW = Number(s?.weight) || 0;
                           const safeR = Number(s?.reps) || 0;
+                          if (exCond) {
+                            const isFreeCardio = ex.exerciseId === 'conditioning_cardio';
+                            return (
+                              <div
+                                key={sIdx}
+                                className="text-[11px] font-mono text-slate-800 bg-white border border-slate-200 rounded px-2.5 py-1 flex items-center justify-between"
+                              >
+                                <span>
+                                  <strong>
+                                    {isFreeCardio
+                                      ? tr('Bloco Cardio', 'Cardio Block', 'Bloque Cardio')
+                                      : tr('Round', 'Round', 'Ronda')}{' '}
+                                    #{sIdx + 1}:
+                                  </strong>{' '}
+                                  {safeR} {condUnit === 'min' ? 'min' : 's'}
+                                </span>
+                                <span className="text-slate-600">Cardio & HIIT</span>
+                              </div>
+                            );
+                          }
+                          const isWarmup = s?.setType === 'warmup';
+                          const setTag =
+                            s?.setType === 'warmup'
+                              ? '[W] '
+                              : s?.setType === 'drop'
+                              ? '[D] '
+                              : s?.setType === 'failure'
+                              ? '[F] '
+                              : '';
                           const est1RM = calculate1RM(safeW, safeR);
                           return (
                             <div
@@ -406,10 +477,18 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                               className="text-[11px] font-mono text-slate-800 bg-white border border-slate-200 rounded px-2.5 py-1 flex items-center justify-between"
                             >
                               <span>
-                                <strong>{tr('Série', 'Set', 'Serie')} #{sIdx + 1}:</strong> {safeW} kg × {safeR} reps
+                                <strong>
+                                  {setTag}
+                                  {tr('Série', 'Set', 'Serie')} #{sIdx + 1}:
+                                </strong>{' '}
+                                {safeW > 0 ? `${safeW} kg × ${safeR} reps` : `${safeR} reps`}
                               </span>
                               <span className="text-slate-600">
-                                {tr('1RM Est.:', 'Est. 1RM:', '1RM Est.:')} ~{est1RM || safeW} kg
+                                {isWarmup
+                                  ? tr('Aquecimento', 'Warm-up', 'Calentamiento')
+                                  : safeW > 0
+                                  ? `${tr('1RM Est.:', 'Est. 1RM:', '1RM Est.:')} ~${est1RM || safeW} kg`
+                                  : tr('Peso corporal', 'Bodyweight', 'Peso corporal')}
                               </span>
                             </div>
                           );

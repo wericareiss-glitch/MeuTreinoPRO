@@ -130,7 +130,7 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
                 setWeightKg(clamped);
                 setWeightDraft(String(clamped));
               }}
-              className="w-full bg-[#0a101d] border border-slate-700/80 rounded-xl pl-3 pr-8 py-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+              className="w-full bg-[#0a101d] border border-slate-700/80 rounded-xl pl-3 pr-8 py-2.5 text-[16px] sm:text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
             />
             <span className="absolute right-2.5 text-xs text-slate-500 font-mono">kg</span>
           </div>
@@ -169,7 +169,7 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
                 setHeightCm(clamped);
                 setHeightDraft(String(clamped));
               }}
-              className="w-full bg-[#0a101d] border border-slate-700/80 rounded-xl pl-3 pr-9 py-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+              className="w-full bg-[#0a101d] border border-slate-700/80 rounded-xl pl-3 pr-9 py-2.5 text-[16px] sm:text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
             />
             <span className="absolute right-2.5 text-xs text-slate-500 font-mono">cm</span>
           </div>
@@ -207,7 +207,7 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
                 setAge(clamped);
                 setAgeDraft(String(clamped));
               }}
-              className="w-full bg-[#0a101d] border border-slate-700/80 rounded-xl pl-3 pr-10 py-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+              className="w-full bg-[#0a101d] border border-slate-700/80 rounded-xl pl-3 pr-10 py-2.5 text-[16px] sm:text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
             />
             <span className="absolute right-2.5 text-xs text-slate-500 font-mono">{tr('anos', 'yrs', 'años')}</span>
           </div>
@@ -260,7 +260,7 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
                 setBodyFatPercent(clamped);
                 setBodyFatDraft(String(clamped));
               }}
-              className="w-full bg-[#0a101d] border border-slate-700/80 rounded-xl pl-3 pr-8 py-2.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+              className="w-full bg-[#0a101d] border border-slate-700/80 rounded-xl pl-3 pr-8 py-2.5 text-[16px] sm:text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
             />
             <span className="absolute right-2.5 text-xs text-slate-500 font-mono">%</span>
           </div>
@@ -276,7 +276,7 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
           id="profile-gender-select"
           value={gender}
           onChange={(e) => setGender(e.target.value as GenderOption)}
-          className="w-full bg-[#0f172a] border border-slate-700 rounded-xl px-3 py-2.5 text-xs font-bold text-white focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
+          className="w-full bg-[#0f172a] border border-slate-700 rounded-xl px-3 py-2.5 text-[16px] sm:text-xs font-bold text-white focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
         >
           <option value="male" className="bg-[#0f172a] text-white">{tr('Masculino', 'Male', 'Masculino')}</option>
           <option value="female" className="bg-[#0f172a] text-white">{tr('Feminino', 'Female', 'Femenino')}</option>

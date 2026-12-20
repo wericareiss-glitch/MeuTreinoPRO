@@ -6,14 +6,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   X,
-  Play,
-  Pause,
-  RotateCcw,
-  SkipForward,
   CheckCircle2,
   Flame,
-  Timer,
-  Plus,
   Volume2,
   VolumeX,
   AlertTriangle,
@@ -25,27 +19,23 @@ import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 import { soundManager } from '../utils/audio';
 import { wakeLockManager } from '../utils/wakeLock';
 import { safeStorage } from '../utils/storage';
+import {
+  CardioActivityId,
+  HiitProtocol,
+  PREP_SECONDS,
+  TimerPhase,
+  buildHiitSessionSummary,
+  clampInt,
+} from './hiit/hiitProtocols';
+import { HiitActiveTimerView } from './hiit/HiitActiveTimerView';
+import { HiitConfigPanel } from './hiit/HiitConfigPanel';
 
-export type HiitProtocol = 'tabata' | 'emom' | 'amrap' | 'cardio';
-
-type TimerPhase = 'idle' | 'prep' | 'work' | 'rest' | 'finished';
-
-type CardioActivityId = 'esteira' | 'bike' | 'escada' | 'eliptico' | 'corrida' | 'corda';
+export type { HiitProtocol };
 
 export interface HiitCardioModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSaveSession: (session: WorkoutSessionSummary) => void;
-}
-
-const PREP_SECONDS = 5;
-const AMRAP_PRESETS = [8, 10, 12, 15, 20] as const;
-
-function formatClock(totalSeconds: number): string {
-  const safe = Math.max(0, Math.floor(totalSeconds));
-  const mins = Math.floor(safe / 60);
-  const secs = safe % 60;
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
 export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
@@ -78,6 +68,13 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
   const [amrapCompletedRounds, setAmrapCompletedRounds] = useState(0);
   const [isMuted, setIsMuted] = useState(() => soundManager.getMuted());
   const [confirmExitOpen, setConfirmExitOpen] = useState(false);
+
+  // String drafts for unconstrained numeric editing (clamped onBlur / Start)
+  const [workSecondsDraft, setWorkSecondsDraft] = useState(() => String(20));
+  const [restSecondsDraft, setRestSecondsDraft] = useState(() => String(10));
+  const [totalRoundsDraft, setTotalRoundsDraft] = useState(() => String(8));
+  const [emomIntervalDraft, setEmomIntervalDraft] = useState(() => String(60));
+  const [amrapMinutesDraft, setAmrapMinutesDraft] = useState(() => String(12));
 
   // Wall-clock and live-state refs so the tick loop never restarts on phase/round transitions
   const lastTickAtRef = useRef<number>(0);
@@ -134,7 +131,6 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
 
   const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, requestClose);
 
-  // Sync mute state when modal opens or changes externally
   useEffect(() => {
     if (isOpen) {
       setIsMuted(soundManager.getMuted());
@@ -153,7 +149,6 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
     return () => window.removeEventListener('meutreino:mute-changed', handleMuteChanged);
   }, []);
 
-  // Reset running/confirm state when modal closes
   useEffect(() => {
     if (!isOpen) {
       setIsRunning(false);
@@ -161,7 +156,6 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
     }
   }, [isOpen]);
 
-  // Escape key listener (isolated from WakeLock lifecycle so parent re-renders never drop WakeLock)
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -175,18 +169,17 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
     };
   }, [isOpen, requestClose]);
 
-  // Manage WakeLock & audio keep-alive strictly based on open + running state and unmount
   useEffect(() => {
     if (isOpen && isRunning) {
       wakeLockManager.request('hiit_timer').catch(() => {});
-      soundManager.startBackgroundKeepAlive();
+      soundManager.startBackgroundKeepAlive('hiit_timer');
     } else {
       wakeLockManager.release('hiit_timer').catch(() => {});
-      soundManager.stopBackgroundKeepAlive();
+      soundManager.stopBackgroundKeepAlive('hiit_timer');
     }
     return () => {
       wakeLockManager.release('hiit_timer').catch(() => {});
-      soundManager.stopBackgroundKeepAlive();
+      soundManager.stopBackgroundKeepAlive('hiit_timer');
     };
   }, [isOpen, isRunning]);
 
@@ -203,109 +196,165 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
     lastCountdownBeepRef.current = -1;
   }, []);
 
+  const commitAllConfigDrafts = useCallback(() => {
+    const nextWork = clampInt(workSecondsDraft, 5, 180, 20);
+    const nextRest = clampInt(restSecondsDraft, 0, 180, 0);
+    const maxRounds = protocol === 'emom' ? 40 : 30;
+    const defaultRounds = protocol === 'emom' ? 10 : 8;
+    const nextRounds = clampInt(totalRoundsDraft, 1, maxRounds, defaultRounds);
+    const nextEmom = clampInt(emomIntervalDraft, 20, 180, 60);
+    const nextAmrap = clampInt(amrapMinutesDraft, 1, 60, 12);
+
+    setWorkSeconds(nextWork);
+    setWorkSecondsDraft(String(nextWork));
+    setRestSeconds(nextRest);
+    setRestSecondsDraft(String(nextRest));
+    setTotalRounds(nextRounds);
+    setTotalRoundsDraft(String(nextRounds));
+    setEmomIntervalSec(nextEmom);
+    setEmomIntervalDraft(String(nextEmom));
+    setAmrapMinutes(nextAmrap);
+    setAmrapMinutesDraft(String(nextAmrap));
+
+    stateRef.current.workSeconds = nextWork;
+    stateRef.current.restSeconds = nextRest;
+    stateRef.current.totalRounds = nextRounds;
+    stateRef.current.emomIntervalSec = nextEmom;
+    stateRef.current.amrapMinutes = nextAmrap;
+  }, [workSecondsDraft, restSecondsDraft, totalRoundsDraft, emomIntervalDraft, amrapMinutesDraft, protocol]);
+
   const handleSelectProtocol = (next: HiitProtocol) => {
     if (phase !== 'idle') resetTimer();
     setProtocol(next);
     if (next === 'tabata') {
       setWorkSeconds(20);
+      setWorkSecondsDraft('20');
       setRestSeconds(10);
+      setRestSecondsDraft('10');
       setTotalRounds(8);
+      setTotalRoundsDraft('8');
     } else if (next === 'emom') {
       setEmomIntervalSec(60);
+      setEmomIntervalDraft('60');
       setTotalRounds(10);
+      setTotalRoundsDraft('10');
     } else if (next === 'amrap') {
       setAmrapMinutes(12);
+      setAmrapMinutesDraft('12');
     }
   };
 
-  const beginPhase = useCallback((nextPhase: TimerPhase, durationSec: number, roundNum: number) => {
-    const now = Date.now();
-    stateRef.current.phase = nextPhase;
-    stateRef.current.currentRound = roundNum;
-    setPhase(nextPhase);
-    setCurrentRound(roundNum);
-    setPhaseDurationSec(durationSec);
-    setPhaseRemainingSec(durationSec);
-    phaseEndAtRef.current = now + durationSec * 1000;
-    pausedRemainingMsRef.current = null;
-    lastTickAtRef.current = now;
-    lastCountdownBeepRef.current = -1;
-  }, []);
+  const beginPhase = useCallback(
+    (nextPhase: TimerPhase, durationSec: number, roundNum: number, referenceNowMs: number = Date.now()) => {
+      stateRef.current.phase = nextPhase;
+      stateRef.current.currentRound = roundNum;
+      setPhase(nextPhase);
+      setCurrentRound(roundNum);
+      setPhaseDurationSec(durationSec);
+      const endAt = referenceNowMs + durationSec * 1000;
+      phaseEndAtRef.current = endAt;
+      setPhaseRemainingSec(Math.max(0, Math.ceil((endAt - Date.now()) / 1000)));
+      pausedRemainingMsRef.current = null;
+      lastCountdownBeepRef.current = -1;
+    },
+    []
+  );
 
-  const advanceToNextInterval = useCallback(() => {
-    const cur = stateRef.current;
-
-    if (cur.protocol === 'cardio') {
-      setIsRunning(false);
-      stateRef.current.phase = 'finished';
-      setPhase('finished');
+  const playTransitionCue = useCallback((cue: 'work' | 'rest' | 'finished') => {
+    if (cue === 'finished') {
       soundManager.playCelebration();
-      return;
-    }
-
-    if (cur.phase === 'prep') {
+      soundManager.vibrate([120, 60, 120, 60, 240]);
+    } else if (cue === 'rest') {
+      soundManager.playTone(440, 0.25);
+      soundManager.vibrate([70, 50, 70]);
+    } else {
       soundManager.playTimerFinish();
       soundManager.vibrate([80, 40, 120]);
-      if (cur.protocol === 'tabata') {
-        beginPhase('work', cur.workSeconds, 1);
-      } else if (cur.protocol === 'emom') {
-        beginPhase('work', cur.emomIntervalSec, 1);
-      } else if (cur.protocol === 'amrap') {
-        beginPhase('work', cur.amrapMinutes * 60, 1);
-      }
-      return;
     }
+  }, []);
 
-    if (cur.protocol === 'tabata') {
-      if (cur.phase === 'work') {
+  const advanceToNextInterval = useCallback(
+    (referenceNowMs: number = Date.now(), emitCue: boolean = true): 'work' | 'rest' | 'finished' | null => {
+      const cur = stateRef.current;
+
+      if (cur.protocol === 'cardio') {
+        setIsRunning(false);
+        stateRef.current.phase = 'finished';
+        setPhase('finished');
+        if (emitCue) playTransitionCue('finished');
+        return 'finished';
+      }
+
+      if (cur.phase === 'prep') {
+        if (cur.protocol === 'tabata') {
+          beginPhase('work', cur.workSeconds, 1, referenceNowMs);
+        } else if (cur.protocol === 'emom') {
+          beginPhase('work', cur.emomIntervalSec, 1, referenceNowMs);
+        } else if (cur.protocol === 'amrap') {
+          beginPhase('work', cur.amrapMinutes * 60, 1, referenceNowMs);
+        }
+        if (emitCue) playTransitionCue('work');
+        return 'work';
+      }
+
+      if (cur.protocol === 'tabata') {
+        if (cur.phase === 'work') {
+          if (cur.currentRound >= cur.totalRounds) {
+            setIsRunning(false);
+            stateRef.current.phase = 'finished';
+            setPhase('finished');
+            setPhaseRemainingSec(0);
+            if (emitCue) playTransitionCue('finished');
+            return 'finished';
+          } else if (cur.restSeconds > 0) {
+            beginPhase('rest', cur.restSeconds, cur.currentRound, referenceNowMs);
+            if (emitCue) playTransitionCue('rest');
+            return 'rest';
+          } else {
+            beginPhase('work', cur.workSeconds, cur.currentRound + 1, referenceNowMs);
+            if (emitCue) playTransitionCue('work');
+            return 'work';
+          }
+        } else if (cur.phase === 'rest') {
+          beginPhase('work', cur.workSeconds, cur.currentRound + 1, referenceNowMs);
+          if (emitCue) playTransitionCue('work');
+          return 'work';
+        }
+        return null;
+      }
+
+      if (cur.protocol === 'emom') {
         if (cur.currentRound >= cur.totalRounds) {
           setIsRunning(false);
           stateRef.current.phase = 'finished';
           setPhase('finished');
-          soundManager.playCelebration();
-          soundManager.vibrate([120, 60, 120, 60, 240]);
-        } else if (cur.restSeconds > 0) {
-          soundManager.playTone(440, 0.25);
-          soundManager.vibrate([70, 50, 70]);
-          beginPhase('rest', cur.restSeconds, cur.currentRound);
+          setPhaseRemainingSec(0);
+          if (emitCue) playTransitionCue('finished');
+          return 'finished';
         } else {
-          soundManager.playTimerFinish();
-          beginPhase('work', cur.workSeconds, cur.currentRound + 1);
+          beginPhase('work', cur.emomIntervalSec, cur.currentRound + 1, referenceNowMs);
+          if (emitCue) playTransitionCue('work');
+          return 'work';
         }
-      } else if (cur.phase === 'rest') {
-        soundManager.playTimerFinish();
-        soundManager.vibrate([80, 40, 120]);
-        beginPhase('work', cur.workSeconds, cur.currentRound + 1);
       }
-      return;
-    }
 
-    if (cur.protocol === 'emom') {
-      if (cur.currentRound >= cur.totalRounds) {
+      if (cur.protocol === 'amrap') {
         setIsRunning(false);
         stateRef.current.phase = 'finished';
         setPhase('finished');
-        soundManager.playCelebration();
-        soundManager.vibrate([120, 60, 120, 60, 240]);
-      } else {
-        soundManager.playTimerFinish();
-        soundManager.vibrate([80, 40, 120]);
-        beginPhase('work', cur.emomIntervalSec, cur.currentRound + 1);
+        setPhaseRemainingSec(0);
+        if (emitCue) playTransitionCue('finished');
+        return 'finished';
       }
-      return;
-    }
 
-    if (cur.protocol === 'amrap') {
-      setIsRunning(false);
-      stateRef.current.phase = 'finished';
-      setPhase('finished');
-      soundManager.playCelebration();
-      soundManager.vibrate([120, 60, 120, 60, 240]);
-    }
-  }, [beginPhase]);
+      return null;
+    },
+    [beginPhase, playTransitionCue]
+  );
 
   const handleStart = () => {
     setConfirmExitOpen(false);
+    commitAllConfigDrafts();
     const now = Date.now();
     if (phase === 'idle' || phase === 'finished') {
       setElapsedTotalSec(0);
@@ -319,7 +368,8 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
         setPhaseRemainingSec(0);
         lastTickAtRef.current = now;
       } else {
-        beginPhase('prep', PREP_SECONDS, 1);
+        beginPhase('prep', PREP_SECONDS, 1, now);
+        lastTickAtRef.current = now;
       }
       setIsRunning(true);
       soundManager.playTone(660, 0.12);
@@ -327,7 +377,6 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
       return;
     }
 
-    // Resume from pause without fractional-second drift
     const resumeMs =
       pausedRemainingMsRef.current !== null ? pausedRemainingMsRef.current : phaseRemainingSec * 1000;
     phaseEndAtRef.current = now + resumeMs;
@@ -345,35 +394,62 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
     soundManager.vibrate(20);
   };
 
-  // Stable wall-clock tick loop (only mounts/unmounts when isRunning or isOpen toggles)
   useEffect(() => {
     if (!isRunning || !isOpen) return;
 
     const tick = () => {
       const now = Date.now();
-      const deltaSec = Math.max(0, (now - lastTickAtRef.current) / 1000);
+      const prevTickAt = lastTickAtRef.current || now;
       lastTickAtRef.current = now;
 
       const cur = stateRef.current;
-      if (cur.phase !== 'prep') {
-        setElapsedTotalSec((prev) => prev + deltaSec);
-      }
-
       if (cur.protocol === 'cardio') {
+        const deltaSec = Math.max(0, (now - prevTickAt) / 1000);
+        if (deltaSec > 0) {
+          setElapsedTotalSec((prev) => prev + deltaSec);
+        }
         return;
       }
 
-      const remMs = phaseEndAtRef.current - now;
-      const remSec = Math.max(0, Math.ceil(remMs / 1000));
-      setPhaseRemainingSec(remSec);
+      let cursorMs = prevTickAt;
+      let elapsedAddedSec = 0;
+      let lastCue: 'work' | 'rest' | 'finished' | null = null;
+      let guard = 0;
 
-      if (remSec <= 3 && remSec >= 1 && lastCountdownBeepRef.current !== remSec) {
-        lastCountdownBeepRef.current = remSec;
-        soundManager.playCountdownBeep(remSec);
+      while (
+        stateRef.current.phase !== 'finished' &&
+        phaseEndAtRef.current <= now &&
+        guard < 200
+      ) {
+        guard += 1;
+        const transitionAt = phaseEndAtRef.current;
+        if (stateRef.current.phase !== 'prep' && transitionAt > cursorMs) {
+          elapsedAddedSec += (transitionAt - cursorMs) / 1000;
+        }
+        cursorMs = Math.max(cursorMs, transitionAt);
+        lastCue = advanceToNextInterval(transitionAt, false);
       }
 
-      if (remMs <= 0) {
-        advanceToNextInterval();
+      if (stateRef.current.phase !== 'finished') {
+        if (stateRef.current.phase !== 'prep' && now > cursorMs) {
+          elapsedAddedSec += (now - cursorMs) / 1000;
+        }
+        const remMs = phaseEndAtRef.current - now;
+        const remSec = Math.max(0, Math.ceil(remMs / 1000));
+        setPhaseRemainingSec(remSec);
+
+        if (lastCue) {
+          playTransitionCue(lastCue);
+        } else if (remSec <= 3 && remSec >= 1 && lastCountdownBeepRef.current !== remSec) {
+          lastCountdownBeepRef.current = remSec;
+          soundManager.playCountdownBeep(remSec);
+        }
+      } else if (lastCue) {
+        playTransitionCue(lastCue);
+      }
+
+      if (elapsedAddedSec > 0) {
+        setElapsedTotalSec((prev) => prev + elapsedAddedSec);
       }
     };
 
@@ -387,7 +463,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [isRunning, isOpen, advanceToNextInterval]);
+  }, [isRunning, isOpen, advanceToNextInterval, playTransitionCue]);
 
   const handleToggleMute = () => {
     const next = !isMuted;
@@ -399,65 +475,23 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
   const handleFinishAndSave = () => {
     setIsRunning(false);
     setConfirmExitOpen(false);
-    const nowIso = new Date().toISOString();
-    const durationMinutes = Math.max(1, Math.round(elapsedTotalSec / 60));
-    const parsedDist = parseFloat(distanceKm.replace(',', '.'));
-    const validDist = Number.isFinite(parsedDist) && parsedDist > 0 ? parsedDist : undefined;
-
-    let splitName = '';
-    let completedRoundsCount = 1;
-    let detailSummary = '';
-
-    if (protocol === 'tabata') {
-      completedRoundsCount = phase === 'finished' ? totalRounds : Math.max(1, currentRound);
-      splitName = `HIIT Tabata · ${completedRoundsCount} rounds (${workSeconds}s/${restSeconds}s)`;
-      detailSummary = `${completedRoundsCount}/${totalRounds} rounds · ${workSeconds}s trabalho / ${restSeconds}s descanso`;
-    } else if (protocol === 'emom') {
-      completedRoundsCount = phase === 'finished' ? totalRounds : Math.max(1, currentRound);
-      splitName = `EMOM · ${completedRoundsCount}×${emomIntervalSec}s`;
-      detailSummary = `${completedRoundsCount} rounds a cada ${emomIntervalSec}s`;
-    } else if (protocol === 'amrap') {
-      completedRoundsCount = Math.max(1, amrapCompletedRounds);
-      splitName = `AMRAP ${amrapMinutes}min · ${amrapCompletedRounds} rounds`;
-      detailSummary = `${amrapCompletedRounds} rounds completados em ${formatClock(elapsedTotalSec)}`;
-    } else {
-      const actLabel = cardioActivities.find((a) => a.id === cardioActivity)?.label || 'Cardio';
-      splitName = validDist
-        ? `Cardio ${actLabel} · ${validDist.toFixed(1)} km`
-        : `Cardio ${actLabel} · ${durationMinutes} min`;
-      detailSummary = `${actLabel} · ${formatClock(elapsedTotalSec)}${validDist ? ` · ${validDist.toFixed(1)} km` : ''}`;
-    }
-
-    const combinedNotes = [detailSummary, notes.trim()].filter(Boolean).join(' — ');
-
-    const session: WorkoutSessionSummary = {
-      id: `hiit_${Date.now()}`,
-      date: nowIso,
-      splitName,
-      durationMinutes,
-      totalSets: completedRoundsCount,
-      totalVolumeLoadKg: 0,
-      notes: combinedNotes,
-      completedExercises: [
-        {
-          exerciseId: `conditioning_${protocol}`,
-          name: splitName,
-          muscleGroup: tr('Cardio & Condicionamento', 'Cardio & Conditioning', 'Cardio y Acondicionamiento'),
-          sets: Array.from({ length: Math.min(20, completedRoundsCount) }, () => ({
-            weight: 0,
-            reps:
-              protocol === 'cardio'
-                ? durationMinutes
-                : protocol === 'emom'
-                ? emomIntervalSec
-                : protocol === 'amrap'
-                ? amrapMinutes
-                : workSeconds,
-          })),
-        },
-      ],
-      updatedAt: nowIso,
-    };
+    const actLabel = cardioActivities.find((a) => a.id === cardioActivity)?.label || 'Cardio';
+    const session = buildHiitSessionSummary({
+      protocol,
+      phase,
+      elapsedTotalSec,
+      currentRound,
+      totalRounds,
+      workSeconds,
+      restSeconds,
+      emomIntervalSec,
+      amrapMinutes,
+      amrapCompletedRounds,
+      cardioActivityLabel: actLabel,
+      distanceKm,
+      notes,
+      tr,
+    });
 
     onSaveSession(session);
     soundManager.playCelebration();
@@ -466,58 +500,6 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
   };
 
   if (!isOpen) return null;
-
-  const progressRatio =
-    protocol === 'cardio'
-      ? (elapsedTotalSec % 60) / 60
-      : phase === 'idle'
-      ? 1
-      : phase === 'finished'
-      ? 0
-      : Math.max(0, Math.min(1, phaseRemainingSec / Math.max(1, phaseDurationSec)));
-
-  const ringRadius = 86;
-  const ringCircumference = 2 * Math.PI * ringRadius;
-  const strokeDashoffset = ringCircumference * (1 - progressRatio);
-
-  const phaseMeta = (() => {
-    if (phase === 'prep') {
-      return {
-        label: tr('Prepare-se', 'Get Ready', 'Prepárate'),
-        stroke: '#f59e0b',
-        textClass: 'text-amber-400',
-      };
-    }
-    if (phase === 'work') {
-      return {
-        label:
-          protocol === 'cardio'
-            ? tr('Em Andamento', 'In Progress', 'En Curso')
-            : tr('Trabalho Intenso', 'Work Interval', 'Trabajo Intenso'),
-        stroke: '#10b981',
-        textClass: 'text-emerald-400',
-      };
-    }
-    if (phase === 'rest') {
-      return {
-        label: tr('Descanso Ativo', 'Rest Interval', 'Descanso Activo'),
-        stroke: '#f59e0b',
-        textClass: 'text-amber-400',
-      };
-    }
-    if (phase === 'finished') {
-      return {
-        label: tr('Concluído', 'Completed', 'Completado'),
-        stroke: '#10b981',
-        textClass: 'text-emerald-400',
-      };
-    }
-    return {
-      label: tr('Pronto para iniciar', 'Ready to start', 'Listo para iniciar'),
-      stroke: '#334155',
-      textClass: 'text-slate-400',
-    };
-  })();
 
   const canSave = phase !== 'idle' && (elapsedTotalSec >= 5 || phase === 'finished' || amrapCompletedRounds > 0);
 
@@ -645,299 +627,76 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
 
         {/* Body */}
         <div className="p-5 overflow-y-auto space-y-5">
-          {/* Circular Timer Focal Anchor */}
-          <div className="flex flex-col items-center justify-center">
-            <div className="relative w-52 h-52 flex items-center justify-center">
-              <svg className="w-full h-full -rotate-90" viewBox="0 0 200 200" aria-hidden="true">
-                <circle
-                  cx="100"
-                  cy="100"
-                  r={ringRadius}
-                  fill="none"
-                  stroke="#1e293b"
-                  strokeWidth="10"
-                  className="stroke-slate-800"
-                />
-                <circle
-                  cx="100"
-                  cy="100"
-                  r={ringRadius}
-                  fill="none"
-                  stroke={phaseMeta.stroke}
-                  strokeWidth="10"
-                  strokeLinecap="round"
-                  strokeDasharray={ringCircumference}
-                  strokeDashoffset={strokeDashoffset}
-                  className="transition-[stroke-dashoffset] duration-200"
-                />
-              </svg>
+          <HiitActiveTimerView
+            protocol={protocol}
+            phase={phase}
+            isRunning={isRunning}
+            currentRound={currentRound}
+            totalRounds={totalRounds}
+            workSeconds={workSeconds}
+            emomIntervalSec={emomIntervalSec}
+            amrapMinutes={amrapMinutes}
+            amrapCompletedRounds={amrapCompletedRounds}
+            phaseDurationSec={phaseDurationSec}
+            phaseRemainingSec={phaseRemainingSec}
+            elapsedTotalSec={elapsedTotalSec}
+            onIncrementAmrapRound={() => {
+              setAmrapCompletedRounds((r) => r + 1);
+              soundManager.playTone(784, 0.1);
+              soundManager.vibrate(40);
+            }}
+            onReset={resetTimer}
+            onStart={handleStart}
+            onPause={handlePause}
+            onSkipPhase={() => advanceToNextInterval()}
+          />
 
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-4">
-                <span className={`text-xs font-bold tracking-wide ${phaseMeta.textClass}`}>
-                  {phaseMeta.label}
-                </span>
-                <span className="text-4xl font-bold font-mono tabular-nums text-white mt-1">
-                  {protocol === 'cardio'
-                    ? formatClock(elapsedTotalSec)
-                    : phase === 'idle'
-                    ? protocol === 'tabata'
-                      ? formatClock(workSeconds)
-                      : protocol === 'emom'
-                      ? formatClock(emomIntervalSec)
-                      : formatClock(amrapMinutes * 60)
-                    : formatClock(phaseRemainingSec)}
-                </span>
-                <span className="text-xs font-mono tabular-nums text-slate-400 mt-1">
-                  {protocol === 'tabata' || protocol === 'emom'
-                    ? `${tr('Round', 'Round', 'Ronda')} ${currentRound}/${totalRounds}`
-                    : protocol === 'amrap'
-                    ? `${amrapCompletedRounds} ${tr('rounds feitos', 'rounds done', 'rondas hechas')}`
-                    : `${tr('Decorrido', 'Elapsed', 'Transcurrido')} ${formatClock(elapsedTotalSec)}`}
-                </span>
-              </div>
-            </div>
-
-            {/* AMRAP giant tactile +1 Round button when active */}
-            {protocol === 'amrap' && phase === 'work' && (
-              <button
-                type="button"
-                onClick={() => {
-                  setAmrapCompletedRounds((r) => r + 1);
-                  soundManager.playTone(784, 0.1);
-                  soundManager.vibrate(40);
-                }}
-                className="mt-3 min-h-[48px] px-6 py-2.5 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-bold text-sm flex items-center gap-2 transition-transform active:scale-95 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>{tr('Marcar +1 Round Completo', 'Log +1 Completed Round', 'Sumar +1 Ronda')}</span>
-              </button>
-            )}
-          </div>
-
-          {/* Primary Controls */}
-          <div className="flex items-center justify-center gap-3">
-            <button
-              type="button"
-              onClick={resetTimer}
-              disabled={phase === 'idle'}
-              aria-label={tr('Reiniciar', 'Reset', 'Reiniciar')}
-              className="min-h-[48px] min-w-[48px] rounded-2xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 flex items-center justify-center transition-colors cursor-pointer"
-            >
-              <RotateCcw className="w-5 h-5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={isRunning ? handlePause : handleStart}
-              className={`min-h-[52px] flex-1 max-w-[220px] px-6 py-3 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 transition-transform active:scale-[0.98] cursor-pointer ${
-                isRunning
-                  ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
-                  : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
-              }`}
-            >
-              {isRunning ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5" />}
-              <span>
-                {isRunning
-                  ? tr('Pausar', 'Pause', 'Pausar')
-                  : phase === 'idle' || phase === 'finished'
-                  ? tr('Iniciar', 'Start', 'Iniciar')
-                  : tr('Retomar', 'Resume', 'Reanudar')}
-              </span>
-            </button>
-
-            {protocol !== 'cardio' && (
-              <button
-                type="button"
-                onClick={advanceToNextInterval}
-                disabled={phase === 'idle' || phase === 'finished'}
-                aria-label={tr('Pular fase', 'Skip phase', 'Saltar fase')}
-                className="min-h-[48px] min-w-[48px] rounded-2xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <SkipForward className="w-5 h-5" />
-              </button>
-            )}
-          </div>
-
-          {/* Protocol Configuration (editable when idle) */}
           {phase === 'idle' && (
-            <div className="p-4 rounded-2xl bg-[#070b14] border border-slate-800 space-y-3">
-              {protocol === 'tabata' && (
-                <div className="grid grid-cols-3 gap-2.5">
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                      {tr('Trabalho (s)', 'Work (s)', 'Trabajo (s)')}
-                    </label>
-                    <input
-                      type="number"
-                      min={5}
-                      max={180}
-                      value={workSeconds}
-                      onChange={(e) => setWorkSeconds(Math.max(5, Math.min(180, Number(e.target.value) || 20)))}
-                      className="w-full rounded-xl bg-[#0f172a] border border-slate-700 px-3 py-2 text-sm font-mono font-bold text-white text-center tabular-nums"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                      {tr('Descanso (s)', 'Rest (s)', 'Descanso (s)')}
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      max={180}
-                      value={restSeconds}
-                      onChange={(e) => setRestSeconds(Math.max(0, Math.min(180, Number(e.target.value) || 0)))}
-                      className="w-full rounded-xl bg-[#0f172a] border border-slate-700 px-3 py-2 text-sm font-mono font-bold text-white text-center tabular-nums"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                      {tr('Rounds', 'Rounds', 'Rondas')}
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={30}
-                      value={totalRounds}
-                      onChange={(e) => setTotalRounds(Math.max(1, Math.min(30, Number(e.target.value) || 8)))}
-                      className="w-full rounded-xl bg-[#0f172a] border border-slate-700 px-3 py-2 text-sm font-mono font-bold text-white text-center tabular-nums"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {protocol === 'emom' && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                      {tr('Intervalo (segundos)', 'Interval (seconds)', 'Intervalo (segundos)')}
-                    </label>
-                    <input
-                      type="number"
-                      min={20}
-                      max={180}
-                      step={10}
-                      value={emomIntervalSec}
-                      onChange={(e) => setEmomIntervalSec(Math.max(20, Math.min(180, Number(e.target.value) || 60)))}
-                      className="w-full rounded-xl bg-[#0f172a] border border-slate-700 px-3 py-2 text-sm font-mono font-bold text-white text-center tabular-nums"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                      {tr('Total de Rounds', 'Total Rounds', 'Total de Rondas')}
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={40}
-                      value={totalRounds}
-                      onChange={(e) => setTotalRounds(Math.max(1, Math.min(40, Number(e.target.value) || 10)))}
-                      className="w-full rounded-xl bg-[#0f172a] border border-slate-700 px-3 py-2 text-sm font-mono font-bold text-white text-center tabular-nums"
-                    />
-                  </div>
-                </div>
-              )}
-
-              {protocol === 'amrap' && (
-                <div className="space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <label className="text-[11px] font-semibold text-slate-400">
-                      {tr('Duração do AMRAP (minutos)', 'AMRAP Duration (minutes)', 'Duración AMRAP (minutos)')}
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={60}
-                      value={amrapMinutes}
-                      onChange={(e) =>
-                        setAmrapMinutes(Math.max(1, Math.min(60, Number(e.target.value) || 12)))
-                      }
-                      aria-label={tr('Minutos personalizados', 'Custom minutes', 'Minutos personalizados')}
-                      className="w-20 rounded-xl bg-[#0f172a] border border-slate-700 px-2.5 py-1.5 text-xs font-mono font-bold text-white text-center tabular-nums"
-                    />
-                  </div>
-                  <div className="grid grid-cols-5 gap-1.5">
-                    {AMRAP_PRESETS.map((min) => (
-                      <button
-                        key={min}
-                        type="button"
-                        onClick={() => setAmrapMinutes(min)}
-                        className={`min-h-[40px] rounded-xl text-xs font-mono font-bold cursor-pointer border transition-colors whitespace-nowrap ${
-                          amrapMinutes === min
-                            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                            : 'bg-[#0f172a] text-slate-400 border-slate-800 hover:text-white'
-                        }`}
-                      >
-                        {min}m
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {protocol === 'cardio' && (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {cardioActivities.map((act) => (
-                      <button
-                        key={act.id}
-                        type="button"
-                        onClick={() => setCardioActivity(act.id)}
-                        className={`min-h-[40px] px-2 py-1.5 rounded-xl text-xs font-bold cursor-pointer border transition-colors ${
-                          cardioActivity === act.id
-                            ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                            : 'bg-[#0f172a] text-slate-400 border-slate-800 hover:text-white'
-                        }`}
-                      >
-                        {act.label}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div>
-                      <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                        {tr('Distância opcional (km)', 'Optional distance (km)', 'Distancia opcional (km)')}
-                      </label>
-                      <input
-                        type="text"
-                        inputMode="decimal"
-                        value={distanceKm}
-                        onChange={(e) => setDistanceKm(e.target.value)}
-                        placeholder="ex: 3.5"
-                        className="w-full rounded-xl bg-[#0f172a] border border-slate-700 px-3 py-2 text-xs font-mono text-white placeholder-slate-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[11px] font-semibold text-slate-400 block mb-1">
-                        {tr('Observação opcional', 'Optional notes', 'Nota opcional')}
-                      </label>
-                      <input
-                        type="text"
-                        value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
-                        placeholder={tr('ex: Inclinação 6%', 'e.g. 6% incline', 'ej: Inclinación 6%')}
-                        className="w-full rounded-xl bg-[#0f172a] border border-slate-700 px-3 py-2 text-xs text-white placeholder-slate-500"
-                      />
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1 border-t border-slate-800/80 font-mono tabular-nums">
-                <span className="inline-flex items-center gap-1.5">
-                  <Timer className="w-3.5 h-3.5 text-emerald-400" />
-                  {tr('Tempo total estimado', 'Estimated total time', 'Tiempo total estimado')}
-                </span>
-                <strong className="text-slate-200">
-                  {protocol === 'tabata'
-                    ? formatClock(totalRounds * workSeconds + Math.max(0, totalRounds - 1) * restSeconds)
-                    : protocol === 'emom'
-                    ? formatClock(totalRounds * emomIntervalSec)
-                    : protocol === 'amrap'
-                    ? formatClock(amrapMinutes * 60)
-                    : tr('Cronômetro livre', 'Open stopwatch', 'Cronómetro libre')}
-                </strong>
-              </div>
-            </div>
+            <HiitConfigPanel
+              protocol={protocol}
+              workSeconds={workSeconds}
+              restSeconds={restSeconds}
+              totalRounds={totalRounds}
+              emomIntervalSec={emomIntervalSec}
+              amrapMinutes={amrapMinutes}
+              cardioActivity={cardioActivity}
+              cardioActivities={cardioActivities}
+              distanceKm={distanceKm}
+              notes={notes}
+              workSecondsDraft={workSecondsDraft}
+              restSecondsDraft={restSecondsDraft}
+              totalRoundsDraft={totalRoundsDraft}
+              emomIntervalDraft={emomIntervalDraft}
+              amrapMinutesDraft={amrapMinutesDraft}
+              onWorkSecondsChange={(val, draft) => {
+                setWorkSeconds(val);
+                setWorkSecondsDraft(draft);
+              }}
+              onRestSecondsChange={(val, draft) => {
+                setRestSeconds(val);
+                setRestSecondsDraft(draft);
+              }}
+              onTotalRoundsChange={(val, draft) => {
+                setTotalRounds(val);
+                setTotalRoundsDraft(draft);
+              }}
+              onEmomIntervalChange={(val, draft) => {
+                setEmomIntervalSec(val);
+                setEmomIntervalDraft(draft);
+              }}
+              onAmrapMinutesChange={(val, draft) => {
+                setAmrapMinutes(val);
+                setAmrapMinutesDraft(draft);
+              }}
+              onWorkSecondsDraftChange={setWorkSecondsDraft}
+              onRestSecondsDraftChange={setRestSecondsDraft}
+              onTotalRoundsDraftChange={setTotalRoundsDraft}
+              onEmomIntervalDraftChange={setEmomIntervalDraft}
+              onAmrapMinutesDraftChange={setAmrapMinutesDraft}
+              onCardioActivityChange={setCardioActivity}
+              onDistanceKmChange={setDistanceKm}
+              onNotesChange={setNotes}
+            />
           )}
 
           {/* Save to History CTA */}

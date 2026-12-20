@@ -54,7 +54,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onViewSummary,
   onClearHistory,
 }) => {
-  const { t, tr } = useI18n();
+  const { t, tr, language } = useI18n();
   const { mode: experienceMode, isEssential, setMode: setExperienceMode } = useExperienceMode();
 
   // Acordeão ativo (recolhido por padrão para minimizar rolagem)
@@ -106,18 +106,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [backupPassword, setBackupPassword] = useState('');
   const [backupPasswordError, setBackupPasswordError] = useState<string | null>(null);
   const [hrState, setHrState] = useState(() => heartRateBleManager.getSnapshot());
-  const [healthFeedback, setHealthFeedback] = useState<string | null>(null);
+  const [healthFeedback, setHealthFeedback] = useState<{
+    text: string;
+    type: 'success' | 'error';
+  } | null>(null);
 
   useEffect(() => {
     return heartRateBleManager.subscribe(setHrState);
   }, []);
 
-  const showHealthFeedback = (msg: string | null) => {
+  const showHealthFeedback = (msg: string | null, type: 'success' | 'error' = 'success') => {
     if (healthFeedbackTimerRef.current) {
       clearTimeout(healthFeedbackTimerRef.current);
       healthFeedbackTimerRef.current = null;
     }
-    setHealthFeedback(msg);
+    setHealthFeedback(msg ? { text: msg, type } : null);
     if (msg) {
       healthFeedbackTimerRef.current = setTimeout(() => {
         healthFeedbackTimerRef.current = null;
@@ -234,10 +237,19 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             return;
           }
         }
-        await syncUserProfileToCloud({
+        const synced = await syncUserProfileToCloud({
           ...linkedProfile,
           updatedAt: new Date().toISOString(),
         });
+        if (!synced) {
+          setLinkGoogleError(
+            tr(
+              'Conta vinculada localmente, mas houve falha na sincronização com a nuvem. Tente sincronizar novamente em instantes.',
+              'Account linked locally, but cloud sync failed. Try syncing again shortly.',
+              'Cuenta vinculada localmente, pero falló la sincronización en la nube. Intenta sincronizar de nuevo en unos instantes.'
+            )
+          );
+        }
       } catch (cloudErr) {
         console.warn('Falha ao sincronizar conta vinculada com a nuvem:', cloudErr);
         setLinkGoogleError(
@@ -298,7 +310,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <div className="px-2 py-2 sm:py-1">
             <span className="text-xs font-medium text-slate-400 block truncate">{t.kpiWeeklyTarget}</span>
             <strong className="text-base font-mono font-extrabold text-emerald-400 tabular-nums tracking-tight mt-0.5 block">
-              {user.weeklyBudget || 90}s
+              {user.weeklyBudget || 90} {t.common.setsShort}
             </strong>
           </div>
         </div>
@@ -689,7 +701,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                             <button
                               type="button"
                               onClick={() => {
-                                const ok = downloadTcxFile(sessions, user.weightKg || 75);
+                                const ok = downloadTcxFile(sessions, user.weightKg || 75, 'meutreino-health', language);
                                 if (ok) {
                                   showHealthFeedback(
                                     tr(
@@ -710,27 +722,34 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           {isWebBluetoothSupported() ? (
                             <button
                               type="button"
+                              disabled={hrState.status === 'connecting'}
                               onClick={async () => {
+                                if (hrState.status === 'connecting') return;
                                 showHealthFeedback(null);
                                 if (hrState.status === 'connected') {
                                   heartRateBleManager.disconnect();
                                   return;
                                 }
                                 const res = await heartRateBleManager.connect();
-                                if (!res.ok && res.error !== 'cancelled') {
+                                if (
+                                  !res.ok &&
+                                  res.error !== 'cancelled' &&
+                                  res.error !== 'already_connecting'
+                                ) {
                                   showHealthFeedback(
                                     tr(
                                       'Não foi possível parear o sensor Bluetooth. Verifique se o dispositivo está ligado e próximo.',
                                       'Could not pair Bluetooth sensor. Make sure the device is on and nearby.',
                                       'No se pudo vincular el sensor Bluetooth. Verifica que esté encendido y cerca.'
-                                    )
+                                    ),
+                                    'error'
                                   );
                                 }
                               }}
-                              className={`min-h-[38px] px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors border ${
+                              className={`min-h-[38px] px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors border disabled:opacity-60 disabled:cursor-wait ${
                                 hrState.status === 'connected'
-                                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
-                                  : 'bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border-sky-500/30'
+                                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35 cursor-pointer'
+                                  : 'bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border-sky-500/30 cursor-pointer'
                               }`}
                             >
                               <Bluetooth className="w-3.5 h-3.5" />
@@ -754,7 +773,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         </div>
 
                         {healthFeedback && (
-                          <p className="text-[11px] text-emerald-300 font-medium">{healthFeedback}</p>
+                          <p
+                            className={`text-[11px] font-medium ${
+                              healthFeedback.type === 'error' ? 'text-rose-300' : 'text-emerald-300'
+                            }`}
+                          >
+                            {healthFeedback.text}
+                          </p>
                         )}
                       </div>
                     </div>

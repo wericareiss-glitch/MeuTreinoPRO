@@ -352,6 +352,7 @@ export const ptTranslations: Translations = {
     title: 'Calendário de Consistência',
     subtitle: 'Acompanhe seus dias de força, cardio e sequência ativa.',
     streakLabel: 'Sequência Atual',
+    consistencyLabel: 'Consistência',
     daysLabel: 'dias',
     monthWorkouts: 'treinos no mês',
     prevMonth: 'Mês anterior',

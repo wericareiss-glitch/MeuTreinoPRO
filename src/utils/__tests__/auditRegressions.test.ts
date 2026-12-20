@@ -8,6 +8,7 @@ import {
   sanitizeFirestoreDocId,
   resolveCompletedSetForSave,
   isBodyweightExercise,
+  rebuildHistoryLogsFromSessions,
 } from '../sessionRebuilder';
 import { getOptimalProgressionSuggestion } from '../progressiveOverload';
 import { derSignatureToRawEcdsa } from '../biometricAuth';
@@ -25,7 +26,17 @@ import { ensureLanguageLoaded, getTranslations } from '../i18n';
 import { authStorage } from '../auth';
 import { safeStorage } from '../storage';
 import { soundManager } from '../audio';
-import { Exercise, WorkoutSessionSummary } from '../../types/workout';
+import {
+  recalculateSessionSummary,
+  removeSetFromSessionExercise,
+} from '../sessionEditor';
+import { getExerciseHistoricalPR } from '../prEngine';
+import { applyRestoredBackup } from '../backupRestore';
+import { buildSessionsTcxXml } from '../healthExport';
+import { getEquipmentFilterLabel } from '../exerciseFilters';
+import { formatConditioningSummaryLine, resolveConditioningRounds } from '../conditioningFilter';
+import { heartRateBleManager } from '../heartRateBle';
+import { Exercise, UserProfile, WorkoutSessionSummary } from '../../types/workout';
 
 const sampleExercise: Exercise = {
   id: 'chest_bench',
@@ -378,6 +389,471 @@ describe('Audit Regression Suite', () => {
           (globalThis as { window?: unknown }).window = originalWindow;
         }
       }
+    });
+
+    it('normalizes tombstone keys with sanitizeFirestoreDocId so special legacy IDs match cloud sync', () => {
+      const uid = `u_tomb_norm_${Date.now()}`;
+      const rawId = 'routine / treino A #1';
+      const expectedKey = sanitizeFirestoreDocId(rawId, 'routine');
+
+      recordDeletedTombstone(uid, 'routines', rawId);
+      const stored = readTombstones(uid);
+      expect(stored.routines[expectedKey]).toBeTruthy();
+      expect(stored.routines[rawId]).toBeUndefined();
+
+      clearDeletedTombstone(uid, 'routines', rawId);
+      expect(readTombstones(uid).routines[expectedKey]).toBeUndefined();
+      safeStorage.remove(`alex_u_${uid}_deleted_tombstones`);
+    });
+
+    it('recalculateSessionSummary excludes warmup sets from totalSets and totalVolumeLoadKg', () => {
+      const session: WorkoutSessionSummary = {
+        id: 'sess_edit_warmup_test',
+        date: '2026-04-10T10:00:00.000Z',
+        splitName: 'A — Peito',
+        totalSets: 99,
+        totalVolumeLoadKg: 99999,
+        completedExercises: [
+          {
+            exerciseId: 'chest_bench',
+            name: 'Supino Reto',
+            muscleKey: 'chest',
+            muscleGroup: 'Peitoral',
+            sets: [
+              { weight: 40, reps: 15, setType: 'warmup' },
+              { weight: 60, reps: 10, setType: 'warmup' },
+              { weight: 100, reps: 8 },
+              { weight: 90, reps: 10, setType: 'drop' },
+            ],
+          },
+        ],
+      };
+
+      const recalculated = recalculateSessionSummary(session);
+      expect(recalculated.totalSets).toBe(2);
+      expect(recalculated.totalVolumeLoadKg).toBe(100 * 8 + 90 * 10);
+      expect(recalculated.completedExercises[0].sets).toHaveLength(4);
+    });
+
+    it('getExerciseHistoricalPR never falls back to warmup sets when an exercise only has warmups', () => {
+      const warmupOnlySession: WorkoutSessionSummary = {
+        id: 'sess_warmup_only_pr',
+        date: '2026-04-01T10:00:00.000Z',
+        splitName: 'A — Peito',
+        totalSets: 0,
+        totalVolumeLoadKg: 0,
+        completedExercises: [
+          {
+            exerciseId: 'chest_bench',
+            name: 'Supino Reto com Barra Olímpica',
+            muscleKey: 'chest',
+            muscleGroup: 'Peitoral',
+            sets: [{ weight: 60, reps: 12, setType: 'warmup' }],
+          },
+        ],
+      };
+
+      const pr = getExerciseHistoricalPR(
+        'Supino Reto com Barra Olímpica',
+        [warmupOnlySession],
+        {},
+        'chest_bench'
+      );
+      expect(pr.maxWeight).toBe(0);
+      expect(pr.best1RM).toBe(0);
+    });
+
+    it('soundManager keep-alive isolates tokens so HIIT stopping does not kill RestTimer keep-alive', () => {
+      const playMock = vi.fn(() => Promise.resolve());
+      const pauseMock = vi.fn();
+
+      class MockAudio {
+        loop = false;
+        volume = 1;
+        currentTime = 0;
+        play = playMock;
+        pause = pauseMock;
+      }
+
+      const hadWindow = 'window' in globalThis;
+      const originalWindow = (globalThis as { window?: unknown }).window;
+      const originalAudio = globalThis.Audio;
+      const originalCreateObjectURL = URL.createObjectURL;
+
+      if (!hadWindow || typeof window === 'undefined') {
+        (globalThis as { window?: unknown }).window = globalThis;
+      }
+      URL.createObjectURL = vi.fn(() => 'blob:mock-silent-wav');
+      globalThis.Audio = MockAudio as unknown as typeof Audio;
+      (soundManager as unknown as { silentAudioEl: HTMLAudioElement | null }).silentAudioEl = null;
+
+      try {
+        soundManager.stopBackgroundKeepAlive();
+        soundManager.startBackgroundKeepAlive('rest_timer');
+        soundManager.startBackgroundKeepAlive('hiit_timer');
+
+        const pausesBefore = pauseMock.mock.calls.length;
+        soundManager.stopBackgroundKeepAlive('hiit_timer');
+        expect(pauseMock.mock.calls.length).toBe(pausesBefore);
+
+        soundManager.stopBackgroundKeepAlive('rest_timer');
+        expect(pauseMock.mock.calls.length).toBeGreaterThan(pausesBefore);
+      } finally {
+        soundManager.stopBackgroundKeepAlive();
+        (soundManager as unknown as { silentAudioEl: HTMLAudioElement | null }).silentAudioEl = null;
+        globalThis.Audio = originalAudio;
+        URL.createObjectURL = originalCreateObjectURL;
+        if (!hadWindow) {
+          delete (globalThis as { window?: unknown }).window;
+        } else {
+          (globalThis as { window?: unknown }).window = originalWindow;
+        }
+      }
+    });
+
+    it('applyRestoredBackup enqueues restored IDs in dirty_sync_queue, normalizes tombstones, and clears incremental cursor', async () => {
+      const uid = `u_backup_reconcile_${Date.now()}`;
+      const user: UserProfile = {
+        id: uid,
+        username: 'atleta_backup',
+        name: 'Atleta Backup',
+        weightKg: 75,
+        heightM: 175,
+        age: 28,
+        gender: 'male',
+        level: 'intermediate',
+        focus: 'balanced',
+        frequency: 4,
+        preferredSplit: 'upper_lower',
+        equip: 'full_gym',
+        exercisesPerMuscle: 1,
+        weeklyBudget: 80,
+        muscleBudgets: {
+          chest: 10, back: 10, quadriceps: 10, hamstrings: 8,
+          shoulders: 8, rear_delts: 6, biceps: 6, triceps: 6,
+          glutes: 8, calves: 4, abs: 4,
+        },
+        password: '',
+        createdAt: '2026-04-01T10:00:00.000Z',
+      };
+
+      safeStorage.set(`alex_u_${uid}_sessions`, [{ id: 'old / legacy session', date: '2026-04-01T10:00:00.000Z' }]);
+      safeStorage.set(`firebase_last_incremental_sync_${uid}`, '2026-04-10T10:00:00.000Z');
+
+      await applyRestoredBackup(
+        {
+          app: 'MeuTreinoPro',
+          sessions: [
+            {
+              id: 'sess_restored_1',
+              date: '2026-04-05T10:00:00.000Z',
+              splitName: 'A — Peito',
+              totalSets: 3,
+              totalVolumeLoadKg: 1200,
+              completedExercises: [],
+            },
+          ],
+        },
+        user
+      );
+
+      const dirty = readDirtySyncQueue(uid);
+      expect(dirty.sessions).toContain('sess_restored_1');
+
+      const tombstones = readTombstones(uid);
+      const expectedOldKey = sanitizeFirestoreDocId('old / legacy session', 'session');
+      expect(tombstones.sessions[expectedOldKey]).toBeTruthy();
+
+      expect(safeStorage.get(`firebase_last_incremental_sync_${uid}`, null)).toBeNull();
+
+      clearAllDirtySyncQueue(uid);
+      safeStorage.remove(`alex_u_${uid}_sessions`);
+      safeStorage.remove(`alex_u_${uid}_deleted_tombstones`);
+    });
+  });
+
+  describe('Pass 3 audit regressions', () => {
+    it('rebuildHistoryLogsFromSessions prunes stale higher-index sets from older sessions', () => {
+      const olderSession: WorkoutSessionSummary = {
+        id: 'sess_old_5sets',
+        date: '2026-04-01T10:00:00.000Z',
+        splitName: 'Treino A',
+        totalSets: 5,
+        totalVolumeLoadKg: 5000,
+        completedExercises: [
+          {
+            exerciseId: 'chest_bench',
+            name: 'Supino Reto',
+            muscleKey: 'chest',
+            muscleGroup: 'Peitoral',
+            sets: [
+              { weight: 80, reps: 10 },
+              { weight: 80, reps: 10 },
+              { weight: 80, reps: 10 },
+              { weight: 75, reps: 10 },
+              { weight: 70, reps: 10 },
+            ],
+          },
+        ],
+      };
+      const newerSession: WorkoutSessionSummary = {
+        id: 'sess_new_3sets',
+        date: '2026-04-10T10:00:00.000Z',
+        splitName: 'Treino A',
+        totalSets: 3,
+        totalVolumeLoadKg: 2700,
+        completedExercises: [
+          {
+            exerciseId: 'chest_bench',
+            name: 'Supino Reto',
+            muscleKey: 'chest',
+            muscleGroup: 'Peitoral',
+            sets: [
+              { weight: 90, reps: 10 },
+              { weight: 90, reps: 10 },
+              { weight: 90, reps: 10 },
+            ],
+          },
+        ],
+      };
+
+      const history = rebuildHistoryLogsFromSessions([newerSession, olderSession]);
+      expect(history['chest_bench_1']?.weight).toBe('90');
+      expect(history['chest_bench_3']?.weight).toBe('90');
+      expect(history['chest_bench_4']).toBeUndefined();
+      expect(history['chest_bench_5']).toBeUndefined();
+    });
+
+    it('removeSetFromSessionExercise prevents removing the last working set when warmups remain', () => {
+      const session: WorkoutSessionSummary = {
+        id: 'sess_warmup_guard',
+        date: '2026-04-10T10:00:00.000Z',
+        splitName: 'Treino A',
+        totalSets: 1,
+        totalVolumeLoadKg: 1000,
+        completedExercises: [
+          {
+            exerciseId: 'chest_bench',
+            name: 'Supino Reto',
+            muscleKey: 'chest',
+            muscleGroup: 'Peitoral',
+            sets: [
+              { weight: 40, reps: 12, setType: 'warmup' },
+              { weight: 100, reps: 10 },
+            ],
+          },
+        ],
+      };
+
+      // Attempting to remove the only working set (index 1) must be blocked
+      const blocked = removeSetFromSessionExercise(session, 0, 1);
+      expect(blocked.totalSets).toBe(1);
+      expect(blocked.completedExercises[0].sets).toHaveLength(2);
+
+      // Removing the warmup set (index 0) is allowed
+      const allowed = removeSetFromSessionExercise(session, 0, 0);
+      expect(allowed.totalSets).toBe(1);
+      expect(allowed.completedExercises[0].sets).toHaveLength(1);
+      expect(allowed.completedExercises[0].sets[0].weight).toBe(100);
+    });
+
+    it('recalculateSessionSummary preserves 0-round AMRAP and keeps conditioning tonnage at 0', () => {
+      const amrapSession: WorkoutSessionSummary = {
+        id: 'hiit_amrap_0',
+        date: '2026-04-10T10:00:00.000Z',
+        splitName: 'AMRAP 10min · 0 rounds',
+        durationMinutes: 10,
+        totalSets: 0,
+        totalVolumeLoadKg: 0,
+        notes: '0 rounds completed',
+        completedExercises: [
+          {
+            exerciseId: 'conditioning_amrap',
+            name: 'AMRAP 10min · 0 rounds',
+            muscleGroup: 'Cardio & Conditioning',
+            sets: [{ weight: 0, reps: 10 }],
+          },
+        ],
+      };
+
+      const recalculated = recalculateSessionSummary({
+        ...amrapSession,
+        notes: 'Edited note',
+      });
+      expect(recalculated.totalSets).toBe(0);
+      expect(recalculated.totalVolumeLoadKg).toBe(0);
+      expect(recalculated.notes).toBe('Edited note');
+    });
+
+    it('buildSessionsTcxXml excludes warmup sets, uses athlete weight, and localizes labels', () => {
+      const session: WorkoutSessionSummary = {
+        id: 'sess_tcx_1',
+        date: '2026-04-10T10:00:00.000Z',
+        splitName: '',
+        durationMinutes: 45,
+        totalSets: 2,
+        totalVolumeLoadKg: 1600,
+        completedExercises: [
+          {
+            exerciseId: 'chest_bench',
+            name: 'Bench Press',
+            muscleKey: 'chest',
+            muscleGroup: 'Chest',
+            sets: [
+              { weight: 120, reps: 5, setType: 'warmup' },
+              { weight: 80, reps: 10 },
+              { weight: 80, reps: 10 },
+            ],
+          },
+        ],
+      };
+
+      const xmlLightEn = buildSessionsTcxXml([session], 55, 'en');
+      const xmlHeavyEn = buildSessionsTcxXml([session], 110, 'en');
+
+      expect(xmlLightEn).toContain('Strength Workout');
+      expect(xmlLightEn).toContain('Sets: 2');
+      expect(xmlLightEn).toContain('Bench Press (2x @ 80kg)');
+      expect(xmlLightEn).not.toContain('120kg');
+
+      const calLight = Number(xmlLightEn.match(/<Calories>(\d+)<\/Calories>/)?.[1] || 0);
+      const calHeavy = Number(xmlHeavyEn.match(/<Calories>(\d+)<\/Calories>/)?.[1] || 0);
+      expect(calHeavy).toBeGreaterThan(calLight);
+
+      const xmlEs = buildSessionsTcxXml([session], 75, 'es');
+      expect(xmlEs).toContain('Entrenamiento de Fuerza');
+      expect(xmlEs).toContain('Series: 2');
+      expect(xmlEs).toContain('Volumen: 1600 kg');
+    });
+
+    it('authStorage.updateUserPreservingPassword preserves remote updatedAt when preserveUpdatedAt is true', () => {
+      const uid = `u_cloud_ts_${Date.now()}`;
+      const remoteTs = '2026-03-15T08:30:00.000Z';
+      const profile: UserProfile = {
+        id: uid,
+        username: `user_${uid}`,
+        name: 'Cloud User',
+        weightKg: 80,
+        heightM: 178,
+        age: 30,
+        gender: 'male',
+        level: 'intermediate',
+        focus: 'balanced',
+        frequency: 4,
+        preferredSplit: 'upper_lower',
+        equip: 'full_gym',
+        exercisesPerMuscle: 1,
+        weeklyBudget: 80,
+        muscleBudgets: {
+          chest: 10, back: 10, quadriceps: 10, hamstrings: 8,
+          shoulders: 8, rear_delts: 6, biceps: 6, triceps: 6,
+          glutes: 8, calves: 4, abs: 4,
+        },
+        password: '',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: remoteTs,
+      };
+
+      const saved = authStorage.updateUserPreservingPassword(profile, { preserveUpdatedAt: true });
+      expect(saved.updatedAt).toBe(remoteTs);
+
+      // Without preserveUpdatedAt, local edits still bump updatedAt
+      const edited = authStorage.updateUserPreservingPassword({ ...saved, name: 'Edited Locally' });
+      expect(edited.updatedAt).not.toBe(remoteTs);
+
+      authStorage.deleteUser(uid);
+    });
+
+    it('getEquipmentFilterLabel returns localized strings for pt, en, and es', () => {
+      expect(getEquipmentFilterLabel('dumbbell', 'pt')).toBe('Halteres');
+      expect(getEquipmentFilterLabel('dumbbell', 'en')).toBe('Dumbbells');
+      expect(getEquipmentFilterLabel('dumbbell', 'es')).toBe('Mancuernas');
+      expect(getEquipmentFilterLabel('bodyweight', 'en')).toBe('Bodyweight');
+    });
+  });
+
+  describe('Pass 4 audit regressions', () => {
+    it('resolveConditioningRounds and formatConditioningSummaryLine preserve AMRAP 0 rounds and legacy >20 HIIT rounds', () => {
+      const amrapZero: WorkoutSessionSummary['completedExercises'][number] = {
+        exerciseId: 'conditioning_amrap',
+        name: 'AMRAP 10min · 0 rounds',
+        muscleGroup: 'Cardio & HIIT',
+        sets: [{ weight: 0, reps: 10 }],
+      };
+      expect(resolveConditioningRounds(amrapZero, 0)).toBe(0);
+      expect(
+        formatConditioningSummaryLine(amrapZero, {
+          durationMinutes: 10,
+          totalRounds: 0,
+          roundSingular: 'round',
+          roundPlural: 'rounds',
+          cardioLabel: 'Steady cardio',
+        })
+      ).toBe('0 rounds · 10 min');
+
+      const legacyHiit: WorkoutSessionSummary['completedExercises'][number] = {
+        exerciseId: 'conditioning_tabata',
+        name: 'Tabata 24 rounds',
+        muscleGroup: 'Cardio & HIIT',
+        sets: Array.from({ length: 20 }, () => ({ weight: 0, reps: 20 })),
+      };
+      expect(resolveConditioningRounds(legacyHiit, 24)).toBe(24);
+      expect(
+        formatConditioningSummaryLine(legacyHiit, {
+          totalRounds: 24,
+          roundSingular: 'round',
+          roundPlural: 'rounds',
+          cardioLabel: 'Steady cardio',
+        })
+      ).toBe('24 rounds × 20s');
+    });
+
+    it('heartRateBleManager.connect blocks concurrent re-entry while connecting', async () => {
+      let rejectRequest!: (err: Error) => void;
+      const requestDevice = vi.fn(
+        () =>
+          new Promise<never>((_, reject) => {
+            rejectRequest = reject;
+          })
+      );
+      const originalBluetooth = (navigator as Navigator & { bluetooth?: unknown }).bluetooth;
+      Object.defineProperty(navigator, 'bluetooth', {
+        configurable: true,
+        value: { requestDevice },
+      });
+
+      try {
+        heartRateBleManager.disconnect();
+        const firstAttempt = heartRateBleManager.connect();
+        const secondAttempt = await heartRateBleManager.connect();
+        expect(secondAttempt).toEqual({ ok: false, error: 'already_connecting' });
+        expect(requestDevice).toHaveBeenCalledTimes(1);
+
+        const abortErr = new Error('User cancelled');
+        abortErr.name = 'NotFoundError';
+        rejectRequest(abortErr);
+        const firstRes = await firstAttempt;
+        expect(firstRes).toEqual({ ok: false, error: 'cancelled' });
+      } finally {
+        Object.defineProperty(navigator, 'bluetooth', {
+          configurable: true,
+          value: originalBluetooth,
+        });
+        heartRateBleManager.disconnect();
+      }
+    });
+
+    it('calendar translations expose a distinct consistencyLabel across pt, en, and es', async () => {
+      const pt = getTranslations('pt');
+      const en = await ensureLanguageLoaded('en');
+      const es = await ensureLanguageLoaded('es');
+
+      expect(pt.calendar.consistencyLabel).toBe('Consistência');
+      expect(pt.calendar.consistencyLabel).not.toBe(pt.calendar.streakLabel);
+      expect(en.calendar.consistencyLabel).toBe('Consistency');
+      expect(en.calendar.consistencyLabel).not.toBe(en.calendar.streakLabel);
+      expect(es.calendar.consistencyLabel).toBe('Constancia');
+      expect(es.calendar.consistencyLabel).not.toBe(es.calendar.streakLabel);
     });
   });
 });

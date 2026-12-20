@@ -399,6 +399,17 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
   const handleAddTime = (timeVal?: string) => {
     const target = (timeVal || newTimeInput || '18:00').trim();
     if (!isValidTimeString(target)) return;
+    if (configuredTimes.includes(target)) {
+      showFeedback(
+        'warning',
+        tr(
+          `O horário ${target} já está na sua agenda de lembretes.`,
+          `Time ${target} is already in your reminder schedule.`,
+          `El horario ${target} ya está en tu agenda de recordatorios.`
+        )
+      );
+      return;
+    }
     const nextTimes = Array.from(new Set([...configuredTimes, target])).sort();
     updateAndSave({
       ...config,
@@ -411,6 +422,39 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
         `Horário ${target} adicionado à agenda de lembretes.`,
         `Time ${target} added to your reminder schedule.`,
         `Horario ${target} añadido a tu agenda de recordatorios.`
+      )
+    );
+  };
+
+  const handleTogglePresetTime = (preset: string) => {
+    if (!configuredTimes.includes(preset)) {
+      handleAddTime(preset);
+      return;
+    }
+    if (configuredTimes.length <= 1) {
+      showFeedback(
+        'warning',
+        tr(
+          'Mantenha ao menos 1 horário configurado.',
+          'Keep at least 1 reminder time configured.',
+          'Mantén al menos 1 horario configurado.'
+        )
+      );
+      return;
+    }
+    const nextTimes = configuredTimes.filter((tItem) => tItem !== preset);
+    setDraftTimes(nextTimes);
+    updateAndSave({
+      ...config,
+      time: nextTimes[0],
+      times: nextTimes,
+    });
+    showFeedback(
+      'warning',
+      tr(
+        `Horário ${preset} removido da agenda.`,
+        `Time ${preset} removed from schedule.`,
+        `Horario ${preset} eliminado de la agenda.`
       )
     );
   };
@@ -837,7 +881,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
                 }
               }}
               placeholder={tr('Hora do treino ⚡', 'Workout time ⚡', 'Hora de entrenar ⚡')}
-              className="w-full bg-[#0f172a] border border-slate-700 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-amber-400"
+              className="w-full bg-[#0f172a] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs font-bold text-white focus:outline-none focus:border-amber-400"
             />
           </div>
 
@@ -866,7 +910,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
                 'E.g. Workout time! Keep your progressive overload on track 💪',
                 'Ej: ¡Hora de entrenar! Mantén tu sobrecarga progresiva al día 💪'
               )}
-              className="w-full bg-[#0f172a] border border-slate-700 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-amber-400"
+              className="w-full bg-[#0f172a] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-amber-400"
             />
           </div>
         </div>
@@ -892,7 +936,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
                   value={slot}
                   onChange={(e) => handleDraftTimeChange(idx, e.target.value)}
                   onBlur={(e) => handleCommitTimeAt(idx, e.target.value)}
-                  className="bg-transparent text-xs font-mono font-bold text-amber-300 focus:outline-none cursor-pointer"
+                  className="bg-transparent text-[16px] sm:text-xs font-mono font-bold text-amber-300 focus:outline-none cursor-pointer"
                 />
                 {draftTimes.length > 1 && (
                   <button
@@ -913,7 +957,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
               type="time"
               value={newTimeInput}
               onChange={(e) => setNewTimeInput(e.target.value)}
-              className="bg-[#0f172a] border border-slate-700 rounded-xl px-3 py-1.5 text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+              className="bg-[#0f172a] border border-slate-700 rounded-xl px-3 py-1.5 text-[16px] sm:text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
             />
             <button
               type="button"
@@ -933,7 +977,8 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
                 <button
                   key={preset}
                   type="button"
-                  onClick={() => handleAddTime(preset)}
+                  aria-pressed={active}
+                  onClick={() => handleTogglePresetTime(preset)}
                   className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold border transition-colors cursor-pointer ${
                     active
                       ? 'bg-amber-400 text-slate-950 border-amber-300'

@@ -151,7 +151,16 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
                 <button
                   key={preset}
                   type="button"
-                  onClick={() => onAddReminderTime(preset)}
+                  aria-pressed={isConfigured}
+                  onClick={() => {
+                    if (isConfigured) {
+                      if (configuredTimes.length > 1) {
+                        onRemoveReminderTime(preset);
+                      }
+                    } else {
+                      onAddReminderTime(preset);
+                    }
+                  }}
                   className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold border transition-colors cursor-pointer ${
                     isConfigured
                       ? 'bg-amber-400 text-slate-950 border-amber-300'

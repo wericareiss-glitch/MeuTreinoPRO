@@ -432,7 +432,21 @@ async function migrateAndHydrateIndexedDB(): Promise<void> {
                 markDone();
                 return;
               }
-              if (writtenKeysDuringHydration.has(keyStr)) {
+              const isEmptyCollection = (v: unknown): boolean =>
+                (Array.isArray(v) && v.length === 0) ||
+                Boolean(
+                  v &&
+                    typeof v === 'object' &&
+                    !Array.isArray(v) &&
+                    Object.keys(v as Record<string, unknown>).length === 0
+                );
+              const writtenDuringHydration = writtenKeysDuringHydration.has(keyStr);
+              const isEvictedHeavyEmptyPlaceholder =
+                writtenDuringHydration &&
+                isHeavyStorageKey(keyStr) &&
+                !keysFromLocalStorage.has(keyStr) &&
+                isEmptyCollection(memoryCache.get(keyStr));
+              if (writtenDuringHydration && !isEvictedHeavyEmptyPlaceholder) {
                 // Usuário já gravou dados mais recentes nesta sessão — não sobrescrever com IDB antigo
                 markDone();
                 return;
