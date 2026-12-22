@@ -29,6 +29,31 @@ export interface Exercise {
   target: string;
   bio: string;
   cue: string;
+  notes?: string;
+  isCustom?: boolean;
+}
+
+export type WeightUnit = 'kg' | 'lb';
+
+export interface ExerciseGoal {
+  exerciseName: string;
+  targetWeightKg?: number;
+  targetReps?: number;
+  target1RMKg?: number;
+  achievedAt?: string;
+  updatedAt: string;
+}
+
+export interface AchievedGoalMilestone {
+  id: string;
+  exerciseName: string;
+  goalLabel: string;
+  targetWeightKg?: number;
+  targetReps?: number;
+  target1RMKg?: number;
+  achievedWeightKg?: number;
+  achievedReps?: number;
+  achievedAt: string;
 }
 
 export type SplitOption = 
@@ -127,7 +152,6 @@ export interface SetData {
   reps: string;
   done: boolean;
   setType?: SetType;
-  rir?: number;
   timestamp?: number;
 }
 
@@ -147,7 +171,7 @@ export interface WorkoutSessionSummary {
     name: string;
     muscleKey?: MuscleGroup;
     muscleGroup: string;
-    sets: { weight: number; reps: number; setType?: SetType; rir?: number }[];
+    sets: { weight: number; reps: number; setType?: SetType }[];
   }[];
   updatedAt?: string;
 }
@@ -206,6 +230,10 @@ export interface UserProfile {
   weeklyBudget: number; // e.g. 80, 96, 120, 144, 160, 192 sets
   muscleBudgets: Record<MuscleGroup, number>; // sets allocated per muscle group
   nutritionPlan?: NutritionPlan;
+  customExercises?: Exercise[];
+  exerciseGoals?: Record<string, ExerciseGoal>;
+  achievedGoals?: AchievedGoalMilestone[];
+  weightUnit?: WeightUnit;
   isVisitor?: boolean; // Se o atleta entrou como visitante
   createdAt: string;
   updatedAt?: string;
@@ -239,5 +267,4 @@ export interface ProgressionSuggestion {
   status: 'progress' | 'maintain' | 'deload' | 'baseline';
   reason: string;
   actionText: string;
-  rirAdjusted?: boolean;
 }

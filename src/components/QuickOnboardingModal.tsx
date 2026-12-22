@@ -12,6 +12,7 @@ import {
   ArrowLeft,
   Check,
   X,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { LevelOption } from '../types/workout';
 import { ExperienceMode, setExperienceMode } from '../utils/experienceMode';
@@ -32,6 +33,7 @@ export interface QuickOnboardingModalProps {
   initialLevel?: LevelOption;
   onComplete: (result: QuickOnboardingResult) => void;
   onDismiss: () => void;
+  onOpenCsvImport?: () => void;
 }
 
 const LEVEL_BUDGET_MAP: Record<LevelOption, number> = {
@@ -46,6 +48,7 @@ export const QuickOnboardingModal: React.FC<QuickOnboardingModalProps> = ({
   initialLevel = 'intermediate',
   onComplete,
   onDismiss,
+  onOpenCsvImport,
 }) => {
   const { tr } = useI18n();
   const titleId = useId();
@@ -222,6 +225,33 @@ export const QuickOnboardingModal: React.FC<QuickOnboardingModalProps> = ({
                   </div>
                 </button>
               </div>
+
+              {onOpenCsvImport && (
+                <button
+                  type="button"
+                  onClick={onOpenCsvImport}
+                  className="w-full min-h-[52px] px-3.5 py-2.5 rounded-2xl bg-[#0b1220] hover:bg-slate-800/70 border border-slate-800 hover:border-emerald-500/40 text-left flex items-center justify-between gap-3 transition-colors cursor-pointer touch-manipulation"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-emerald-500/12 border border-emerald-500/25 text-emerald-400 flex items-center justify-center shrink-0">
+                      <FileSpreadsheet className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-xs font-bold text-white block truncate">
+                        {tr('Vem do Strong ou Hevy?', 'Switching from Strong or Hevy?', '¿Vienes de Strong o Hevy?')}
+                      </span>
+                      <span className="text-[11px] text-slate-400 block truncate">
+                        {tr(
+                          'Importar histórico (.CSV) direto para gráficos e recordes',
+                          'Import .CSV history straight into charts and PRs',
+                          'Importar historial (.CSV) directo a gráficos y récords'
+                        )}
+                      </span>
+                    </div>
+                  </div>
+                  <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </button>
+              )}
             </>
           ) : (
             <>

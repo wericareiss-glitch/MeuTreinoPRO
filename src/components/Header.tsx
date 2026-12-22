@@ -24,6 +24,7 @@ import {
 import { UserProfile } from '../types/workout';
 import { TabType } from '../types/navigation';
 import { useI18n } from '../utils/i18n';
+import { formatWeight, useWeightUnit } from '../utils/weightUnit';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ThemeToggle } from './ThemeToggle';
 import { ActionSheet, ActionSheetItem } from './common/ActionSheet';
@@ -62,6 +63,7 @@ export const Header: React.FC<HeaderProps> = ({
   hasActiveWorkout = false,
 }) => {
   const { t, tr } = useI18n();
+  const [weightUnit] = useWeightUnit();
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -331,7 +333,7 @@ export const Header: React.FC<HeaderProps> = ({
                           · {user.frequency || 4}x/{t.nav.perWeek}
                         </p>
                         <p className="font-mono tabular-nums text-theme-heading font-semibold">
-                          {user.weightKg} kg · {user.heightM > 3 ? Math.round(user.heightM) : Math.round(user.heightM * 100)} cm
+                          {formatWeight(user.weightKg, weightUnit, { space: true })} · {user.heightM > 3 ? Math.round(user.heightM) : Math.round(user.heightM * 100)} cm
                         </p>
                       </div>
                     </div>

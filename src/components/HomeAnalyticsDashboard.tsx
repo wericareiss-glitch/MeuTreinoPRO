@@ -26,6 +26,7 @@ import { calculate1RM } from '../utils/storage';
 import { isConditioningExercise } from '../utils/conditioningFilter';
 import { useI18n } from '../utils/i18n';
 import { useTheme } from '../utils/theme';
+import { formatWeight, formatWeightDelta, kgToDisplay, useWeightUnit } from '../utils/weightUnit';
 
 interface HomeAnalyticsDashboardProps {
   sessions: WorkoutSessionSummary[];
@@ -51,6 +52,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
 }) => {
   const { t, language, dateLocale, tr } = useI18n();
   const { isLight } = useTheme();
+  const [weightUnit] = useWeightUnit();
   // Lista de todos os exercícios registrados em sessões concluídas com ao menos 1 série efetiva (sem duplicatas por caixa)
   const loggedExercises = useMemo(() => {
     const map = new Map<string, { displayName: string; count: number; lastDate: string }>();
@@ -378,9 +380,9 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
               `Repeticiones estancadas en ${last.reps} reps en las últimas ${recent.length} sesiones de peso corporal. Sugerencia: frena el tempo, añade pausas isométricas o una carga ligera.`
             )
           : tr(
-              `Carga travada em ${last.maxWeight}kg nas últimas ${recent.length} sessões sem aumento de repetições. Intervenção sugerida: realize um microciclo de deload (-10% a -15% volume), alterne para uma faixa de repetições mais baixa ou varie o ângulo de pegada.`,
-              `Load stalled at ${last.maxWeight}kg for the last ${recent.length} sessions with no rep increase. Suggested action: run a deload week (-10% to -15% volume), switch to a lower rep range, or vary grip/angle.`,
-              `Carga estancada en ${last.maxWeight}kg en las últimas ${recent.length} sesiones sin aumento de repeticiones. Sugerencia: realiza un microciclo de descarga (-10% a -15% volumen) o cambia el rango de repeticiones.`
+              `Carga travada em ${formatWeight(last.maxWeight, weightUnit)} nas últimas ${recent.length} sessões sem aumento de repetições. Intervenção sugerida: realize um microciclo de deload (-10% a -15% volume), alterne para uma faixa de repetições mais baixa ou varie o ângulo de pegada.`,
+              `Load stalled at ${formatWeight(last.maxWeight, weightUnit)} for the last ${recent.length} sessions with no rep increase. Suggested action: run a deload week (-10% to -15% volume), switch to a lower rep range, or vary grip/angle.`,
+              `Carga estancada en ${formatWeight(last.maxWeight, weightUnit)} en las últimas ${recent.length} sesiones sin aumento de repeticiones. Sugerencia: realiza un microciclo de descarga (-10% a -15% volumen) o cambia el rango de repeticiones.`
             ),
         color: 'amber',
         prWeight,
@@ -441,13 +443,14 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
 
     const weightGain = Math.round((last.maxWeight - first.maxWeight) * 10) / 10;
     if (weightGain > 0) {
+      const gainStr = formatWeightDelta(weightGain, weightUnit);
       return {
         status: 'progressing' as const,
         badgeTitle: tr('Sobrecarga Progressiva Ativa', 'Active Progressive Overload', 'Sobrecarga Progresiva Activa'),
         message: tr(
-          `Evolução sólida de +${weightGain}kg (+${growthPercent}%) desde o início. O estímulo adaptativo está ocorrendo conforme o planejado. Continue incrementando 2.5% a 5% ao atingir o teto de repetições.`,
-          `Solid gain of +${weightGain}kg (+${growthPercent}%) since start. Adaptation is on track. Keep adding 2.5%–5% when you hit the top of your rep range.`,
-          `Evolución sólida de +${weightGain}kg (+${growthPercent}%) desde el inicio. El estímulo progresa según lo planeado. Sigue aumentando 2.5% a 5% al alcanzar el tope de repeticiones.`
+          `Evolução sólida de ${gainStr} (+${growthPercent}%) desde o início. O estímulo adaptativo está ocorrendo conforme o planejado. Continue incrementando 2.5% a 5% ao atingir o teto de repetições.`,
+          `Solid gain of ${gainStr} (+${growthPercent}%) since start. Adaptation is on track. Keep adding 2.5%–5% when you hit the top of your rep range.`,
+          `Evolución sólida de ${gainStr} (+${growthPercent}%) desde el inicio. El estímulo progresa según lo planeado. Sigue aumentando 2.5% a 5% al alcanzar el tope de repeticiones.`
         ),
         color: 'emerald',
         prWeight,
@@ -481,7 +484,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
       growthPercent,
       isPlateau: false,
     };
-  }, [progressionData, tr]);
+  }, [progressionData, tr, weightUnit]);
 
   const hasRealData = loggedExercises.length > 0;
 
@@ -621,7 +624,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
             {diagnosis.isBodyweightOnly ? tr('PR Reps', 'Rep PR', 'PR Reps') : t.modals.exerciseAnalyticsPR}
           </span>
           <strong className="text-lg sm:text-xl font-extrabold font-mono text-emerald-400 tabular-nums mt-0.5 block">
-            {diagnosis.isBodyweightOnly ? `${diagnosis.prReps} reps` : `${diagnosis.prWeight}kg`}
+            {diagnosis.isBodyweightOnly ? `${diagnosis.prReps} reps` : formatWeight(diagnosis.prWeight, weightUnit)}
           </strong>
         </div>
 
@@ -630,7 +633,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
             {diagnosis.isBodyweightOnly ? tr('Melhor Sessão', 'Best Session', 'Mejor Sesión') : t.modals.exerciseAnalyticsEst1RM}
           </span>
           <strong className="text-lg sm:text-xl font-extrabold font-mono text-white tabular-nums mt-0.5 block">
-            {diagnosis.isBodyweightOnly ? `${diagnosis.bestSessionReps} reps` : `${diagnosis.pr1RM}kg`}
+            {diagnosis.isBodyweightOnly ? `${diagnosis.bestSessionReps} reps` : formatWeight(diagnosis.pr1RM, weightUnit)}
           </strong>
         </div>
 
@@ -641,7 +644,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
           <strong className="text-lg sm:text-xl font-extrabold font-mono text-slate-100 tabular-nums mt-0.5 block truncate">
             {diagnosis.isBodyweightOnly
               ? `${diagnosis.totalRepsAccumulated.toLocaleString(dateLocale)} reps`
-              : `${diagnosis.totalVolume.toLocaleString(dateLocale)}kg`}
+              : `${Math.round(kgToDisplay(diagnosis.totalVolume, weightUnit)).toLocaleString(dateLocale)}${weightUnit}`}
           </strong>
         </div>
 
@@ -730,7 +733,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
                   ? tr(`Curva de Evolução: ${selectedExercise}`, `Progression Curve: ${selectedExercise}`, `Curva de Evolución: ${selectedExercise}`)
                   : diagnosis.isBodyweightOnly
                   ? tr(`Repetições Mensais: ${selectedExercise}`, `Monthly Reps: ${selectedExercise}`, `Repeticiones Mensuales: ${selectedExercise}`)
-                  : tr(`Volume Total Mensal (kg): ${selectedExercise}`, `Monthly Total Volume (kg): ${selectedExercise}`, `Volumen Mensual Total (kg): ${selectedExercise}`)}
+                  : tr(`Volume Total Mensal (${weightUnit}): ${selectedExercise}`, `Monthly Total Volume (${weightUnit}): ${selectedExercise}`, `Volumen Mensual Total (${weightUnit}): ${selectedExercise}`)}
               </span>
               <span>
                 {activeChartType === 'monthly'
@@ -744,7 +747,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
                 <NativeLineChart
                   data={progressionData}
                   getXLabel={(d) => d.date}
-                  yUnit={diagnosis.isBodyweightOnly ? 'reps' : undefined}
+                  yUnit={diagnosis.isBodyweightOnly ? 'reps' : weightUnit}
                   isLight={isLight}
                   ariaLabel={tr(`Curva de Evolução: ${selectedExercise}`, `Progression Curve: ${selectedExercise}`, `Curva de Evolución: ${selectedExercise}`)}
                   series={
@@ -773,8 +776,8 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
                       : [
                           {
                             key: 'maxWeight',
-                            label: `${t.analytics.maxLoadLabel} (kg)`,
-                            getValue: (d) => d.maxWeight,
+                            label: `${t.analytics.maxLoadLabel} (${weightUnit})`,
+                            getValue: (d) => kgToDisplay(d.maxWeight, weightUnit),
                             color: '#10b981',
                             strokeWidth: 3,
                             dotRadius: 4,
@@ -782,8 +785,8 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
                           },
                           {
                             key: 'max1RM',
-                            label: `${t.modals.exerciseAnalyticsEst1RM} (kg)`,
-                            getValue: (d) => d.max1RM,
+                            label: `${t.modals.exerciseAnalyticsEst1RM} (${weightUnit})`,
+                            getValue: (d) => kgToDisplay(d.max1RM, weightUnit),
                             color: isLight ? '#d97706' : '#f59e0b',
                             strokeWidth: 2.5,
                             dashed: true,
@@ -807,13 +810,13 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
                       ) : (
                         <div className="space-y-1">
                           <div className="text-emerald-400 font-bold">
-                            {t.analytics.maxLoadLabel}: {data.maxWeight} kg ({data.reps} {t.common.repsShort})
+                            {t.analytics.maxLoadLabel}: {formatWeight(data.maxWeight, weightUnit, { space: true })} ({data.reps} {t.common.repsShort})
                           </div>
                           <div className="text-amber-400 font-bold">
-                            {t.modals.exerciseAnalyticsEst1RM}: {data.max1RM} kg
+                            {t.modals.exerciseAnalyticsEst1RM}: {formatWeight(data.max1RM, weightUnit, { space: true })}
                           </div>
                           <div className="text-slate-300">
-                            {t.analytics.totalVolume}: {data.volume.toLocaleString(dateLocale)} kg
+                            {t.analytics.totalVolume}: {Math.round(kgToDisplay(data.volume, weightUnit)).toLocaleString(dateLocale)} {weightUnit}
                           </div>
                         </div>
                       )}
@@ -824,13 +827,13 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
                 <NativeBarChart
                   data={monthlyData}
                   getXLabel={(d) => d.month}
-                  getValue={(d) => (diagnosis.isBodyweightOnly ? d.totalReps : d.volume)}
+                  getValue={(d) => (diagnosis.isBodyweightOnly ? d.totalReps : Math.round(kgToDisplay(d.volume, weightUnit)))}
                   seriesLabel={
                     diagnosis.isBodyweightOnly
                       ? tr('Reps Totais', 'Total Reps', 'Reps Totales')
-                      : `${t.analytics.totalVolume} (kg)`
+                      : `${t.analytics.totalVolume} (${weightUnit})`
                   }
-                  yUnit={diagnosis.isBodyweightOnly ? 'reps' : undefined}
+                  yUnit={diagnosis.isBodyweightOnly ? 'reps' : weightUnit}
                   barColor={isLight ? '#059669' : '#10b981'}
                   barHoverColor={isLight ? '#047857' : '#34d399'}
                   isLight={isLight}
@@ -846,7 +849,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
                         <div className="text-emerald-400 font-bold">
                           {diagnosis.isBodyweightOnly
                             ? `${tr('Reps Totais', 'Total Reps', 'Reps Totales')}: ${data.totalReps.toLocaleString(dateLocale)} ${t.common.repsShort}`
-                            : `${t.analytics.totalVolume}: ${data.volume.toLocaleString(dateLocale)} kg`}
+                            : `${t.analytics.totalVolume}: ${Math.round(kgToDisplay(data.volume, weightUnit)).toLocaleString(dateLocale)} ${weightUnit}`}
                         </div>
                         <div className="text-slate-300">
                           {t.analytics.setsSeriesLabel}: {data.sets}

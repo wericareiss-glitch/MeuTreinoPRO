@@ -12,6 +12,7 @@ import {
 import { MUSCLE_NAMES } from '../data/muscleNames';
 import { calculate1RM } from './storage';
 import { getCurrentLanguage, getDateLocale, getTranslations, pickLang } from './i18n';
+import { formatWeight, getWeightUnit, kgToDisplay } from './weightUnit';
 import {
   getConditioningSetUnit,
   isConditioningExercise,
@@ -73,6 +74,7 @@ export async function exportRoutineToPDF(
 ): Promise<void> {
   const { jsPDF: JsPDFCtor } = await import('jspdf');
   const lang = getCurrentLanguage();
+  const unit = getWeightUnit();
   const locale = getDateLocale(lang);
   const trMuscles = getTranslations(lang).muscles;
   const L = (pt: string, en: string, es: string) => pickLang(lang, pt, en, es);
@@ -263,7 +265,7 @@ export async function exportRoutineToPDF(
           doc.text(
             fitPdfLine(
               doc,
-              `${L('Serie', 'Set', 'Serie')} #${s}:  ${L('Carga', 'Weight', 'Peso')}: _______ kg  x  Reps: _______  |  RPE/RIR: _____  |  ( )W ( )T ( )F ( )D  |  [ ] OK`,
+              `${L('Serie', 'Set', 'Serie')} #${s}:  ${L('Carga', 'Weight', 'Peso')}: _______ ${unit}  x  Reps: _______  |  RPE/RIR: _____  |  ( )W ( )T ( )F ( )D  |  [ ] OK`,
               contentWidth - 10
             ),
             margin + 5,
@@ -291,7 +293,7 @@ export async function exportRoutineToPDF(
           doc.text(
             fitPdfLine(
               doc,
-              `${L('Serie', 'Set', 'Serie')} #${s}:  ${L('Carga', 'Weight', 'Peso')}: _______ kg  x  Reps: _______  |  RPE/RIR: _____  |  ( )W ( )T ( )F ( )D  |  [ ] OK`,
+              `${L('Serie', 'Set', 'Serie')} #${s}:  ${L('Carga', 'Weight', 'Peso')}: _______ ${unit}  x  Reps: _______  |  RPE/RIR: _____  |  ( )W ( )T ( )F ( )D  |  [ ] OK`,
               contentWidth - 10
             ),
             margin + 5,
@@ -347,6 +349,7 @@ export async function exportCompletedSessionToPDF(
 ): Promise<void> {
   const { jsPDF: JsPDFCtor } = await import('jspdf');
   const lang = getCurrentLanguage();
+  const unit = getWeightUnit();
   const locale = getDateLocale(lang);
   const trMuscles = getTranslations(lang).muscles;
   const L = (pt: string, en: string, es: string) => pickLang(lang, pt, en, es);
@@ -420,7 +423,7 @@ export async function exportCompletedSessionToPDF(
     typeof session.totalSets === 'number' && Number.isFinite(session.totalSets) ? session.totalSets : 0;
   const headerStatsLine = isCondSession
     ? `${L('Duracao', 'Duration', 'Duracion')}: ${Math.max(1, Math.round(Number(session.durationMinutes) || 0))} min | ${L('Rounds / Blocos', 'Rounds / Blocks', 'Rondas / Bloques')}: ${safeCondRounds} | ${L('Modalidade', 'Modality', 'Modalidad')}: Cardio & HIIT`
-    : `${L('Tonelagem Total', 'Total Tonnage', 'Tonelaje Total')}: ${safeTotalVolKg.toLocaleString(locale)} kg | ${L('Series Efetivas', 'Working Sets', 'Series Efectivas')}: ${Number(session.totalSets) || 0} | ${L('Exercicios', 'Exercises', 'Ejercicios')}: ${completedExercises.length}`;
+    : `${L('Tonelagem Total', 'Total Tonnage', 'Tonelaje Total')}: ${Math.round(kgToDisplay(safeTotalVolKg, unit)).toLocaleString(locale)} ${unit} | ${L('Series Efetivas', 'Working Sets', 'Series Efectivas')}: ${Number(session.totalSets) || 0} | ${L('Exercicios', 'Exercises', 'Ejercicios')}: ${completedExercises.length}`;
   doc.text(fitPdfLine(doc, headerStatsLine, contentWidth - 10), margin + 5, y + 27);
 
   y += 36;
@@ -499,7 +502,7 @@ export async function exportCompletedSessionToPDF(
       doc.setFontSize(8);
       doc.setTextColor(5, 150, 105);
       doc.text(
-        `${L('Volume Total', 'Total Volume', 'Volumen Total')}: ${(Number(session.totalVolumeLoadKg) || 0).toLocaleString(locale)} kg (100%)`,
+        `${L('Volume Total', 'Total Volume', 'Volumen Total')}: ${Math.round(kgToDisplay(safeTotalVolKg, unit)).toLocaleString(locale)} ${unit} (100%)`,
         pageWidth - margin - 4,
         y + 6.4,
         { align: 'right' }
@@ -547,7 +550,7 @@ export async function exportCompletedSessionToPDF(
       doc.setFontSize(7.5);
       doc.setTextColor(15, 23, 42);
       doc.text(
-        `${item.volumeKg.toLocaleString(locale)} kg (${sharePct}%)`,
+        `${Math.round(kgToDisplay(item.volumeKg, unit)).toLocaleString(locale)} ${unit} (${sharePct}%)`,
         pageWidth - margin - 4,
         y + 4.8,
         { align: 'right' }
@@ -603,7 +606,7 @@ export async function exportCompletedSessionToPDF(
                 ? `${session.durationMinutes} min`
                 : `${condRounds} ${condRounds === 1 ? L('round', 'round', 'ronda') : L('rounds', 'rounds', 'rondas')}`
             }`
-          : `${cleanMuscle} | ${L('Volume', 'Volume', 'Volumen')}: ${exVol.toLocaleString(locale)} kg`,
+          : `${cleanMuscle} | ${L('Volume', 'Volume', 'Volumen')}: ${Math.round(kgToDisplay(exVol, unit)).toLocaleString(locale)} ${unit}`,
         contentWidth * 0.45
       );
       const rightW = doc.getTextWidth(rightLabel);
@@ -638,12 +641,12 @@ export async function exportCompletedSessionToPDF(
           : '';
       const leftText =
         safeW > 0
-          ? `${setTag}${L('Serie', 'Set', 'Serie')} #${sIdx + 1}:   ${safeW} kg  x  ${safeR} ${L('repeticoes', 'reps', 'repeticiones')}`
+          ? `${setTag}${L('Serie', 'Set', 'Serie')} #${sIdx + 1}:   ${formatWeight(safeW, unit, { space: true })}  x  ${safeR} ${L('repeticoes', 'reps', 'repeticiones')}`
           : `${setTag}${L('Serie', 'Set', 'Serie')} #${sIdx + 1}:   ${safeR} ${L('repeticoes', 'reps', 'repeticiones')}`;
       const rightText = isWarmup
         ? L('Aquecimento', 'Warm-up', 'Calentamiento')
         : safeW > 0
-        ? `${L('1RM Est.', 'Est. 1RM', '1RM Est.')}: ~${calculate1RM(safeW, safeR) || safeW} kg   |   Vol: ${(safeW * safeR).toLocaleString(locale)} kg`
+        ? `${L('1RM Est.', 'Est. 1RM', '1RM Est.')}: ~${formatWeight(calculate1RM(safeW, safeR) || safeW, unit, { space: true })}   |   Vol: ${Math.round(kgToDisplay(safeW * safeR, unit)).toLocaleString(locale)} ${unit}`
         : L('Peso corporal', 'Bodyweight', 'Peso corporal');
       return { leftText, rightText };
     };

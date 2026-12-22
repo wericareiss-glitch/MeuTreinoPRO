@@ -41,7 +41,7 @@ service cloud.firestore {
           'id', 'userId', 'username', 'email', 'name', 'weightKg', 'heightM', 'age',
           'bodyFatPercent', 'gender', 'level', 'focus', 'frequency', 'preferredSplit',
           'equip', 'exercisesPerMuscle', 'weeklyBudget', 'muscleBudgets', 'periodizationStrategy',
-          'nutritionPlan', 'isVisitor', 'createdAt', 'updatedAt', 'serverTimestamp', 'restSeconds'
+          'nutritionPlan', 'customExercises', 'exerciseGoals', 'achievedGoals', 'weightUnit', 'isVisitor', 'createdAt', 'updatedAt', 'serverTimestamp', 'restSeconds'
         ])
         && data.userId == userId
         && (!('id' in data) || data.id == userId)
@@ -64,6 +64,10 @@ service cloud.firestore {
         && (!('muscleBudgets' in data) || data.muscleBudgets == null || (data.muscleBudgets is map && data.muscleBudgets.size() <= 20))
         && isOptionalString(data, 'periodizationStrategy', 32)
         && (!('nutritionPlan' in data) || data.nutritionPlan == null || data.nutritionPlan is map)
+        && (!('customExercises' in data) || data.customExercises == null || (data.customExercises is list && data.customExercises.size() <= 100))
+        && (!('exerciseGoals' in data) || data.exerciseGoals == null || (data.exerciseGoals is map && data.exerciseGoals.size() <= 150))
+        && (!('achievedGoals' in data) || data.achievedGoals == null || (data.achievedGoals is list && data.achievedGoals.size() <= 200))
+        && isOptionalString(data, 'weightUnit', 4)
         && isOptionalBool(data, 'isVisitor')
         && isOptionalTimestampOrString(data, 'createdAt')
         && isOptionalTimestampOrString(data, 'updatedAt')

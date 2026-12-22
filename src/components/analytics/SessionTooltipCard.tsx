@@ -5,6 +5,8 @@
 
 import React from 'react';
 import { Calendar } from 'lucide-react';
+import { WeightUnit } from '../../types/workout';
+import { formatWeight, getWeightUnit, kgToDisplay } from '../../utils/weightUnit';
 import { ProgressionPoint } from './analyticsHelpers';
 
 interface SessionTooltipCardProps {
@@ -12,6 +14,7 @@ interface SessionTooltipCardProps {
   dateLocale: string;
   tr: (pt: string, en: string, es: string) => string;
   isBodyweightOnly?: boolean;
+  weightUnit?: WeightUnit;
 }
 
 export const SessionTooltipCard: React.FC<SessionTooltipCardProps> = ({
@@ -19,6 +22,7 @@ export const SessionTooltipCard: React.FC<SessionTooltipCardProps> = ({
   dateLocale,
   tr,
   isBodyweightOnly = false,
+  weightUnit = getWeightUnit(),
 }) => (
   <div className="bg-[#0a101f]/95 border border-[#223354] rounded-2xl p-3.5 shadow-2xl backdrop-blur-md text-white text-xs min-w-[215px]">
     <div className="flex items-center justify-between border-b border-slate-800 pb-2 mb-2.5">
@@ -68,7 +72,7 @@ export const SessionTooltipCard: React.FC<SessionTooltipCardProps> = ({
             {tr('Carga Máxima:', 'Max Load:', 'Carga Máxima:')}
           </span>
           <span className="font-mono font-bold text-emerald-300 text-sm">
-            {data.maxWeight} kg
+            {formatWeight(data.maxWeight, weightUnit, { space: true })}
           </span>
         </div>
 
@@ -78,7 +82,7 @@ export const SessionTooltipCard: React.FC<SessionTooltipCardProps> = ({
             {tr('Carga Média:', 'Avg Load:', 'Carga Media:')}
           </span>
           <span className="font-mono font-medium text-slate-300">
-            {data.avgWeight} kg
+            {formatWeight(data.avgWeight, weightUnit, { space: true })}
           </span>
         </div>
 
@@ -88,13 +92,15 @@ export const SessionTooltipCard: React.FC<SessionTooltipCardProps> = ({
             {tr('1RM Estimado:', 'Estimated 1RM:', '1RM Estimado:')}
           </span>
           <span className="font-mono font-bold text-amber-300 text-sm">
-            ~{data.estimated1RM} kg
+            ~{formatWeight(data.estimated1RM, weightUnit, { space: true })}
           </span>
         </div>
 
         <div className="border-t border-slate-800/80 pt-2 flex items-center justify-between text-[11px] text-slate-400">
           <span>{data.setsCount} {tr('séries · média', 'sets · avg', 'series · media')} {data.avgReps} reps</span>
-          <span className="font-mono text-slate-200">{data.totalVolume.toLocaleString(dateLocale)} kg vol</span>
+          <span className="font-mono text-slate-200">
+            {Math.round(kgToDisplay(data.totalVolume, weightUnit)).toLocaleString(dateLocale)} {weightUnit} vol
+          </span>
         </div>
       </div>
     )}

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   getSmartExerciseRest,
   getOptimalProgressionSuggestion,
@@ -6,10 +6,16 @@ import {
 import { Exercise, WorkoutSessionSummary } from '../../types/workout';
 import { LANGUAGE_PREF_STORAGE_KEY } from '../i18n';
 import { safeStorage } from '../storage';
+import { setWeightUnit } from '../weightUnit';
 
 describe('progressiveOverload', () => {
   beforeEach(() => {
     safeStorage.set(LANGUAGE_PREF_STORAGE_KEY, 'pt');
+    setWeightUnit('kg');
+  });
+
+  afterEach(() => {
+    setWeightUnit('kg');
   });
 
   describe('getSmartExerciseRest', () => {
@@ -211,22 +217,22 @@ describe('progressiveOverload', () => {
       expect(suggestion.suggestedWeight).toBe(80);
     });
 
-    it('holds weight to consolidate when rep ceiling was reached at failure (RIR 0)', () => {
-      const failureSession: WorkoutSessionSummary = {
-        id: 's-rir0',
+    it('formats progression actionText and reason in lb when lb unit is active while keeping canonical kg weights', () => {
+      setWeightUnit('lb');
+      const previousSession: WorkoutSessionSummary = {
+        id: 's-lb',
         splitName: 'Treino A',
-        date: '2026-03-02T10:00:00Z',
-        totalVolumeLoadKg: 1600,
+        date: '2026-03-01T10:00:00Z',
+        totalVolumeLoadKg: 3000,
         totalSets: 2,
         completedExercises: [
           {
-            exerciseId: 'smith_bench_press',
             name: 'Supino no Smith',
             muscleGroup: 'Peito',
             muscleKey: 'chest',
             sets: [
-              { weight: 80, reps: 10, rir: 0 },
-              { weight: 80, reps: 10, rir: 0 },
+              { weight: 80, reps: 10 },
+              { weight: 80, reps: 10 },
             ],
           },
         ],
@@ -237,100 +243,15 @@ describe('progressiveOverload', () => {
         '8 a 10',
         {},
         {},
-        [failureSession]
-      );
-
-      expect(suggestion.status).toBe('maintain');
-      expect(suggestion.rirAdjusted).toBe(true);
-      expect(suggestion.suggestedWeight).toBe(80);
-      expect(suggestion.suggestedRestSeconds).toBe(135);
-      expect(suggestion.reason).toContain('RIR 0');
-    });
-
-    it('progresses load with reserve note when rep ceiling was hit with RIR 2+', () => {
-      const reserveSession: WorkoutSessionSummary = {
-        id: 's-rir2',
-        splitName: 'Treino A',
-        date: '2026-03-02T10:00:00Z',
-        totalVolumeLoadKg: 1600,
-        totalSets: 2,
-        completedExercises: [
-          {
-            exerciseId: 'smith_bench_press',
-            name: 'Supino no Smith',
-            muscleGroup: 'Peito',
-            muscleKey: 'chest',
-            sets: [
-              { weight: 80, reps: 10, rir: 2 },
-              { weight: 80, reps: 10, rir: 3 },
-            ],
-          },
-        ],
-      };
-
-      const suggestion = getOptimalProgressionSuggestion(
-        exercise,
-        '8 a 10',
-        {},
-        {},
-        [reserveSession]
+        [previousSession]
       );
 
       expect(suggestion.status).toBe('progress');
-      expect(suggestion.rirAdjusted).toBe(true);
+      expect(suggestion.currentWeight).toBe(80);
       expect(suggestion.suggestedWeight).toBe(82.5);
-      expect(suggestion.reason).toContain('RIR');
-    });
-
-    it('recommends deload when falling below rep floor at RIR 0', () => {
-      const failLowSession: WorkoutSessionSummary = {
-        id: 's-rir0-low',
-        splitName: 'Treino A',
-        date: '2026-03-02T10:00:00Z',
-        totalVolumeLoadKg: 960,
-        totalSets: 2,
-        completedExercises: [
-          {
-            exerciseId: 'smith_bench_press',
-            name: 'Supino no Smith',
-            muscleGroup: 'Peito',
-            muscleKey: 'chest',
-            sets: [
-              { weight: 80, reps: 6, rir: 0 },
-              { weight: 80, reps: 6, rir: 0 },
-            ],
-          },
-        ],
-      };
-
-      const suggestion = getOptimalProgressionSuggestion(
-        exercise,
-        '8 a 10',
-        {},
-        {},
-        [failLowSession]
-      );
-
-      expect(suggestion.status).toBe('deload');
-      expect(suggestion.rirAdjusted).toBe(true);
-      expect(suggestion.suggestedWeight).toBe(77.5);
-    });
-
-    it('reads RIR from historyLogs fallback when no saved session matches', () => {
-      const suggestion = getOptimalProgressionSuggestion(
-        exercise,
-        '8 a 10',
-        {
-          smith_bench_press_1: { weight: '80', reps: '10', done: true, rir: 0 },
-          smith_bench_press_2: { weight: '80', reps: '10', done: true, rir: 0 },
-        },
-        {},
-        []
-      );
-
-      expect(suggestion.status).toBe('maintain');
-      expect(suggestion.rirAdjusted).toBe(true);
-      expect(suggestion.suggestedWeight).toBe(80);
+      expect(suggestion.actionText).toContain('lb');
+      expect(suggestion.actionText).not.toContain('kg');
+      expect(suggestion.reason).toContain('lb');
     });
   });
 });

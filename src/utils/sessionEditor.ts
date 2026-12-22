@@ -7,12 +7,78 @@ import { MUSCLE_NAMES } from '../data/muscleNames';
 import { MuscleGroup, WorkoutSessionSummary } from '../types/workout';
 import { isConditioningExercise, isConditioningSession } from './conditioningFilter';
 
+function normalizeMuscleLabel(raw: string): string {
+  return raw
+    .trim()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+const MUSCLE_ALIASES: Record<string, MuscleGroup> = {
+  // PT
+  peito: 'chest',
+  peitoral: 'chest',
+  costas: 'back',
+  dorsal: 'back',
+  dorsais: 'back',
+  'costas / dorsal': 'back',
+  ombro: 'shoulders',
+  ombros: 'shoulders',
+  deltoide: 'shoulders',
+  'deltoide lateral': 'shoulders',
+  'deltoide anterior': 'shoulders',
+  'deltoide posterior': 'rear_delts',
+  'posterior de ombro': 'rear_delts',
+  quadriceps: 'quadriceps',
+  'anterior de coxa': 'quadriceps',
+  isquiotibiais: 'hamstrings',
+  'posterior de coxa': 'hamstrings',
+  posteriores: 'hamstrings',
+  gluteo: 'glutes',
+  gluteos: 'glutes',
+  panturrilha: 'calves',
+  panturrilhas: 'calves',
+  triceps: 'triceps',
+  biceps: 'biceps',
+  abdomen: 'abs',
+  'abdomen & core': 'abs',
+  core: 'abs',
+  // EN
+  chest: 'chest',
+  back: 'back',
+  lats: 'back',
+  shoulders: 'shoulders',
+  'lateral delts': 'shoulders',
+  'rear delts': 'rear_delts',
+  'posterior delts': 'rear_delts',
+  quads: 'quadriceps',
+  hamstrings: 'hamstrings',
+  glutes: 'glutes',
+  calves: 'calves',
+  abs: 'abs',
+  'abs & core': 'abs',
+  // ES
+  pecho: 'chest',
+  pectoral: 'chest',
+  espalda: 'back',
+  hombros: 'shoulders',
+  'deltoides lateral': 'shoulders',
+  'deltoides posterior': 'rear_delts',
+  cuadriceps: 'quadriceps',
+  isquios: 'hamstrings',
+  pantorrillas: 'calves',
+  gemelos: 'calves',
+  abdominales: 'abs',
+  'abdomen y core': 'abs',
+};
+
 const MUSCLE_NAME_TO_KEY: Record<string, MuscleGroup> = Object.entries(MUSCLE_NAMES).reduce(
   (acc, [key, label]) => {
-    acc[label.trim().toLowerCase()] = key as MuscleGroup;
+    acc[normalizeMuscleLabel(label)] = key as MuscleGroup;
     return acc;
   },
-  {} as Record<string, MuscleGroup>
+  { ...MUSCLE_ALIASES } as Record<string, MuscleGroup>
 );
 
 export function sanitizeWeight(val: number): number {
@@ -31,16 +97,11 @@ export function recalculateSessionSummary(
   const normalizedExercises = (session.completedExercises || [])
     .map((ex) => ({
       ...ex,
-      sets: (ex.sets || []).map((st) => {
-        const hasValidRir =
-          typeof st.rir === 'number' && Number.isFinite(st.rir) && st.setType !== 'warmup';
-        return {
-          weight: sanitizeWeight(Number(st.weight)),
-          reps: sanitizeReps(Number(st.reps)),
-          ...(st.setType && st.setType !== 'working' ? { setType: st.setType } : {}),
-          ...(hasValidRir ? { rir: Math.max(0, Math.min(4, Math.round(st.rir as number))) } : {}),
-        };
-      }),
+      sets: (ex.sets || []).map((st) => ({
+        weight: sanitizeWeight(Number(st.weight)),
+        reps: sanitizeReps(Number(st.reps)),
+        ...(st.setType && st.setType !== 'working' ? { setType: st.setType } : {}),
+      })),
     }))
     .filter((ex) => ex.sets.length > 0);
 
@@ -90,7 +151,7 @@ export function resolveExerciseMuscleKey(
   if (ex.muscleKey && ex.muscleKey in MUSCLE_NAMES) {
     return ex.muscleKey;
   }
-  const normalizedLabel = (ex.muscleGroup || '').trim().toLowerCase();
+  const normalizedLabel = normalizeMuscleLabel(ex.muscleGroup || '');
   return MUSCLE_NAME_TO_KEY[normalizedLabel];
 }
 

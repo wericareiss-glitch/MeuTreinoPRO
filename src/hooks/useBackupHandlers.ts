@@ -22,10 +22,12 @@ import type { EncryptedBackupEnvelope } from '../utils/backupCrypto';
 import type { WorkoutLiveSnapshot } from '../contexts/WorkoutContext';
 import { safeJsonParse, safeStorage } from '../utils/storage';
 import { authStorage } from '../utils/auth';
+import { getStoredAchievedGoals, getStoredExerciseGoals } from '../utils/exerciseGoals';
+import { getWeightUnit } from '../utils/weightUnit';
 import { useI18n } from '../utils/i18n';
 import { ToastOptions } from '../types/toast';
 
-const MAX_BACKUP_FILE_BYTES = 5 * 1024 * 1024;
+const MAX_BACKUP_FILE_BYTES = 25 * 1024 * 1024;
 
 interface UseBackupHandlersParams {
   currentUser: UserProfile | null;
@@ -65,21 +67,32 @@ export function useBackupHandlers(params: UseBackupHandlersParams) {
     async (password?: string) => {
       const { currentUser } = params;
       if (!currentUser) return;
-      const sanitizedUser: UserProfile = {
-        ...currentUser,
-        password: '',
-      };
+      const activeWeightUnit = currentUser.weightUnit || getWeightUnit();
       const customExercises = safeStorage.get<Exercise[]>(
         `alex_u_${currentUser.id}_custom_exercises`,
-        []
+        currentUser.customExercises || []
       );
+      const exerciseGoals = getStoredExerciseGoals(currentUser.id);
+      const achievedGoals = getStoredAchievedGoals(currentUser.id);
+      const sanitizedUser: UserProfile = {
+        ...currentUser,
+        weightUnit: activeWeightUnit,
+        customExercises,
+        exerciseGoals: Object.keys(exerciseGoals).length > 0 ? exerciseGoals : currentUser.exerciseGoals,
+        achievedGoals: achievedGoals.length > 0 ? achievedGoals : currentUser.achievedGoals,
+        password: '',
+      };
       const liveSnapshot = params.getLiveWorkoutSnapshot();
       const activeRoutineStartedAt =
         liveSnapshot.activeRoutineStartedAt ??
         safeStorage.get<number | null>(`alex_u_${currentUser.id}_active_routine_started_at`, null);
+      const { resolveSingleMeasurementPhotosFromIdb } = await import('../utils/photoVaultIdb');
+      const hydratedMeasurements = await Promise.all(
+        params.measurements.map((m) => resolveSingleMeasurementPhotosFromIdb(currentUser.id, m))
+      );
       const backup = {
         app: 'MeuTreinoPro',
-        version: '4.3',
+        version: '4.5',
         exportedAt: new Date().toISOString(),
         user: sanitizedUser,
         settings: {
@@ -91,10 +104,13 @@ export function useBackupHandlers(params: UseBackupHandlersParams) {
           weeklyBudget: params.weeklyBudget,
           periodizationStrategy: params.periodizationStrategy,
           exercisesPerMuscle: params.exercisesPerMuscle,
+          weightUnit: activeWeightUnit,
         },
         customExercises,
+        exerciseGoals,
+        achievedGoals,
         routines: params.routines,
-        measurements: params.measurements,
+        measurements: hydratedMeasurements,
         activeRoutineId: params.activeRoutineId || null,
         activeRoutineStartedAt: params.activeRoutineId ? activeRoutineStartedAt : null,
         workoutItems: liveSnapshot.workoutItems,
@@ -176,9 +192,9 @@ export function useBackupHandlers(params: UseBackupHandlersParams) {
       if (file.size > MAX_BACKUP_FILE_BYTES) {
         params.showToast(
           tr(
-            'Arquivo de backup muito grande (máximo 5 MB).',
-            'Backup file too large (max 5 MB).',
-            'Archivo de respaldo demasiado grande (máx. 5 MB).'
+            'Arquivo de backup muito grande (máximo 25 MB).',
+            'Backup file too large (max 25 MB).',
+            'Archivo de respaldo demasiado grande (máx. 25 MB).'
           )
         );
         inputEl.value = '';

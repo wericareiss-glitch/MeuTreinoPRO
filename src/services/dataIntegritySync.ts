@@ -57,9 +57,31 @@ import {
   preserveLocalMeasurementPhotos,
 } from '../utils/measurementPhotos';
 import {
+  resolveSingleMeasurementPhotosFromIdb,
+  saveMeasurementsPhotosBatchToIdb,
+} from '../utils/photoVaultIdb';
+import {
+  buildConflictPreservedSessionId,
+  detectMultiDeviceConflicts,
+  SyncConflictReport,
+  SyncConflictResolution,
+} from '../utils/syncConflict';
+import {
   reportSyncStarted,
   reportSyncFinished,
+  reportPendingSyncConflict,
 } from '../utils/syncStatus';
+import {
+  mergeCustomExercises,
+  syncCustomExercisesFromProfile,
+} from '../utils/exerciseFilters';
+import {
+  mergeExerciseGoals,
+  syncExerciseGoalsFromProfile,
+  mergeAchievedGoals,
+  syncAchievedGoalsFromProfile,
+} from '../utils/exerciseGoals';
+import { syncWeightUnitFromProfile } from '../utils/weightUnit';
 
 export {
   extractEventDateTimestamp,
@@ -68,16 +90,18 @@ export {
   recordDeletedTombstone,
   recordDeletedTombstones,
 };
+export type { SyncConflictReport, SyncConflictResolution };
 
 export interface IntegrityReport {
   timestamp: string;
   isOnline: boolean;
   firestoreConnected: boolean;
   userAuthId: string | null;
-  status: 'healthy' | 'merged' | 'offline' | 'error';
+  status: 'healthy' | 'merged' | 'offline' | 'error' | 'conflict_pending';
   summaryMessage: string;
   discrepanciesResolved: number;
   hasLocalUpdates: boolean;
+  conflictReport?: SyncConflictReport;
   details: {
     sessions: {
       localCount: number;
@@ -185,7 +209,7 @@ export function extractTimestamp(item: unknown): number {
  */
 export async function verifyAndMergeDatabase(
   userId: string,
-  options?: { force?: boolean; silent?: boolean }
+  options?: { force?: boolean; silent?: boolean; resolution?: SyncConflictResolution }
 ): Promise<IntegrityReport> {
   const existingInFlight = inFlightSyncByUser.get(userId);
   if (existingInFlight) {
@@ -200,7 +224,7 @@ export async function verifyAndMergeDatabase(
 
 async function runVerifyAndMergeDatabase(
   userId: string,
-  options?: { force?: boolean; silent?: boolean }
+  options?: { force?: boolean; silent?: boolean; resolution?: SyncConflictResolution }
 ): Promise<IntegrityReport> {
   const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
   const activeUser = authStorage.getActiveUser();
@@ -401,7 +425,10 @@ async function runVerifyAndMergeDatabase(
     // Recarrega o snapshot local mais recente APÓS as leituras de rede para evitar sobrescrever edições feitas durante a sincronização
     const localSessions = safeStorage.get<WorkoutSessionSummary[]>(`alex_u_${userId}_sessions`, []);
     const localRoutines = safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${userId}_routines`, []);
-    const localMeasurements = safeStorage.get<BodyMeasurement[]>(`alex_u_${userId}_measurements`, []);
+    const rawLocalMeasurements = safeStorage.get<BodyMeasurement[]>(`alex_u_${userId}_measurements`, []);
+    const localMeasurements = await Promise.all(
+      rawLocalMeasurements.map((m) => resolveSingleMeasurementPhotosFromIdb(userId, m))
+    );
     const tombstones = readTombstones(userId);
     let tombstonesChanged = false;
     const latestActiveUser = authStorage.getActiveUser();
@@ -417,6 +444,42 @@ async function runVerifyAndMergeDatabase(
 
     let hasLocalChangesMade = false;
     const dirtyQueue = readDirtySyncQueue(userId);
+
+    // Detecção inteligente de conflito entre dispositivos em sincronizações automáticas:
+    // Se há alterações locais pendentes E dados mais novos na nuvem, pausa antes de sobrescrever
+    // e exibe aviso discreto para o usuário escolher Mesclar / Manter local / Usar nuvem.
+    if (!options?.resolution && !options?.force && failedCloudReads === 0) {
+      const conflictReport = detectMultiDeviceConflicts({
+        userId,
+        localSessions,
+        remoteSessions,
+        localRoutines,
+        remoteRoutines,
+        localMeasurements,
+        remoteMeasurements,
+        localProfile: freshLocalUser,
+        remoteProfile,
+        dirtyQueue,
+        tombstones,
+        savedIncrementalCursorMs,
+        sessionsIncremental,
+        routinesIncremental,
+        measurementsIncremental,
+        extractTimestamp,
+        parseTimestampValue,
+      });
+
+      if (conflictReport) {
+        report.status = 'conflict_pending';
+        report.conflictReport = conflictReport;
+        report.summaryMessage = `Existem ${conflictReport.localPendingCount} alteração(ões) local(is) pendente(s) e ${conflictReport.remoteNewerCount} atualização(ões) mais nova(s) na nuvem. Escolha como deseja mesclar.`;
+        reportPendingSyncConflict(conflictReport);
+        reportSyncFinished({ ok: true });
+        return report;
+      }
+    }
+
+    const resolution: SyncConflictResolution = options?.resolution || 'smart_merge';
     const dirtySessionKeys = new Set(dirtyQueue.sessions);
     const dirtyRoutineKeys = new Set(dirtyQueue.routines);
     const dirtyMeasurementKeys = new Set(dirtyQueue.measurements);
@@ -445,8 +508,15 @@ async function runVerifyAndMergeDatabase(
 
       if (rSession.deleted) {
         const remoteDeletedAt = parseTimestampValue(rSession.deletedAt) || parseTimestampValue(rSession.updatedAt) || 0;
-        if (localItem && extractTimestamp(localItem) > remoteDeletedAt) {
-          enqueueCloudWrite(buildSessionCloudOp(currentUid, { ...localItem, id: key }));
+        const preserveLocalSession =
+          localItem &&
+          (extractTimestamp(localItem) > remoteDeletedAt ||
+            resolution === 'keep_local' ||
+            (resolution === 'smart_merge' && dirtySessionKeys.has(key)));
+        if (preserveLocalSession && localItem) {
+          const stampedLocal = { ...localItem, id: key, updatedAt: nowIso };
+          sessionsMap.set(key, stampedLocal);
+          enqueueCloudWrite(buildSessionCloudOp(currentUid, stampedLocal));
           sessionsPushed++;
           continue;
         }
@@ -463,7 +533,7 @@ async function runVerifyAndMergeDatabase(
       }
 
       const remoteTs = extractTimestamp(rSession);
-      if (localDeletedAt > 0 && localDeletedAt >= remoteTs) {
+      if (localDeletedAt > 0 && localDeletedAt >= remoteTs && resolution !== 'use_cloud') {
         enqueueCloudWrite(buildSessionTombstoneCloudOp(currentUid, key, tombstones.sessions[key]));
         sessionsPushed++;
         continue;
@@ -476,20 +546,47 @@ async function runVerifyAndMergeDatabase(
       } else {
         const localTs = extractTimestamp(localItem);
         if (remoteTs > localTs) {
-          sessionsMap.set(key, { ...rSession, id: key });
-          sessionsUpdatedFromRemote++;
-          hasLocalChangesMade = true;
-        } else if (localTs > remoteTs) {
-          enqueueCloudWrite(buildSessionCloudOp(currentUid, { ...localItem, id: key }));
-          sessionsPushed++;
-        } else {
-          const localSets = localItem.completedExercises?.reduce((acc, ex) => acc + (ex.sets?.length || 0), 0) || 0;
-          const remoteSets = rSession.completedExercises?.reduce((acc, ex) => acc + (ex.sets?.length || 0), 0) || 0;
-          if (remoteSets > localSets) {
+          if (resolution === 'keep_local') {
+            const stampedLocal = { ...localItem, id: key, updatedAt: nowIso };
+            sessionsMap.set(key, stampedLocal);
+            enqueueCloudWrite(buildSessionCloudOp(currentUid, stampedLocal));
+            sessionsPushed++;
+          } else if (resolution === 'smart_merge' && dirtySessionKeys.has(key)) {
+            // Preserva AMBAS as sessões: a da nuvem e uma cópia segura do treino editado offline
+            sessionsMap.set(key, { ...rSession, id: key });
+            const preservedId = buildConflictPreservedSessionId(key);
+            const preservedOffline: WorkoutSessionSummary = {
+              ...localItem,
+              id: preservedId,
+              updatedAt: nowIso,
+            };
+            sessionsMap.set(preservedId, preservedOffline);
+            enqueueCloudWrite(buildSessionCloudOp(currentUid, preservedOffline));
+            sessionsUpdatedFromRemote++;
+            sessionsPushed++;
+            hasLocalChangesMade = true;
+          } else {
             sessionsMap.set(key, { ...rSession, id: key });
             sessionsUpdatedFromRemote++;
             hasLocalChangesMade = true;
-          } else if (localSets > remoteSets) {
+          }
+        } else if (localTs > remoteTs) {
+          if (resolution === 'use_cloud') {
+            sessionsMap.set(key, { ...rSession, id: key });
+            sessionsUpdatedFromRemote++;
+            hasLocalChangesMade = true;
+          } else {
+            enqueueCloudWrite(buildSessionCloudOp(currentUid, { ...localItem, id: key }));
+            sessionsPushed++;
+          }
+        } else {
+          const localSets = localItem.completedExercises?.reduce((acc, ex) => acc + (ex.sets?.length || 0), 0) || 0;
+          const remoteSets = rSession.completedExercises?.reduce((acc, ex) => acc + (ex.sets?.length || 0), 0) || 0;
+          if (remoteSets > localSets && resolution !== 'keep_local') {
+            sessionsMap.set(key, { ...rSession, id: key });
+            sessionsUpdatedFromRemote++;
+            hasLocalChangesMade = true;
+          } else if (localSets > remoteSets && resolution !== 'use_cloud') {
             enqueueCloudWrite(buildSessionCloudOp(currentUid, { ...localItem, id: key }));
             sessionsPushed++;
           }
@@ -562,11 +659,17 @@ async function runVerifyAndMergeDatabase(
 
       if (rRoutine.deleted) {
         const remoteDeletedAt = parseTimestampValue(rRoutine.deletedAt) || parseTimestampValue(rRoutine.updatedAt) || 0;
-        if (localItem && extractTimestamp(localItem) > remoteDeletedAt) {
+        const preserveLocalRoutine =
+          localItem &&
+          (extractTimestamp(localItem) > remoteDeletedAt ||
+            resolution === 'keep_local' ||
+            (resolution === 'smart_merge' && dirtyRoutineKeys.has(key)));
+        if (preserveLocalRoutine && localItem) {
+          const stampedLocal = { ...localItem, id: key, updatedAt: nowIso };
+          routinesMap.set(key, stampedLocal);
           enqueueCloudWrite(
             buildRoutineCloudOp(currentUid, {
-              ...localItem,
-              id: key,
+              ...stampedLocal,
               order: localOrderMap.get(key),
             } as GeneratedWorkoutRoutine)
           );
@@ -586,7 +689,7 @@ async function runVerifyAndMergeDatabase(
       }
 
       const remoteTs = extractTimestamp(rRoutine);
-      if (localDeletedAt > 0 && localDeletedAt >= remoteTs) {
+      if (localDeletedAt > 0 && localDeletedAt >= remoteTs && resolution !== 'use_cloud') {
         enqueueCloudWrite(buildRoutineTombstoneCloudOp(currentUid, key, tombstones.routines[key]));
         routinesPushed++;
         continue;
@@ -602,18 +705,36 @@ async function runVerifyAndMergeDatabase(
         const localVer = localItem.version || 1;
 
         if (remoteTs > localTs || (remoteTs === localTs && remoteVer > localVer)) {
-          routinesMap.set(key, { ...rRoutine, id: key });
-          routinesUpdatedFromRemote++;
-          hasLocalChangesMade = true;
+          if (resolution === 'keep_local' || (resolution === 'smart_merge' && dirtyRoutineKeys.has(key))) {
+            const stampedLocal = { ...localItem, id: key, updatedAt: nowIso };
+            routinesMap.set(key, stampedLocal);
+            enqueueCloudWrite(
+              buildRoutineCloudOp(currentUid, {
+                ...stampedLocal,
+                order: localOrderMap.get(key),
+              } as GeneratedWorkoutRoutine)
+            );
+            routinesPushed++;
+          } else {
+            routinesMap.set(key, { ...rRoutine, id: key });
+            routinesUpdatedFromRemote++;
+            hasLocalChangesMade = true;
+          }
         } else if (localTs > remoteTs || (localTs === remoteTs && localVer > remoteVer)) {
-          enqueueCloudWrite(
-            buildRoutineCloudOp(currentUid, {
-              ...localItem,
-              id: key,
-              order: localOrderMap.get(key),
-            } as GeneratedWorkoutRoutine)
-          );
-          routinesPushed++;
+          if (resolution === 'use_cloud') {
+            routinesMap.set(key, { ...rRoutine, id: key });
+            routinesUpdatedFromRemote++;
+            hasLocalChangesMade = true;
+          } else {
+            enqueueCloudWrite(
+              buildRoutineCloudOp(currentUid, {
+                ...localItem,
+                id: key,
+                order: localOrderMap.get(key),
+              } as GeneratedWorkoutRoutine)
+            );
+            routinesPushed++;
+          }
         }
       }
     }
@@ -692,8 +813,15 @@ async function runVerifyAndMergeDatabase(
 
       if (rM.deleted) {
         const remoteDeletedAt = parseTimestampValue(rM.deletedAt) || parseTimestampValue(rM.updatedAt) || 0;
-        if (localItem && extractTimestamp(localItem) > remoteDeletedAt) {
-          enqueueCloudWrite(buildMeasurementCloudOp(currentUid, { ...localItem, id: key }));
+        const preserveLocalMeasurement =
+          localItem &&
+          (extractTimestamp(localItem) > remoteDeletedAt ||
+            resolution === 'keep_local' ||
+            (resolution === 'smart_merge' && dirtyMeasurementKeys.has(key)));
+        if (preserveLocalMeasurement && localItem) {
+          const stampedLocal = { ...localItem, id: key, updatedAt: nowIso };
+          measurementsMap.set(key, stampedLocal);
+          enqueueCloudWrite(buildMeasurementCloudOp(currentUid, stampedLocal));
           measurementsPushed++;
           continue;
         }
@@ -710,7 +838,7 @@ async function runVerifyAndMergeDatabase(
       }
 
       const remoteTs = extractTimestamp(rM);
-      if (localDeletedAt > 0 && localDeletedAt >= remoteTs) {
+      if (localDeletedAt > 0 && localDeletedAt >= remoteTs && resolution !== 'use_cloud') {
         enqueueCloudWrite(buildMeasurementTombstoneCloudOp(currentUid, key, tombstones.measurements[key]));
         measurementsPushed++;
         continue;
@@ -723,17 +851,35 @@ async function runVerifyAndMergeDatabase(
       } else {
         const localTs = extractTimestamp(localItem);
         if (remoteTs > localTs) {
-          const mergedMeasurement = preserveLocalMeasurementPhotos(
-            { ...rM, id: key },
-            localItem,
-            getLocalOnlyPhotosPref(userId)
-          );
-          measurementsMap.set(key, mergedMeasurement);
-          measurementsUpdatedFromRemote++;
-          hasLocalChangesMade = true;
+          if (resolution === 'keep_local' || (resolution === 'smart_merge' && dirtyMeasurementKeys.has(key))) {
+            const stampedLocal = { ...localItem, id: key, updatedAt: nowIso };
+            measurementsMap.set(key, stampedLocal);
+            enqueueCloudWrite(buildMeasurementCloudOp(currentUid, stampedLocal));
+            measurementsPushed++;
+          } else {
+            const mergedMeasurement = preserveLocalMeasurementPhotos(
+              { ...rM, id: key },
+              localItem,
+              getLocalOnlyPhotosPref(userId)
+            );
+            measurementsMap.set(key, mergedMeasurement);
+            measurementsUpdatedFromRemote++;
+            hasLocalChangesMade = true;
+          }
         } else if (localTs > remoteTs) {
-          enqueueCloudWrite(buildMeasurementCloudOp(currentUid, { ...localItem, id: key }));
-          measurementsPushed++;
+          if (resolution === 'use_cloud') {
+            const mergedMeasurement = preserveLocalMeasurementPhotos(
+              { ...rM, id: key },
+              localItem,
+              getLocalOnlyPhotosPref(userId)
+            );
+            measurementsMap.set(key, mergedMeasurement);
+            measurementsUpdatedFromRemote++;
+            hasLocalChangesMade = true;
+          } else {
+            enqueueCloudWrite(buildMeasurementCloudOp(currentUid, { ...localItem, id: key }));
+            measurementsPushed++;
+          }
         }
       }
     }
@@ -767,7 +913,8 @@ async function runVerifyAndMergeDatabase(
     );
 
     if (measurementsPulled > 0 || measurementsUpdatedFromRemote > 0 || mergedMeasurements.length !== localMeasurements.length) {
-      safeStorage.set(`alex_u_${userId}_measurements`, mergedMeasurements);
+      const strippedMeasurements = await saveMeasurementsPhotosBatchToIdb(userId, mergedMeasurements);
+      safeStorage.set(`alex_u_${userId}_measurements`, strippedMeasurements);
     }
 
     if (tombstonesChanged) {
@@ -788,24 +935,82 @@ async function runVerifyAndMergeDatabase(
       const remoteTs = extractTimestamp(remoteProfile);
 
       if (remoteTs > localTs) {
-        const rawUsers = authStorage._getRawUsers();
-        const rawLocal = rawUsers.find((u) => u.id === freshLocalUser.id);
-        const mergedUser: UserProfile = {
-          ...freshLocalUser,
-          ...remoteProfile,
-          password: rawLocal?.password || '',
-          id: freshLocalUser.id,
-          updatedAt: remoteProfile.updatedAt || new Date(remoteTs).toISOString(),
-        };
-        authStorage.saveUsers(
-          rawUsers.map((u) => (u.id === freshLocalUser.id ? mergedUser : u))
-        );
-        mergedProfileForEvent = mergedUser;
-        report.details.profile.status = 'merged_to_local';
-        hasLocalChangesMade = true;
+        if (resolution === 'keep_local') {
+          enqueueCloudWrite(buildProfileCloudOp({ ...freshLocalUser, id: currentUid, updatedAt: nowIso }, currentUid));
+          report.details.profile.status = 'pushed_to_cloud';
+        } else {
+          const rawUsers = authStorage._getRawUsers();
+          const rawLocal = rawUsers.find((u) => u.id === freshLocalUser.id);
+          const mergedCustomExercises =
+            resolution === 'use_cloud'
+              ? remoteProfile.customExercises
+              : mergeCustomExercises(remoteProfile.customExercises, freshLocalUser.customExercises);
+          const mergedExerciseGoals =
+            resolution === 'use_cloud'
+              ? remoteProfile.exerciseGoals
+              : mergeExerciseGoals(remoteProfile.exerciseGoals, freshLocalUser.exerciseGoals);
+          const mergedAchievedGoals =
+            resolution === 'use_cloud'
+              ? remoteProfile.achievedGoals
+              : mergeAchievedGoals(remoteProfile.achievedGoals, freshLocalUser.achievedGoals);
+
+          const localContributedProfileItems =
+            resolution !== 'use_cloud' &&
+            (JSON.stringify(mergedCustomExercises || []) !== JSON.stringify(remoteProfile.customExercises || []) ||
+              JSON.stringify(mergedExerciseGoals || {}) !== JSON.stringify(remoteProfile.exerciseGoals || {}) ||
+              JSON.stringify(mergedAchievedGoals || []) !== JSON.stringify(remoteProfile.achievedGoals || []));
+
+          const mergedUser: UserProfile = {
+            ...freshLocalUser,
+            ...remoteProfile,
+            customExercises: mergedCustomExercises,
+            exerciseGoals: mergedExerciseGoals,
+            achievedGoals: mergedAchievedGoals,
+            password: rawLocal?.password || '',
+            id: freshLocalUser.id,
+            updatedAt: localContributedProfileItems
+              ? nowIso
+              : remoteProfile.updatedAt || new Date(remoteTs).toISOString(),
+          };
+          authStorage.saveUsers(
+            rawUsers.map((u) => (u.id === freshLocalUser.id ? mergedUser : u))
+          );
+          syncCustomExercisesFromProfile(userId, mergedUser.customExercises);
+          syncExerciseGoalsFromProfile(userId, mergedUser.exerciseGoals);
+          syncAchievedGoalsFromProfile(userId, mergedUser.achievedGoals);
+          syncWeightUnitFromProfile(mergedUser.weightUnit);
+          if (localContributedProfileItems) {
+            enqueueCloudWrite(buildProfileCloudOp({ ...mergedUser, id: currentUid }, currentUid));
+          }
+          mergedProfileForEvent = mergedUser;
+          report.details.profile.status = 'merged_to_local';
+          hasLocalChangesMade = true;
+        }
       } else if (localTs > remoteTs) {
-        enqueueCloudWrite(buildProfileCloudOp({ ...freshLocalUser, id: currentUid }, currentUid));
-        report.details.profile.status = 'pushed_to_cloud';
+        if (resolution === 'use_cloud') {
+          const rawUsers = authStorage._getRawUsers();
+          const rawLocal = rawUsers.find((u) => u.id === freshLocalUser.id);
+          const mergedUser: UserProfile = {
+            ...freshLocalUser,
+            ...remoteProfile,
+            password: rawLocal?.password || '',
+            id: freshLocalUser.id,
+            updatedAt: remoteProfile.updatedAt || new Date(remoteTs).toISOString(),
+          };
+          authStorage.saveUsers(
+            rawUsers.map((u) => (u.id === freshLocalUser.id ? mergedUser : u))
+          );
+          syncCustomExercisesFromProfile(userId, mergedUser.customExercises);
+          syncExerciseGoalsFromProfile(userId, mergedUser.exerciseGoals);
+          syncAchievedGoalsFromProfile(userId, mergedUser.achievedGoals);
+          syncWeightUnitFromProfile(mergedUser.weightUnit);
+          mergedProfileForEvent = mergedUser;
+          report.details.profile.status = 'merged_to_local';
+          hasLocalChangesMade = true;
+        } else {
+          enqueueCloudWrite(buildProfileCloudOp({ ...freshLocalUser, id: currentUid }, currentUid));
+          report.details.profile.status = 'pushed_to_cloud';
+        }
       } else {
         report.details.profile.status = 'in_sync';
       }
@@ -824,6 +1029,10 @@ async function runVerifyAndMergeDatabase(
       if (auth.currentUser?.uid === currentUid) {
         authStorage.setActiveUserId(currentUid);
       }
+      syncCustomExercisesFromProfile(userId, restoredUser.customExercises);
+      syncExerciseGoalsFromProfile(userId, restoredUser.exerciseGoals);
+      syncAchievedGoalsFromProfile(userId, restoredUser.achievedGoals);
+      syncWeightUnitFromProfile(restoredUser.weightUnit);
       mergedProfileForEvent = restoredUser;
       report.details.profile.status = 'merged_to_local';
       hasLocalChangesMade = true;
@@ -924,6 +1133,7 @@ async function runVerifyAndMergeDatabase(
         remoteReconciledCount > 0
           ? `${remoteReconciledCount} alteração(ões) de outro dispositivo mescladas com segurança.`
           : null,
+      clearPendingConflict: totalFailures === 0,
     });
 
     return report;
@@ -993,7 +1203,7 @@ export function setupIntegrityAutoSync(
       if (onMergeComplete) {
         onMergeComplete(report);
       }
-      if (report.status === 'healthy' || report.status === 'merged') {
+      if (report.status === 'healthy' || report.status === 'merged' || report.status === 'conflict_pending') {
         retryAttempt = 0;
       } else if (
         !disposed &&

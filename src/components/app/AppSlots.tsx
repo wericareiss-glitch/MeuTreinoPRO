@@ -172,7 +172,6 @@ export const ActiveWorkoutTabSlot: React.FC<{
     handleDeleteExercise,
     handleUpdateLog,
     handleUpdateSetType,
-    handleUpdateSetRir,
     handleToggleSuperset,
     handleToggleSet,
     handleUpdateRest,
@@ -205,7 +204,6 @@ export const ActiveWorkoutTabSlot: React.FC<{
       onDeleteExercise={handleDeleteExercise}
       onUpdateLog={handleUpdateLog}
       onUpdateSetType={handleUpdateSetType}
-      onUpdateSetRir={handleUpdateSetRir}
       onToggleSuperset={handleToggleSuperset}
       onToggleSet={handleToggleSet}
       onUpdateRest={handleUpdateRest}

@@ -18,6 +18,7 @@ import {
   Link2,
   Unlink,
   Disc,
+  Target,
 } from 'lucide-react';
 import { Exercise } from '../../types/workout';
 import { MUSCLE_NAMES } from '../../data/muscleNames';
@@ -42,6 +43,8 @@ interface ExerciseCardMenuProps {
   onOpenAnalytics?: (exerciseName: string) => void;
   onOpenGuide?: () => void;
   onOpenPlateCalculator?: () => void;
+  onOpenGoalEditor?: () => void;
+  goalLabel?: string;
   supersetGroup?: string;
   canToggleSuperset?: boolean;
   onToggleSuperset?: (index: number) => void;
@@ -65,6 +68,8 @@ export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
   onOpenAnalytics,
   onOpenGuide,
   onOpenPlateCalculator,
+  onOpenGoalEditor,
+  goalLabel,
   supersetGroup,
   canToggleSuperset = false,
   onToggleSuperset,
@@ -173,6 +178,24 @@ export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
               : tr('Agrupar com o exercício vizinho para alternar séries sem pausa', 'Pair with adjacent exercise to alternate sets back-to-back', 'Agrupar con el ejercicio vecino para alternar series sin pausa')
           }
           badge={supersetGroup ? `SS ${supersetGroup}` : undefined}
+        />
+      )}
+
+      {/* 5.4 Meta do Exercício */}
+      {onOpenGoalEditor && (
+        <ActionSheetItem
+          onClick={() => {
+            onCloseMenu();
+            onOpenGoalEditor();
+          }}
+          icon={<Target className="w-5 h-5 text-emerald-400" />}
+          title={tr('Meta do Exercício', 'Exercise Goal', 'Meta del Ejercicio')}
+          description={
+            goalLabel
+              ? tr(`Meta ativa: ${goalLabel} — toque para editar`, `Active goal: ${goalLabel} — tap to edit`, `Meta activa: ${goalLabel} — toca para editar`)
+              : tr('Definir carga ou reps alvo com aviso discreto ao atingir', 'Set target weight or reps with subtle alert when achieved', 'Definir carga o reps objetivo con aviso discreto al lograrlo')
+          }
+          badge={goalLabel || undefined}
         />
       )}
 

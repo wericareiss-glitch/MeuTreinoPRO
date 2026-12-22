@@ -28,6 +28,7 @@ import {
 } from '../utils/pdfExport';
 import { calculate1RM } from '../utils/storage';
 import { useI18n } from '../utils/i18n';
+import { formatWeight, kgToDisplay, useWeightUnit } from '../utils/weightUnit';
 import {
   getConditioningSetUnit,
   isConditioningExercise,
@@ -55,6 +56,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
   athleteName: propAthleteName,
 }) => {
   const { t, tr, dateLocale } = useI18n();
+  const [weightUnit] = useWeightUnit();
   useModalBodyLock(isOpen);
   const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const [includeCues, setIncludeCues] = useState(true);
@@ -240,7 +242,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                           condRounds === 1 ? tr('round', 'round', 'ronda') : tr('rounds', 'rounds', 'rondas')
                         } · Cardio & HIIT`;
                       })()
-                    : `${session?.totalSets} ${tr('séries concluídas', 'sets completed', 'series completadas')} · ${tr('Tonelagem', 'Tonnage', 'Tonelaje')}: ${(session?.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} kg`}
+                    : `${session?.totalSets} ${tr('séries concluídas', 'sets completed', 'series completadas')} · ${tr('Tonelagem', 'Tonnage', 'Tonelaje')}: ${Math.round(kgToDisplay(session?.totalVolumeLoadKg || 0, weightUnit)).toLocaleString(dateLocale)} ${weightUnit}`}
                 </p>
               </div>
 
@@ -315,7 +317,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                             className="text-[11px] font-mono text-slate-700 bg-white border border-slate-200 rounded px-2.5 py-1 flex items-center justify-between"
                           >
                             <span>{tr('Série', 'Set', 'Serie')} #{sIdx + 1}</span>
-                            <span>{tr('Carga:', 'Load:', 'Carga:')} _______ kg × _____ reps</span>
+                            <span>{tr('Carga:', 'Load:', 'Carga:')} _______ {weightUnit} × _____ reps</span>
                             <span>RPE/RIR: _____</span>
                             <span>[ &nbsp; ] OK</span>
                           </div>
@@ -345,7 +347,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                         <span>{tr('Gráfico de Volume Total da Sessão (Tonelagem por Exercício)', 'Session Total Volume Chart (Tonnage per Exercise)', 'Gráfico de Volumen Total de la Sesión (Tonelaje por Ejercicio)')}</span>
                       </span>
                       <span className="text-xs font-mono font-bold text-emerald-700">
-                        Total: {(session.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} kg (100%)
+                        Total: {Math.round(kgToDisplay(session.totalVolumeLoadKg || 0, weightUnit)).toLocaleString(dateLocale)} {weightUnit} (100%)
                       </span>
                     </div>
 
@@ -382,7 +384,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                                 />
                               </div>
                               <div className="col-span-3 text-right font-mono font-bold text-slate-900">
-                                {exVol.toLocaleString(dateLocale)} kg ({sharePct}%)
+                                {Math.round(kgToDisplay(exVol, weightUnit)).toLocaleString(dateLocale)} {weightUnit} ({sharePct}%)
                               </div>
                             </div>
                           );
@@ -433,7 +435,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                             ? session.durationMinutes
                               ? `${session.durationMinutes} min`
                               : `${condRounds} ${condRounds === 1 ? tr('round', 'round', 'ronda') : tr('rounds', 'rounds', 'rondas')}`
-                            : `${tr('Volume:', 'Volume:', 'Volumen:')} ${exVol.toLocaleString(dateLocale)} kg`}
+                            : `${tr('Volume:', 'Volume:', 'Volumen:')} ${Math.round(kgToDisplay(exVol, weightUnit)).toLocaleString(dateLocale)} ${weightUnit}`}
                         </span>
                       </div>
 
@@ -481,13 +483,13 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
                                   {setTag}
                                   {tr('Série', 'Set', 'Serie')} #{sIdx + 1}:
                                 </strong>{' '}
-                                {safeW > 0 ? `${safeW} kg × ${safeR} reps` : `${safeR} reps`}
+                                {safeW > 0 ? `${formatWeight(safeW, weightUnit, { space: true })} × ${safeR} reps` : `${safeR} reps`}
                               </span>
                               <span className="text-slate-600">
                                 {isWarmup
                                   ? tr('Aquecimento', 'Warm-up', 'Calentamiento')
                                   : safeW > 0
-                                  ? `${tr('1RM Est.:', 'Est. 1RM:', '1RM Est.:')} ~${est1RM || safeW} kg`
+                                  ? `${tr('1RM Est.:', 'Est. 1RM:', '1RM Est.:')} ~${formatWeight(est1RM || safeW, weightUnit, { space: true })}`
                                   : tr('Peso corporal', 'Bodyweight', 'Peso corporal')}
                               </span>
                             </div>

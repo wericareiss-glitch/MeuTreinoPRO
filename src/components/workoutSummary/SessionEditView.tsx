@@ -5,8 +5,9 @@
 
 import React from 'react';
 import { FileText, Plus, Trash2 } from 'lucide-react';
-import { MuscleGroup, WorkoutSessionSummary } from '../../types/workout';
+import { MuscleGroup, WeightUnit, WorkoutSessionSummary } from '../../types/workout';
 import { isConditioningExercise } from '../../utils/conditioningFilter';
+import { getWeightUnit, kgToDisplay } from '../../utils/weightUnit';
 import { EditableExerciseDraft, TrFn } from './summaryShareHelpers';
 
 interface SessionEditViewProps {
@@ -19,6 +20,7 @@ interface SessionEditViewProps {
   totalDraftWorkingSets: number;
   editError: string | null;
   dateLocale: string;
+  weightUnit?: WeightUnit;
   tr: TrFn;
   getLocalizedMuscleLabel: (ex: {
     muscleKey?: MuscleGroup;
@@ -42,6 +44,7 @@ export const SessionEditView: React.FC<SessionEditViewProps> = React.memo(
     totalDraftWorkingSets,
     editError,
     dateLocale,
+    weightUnit = getWeightUnit(),
     tr,
     getLocalizedMuscleLabel,
     onAddDraftSet,
@@ -77,8 +80,8 @@ export const SessionEditView: React.FC<SessionEditViewProps> = React.memo(
                 {tr('Tonelagem recalculada', 'Recalculated tonnage', 'Tonelaje recalculado')}
               </span>
               <div className="text-lg font-extrabold font-mono text-emerald-400 mt-0.5 tabular-nums">
-                {liveDraftSummary.totalVolumeLoadKg.toLocaleString(dateLocale)}{' '}
-                <span className="text-xs font-normal text-slate-400">kg</span>
+                {Math.round(kgToDisplay(liveDraftSummary.totalVolumeLoadKg, weightUnit)).toLocaleString(dateLocale)}{' '}
+                <span className="text-xs font-normal text-slate-400">{weightUnit}</span>
               </div>
             </div>
             <div className="px-2">
@@ -187,7 +190,7 @@ export const SessionEditView: React.FC<SessionEditViewProps> = React.memo(
                           {!exIsCond && (
                             <div>
                               <label className="text-[11px] font-medium text-slate-400 block mb-0.5">
-                                {tr('Carga (kg)', 'Load (kg)', 'Carga (kg)')}
+                                {tr(`Carga (${weightUnit})`, `Load (${weightUnit})`, `Carga (${weightUnit})`)}
                               </label>
                               <input
                                 type="number"

@@ -20,7 +20,6 @@ export interface ExerciseCardProps {
   sessions?: WorkoutSessionSummary[];
   onUpdateLog: (key: string, field: 'weight' | 'reps', val: string) => void;
   onUpdateSetType?: (key: string, setType: SetType) => void;
-  onUpdateSetRir?: (key: string, rir: number | undefined) => void;
   onToggleSuperset?: (index: number) => void;
   onToggleSet: (key: string, restSec: number) => void;
   onOpenWarmup: (name: string, targetWeight: string) => void;
@@ -53,7 +52,6 @@ export interface SetLogData {
   reps: string;
   done: boolean;
   setType?: SetType;
-  rir?: number;
 }
 
 export interface LocalSetLog {

@@ -8,6 +8,7 @@ import { X, Calendar, Dumbbell, Trash2, Award, FileText, Share2, FileDown, Searc
 import { WorkoutSessionSummary } from '../types/workout';
 import { authStorage } from '../utils/auth';
 import { useI18n } from '../utils/i18n';
+import { formatWeight, kgToDisplay, useWeightUnit } from '../utils/weightUnit';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
 import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 import { EmptyState } from './common/EmptyState';
@@ -40,6 +41,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
   onEditSession,
 }) => {
   const { t, tr, dateLocale } = useI18n();
+  const [weightUnit] = useWeightUnit();
   const titleId = useId();
   useModalBodyLock(isOpen);
   const { handleProps: sheetDragProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
@@ -235,7 +237,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                   ) : (
                     <span>
                       <strong className="text-emerald-400">
-                        {filteredStats.totalTonnageKg.toLocaleString(dateLocale)} kg
+                        {Math.round(kgToDisplay(filteredStats.totalTonnageKg, weightUnit)).toLocaleString(dateLocale)} {weightUnit}
                       </strong>
                       {filteredStats.totalConditioningMinutes > 0 && (
                         <>
@@ -363,7 +365,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                               <span className="text-slate-600" aria-hidden="true">·</span>
                               <span className="text-emerald-400 font-semibold inline-flex items-center gap-1">
                                 <Award className="w-3 h-3" />
-                                {(sess.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} kg
+                                {Math.round(kgToDisplay(sess.totalVolumeLoadKg || 0, weightUnit)).toLocaleString(dateLocale)} {weightUnit}
                               </span>
                             </>
                           )}
@@ -530,7 +532,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                                         ? '[F] '
                                         : '';
                                     return s.weight > 0
-                                      ? `${tag}${s.weight}kg×${s.reps}`
+                                      ? `${tag}${formatWeight(s.weight, weightUnit)}×${s.reps}`
                                       : `${tag}${s.reps} reps`;
                                   })
                                   .join(' · ')}

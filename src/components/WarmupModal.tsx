@@ -7,6 +7,7 @@ import React, { useId, useState, useEffect } from 'react';
 import { Flame, ShieldAlert, Zap } from 'lucide-react';
 import { parseDecimalNumber } from '../utils/storage';
 import { useI18n } from '../utils/i18n';
+import { formatWeightValue, useWeightUnit } from '../utils/weightUnit';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
 import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 import { ModalHeader } from './common/ModalHeader';
@@ -25,19 +26,26 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
   initialWeight,
 }) => {
   const { t, tr } = useI18n();
+  const [weightUnit] = useWeightUnit();
   const titleId = useId();
   useModalBodyLock(isOpen);
   const { handleProps: sheetDragProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
-  const [targetWeightInput, setTargetWeightInput] = useState<string>(() => {
-    const parsed = parseDecimalNumber(initialWeight);
-    return Number.isFinite(parsed) && parsed > 0 ? String(parsed) : '60';
-  });
+  const maxDisplayWeight = weightUnit === 'lb' ? 2200 : 1000;
+  const resolveInitialDisplayWeight = (rawKg: string, unit: 'kg' | 'lb') => {
+    const parsed = parseDecimalNumber(rawKg);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return unit === 'lb' ? formatWeightValue(parsed, 'lb', 1) : String(parsed);
+    }
+    return unit === 'lb' ? '135' : '60';
+  };
+  const [targetWeightInput, setTargetWeightInput] = useState<string>(() =>
+    resolveInitialDisplayWeight(initialWeight, weightUnit)
+  );
 
   useEffect(() => {
     if (!isOpen) return;
-    const parsed = parseDecimalNumber(initialWeight);
-    setTargetWeightInput(Number.isFinite(parsed) && parsed > 0 ? String(parsed) : '60');
-  }, [isOpen, initialWeight]);
+    setTargetWeightInput(resolveInitialDisplayWeight(initialWeight, weightUnit));
+  }, [isOpen, initialWeight, weightUnit]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -101,8 +109,8 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
             <input
               type="number"
               min="0"
-              max="1000"
-              step="2.5"
+              max={maxDisplayWeight}
+              step={weightUnit === 'lb' ? '5' : '2.5'}
               value={targetWeightInput}
               onChange={(e) => {
                 const raw = e.target.value;
@@ -119,12 +127,12 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
               }}
               onBlur={() => {
                 const parsed = parseDecimalNumber(targetWeightInput);
-                const clamped = Number.isFinite(parsed) ? Math.max(0, Math.min(1000, parsed)) : 0;
+                const clamped = Number.isFinite(parsed) ? Math.max(0, Math.min(maxDisplayWeight, parsed)) : 0;
                 setTargetWeightInput(String(clamped));
               }}
               className="w-20 bg-[#131d31] border border-slate-700 rounded-xl px-2.5 py-1.5 text-center font-mono font-bold text-white text-base focus:outline-none focus:border-amber-400"
             />
-            <span className="text-xs font-bold text-slate-400 font-mono">kg</span>
+            <span className="text-xs font-bold text-slate-400 font-mono">{weightUnit}</span>
           </div>
         </div>
 
@@ -138,7 +146,7 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
                 {tr('Série 1 · Aquecimento Leve (50%)', 'Set 1 · Light Warm-up (50%)', 'Serie 1 · Calentamiento Ligero (50%)')}
               </span>
               <span className="text-sm font-bold font-mono text-white tabular-nums">
-                {w1} kg &times; 5 reps
+                {w1} {weightUnit} &times; 5 reps
               </span>
             </div>
             <p className="text-xs text-slate-400">
@@ -158,7 +166,7 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
                 {tr('Série 2 · Preparação de Carga (70%)', 'Set 2 · Load Preparation (70%)', 'Serie 2 · Preparación de Carga (70%)')}
               </span>
               <span className="text-sm font-bold font-mono text-white tabular-nums">
-                {w2} kg &times; 3 reps
+                {w2} {weightUnit} &times; 3 reps
               </span>
             </div>
             <p className="text-xs text-slate-400">
@@ -178,7 +186,7 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
                 {tr('Série 3 · Teste de Carga (85%)', 'Set 3 · Load Priming (85%)', 'Serie 3 · Prueba de Carga (85%)')}
               </span>
               <span className="text-sm font-bold font-mono text-white tabular-nums">
-                {w3} kg &times; 1 rep
+                {w3} {weightUnit} &times; 1 rep
               </span>
             </div>
             <p className="text-xs text-slate-400">

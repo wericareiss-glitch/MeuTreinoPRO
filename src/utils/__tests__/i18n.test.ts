@@ -3,10 +3,14 @@ import { ptTranslations } from '../i18nLocales/pt';
 import { enTranslations } from '../i18nLocales/en';
 import { esTranslations } from '../i18nLocales/es';
 import {
+  ensureLanguageLoaded,
   getDateLocale,
+  getLoadedLanguages,
   getStoredLanguagePreference,
+  isLanguageLoaded,
   LANGUAGE_PREF_STORAGE_KEY,
   resolveLanguage,
+  _resetLoadedLanguagesForTesting,
 } from '../i18n';
 import { safeStorage } from '../storage';
 
@@ -77,5 +81,28 @@ describe('i18n Dictionaries & Language Preference', () => {
 
     safeStorage.set(LANGUAGE_PREF_STORAGE_KEY, 'auto');
     expect(getStoredLanguagePreference()).toBe('auto');
+  });
+
+  it('loads only the requested language dictionary on demand without eager-loading unused locales', async () => {
+    _resetLoadedLanguagesForTesting();
+    try {
+      expect(getLoadedLanguages()).toEqual([]);
+      expect(isLanguageLoaded('pt')).toBe(false);
+      expect(isLanguageLoaded('en')).toBe(false);
+      expect(isLanguageLoaded('es')).toBe(false);
+
+      const enDict = await ensureLanguageLoaded('en');
+      expect(enDict.english).toBe(enTranslations.english);
+      expect(isLanguageLoaded('en')).toBe(true);
+      expect(isLanguageLoaded('pt')).toBe(false);
+      expect(isLanguageLoaded('es')).toBe(false);
+
+      const esDict = await ensureLanguageLoaded('es');
+      expect(esDict.spanish).toBe(esTranslations.spanish);
+      expect(getLoadedLanguages().sort()).toEqual(['en', 'es']);
+      expect(isLanguageLoaded('pt')).toBe(false);
+    } finally {
+      await ensureLanguageLoaded('pt');
+    }
   });
 });

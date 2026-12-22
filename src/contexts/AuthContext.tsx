@@ -4,8 +4,22 @@
  */
 
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { UserProfile, MuscleGroup } from '../types/workout';
+import { UserProfile, MuscleGroup, Exercise, ExerciseGoal, AchievedGoalMilestone, WeightUnit } from '../types/workout';
 import { authStorage } from '../utils/auth';
+import {
+  saveCustomExercise as saveCustomExerciseLocal,
+  deleteCustomExercise as deleteCustomExerciseLocal,
+  syncCustomExercisesFromProfile,
+} from '../utils/exerciseFilters';
+import {
+  saveExerciseGoal as saveExerciseGoalLocal,
+  deleteExerciseGoal as deleteExerciseGoalLocal,
+  syncExerciseGoalsFromProfile,
+  recordAchievedGoalMilestone as recordAchievedGoalMilestoneLocal,
+  deleteAchievedGoalMilestone as deleteAchievedGoalMilestoneLocal,
+  syncAchievedGoalsFromProfile,
+} from '../utils/exerciseGoals';
+import { setWeightUnit as setWeightUnitLocal, syncWeightUnitFromProfile } from '../utils/weightUnit';
 import { getCurrentLanguage, pickLang } from '../utils/i18n';
 import {
   checkAndTriggerScheduledNotification,
@@ -37,6 +51,19 @@ export interface AuthContextType {
   handleSwitchProfile: () => void;
   updateUser: (updatedUser: UserProfile) => void;
   handleSaveBudgets: (weekly: number, muscleBudgets: Record<MuscleGroup, number>) => void;
+  saveUserCustomExercise: (exercise: Exercise) => Exercise[];
+  removeUserCustomExercise: (exerciseId: string) => Exercise[];
+  saveUserExerciseGoal: (goal: Omit<ExerciseGoal, 'updatedAt'> & { updatedAt?: string }) => Record<string, ExerciseGoal>;
+  removeUserExerciseGoal: (exerciseName: string) => Record<string, ExerciseGoal>;
+  recordUserGoalMilestone: (input: {
+    exerciseName: string;
+    goal: ExerciseGoal;
+    achievedWeightKg?: number;
+    achievedReps?: number;
+    achievedAt?: string;
+  }) => { list: AchievedGoalMilestone[]; added: boolean };
+  removeUserGoalMilestone: (milestoneId: string) => AchievedGoalMilestone[];
+  setUserWeightUnit: (unit: WeightUnit) => WeightUnit;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -77,6 +104,23 @@ export const AuthProvider: React.FC<{
     syncBiometricLock();
     return onBiometricChange(syncBiometricLock);
   }, [currentUser?.id]);
+
+  // Espelha exercícios customizados, metas, marcos e unidade de peso do perfil para o dispositivo
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    syncCustomExercisesFromProfile(currentUser.id, currentUser.customExercises);
+    syncExerciseGoalsFromProfile(currentUser.id, currentUser.exerciseGoals);
+    syncAchievedGoalsFromProfile(currentUser.id, currentUser.achievedGoals);
+    if (currentUser.weightUnit) {
+      syncWeightUnitFromProfile(currentUser.weightUnit);
+    }
+  }, [
+    currentUser?.id,
+    currentUser?.customExercises,
+    currentUser?.exerciseGoals,
+    currentUser?.achievedGoals,
+    currentUser?.weightUnit,
+  ]);
 
   // Auto-lock ao retornar do segundo plano conforme tempo configurado
   useEffect(() => {
@@ -391,6 +435,9 @@ export const AuthProvider: React.FC<{
     lastSyncedUidRef.current = null;
 
     authStorage.deleteUser(userId);
+    void import('../utils/photoVaultIdb')
+      .then(({ clearUserPhotosFromIdb }) => clearUserPhotosFromIdb(userId))
+      .catch(() => {});
     authStorage.logout();
     setCurrentUser(null);
     setIsAuthOpen(true);
@@ -475,6 +522,124 @@ export const AuthProvider: React.FC<{
     setIsBudgetOpen(false);
   }, [currentUser, onShowToast]);
 
+  const saveUserCustomExercise = useCallback(
+    (exercise: Exercise): Exercise[] => {
+      const active = currentUserRef.current;
+      const updatedList = saveCustomExerciseLocal(exercise, active?.id);
+      if (active) {
+        updateUser({
+          ...active,
+          customExercises: updatedList,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      return updatedList;
+    },
+    [updateUser]
+  );
+
+  const removeUserCustomExercise = useCallback(
+    (exerciseId: string): Exercise[] => {
+      const active = currentUserRef.current;
+      const updatedList = deleteCustomExerciseLocal(exerciseId, active?.id);
+      if (active) {
+        updateUser({
+          ...active,
+          customExercises: updatedList,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      return updatedList;
+    },
+    [updateUser]
+  );
+
+  const saveUserExerciseGoal = useCallback(
+    (goal: Omit<ExerciseGoal, 'updatedAt'> & { updatedAt?: string }): Record<string, ExerciseGoal> => {
+      const active = currentUserRef.current;
+      const updatedMap = saveExerciseGoalLocal(goal, active?.id);
+      if (active) {
+        updateUser({
+          ...active,
+          exerciseGoals: updatedMap,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      return updatedMap;
+    },
+    [updateUser]
+  );
+
+  const removeUserExerciseGoal = useCallback(
+    (exerciseName: string): Record<string, ExerciseGoal> => {
+      const active = currentUserRef.current;
+      const updatedMap = deleteExerciseGoalLocal(exerciseName, active?.id);
+      if (active) {
+        updateUser({
+          ...active,
+          exerciseGoals: updatedMap,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      return updatedMap;
+    },
+    [updateUser]
+  );
+
+  const recordUserGoalMilestone = useCallback(
+    (input: {
+      exerciseName: string;
+      goal: ExerciseGoal;
+      achievedWeightKg?: number;
+      achievedReps?: number;
+      achievedAt?: string;
+    }): { list: AchievedGoalMilestone[]; added: boolean } => {
+      const active = currentUserRef.current;
+      const result = recordAchievedGoalMilestoneLocal(input, active?.id);
+      if (active && result.added) {
+        updateUser({
+          ...active,
+          achievedGoals: result.list,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      return result;
+    },
+    [updateUser]
+  );
+
+  const removeUserGoalMilestone = useCallback(
+    (milestoneId: string): AchievedGoalMilestone[] => {
+      const active = currentUserRef.current;
+      const updatedList = deleteAchievedGoalMilestoneLocal(milestoneId, active?.id);
+      if (active) {
+        updateUser({
+          ...active,
+          achievedGoals: updatedList,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      return updatedList;
+    },
+    [updateUser]
+  );
+
+  const setUserWeightUnit = useCallback(
+    (unit: WeightUnit): WeightUnit => {
+      const applied = setWeightUnitLocal(unit);
+      const active = currentUserRef.current;
+      if (active && active.weightUnit !== applied) {
+        updateUser({
+          ...active,
+          weightUnit: applied,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      return applied;
+    },
+    [updateUser]
+  );
+
   const contextValue = useMemo<AuthContextType>(
     () => ({
       currentUser,
@@ -490,6 +655,13 @@ export const AuthProvider: React.FC<{
       handleSwitchProfile,
       updateUser,
       handleSaveBudgets,
+      saveUserCustomExercise,
+      removeUserCustomExercise,
+      saveUserExerciseGoal,
+      removeUserExerciseGoal,
+      recordUserGoalMilestone,
+      removeUserGoalMilestone,
+      setUserWeightUnit,
     }),
     [
       currentUser,
@@ -502,6 +674,13 @@ export const AuthProvider: React.FC<{
       handleSwitchProfile,
       updateUser,
       handleSaveBudgets,
+      saveUserCustomExercise,
+      removeUserCustomExercise,
+      saveUserExerciseGoal,
+      removeUserExerciseGoal,
+      recordUserGoalMilestone,
+      removeUserGoalMilestone,
+      setUserWeightUnit,
     ]
   );
 
@@ -519,3 +698,8 @@ export const useAuth = (): AuthContextType => {
   }
   return context;
 };
+
+export const useOptionalAuth = (): AuthContextType | null => {
+  return useContext(AuthContext) ?? null;
+};
+

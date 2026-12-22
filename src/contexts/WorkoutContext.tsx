@@ -105,7 +105,6 @@ export interface WorkoutActionsContextType {
   finishAndSaveSession: (onFinishedNav?: () => void) => void;
   handleUpdateLog: (key: string, field: 'weight' | 'reps', val: string) => void;
   handleUpdateSetType: (key: string, setType: SetType) => void;
-  handleUpdateSetRir: (key: string, rir: number | undefined) => void;
   handleToggleSuperset: (itemIndex: number) => void;
   handleToggleSet: (key: string, restSec: number) => void;
   handleAddSet: (itemIndex: number) => void;
@@ -405,7 +404,6 @@ export const WorkoutProvider: React.FC<{
   const {
     handleUpdateLog,
     handleUpdateSetType,
-    handleUpdateSetRir,
     handleToggleSuperset,
     handleToggleSet,
     handleAddSet,
@@ -583,7 +581,6 @@ export const WorkoutProvider: React.FC<{
       finishAndSaveSession,
       handleUpdateLog,
       handleUpdateSetType,
-      handleUpdateSetRir,
       handleToggleSuperset,
       handleToggleSet,
       handleAddSet,
@@ -614,7 +611,6 @@ export const WorkoutProvider: React.FC<{
       finishAndSaveSession,
       handleUpdateLog,
       handleUpdateSetType,
-      handleUpdateSetRir,
       handleToggleSuperset,
       handleToggleSet,
       handleAddSet,

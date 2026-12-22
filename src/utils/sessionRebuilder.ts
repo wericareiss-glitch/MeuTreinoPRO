@@ -130,15 +130,12 @@ export function rebuildHistoryLogsFromSessions(
       }
       ex.sets.forEach((set, sIdx) => {
         const key = `${resolvedId}_${sIdx + 1}`;
-        const hasValidRir =
-          typeof set.rir === 'number' && Number.isFinite(set.rir) && set.setType !== 'warmup';
         history[key] = {
           weight: set.weight?.toString() || '0',
           reps: set.reps?.toString() || '0',
           done: true,
           timestamp: sessionEventTs,
           ...(set.setType && set.setType !== 'working' ? { setType: set.setType } : {}),
-          ...(hasValidRir ? { rir: Math.max(0, Math.min(4, Math.round(set.rir as number))) } : {}),
         };
       });
     }
@@ -181,7 +178,6 @@ export interface SetLogCandidate {
   done: boolean;
   timestamp?: number;
   setType?: SetType;
-  rir?: number;
 }
 
 /**

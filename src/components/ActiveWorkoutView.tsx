@@ -17,7 +17,6 @@ import { useExperienceMode } from '../utils/experienceMode';
 import { useI18n } from '../utils/i18n';
 import {
   getWorkoutSetLog,
-  getLegacySetLogKey,
   findWorkoutItemIndexByLogKey,
 } from '../utils/workoutLogKeys';
 import { isBodyweightExercise } from '../utils/sessionRebuilder';
@@ -57,7 +56,6 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   onDeleteExercise,
   onUpdateLog,
   onUpdateSetType,
-  onUpdateSetRir,
   onToggleSuperset,
   onToggleSet,
   onUpdateRest,
@@ -895,7 +893,6 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                   onDeleteExercise={onDeleteExercise}
                   onUpdateLog={onUpdateLog}
                   onUpdateSetType={onUpdateSetType}
-                  onUpdateSetRir={onUpdateSetRir}
                   onToggleSuperset={onToggleSuperset}
                   onToggleSet={handleToggleSetWithAutoFocus}
                   onUpdateRest={onUpdateRest}
@@ -919,7 +916,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                 .map((it, idx) => ({ it, idx }))
                 .filter(({ it, idx }) => it.supersetGroup === focusedItem.supersetGroup && idx !== safeIdx);
               if (partners.length === 0) return null;
-              const nextPartner = partners[0];
+              const nextPartner = partners.find((p) => p.idx > safeIdx) || partners[0];
               return (
                 <button
                   type="button"
@@ -981,7 +978,6 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                   onDeleteExercise={onDeleteExercise}
                   onUpdateLog={onUpdateLog}
                   onUpdateSetType={onUpdateSetType}
-                  onUpdateSetRir={onUpdateSetRir}
                   onToggleSuperset={onToggleSuperset}
                   onToggleSet={handleToggleSetWithAutoFocus}
                   onUpdateRest={onUpdateRest}

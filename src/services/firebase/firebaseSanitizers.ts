@@ -9,6 +9,9 @@ import {
   GeneratedWorkoutRoutine,
   WorkoutSessionSummary,
   BodyMeasurement,
+  Exercise,
+  ExerciseGoal,
+  AchievedGoalMilestone,
 } from '../../types/workout';
 import { sanitizeFirestoreDocId } from '../../utils/sessionRebuilder';
 import { getLocalOnlyPhotosPref } from '../../utils/measurementPhotos';
@@ -68,7 +71,7 @@ function trimStringOpt(val: unknown, maxLen: number): string | undefined {
 function safeBase64PhotoOpt(val: unknown, maxLen: number): string | null {
   if (typeof val !== 'string') return null;
   const trimmed = val.trim();
-  if (!trimmed || trimmed.length > maxLen) return null;
+  if (!trimmed || trimmed.startsWith('idb-photo:') || trimmed.length > maxLen) return null;
   return trimmed;
 }
 
@@ -80,7 +83,104 @@ export function normalizeRemoteProfile(raw: Record<string, unknown>): UserProfil
   if (cleaned.age === null) cleaned.age = undefined;
   if (cleaned.email === null) cleaned.email = undefined;
   if (cleaned.equip === null) cleaned.equip = undefined;
+  if (cleaned.customExercises === null) cleaned.customExercises = undefined;
+  if (cleaned.exerciseGoals === null) cleaned.exerciseGoals = undefined;
+  if (cleaned.achievedGoals === null) cleaned.achievedGoals = undefined;
+  if (cleaned.weightUnit === null) cleaned.weightUnit = undefined;
   return cleaned as unknown as UserProfile;
+}
+
+function sanitizeCustomExercisesList(raw: unknown): Exercise[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const cleaned: Exercise[] = [];
+  const validStabilities = new Set(['Máxima', 'Alta', 'Média', 'Livre']);
+  for (const item of raw.slice(0, 100)) {
+    if (!item || typeof item !== 'object') continue;
+    const ex = item as Partial<Exercise>;
+    const id = trimStringOpt(ex.id, 64)?.trim();
+    const name = trimStringOpt(ex.name, 120)?.trim();
+    const muscleKey = trimStringOpt(ex.muscleKey, 32)?.trim() as Exercise['muscleKey'] | undefined;
+    if (!id || !name || !muscleKey) continue;
+    const equip = Array.isArray(ex.equip)
+      ? (ex.equip.filter((e) => typeof e === 'string').slice(0, 3) as Exercise['equip'])
+      : (['full_gym'] as Exercise['equip']);
+    const stability =
+      typeof ex.stability === 'string' && validStabilities.has(ex.stability)
+        ? (ex.stability as Exercise['stability'])
+        : 'Média';
+    cleaned.push({
+      id,
+      name,
+      category: trimStringOpt(ex.category, 60)?.trim() || 'Máquina',
+      muscleKey,
+      equip: equip.length > 0 ? equip : ['full_gym'],
+      profile: trimStringOpt(ex.profile, 80)?.trim() || 'Personalizado',
+      stability,
+      target: trimStringOpt(ex.target, 120)?.trim() || 'Hipertrofia',
+      bio: trimStringOpt(ex.bio, 300)?.trim() || 'Exercício customizado pelo atleta.',
+      cue: trimStringOpt(ex.cue, 300)?.trim() || 'Controle na excêntrica e amplitude completa.',
+      ...(trimStringOpt(ex.notes, 300)?.trim() ? { notes: trimStringOpt(ex.notes, 300)!.trim() } : {}),
+      isCustom: true,
+    });
+  }
+  return cleaned;
+}
+
+function sanitizeExerciseGoalsMap(raw: unknown): Record<string, ExerciseGoal> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const entries = Object.entries(raw as Record<string, unknown>).slice(0, 150);
+  const cleaned: Record<string, ExerciseGoal> = {};
+  for (const [key, val] of entries) {
+    const safeKey = key.trim().slice(0, 120);
+    if (!safeKey || !val || typeof val !== 'object') continue;
+    const g = val as Partial<ExerciseGoal>;
+    const exerciseName = trimStringOpt(g.exerciseName, 120)?.trim();
+    if (!exerciseName) continue;
+    const targetWeightKg = clampNumberOpt(g.targetWeightKg, 0, 2000);
+    const targetReps = clampNumberOpt(g.targetReps, 1, 500);
+    const target1RMKg = clampNumberOpt(g.target1RMKg, 0, 3000);
+    if (!targetWeightKg && !targetReps && !target1RMKg) continue;
+    cleaned[safeKey] = {
+      exerciseName,
+      ...(targetWeightKg !== undefined ? { targetWeightKg } : {}),
+      ...(targetReps !== undefined ? { targetReps } : {}),
+      ...(target1RMKg !== undefined ? { target1RMKg } : {}),
+      ...(trimStringOpt(g.achievedAt, 64) ? { achievedAt: trimStringOpt(g.achievedAt, 64) } : {}),
+      updatedAt: trimStringOpt(g.updatedAt, 64) || new Date().toISOString(),
+    };
+  }
+  return cleaned;
+}
+
+function sanitizeAchievedGoalsList(raw: unknown): AchievedGoalMilestone[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const cleaned: AchievedGoalMilestone[] = [];
+  for (const item of raw.slice(0, 200)) {
+    if (!item || typeof item !== 'object') continue;
+    const m = item as Partial<AchievedGoalMilestone>;
+    const id = trimStringOpt(m.id, 64)?.trim();
+    const exerciseName = trimStringOpt(m.exerciseName, 120)?.trim();
+    const goalLabel = trimStringOpt(m.goalLabel, 120)?.trim();
+    const achievedAt = trimStringOpt(m.achievedAt, 64)?.trim();
+    if (!id || !exerciseName || !goalLabel || !achievedAt) continue;
+    const targetWeightKg = clampNumberOpt(m.targetWeightKg, 0, 2000);
+    const targetReps = clampNumberOpt(m.targetReps, 1, 500);
+    const target1RMKg = clampNumberOpt(m.target1RMKg, 0, 3000);
+    const achievedWeightKg = clampNumberOpt(m.achievedWeightKg, 0, 2000);
+    const achievedReps = clampNumberOpt(m.achievedReps, 0, 500);
+    cleaned.push({
+      id,
+      exerciseName,
+      goalLabel,
+      ...(targetWeightKg !== undefined ? { targetWeightKg } : {}),
+      ...(targetReps !== undefined ? { targetReps } : {}),
+      ...(target1RMKg !== undefined ? { target1RMKg } : {}),
+      ...(achievedWeightKg !== undefined ? { achievedWeightKg } : {}),
+      ...(achievedReps !== undefined ? { achievedReps } : {}),
+      achievedAt,
+    });
+  }
+  return cleaned;
 }
 
 export function normalizeRemoteMeasurement(raw: Record<string, unknown>): BodyMeasurement {
@@ -135,6 +235,10 @@ export function buildAllowedUserProfilePayload(profile: UserProfile, currentUid:
     periodizationStrategy: trimStringOpt(profile.periodizationStrategy, 32),
     nutritionPlan:
       profile.nutritionPlan && typeof profile.nutritionPlan === 'object' ? profile.nutritionPlan : null,
+    customExercises: sanitizeCustomExercisesList(profile.customExercises),
+    exerciseGoals: sanitizeExerciseGoalsMap(profile.exerciseGoals),
+    achievedGoals: sanitizeAchievedGoalsList(profile.achievedGoals),
+    weightUnit: profile.weightUnit === 'lb' ? 'lb' : profile.weightUnit === 'kg' ? 'kg' : undefined,
     isVisitor: Boolean(profile.isVisitor),
     createdAt: trimStringOpt(profile.createdAt, 64),
     updatedAt: trimStringOpt(profile.updatedAt, 64) || new Date().toISOString(),
@@ -193,23 +297,6 @@ export function buildAllowedSessionPayload(
     durationMinutes?: number;
   };
   const safeId = sanitizeFirestoreDocId(s.id, 'session', s.date);
-  const sanitizedCompletedExercises = Array.isArray(s.completedExercises)
-    ? s.completedExercises.slice(0, 60).map((ex) => ({
-        ...ex,
-        sets: Array.isArray(ex.sets)
-          ? ex.sets.slice(0, 100).map((st) => {
-              const clampedRir =
-                st?.setType !== 'warmup' ? clampNumberOpt(st?.rir, 0, 4) : undefined;
-              return {
-                weight: clampNumberOpt(st?.weight, 0, 10000) ?? 0,
-                reps: clampNumberOpt(st?.reps, 0, 10000) ?? 0,
-                ...(st?.setType && st.setType !== 'working' ? { setType: st.setType } : {}),
-                ...(clampedRir !== undefined ? { rir: Math.round(clampedRir) } : {}),
-              };
-            })
-          : [],
-      }))
-    : undefined;
   const payload: Record<string, unknown> = {
     id: safeId,
     userId: currentUid,
@@ -217,7 +304,7 @@ export function buildAllowedSessionPayload(
     splitName: trimStringOpt(s.splitName, 160),
     totalSets: clampNumberOpt(s.totalSets, 0, 500),
     totalVolumeLoadKg: clampNumberOpt(s.totalVolumeLoadKg, 0, 5000000),
-    completedExercises: sanitizedCompletedExercises,
+    completedExercises: Array.isArray(s.completedExercises) ? s.completedExercises.slice(0, 60) : undefined,
     notes: trimStringOpt(s.notes ?? '', 4000),
     durationMinutes: clampNumberOpt(s.durationMinutes, 0, 1440),
     routineId: trimStringOpt(s.routineId, 128),

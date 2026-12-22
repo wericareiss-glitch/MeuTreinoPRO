@@ -24,6 +24,7 @@ import {
 import { safeStorage } from '../utils/storage';
 import { sanitizeFirestoreDocId } from '../utils/sessionRebuilder';
 import { clearAllDirtySyncQueue, recordDeletedTombstones } from '../utils/syncQueue';
+import { resolveSingleMeasurementPhotosFromIdb } from '../utils/photoVaultIdb';
 import {
   deepCleanForFirestore,
   normalizeRemoteProfile,
@@ -577,7 +578,10 @@ export async function syncAllToFirebase(userId: string, userProfile: UserProfile
   const sessionIds = new Set(sessions.map((s) => sanitizeFirestoreDocId(s.id, 'session', s.date)));
   sessions.forEach((session) => ops.push(buildSessionCloudOp(currentUid, session)));
 
-  const measurements = safeStorage.get<BodyMeasurement[]>(`alex_u_${userId}_measurements`, []);
+  const rawMeasurements = safeStorage.get<BodyMeasurement[]>(`alex_u_${userId}_measurements`, []);
+  const measurements = await Promise.all(
+    rawMeasurements.map((m) => resolveSingleMeasurementPhotosFromIdb(userId, m))
+  );
   const measurementIds = new Set(measurements.map((m) => sanitizeFirestoreDocId(m.id, 'm', m.date)));
   measurements.forEach((m) => ops.push(buildMeasurementCloudOp(currentUid, m)));
 

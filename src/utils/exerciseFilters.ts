@@ -16,33 +16,94 @@ export function getCustomExercisesStorageKey(userId?: string | null): string {
   return uid ? `alex_u_${uid}_custom_exercises` : LEGACY_CUSTOM_EXERCISES_KEY;
 }
 
+export const CUSTOM_EXERCISES_UPDATED_EVENT = 'meutreino:custom-exercises-updated';
+
+function emitCustomExercisesUpdated(userId?: string | null, exercises?: Exercise[]) {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(
+      new CustomEvent(CUSTOM_EXERCISES_UPDATED_EVENT, {
+        detail: { userId: userId || null, exercises: exercises || [] },
+      })
+    );
+  }
+}
+
 export function getStoredCustomExercises(userId?: string | null): Exercise[] {
   const key = getCustomExercisesStorageKey(userId);
   const list = safeStorage.get<Exercise[]>(key, []);
   if (Array.isArray(list) && list.length > 0) {
-    return list;
+    return list.map((ex) => ({ ...ex, isCustom: true }));
   }
   if (key !== LEGACY_CUSTOM_EXERCISES_KEY) {
     const legacy = safeStorage.get<Exercise[]>(LEGACY_CUSTOM_EXERCISES_KEY, []);
     if (Array.isArray(legacy) && legacy.length > 0) {
-      safeStorage.set(key, legacy);
+      const normalized = legacy.map((ex) => ({ ...ex, isCustom: true }));
+      safeStorage.set(key, normalized);
       safeStorage.remove(LEGACY_CUSTOM_EXERCISES_KEY);
-      return legacy;
+      return normalized;
     }
   }
-  return Array.isArray(list) ? list : [];
+  return Array.isArray(list) ? list.map((ex) => ({ ...ex, isCustom: true })) : [];
 }
 
 export function saveCustomExercise(exercise: Exercise, userId?: string | null): Exercise[] {
   const key = getCustomExercisesStorageKey(userId);
   const existing = getStoredCustomExercises(userId);
   const normalizedName = exercise.name.trim().toLowerCase();
+  const normalizedExercise: Exercise = {
+    ...exercise,
+    name: exercise.name.trim(),
+    isCustom: true,
+    notes: exercise.notes?.trim() || undefined,
+    cue: exercise.cue?.trim() || exercise.notes?.trim() || 'Mantenha controle na fase excêntrica e amplitude completa.',
+  };
   const filtered = existing.filter(
-    (ex) => ex.id !== exercise.id && ex.name.trim().toLowerCase() !== normalizedName
+    (ex) => ex.id !== normalizedExercise.id && ex.name.trim().toLowerCase() !== normalizedName
   );
-  const updated = [exercise, ...filtered];
+  const updated = [normalizedExercise, ...filtered].slice(0, 100);
   safeStorage.set(key, updated);
+  emitCustomExercisesUpdated(userId, updated);
   return updated;
+}
+
+export function deleteCustomExercise(exerciseId: string, userId?: string | null): Exercise[] {
+  const key = getCustomExercisesStorageKey(userId);
+  const existing = getStoredCustomExercises(userId);
+  const updated = existing.filter((ex) => ex.id !== exerciseId);
+  safeStorage.set(key, updated);
+  emitCustomExercisesUpdated(userId, updated);
+  return updated;
+}
+
+export function mergeCustomExercises(primary: Exercise[] = [], secondary: Exercise[] = []): Exercise[] {
+  const result: Exercise[] = [];
+  const seenIds = new Set<string>();
+  const seenNames = new Set<string>();
+  for (const item of [...primary, ...secondary]) {
+    if (!item || !item.id || !item.name?.trim()) continue;
+    const normName = item.name.trim().toLowerCase();
+    if (seenIds.has(item.id) || seenNames.has(normName)) continue;
+    seenIds.add(item.id);
+    seenNames.add(normName);
+    result.push({ ...item, name: item.name.trim(), isCustom: true });
+    if (result.length >= 100) break;
+  }
+  return result;
+}
+
+export function syncCustomExercisesFromProfile(
+  userId?: string | null,
+  profileExercises?: Exercise[]
+): Exercise[] {
+  const key = getCustomExercisesStorageKey(userId);
+  const local = getStoredCustomExercises(userId);
+  const remote = Array.isArray(profileExercises) ? profileExercises : [];
+  const merged = remote.length > 0 ? mergeCustomExercises(remote, local) : local;
+  if (merged.length > 0 || remote.length > 0) {
+    safeStorage.set(key, merged);
+    emitCustomExercisesUpdated(userId, merged);
+  }
+  return merged;
 }
 
 export type EquipmentFilterOption =

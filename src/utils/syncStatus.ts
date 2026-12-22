@@ -6,6 +6,7 @@
 
 import { useEffect, useState } from 'react';
 import { getPendingSyncCount, SYNC_QUEUE_CHANGED_EVENT } from './syncQueue';
+import type { SyncConflictReport } from './syncConflict';
 
 export const SYNC_STATUS_EVENT = 'meutreino:sync-status-changed';
 
@@ -16,6 +17,7 @@ export interface SyncUiState {
   pendingCount: number;
   conflictCount: number;
   conflictSummary: string | null;
+  pendingConflict: SyncConflictReport | null;
   lastSyncError: string | null;
 }
 
@@ -25,6 +27,7 @@ interface InternalSyncState {
   maxRetries: number;
   conflictCount: number;
   conflictSummary: string | null;
+  pendingConflict: SyncConflictReport | null;
   lastSyncError: string | null;
 }
 
@@ -34,6 +37,7 @@ const DEFAULT_INTERNAL_STATE: InternalSyncState = {
   maxRetries: 3,
   conflictCount: 0,
   conflictSummary: null,
+  pendingConflict: null,
   lastSyncError: null,
 };
 
@@ -71,6 +75,7 @@ export function reportSyncFinished(params: {
   error?: string | null;
   conflictCount?: number;
   conflictSummary?: string | null;
+  clearPendingConflict?: boolean;
 }): void {
   const nextConflictCount =
     typeof params.conflictCount === 'number' && params.conflictCount > 0
@@ -88,6 +93,24 @@ export function reportSyncFinished(params: {
     lastSyncError: params.ok ? null : (params.error ?? 'Falha temporária na sincronização'),
     conflictCount: nextConflictCount,
     conflictSummary: nextConflictSummary,
+    pendingConflict: params.clearPendingConflict ? null : currentState.pendingConflict,
+  };
+  emitSyncStatusChanged();
+}
+
+export function reportPendingSyncConflict(conflict: SyncConflictReport | null): void {
+  currentState = {
+    ...currentState,
+    pendingConflict: conflict,
+  };
+  emitSyncStatusChanged();
+}
+
+export function clearPendingSyncConflict(): void {
+  if (!currentState.pendingConflict) return;
+  currentState = {
+    ...currentState,
+    pendingConflict: null,
   };
   emitSyncStatusChanged();
 }

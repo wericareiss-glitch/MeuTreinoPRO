@@ -6,6 +6,7 @@
 import { WorkoutSessionSummary } from '../types/workout';
 import { MUSCLE_NAMES } from '../data/muscleNames';
 import { getCurrentLanguage, getDateLocale, getTranslations, pickLang } from './i18n';
+import { formatWeight, getWeightUnit, kgToDisplay } from './weightUnit';
 import {
   formatConditioningSummaryLine,
   getConditioningSetUnit,
@@ -93,6 +94,7 @@ export async function generateWorkoutCardImage(
   const locale = getDateLocale(lang);
   const trMuscles = getTranslations(lang).muscles;
   const L = (pt: string, en: string, es: string) => pickLang(lang, pt, en, es);
+  const unit = getWeightUnit();
   const prsCount = options.prsCount ?? 0;
   const isCondSession = isConditioningSession(session);
   const rawDuration = options.durationMinutes ?? session.durationMinutes;
@@ -292,7 +294,7 @@ export async function generateWorkoutCardImage(
     : [
         {
           label: L('VOLUME MOVIDO', 'VOLUME MOVED', 'VOLUMEN MOVIDO'),
-          value: `${session.totalVolumeLoadKg.toLocaleString(locale)} kg`,
+          value: `${Math.round(kgToDisplay(session.totalVolumeLoadKg, unit)).toLocaleString(locale)} ${unit}`,
           sub: L('Tonelagem Total', 'Total Tonnage', 'Tonelaje Total'),
           accent: '#10b981', // emerald
           bg: 'rgba(16, 185, 129, 0.10)',
@@ -316,7 +318,7 @@ export async function generateWorkoutCardImage(
         },
         {
           label: L('PICO / SÉRIES', 'PEAK / SETS', 'PICO / SERIES'),
-          value: maxWeight > 0 ? `${maxWeight} kg` : `${session.totalSets}x`,
+          value: maxWeight > 0 ? formatWeight(maxWeight, unit, { space: true }) : `${session.totalSets}x`,
           sub: `${session.totalSets} ${L('séries válidas', 'working sets', 'series válidas')}`,
           accent: '#c084fc', // purple
           bg: 'rgba(192, 132, 252, 0.10)',
@@ -511,7 +513,7 @@ export async function generateWorkoutCardImage(
       ctx.fillStyle = '#fbbf24';
       const topLabel =
         topSet.weight > 0
-          ? `⭐ TOP: ${topSet.weight}kg × ${topSet.reps}`
+          ? `⭐ TOP: ${formatWeight(topSet.weight, unit)} × ${topSet.reps}`
           : `⭐ TOP: ${topSet.reps} reps`;
       drawFittedCanvasText(
         ctx,

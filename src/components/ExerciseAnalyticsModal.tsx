@@ -13,14 +13,31 @@ import {
   BarChart3,
   Info,
   Sparkles,
+  Target,
+  Check,
+  Trash2,
 } from 'lucide-react';
 import { WorkoutSessionSummary, Exercise } from '../types/workout';
 import { EXERCISE_DATABASE, MUSCLE_NAMES } from '../data/exerciseDatabase';
 import { getStoredCustomExercises } from '../utils/exerciseFilters';
-import { safeStorage } from '../utils/storage';
+import {
+  getExerciseGoal,
+  formatExerciseGoalLabel,
+  EXERCISE_GOALS_UPDATED_EVENT,
+} from '../utils/exerciseGoals';
+import { parseDecimalNumber } from '../utils/storage';
 import { isConditioningExercise } from '../utils/conditioningFilter';
+import { useAuth } from '../contexts/AuthContext';
 import { useI18n } from '../utils/i18n';
 import { useTheme } from '../utils/theme';
+import {
+  displayToKg,
+  formatWeight,
+  formatWeightDelta,
+  formatWeightValue,
+  kgToDisplay,
+  useWeightUnit,
+} from '../utils/weightUnit';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
 import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 import {
@@ -47,6 +64,9 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
 }) => {
   const { t, tr, dateLocale } = useI18n();
   const { isLight } = useTheme();
+  const [weightUnit] = useWeightUnit();
+  const { currentUser, saveUserExerciseGoal, removeUserExerciseGoal } = useAuth();
+  const resolvedUserId = userId || currentUser?.id;
   useModalBodyLock(isOpen);
   const { handleProps: sheetDragProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
 
@@ -113,16 +133,37 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
 
   const [chartView, setChartView] = useState<'load_rpe' | 'estimated_1rm' | 'volume'>('load_rpe');
   const [formula1RM, setFormula1RM] = useState<'epley' | 'brzycki'>('epley');
-
-  const goalKey = useMemo(
-    () => `meutreino_1rm_goal_${userId || 'default'}_${selectedExerciseName.toLowerCase().trim()}`,
-    [userId, selectedExerciseName]
-  );
-  const [savedGoal, setSavedGoal] = useState<string>(() => safeStorage.get<string>(goalKey, ''));
+  const [goalRevision, setGoalRevision] = useState(0);
+  const [isEditingGoal, setIsEditingGoal] = useState(false);
+  const [goalWeightInput, setGoalWeightInput] = useState('');
+  const [goalRepsInput, setGoalRepsInput] = useState('');
 
   useEffect(() => {
-    setSavedGoal(safeStorage.get<string>(goalKey, ''));
-  }, [goalKey]);
+    if (typeof window === 'undefined') return;
+    const onGoalsUpdated = () => setGoalRevision((n) => n + 1);
+    window.addEventListener(EXERCISE_GOALS_UPDATED_EVENT, onGoalsUpdated);
+    return () => window.removeEventListener(EXERCISE_GOALS_UPDATED_EVENT, onGoalsUpdated);
+  }, []);
+
+  const currentGoal = useMemo(
+    () => getExerciseGoal(selectedExerciseName, resolvedUserId, currentUser?.exerciseGoals),
+    [selectedExerciseName, resolvedUserId, currentUser?.exerciseGoals, goalRevision]
+  );
+
+  useEffect(() => {
+    setIsEditingGoal(false);
+    setGoalWeightInput(
+      currentGoal?.targetWeightKg ? formatWeightValue(currentGoal.targetWeightKg, weightUnit) : ''
+    );
+    setGoalRepsInput(currentGoal?.targetReps ? String(currentGoal.targetReps) : '');
+  }, [selectedExerciseName, currentGoal?.targetWeightKg, currentGoal?.targetReps, weightUnit]);
+
+  const savedGoal = useMemo(() => {
+    if (!currentGoal) return '';
+    if (currentGoal.target1RMKg) return String(currentGoal.target1RMKg);
+    if (currentGoal.targetWeightKg) return String(currentGoal.targetWeightKg);
+    return '';
+  }, [currentGoal]);
 
   const [isDemoMode, setIsDemoMode] = useState<boolean>(false);
 
@@ -153,13 +194,38 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
   );
 
   const kpis = useMemo(
-    () => computeExerciseKpis(chartData, tr),
-    [chartData, tr]
+    () => computeExerciseKpis(chartData, tr, weightUnit),
+    [chartData, tr, weightUnit]
   );
 
-  const handleSaveGoal = (nextTarget: string) => {
-    safeStorage.set(goalKey, nextTarget);
-    setSavedGoal(nextTarget);
+  const handleSave1RMGoal = (nextTarget: string) => {
+    const val = parseDecimalNumber(nextTarget);
+    if (!Number.isFinite(val) || val <= 0) return;
+    saveUserExerciseGoal({
+      exerciseName: selectedExerciseName,
+      ...(currentGoal?.targetWeightKg ? { targetWeightKg: currentGoal.targetWeightKg } : {}),
+      ...(currentGoal?.targetReps ? { targetReps: currentGoal.targetReps } : {}),
+      target1RMKg: Math.round(val * 10) / 10,
+    });
+  };
+
+  const handleSubmitCustomGoal = (e: React.FormEvent) => {
+    e.preventDefault();
+    const w = parseDecimalNumber(goalWeightInput);
+    const r = parseInt(goalRepsInput, 10);
+    const cleanW = Number.isFinite(w) && w > 0 ? Math.round(displayToKg(w, weightUnit) * 10) / 10 : undefined;
+    const cleanR = Number.isFinite(r) && r > 0 ? Math.round(r) : undefined;
+    if (!cleanW && !cleanR) {
+      removeUserExerciseGoal(selectedExerciseName);
+      setIsEditingGoal(false);
+      return;
+    }
+    saveUserExerciseGoal({
+      exerciseName: selectedExerciseName,
+      targetWeightKg: cleanW,
+      targetReps: cleanR,
+    });
+    setIsEditingGoal(false);
   };
 
   if (!isOpen) return null;
@@ -296,7 +362,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                 {kpis.isBodyweightOnly
                   ? `${kpis.prReps} reps`
                   : kpis.prWeight > 0
-                  ? `${kpis.prWeight}kg`
+                  ? formatWeight(kpis.prWeight, weightUnit)
                   : '—'}
               </strong>
             </div>
@@ -309,7 +375,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                 {kpis.isBodyweightOnly
                   ? `${kpis.latestAvgReps} reps`
                   : kpis.recent1RM > 0
-                  ? `~${kpis.recent1RM}kg`
+                  ? `~${formatWeight(kpis.recent1RM, weightUnit)}`
                   : '—'}
               </strong>
             </div>
@@ -327,7 +393,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                   <strong className={`text-base sm:text-lg font-extrabold font-mono tabular-nums ${
                     kpis.weightDelta > 0 ? 'text-emerald-400' : kpis.weightDelta < 0 ? 'text-rose-400' : 'text-slate-300'
                   }`}>
-                    {kpis.weightDelta > 0 ? `+${kpis.weightDelta}kg` : `${kpis.weightDelta}kg`}
+                    {formatWeightDelta(kpis.weightDelta, weightUnit)}
                   </strong>
                 )}
               </div>
@@ -341,10 +407,126 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                 {kpis.isBodyweightOnly
                   ? `${kpis.totalRepsAccumulated.toLocaleString(dateLocale)} reps`
                   : kpis.totalVolumeAccumulated > 0
-                  ? `${kpis.totalVolumeAccumulated.toLocaleString(dateLocale)}kg`
+                  ? `${Math.round(kgToDisplay(kpis.totalVolumeAccumulated, weightUnit)).toLocaleString(dateLocale)}${weightUnit}`
                   : '—'}
               </strong>
             </div>
+          </div>
+
+          {/* Meta por Exercício (avisa discretamente no treino ativo ao atingir) */}
+          <div className="bg-[#090f1d] border border-slate-800/80 rounded-2xl p-3.5 space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2 min-w-0">
+                <Target className="w-4 h-4 text-emerald-400 shrink-0" />
+                <div className="min-w-0">
+                  <span className="text-xs font-bold text-white block truncate">
+                    {tr('Meta deste Exercício', 'Exercise Goal', 'Meta de este Ejercicio')}
+                  </span>
+                  <span className="text-[11px] text-slate-400 block truncate">
+                    {currentGoal
+                      ? `${formatExerciseGoalLabel(currentGoal, weightUnit)}${
+                          currentGoal.achievedAt
+                            ? ` · ${tr('Atingida ✓', 'Achieved ✓', 'Lograda ✓')}`
+                            : ` · ${tr('Aviso ativo no treino', 'Active workout alert on', 'Aviso activo en entreno')}`
+                        }`
+                      : tr(
+                          'Defina carga ou reps alvo para receber um aviso discreto ao atingir no treino.',
+                          'Set a target weight or reps to get a subtle alert when hit during your workout.',
+                          'Define carga o reps objetivo para recibir un aviso discreto al lograrlo entrenando.'
+                        )}
+                  </span>
+                </div>
+              </div>
+
+              {!isEditingGoal && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditingGoal(true)}
+                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-bold transition-colors cursor-pointer shrink-0"
+                >
+                  {currentGoal
+                    ? tr('Editar Meta', 'Edit Goal', 'Editar Meta')
+                    : tr('Definir Meta', 'Set Goal', 'Definir Meta')}
+                </button>
+              )}
+            </div>
+
+            {isEditingGoal && (
+              <form
+                onSubmit={handleSubmitCustomGoal}
+                className="pt-2.5 border-t border-slate-800/80 flex flex-col sm:flex-row items-stretch sm:items-end gap-2.5 animate-fadeIn"
+              >
+                {!kpis.isBodyweightOnly && (
+                  <div className="flex-1">
+                    <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                      {tr(`Carga Alvo (${weightUnit})`, `Target Load (${weightUnit})`, `Carga Objetivo (${weightUnit})`)}
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={goalWeightInput}
+                      onChange={(e) => setGoalWeightInput(e.target.value)}
+                      placeholder={
+                        kpis.prWeight > 0
+                          ? formatWeightValue(Math.round((kpis.prWeight + 2.5) * 2) / 2, weightUnit)
+                          : weightUnit === 'lb'
+                          ? '175'
+                          : '80'
+                      }
+                      className="w-full min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                )}
+
+                <div className="flex-1">
+                  <label className="text-[11px] font-semibold text-slate-400 block mb-1">
+                    {kpis.isBodyweightOnly
+                      ? tr('Reps Alvo', 'Target Reps', 'Reps Objetivo')
+                      : tr('Reps Alvo (opcional)', 'Target Reps (optional)', 'Reps Objetivo (opcional)')}
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="200"
+                    value={goalRepsInput}
+                    onChange={(e) => setGoalRepsInput(e.target.value)}
+                    placeholder={kpis.isBodyweightOnly && kpis.prReps > 0 ? String(kpis.prReps + 2) : '8'}
+                    className="w-full min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {currentGoal && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        removeUserExerciseGoal(selectedExerciseName);
+                        setIsEditingGoal(false);
+                      }}
+                      className="min-h-[42px] px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-300 text-xs font-bold cursor-pointer flex items-center justify-center"
+                      title={tr('Remover meta', 'Remove goal', 'Eliminar meta')}
+                      aria-label={tr('Remover meta', 'Remove goal', 'Eliminar meta')}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingGoal(false)}
+                    className="min-h-[42px] px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer"
+                  >
+                    {t.common.cancel}
+                  </button>
+                  <button
+                    type="submit"
+                    className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer flex items-center gap-1"
+                  >
+                    <Check className="w-4 h-4 stroke-[2.5]" />
+                    <span>{t.common.save}</span>
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
 
           {/* Plateau Warning if detected */}
@@ -383,7 +565,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                 }`}
               >
                 <TrendingUp className="w-3.5 h-3.5" />
-                <span>{kpis.isBodyweightOnly ? tr('Reps', 'Reps', 'Reps') : tr('Carga (kg)', 'Load (kg)', 'Carga (kg)')}</span>
+                <span>{kpis.isBodyweightOnly ? tr('Reps', 'Reps', 'Reps') : tr(`Carga (${weightUnit})`, `Load (${weightUnit})`, `Carga (${weightUnit})`)}</span>
               </button>
 
               <button
@@ -409,7 +591,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                 }`}
               >
                 <BarChart3 className="w-3.5 h-3.5" />
-                <span>{kpis.isBodyweightOnly ? tr('Reps Totais', 'Total Reps', 'Reps Totales') : tr('Volume (kg)', 'Volume (kg)', 'Volumen (kg)')}</span>
+                <span>{kpis.isBodyweightOnly ? tr('Reps Totais', 'Total Reps', 'Reps Totales') : tr(`Volume (${weightUnit})`, `Volume (${weightUnit})`, `Volumen (${weightUnit})`)}</span>
               </button>
             </div>
 
@@ -427,7 +609,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
             isDemoMode={isDemoMode}
             isLight={isLight}
             onSelectFormula1RM={setFormula1RM}
-            onSaveGoal={handleSaveGoal}
+            onSaveGoal={handleSave1RMGoal}
             onEnableDemoMode={() => setIsDemoMode(true)}
           />
         </div>

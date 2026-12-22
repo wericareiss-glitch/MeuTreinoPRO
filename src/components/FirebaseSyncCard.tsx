@@ -34,6 +34,14 @@ import { authStorage } from '../utils/auth';
 import { soundManager } from '../utils/audio';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useI18n } from '../utils/i18n';
+import { useSyncStatus } from '../utils/syncStatus';
+import type { SyncConflictResolution } from '../utils/syncConflict';
+import { CUSTOM_EXERCISES_UPDATED_EVENT } from '../utils/exerciseFilters';
+import {
+  ACHIEVED_GOALS_UPDATED_EVENT,
+  EXERCISE_GOALS_UPDATED_EVENT,
+} from '../utils/exerciseGoals';
+import { syncWeightUnitFromProfile } from '../utils/weightUnit';
 
 interface FirebaseSyncCardProps {
   user: UserProfile;
@@ -42,6 +50,7 @@ interface FirebaseSyncCardProps {
 
 export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefreshData }) => {
   const { tr, dateLocale } = useI18n();
+  const syncStatus = useSyncStatus(user.id);
   const [isSyncing, setIsSyncing] = useState(false);
   const [isRestoring, setIsRestoring] = useState(false);
   const [isVerifyingIntegrity, setIsVerifyingIntegrity] = useState(false);
@@ -148,7 +157,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
   };
 
   // 1. Verificação de integridade e merge automático com Firestore
-  const handleVerifyAndMerge = async () => {
+  const handleVerifyAndMerge = async (resolution?: SyncConflictResolution) => {
     if (isVerifyingIntegrity || !isOnline) return;
     if (!auth.currentUser || auth.currentUser.uid !== user.id || user.isVisitor || user.id.startsWith('user_guest_')) {
       setFeedback({
@@ -176,7 +185,10 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
 
     try {
       const { verifyAndMergeDatabase } = await import('../services/dataIntegritySync');
-      const report = await verifyAndMergeDatabase(targetUserId, { force: true });
+      const report = await verifyAndMergeDatabase(targetUserId, {
+        force: true,
+        ...(resolution ? { resolution } : {}),
+      });
       if (!isMountedRef.current || activeUserIdRef.current !== targetUserId) return;
       setIntegrityReport(report);
 
@@ -363,6 +375,37 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
           restoredProfile = authStorage.updateUserPreservingPassword(restoredProfile, {
             preserveUpdatedAt: true,
           });
+          const restoredCustomEx = Array.isArray(restoredProfile.customExercises)
+            ? restoredProfile.customExercises
+            : [];
+          const restoredGoals =
+            restoredProfile.exerciseGoals && typeof restoredProfile.exerciseGoals === 'object'
+              ? restoredProfile.exerciseGoals
+              : {};
+          const restoredAchieved = Array.isArray(restoredProfile.achievedGoals)
+            ? restoredProfile.achievedGoals
+            : [];
+          safeStorage.set(`alex_u_${targetUserId}_custom_exercises`, restoredCustomEx);
+          safeStorage.set(`alex_u_${targetUserId}_exercise_goals`, restoredGoals);
+          safeStorage.set(`alex_u_${targetUserId}_achieved_goals`, restoredAchieved);
+          syncWeightUnitFromProfile(restoredProfile.weightUnit);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent(CUSTOM_EXERCISES_UPDATED_EVENT, {
+                detail: { userId: targetUserId, exercises: restoredCustomEx },
+              })
+            );
+            window.dispatchEvent(
+              new CustomEvent(EXERCISE_GOALS_UPDATED_EVENT, {
+                detail: { userId: targetUserId, goals: restoredGoals },
+              })
+            );
+            window.dispatchEvent(
+              new CustomEvent(ACHIEVED_GOALS_UPDATED_EVENT, {
+                detail: { userId: targetUserId, milestones: restoredAchieved },
+              })
+            );
+          }
         }
         safeStorage.set(`alex_u_${targetUserId}_routines`, restoredRoutines);
         safeStorage.set(`alex_u_${targetUserId}_has_init_routines`, true);
@@ -375,7 +418,12 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
           `alex_u_${targetUserId}_weekly_volume`,
           recalculateWeeklyVolumeFromSessions(restoredSessions)
         );
-        safeStorage.set(`alex_u_${targetUserId}_measurements`, restoredMeasurements);
+        const { saveMeasurementsPhotosBatchToIdb } = await import('../utils/photoVaultIdb');
+        const strippedMeasurements = await saveMeasurementsPhotosBatchToIdb(
+          targetUserId,
+          restoredMeasurements
+        );
+        safeStorage.set(`alex_u_${targetUserId}_measurements`, strippedMeasurements);
 
         const nowIso = new Date().toISOString();
         safeStorage.set(`firebase_last_sync_${targetUserId}`, nowIso);
@@ -528,11 +576,59 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
         </div>
       )}
 
+      {/* Aviso de conflito pendente entre dispositivos */}
+      {syncStatus.pendingConflict && syncStatus.pendingConflict.userId === user.id && (
+        <div className="p-3.5 rounded-2xl bg-amber-950/30 border border-amber-500/40 space-y-2.5 animate-fadeIn">
+          <div className="space-y-0.5">
+            <p className="text-xs font-bold text-amber-200">
+              {tr(
+                'Alterações locais pendentes e novidades na nuvem',
+                'Pending local changes & newer cloud data',
+                'Cambios locales pendientes y novedades en la nube'
+              )}
+            </p>
+            <p className="text-[11px] text-amber-100/80 font-mono tabular-nums">
+              {tr(
+                `${syncStatus.pendingConflict.localPendingCount} pendente(s) aqui · ${syncStatus.pendingConflict.remoteNewerCount} mais novo(s) na nuvem`,
+                `${syncStatus.pendingConflict.localPendingCount} pending here · ${syncStatus.pendingConflict.remoteNewerCount} newer in cloud`,
+                `${syncStatus.pendingConflict.localPendingCount} pendiente(s) aquí · ${syncStatus.pendingConflict.remoteNewerCount} más nuevo(s) en la nube`
+              )}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={isVerifyingIntegrity || !isOnline}
+              onClick={() => handleVerifyAndMerge('smart_merge')}
+              className="flex-1 min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            >
+              {tr('Mesclar com segurança', 'Smart Merge', 'Combinar con seguridad')}
+            </button>
+            <button
+              type="button"
+              disabled={isVerifyingIntegrity || !isOnline}
+              onClick={() => handleVerifyAndMerge('keep_local')}
+              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            >
+              {tr('Manter local', 'Keep local', 'Mantener local')}
+            </button>
+            <button
+              type="button"
+              disabled={isVerifyingIntegrity || !isOnline}
+              onClick={() => handleVerifyAndMerge('use_cloud')}
+              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+            >
+              {tr('Usar nuvem', 'Use cloud', 'Usar nube')}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Botão Principal: Verificar Integridade & Mesclar */}
       <div className="space-y-2.5 mb-4">
         <button
           type="button"
-          onClick={handleVerifyAndMerge}
+          onClick={() => handleVerifyAndMerge('smart_merge')}
           disabled={isVerifyingIntegrity || !isOnline}
           className="w-full min-h-[44px] inline-flex items-center justify-center gap-2.5 px-5 py-3.5 rounded-2xl font-bold text-xs sm:text-sm bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 shadow-lg shadow-emerald-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
         >

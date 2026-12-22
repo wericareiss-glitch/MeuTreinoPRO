@@ -8,6 +8,7 @@ import { Activity, Calculator, Dumbbell, Sparkles, Target, Zap } from 'lucide-re
 import { NativeBarChart, NativeLineChart, ReferenceLineConfig } from '../common/NativeCharts';
 import { parseDecimalNumber } from '../../utils/storage';
 import { useI18n } from '../../utils/i18n';
+import { formatWeight, kgToDisplay, useWeightUnit } from '../../utils/weightUnit';
 import {
   ExerciseAnalyticsKpis,
   ProgressionPoint,
@@ -41,6 +42,7 @@ export const ExerciseProgressCharts: React.FC<ExerciseProgressChartsProps> = ({
   onEnableDemoMode,
 }) => {
   const { tr, dateLocale } = useI18n();
+  const [weightUnit] = useWeightUnit();
 
   if (chartView === 'load_rpe') {
     return (
@@ -49,10 +51,12 @@ export const ExerciseProgressCharts: React.FC<ExerciseProgressChartsProps> = ({
           <h3 className="text-xs sm:text-sm font-bold text-white">
             {kpis.isBodyweightOnly
               ? tr('Progressão de Repetições por Sessão', 'Rep Progression per Session', 'Progresión de Repeticiones por Sesión')
-              : tr('Progressão de Carga (kg) por Sessão', 'Load Progression (kg) per Session', 'Progresión de Carga (kg) por Sesión')}
+              : tr(`Progressão de Carga (${weightUnit}) por Sessão`, `Load Progression (${weightUnit}) per Session`, `Progresión de Carga (${weightUnit}) por Sesión`)}
           </h3>
           <span className="text-[11px] font-mono text-slate-400">
-            {kpis.isBodyweightOnly ? tr('Eixo Y: reps', 'Y Axis: reps', 'Eje Y: reps') : tr('Eixo Y: kg', 'Y Axis: kg', 'Eje Y: kg')}
+            {kpis.isBodyweightOnly
+              ? tr('Eixo Y: reps', 'Y Axis: reps', 'Eje Y: reps')
+              : tr(`Eixo Y: ${weightUnit}`, `Y Axis: ${weightUnit}`, `Eje Y: ${weightUnit}`)}
           </span>
         </div>
 
@@ -62,7 +66,7 @@ export const ExerciseProgressCharts: React.FC<ExerciseProgressChartsProps> = ({
               <NativeLineChart
                 data={chartData}
                 getXLabel={(d) => d.displayDate}
-                yUnit={kpis.isBodyweightOnly ? 'reps' : 'kg'}
+                yUnit={kpis.isBodyweightOnly ? 'reps' : weightUnit}
                 yMin={(dataMin) => Math.max(0, Math.floor(dataMin - (kpis.isBodyweightOnly ? 2 : 5)))}
                 yMax={(dataMax) => Math.ceil(dataMax + (kpis.isBodyweightOnly ? 2 : 5))}
                 isLight={isLight}
@@ -97,8 +101,8 @@ export const ExerciseProgressCharts: React.FC<ExerciseProgressChartsProps> = ({
                     : [
                         {
                           key: 'maxWeight',
-                          label: tr('Carga Máxima Real (kg)', 'Actual Max Load (kg)', 'Carga Máxima Real (kg)'),
-                          getValue: (d) => d.maxWeight,
+                          label: tr(`Carga Máxima Real (${weightUnit})`, `Actual Max Load (${weightUnit})`, `Carga Máxima Real (${weightUnit})`),
+                          getValue: (d) => kgToDisplay(d.maxWeight, weightUnit),
                           color: isLight ? '#059669' : '#10b981',
                           strokeWidth: 3,
                           dotRadius: 4,
@@ -107,8 +111,8 @@ export const ExerciseProgressCharts: React.FC<ExerciseProgressChartsProps> = ({
                         },
                         {
                           key: 'avgWeight',
-                          label: tr('Carga Média (kg)', 'Average Load (kg)', 'Carga Media (kg)'),
-                          getValue: (d) => d.avgWeight,
+                          label: tr(`Carga Média (${weightUnit})`, `Average Load (${weightUnit})`, `Carga Media (${weightUnit})`),
+                          getValue: (d) => kgToDisplay(d.avgWeight, weightUnit),
                           color: '#94a3b8',
                           strokeWidth: 2,
                           dashed: true,
@@ -122,6 +126,7 @@ export const ExerciseProgressCharts: React.FC<ExerciseProgressChartsProps> = ({
                     dateLocale={dateLocale}
                     tr={tr}
                     isBodyweightOnly={kpis.isBodyweightOnly}
+                    weightUnit={weightUnit}
                   />
                 )}
               />
@@ -191,12 +196,15 @@ export const ExerciseProgressCharts: React.FC<ExerciseProgressChartsProps> = ({
   if (chartView === 'estimated_1rm') {
     const savedGoalNum = parseDecimalNumber(savedGoal);
     const safeSavedGoal = Number.isFinite(savedGoalNum) && savedGoalNum > 0 ? savedGoalNum : 0;
+    const safeSavedGoalDisplay = safeSavedGoal > 0 ? kgToDisplay(safeSavedGoal, weightUnit) : 0;
+    const pr1RMDisplay = kpis.pr1RM > 0 ? kgToDisplay(kpis.pr1RM, weightUnit) : 0;
     const latestPt = chartData[chartData.length - 1];
     const baseW = latestPt?.bestSetWeight || latestPt?.maxWeight || kpis.prWeight || 0;
     const baseR = latestPt?.bestSetReps || latestPt?.avgReps || 0;
     const epley1RM = computeFormula1RM(baseW, baseR, 'epley');
     const brzycki1RM = computeFormula1RM(baseW, baseR, 'brzycki');
     const activePred1RM = formula1RM === 'epley' ? epley1RM : brzycki1RM;
+    const nextGoalTargetKg = activePred1RM > 0 ? Math.round(activePred1RM * 1.05 * 2) / 2 : 0;
 
     return (
       <div className="bg-[#090f1d] border border-slate-800/80 rounded-2xl p-4 sm:p-5 space-y-4">
@@ -214,7 +222,7 @@ export const ExerciseProgressCharts: React.FC<ExerciseProgressChartsProps> = ({
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              Epley (~{epley1RM}kg)
+              Epley (~{formatWeight(epley1RM, weightUnit)})
             </button>
             <button
               type="button"
@@ -225,7 +233,7 @@ export const ExerciseProgressCharts: React.FC<ExerciseProgressChartsProps> = ({
                   : 'text-slate-400 hover:text-white'
               }`}
             >
-              Brzycki (~{brzycki1RM}kg)
+              Brzycki (~{formatWeight(brzycki1RM, weightUnit)})
             </button>
           </div>
         </div>
@@ -236,28 +244,28 @@ export const ExerciseProgressCharts: React.FC<ExerciseProgressChartsProps> = ({
               <NativeLineChart
                 data={chartData}
                 getXLabel={(d) => d.displayDate}
-                yUnit="kg"
+                yUnit={weightUnit}
                 yMin={(dataMin) => Math.max(0, Math.floor(dataMin - 5))}
-                yMax={(dataMax) => Math.ceil(Math.max(dataMax, safeSavedGoal, kpis.pr1RM) + 12)}
+                yMax={(dataMax) => Math.ceil(Math.max(dataMax, safeSavedGoalDisplay, pr1RMDisplay) + 12)}
                 isLight={isLight}
                 ariaLabel={tr('Evolução do 1RM Estimado', 'Estimated 1RM Progression', 'Evolución del 1RM Estimado')}
                 referenceLines={[
-                  ...(kpis.pr1RM > 0
+                  ...(pr1RMDisplay > 0
                     ? [
                         {
-                          value: kpis.pr1RM,
-                          label: `${tr('Recorde 1RM', '1RM PR', 'Récord 1RM')}: ${kpis.pr1RM}kg`,
+                          value: pr1RMDisplay,
+                          label: `${tr('Recorde 1RM', '1RM PR', 'Récord 1RM')}: ${formatWeight(kpis.pr1RM, weightUnit)}`,
                           color: '#f59e0b',
                           dashed: true,
                           labelPosition: 'top-left' as const,
                         },
                       ]
                     : []),
-                  ...(safeSavedGoal > 0
+                  ...(safeSavedGoalDisplay > 0
                     ? [
                         {
-                          value: safeSavedGoal,
-                          label: `${tr('Meta Próx. Mês', 'Next Month Goal', 'Meta Próx. Mes')}: ${safeSavedGoal}kg`,
+                          value: safeSavedGoalDisplay,
+                          label: `${tr('Meta Próx. Mês', 'Next Month Goal', 'Meta Próx. Mes')}: ${formatWeight(safeSavedGoal, weightUnit)}`,
                           color: '#10b981',
                           dashed: true,
                           labelPosition: 'top-right' as const,
@@ -268,8 +276,8 @@ export const ExerciseProgressCharts: React.FC<ExerciseProgressChartsProps> = ({
                 series={[
                   {
                     key: 'estimated1RM',
-                    label: tr('1RM Estimado (kg)', 'Estimated 1RM (kg)', '1RM Estimado (kg)'),
-                    getValue: (d) => d.estimated1RM,
+                    label: tr(`1RM Estimado (${weightUnit})`, `Estimated 1RM (${weightUnit})`, `1RM Estimado (${weightUnit})`),
+                    getValue: (d) => kgToDisplay(d.estimated1RM, weightUnit),
                     color: '#10b981',
                     strokeWidth: 3,
                     dotRadius: 4,
@@ -277,8 +285,8 @@ export const ExerciseProgressCharts: React.FC<ExerciseProgressChartsProps> = ({
                   },
                   {
                     key: 'maxWeight',
-                    label: tr('Carga Real Levantada (kg)', 'Actual Load Lifted (kg)', 'Carga Real Levantada (kg)'),
-                    getValue: (d) => d.maxWeight,
+                    label: tr(`Carga Real Levantada (${weightUnit})`, `Actual Load Lifted (${weightUnit})`, `Carga Real Levantada (${weightUnit})`),
+                    getValue: (d) => kgToDisplay(d.maxWeight, weightUnit),
                     color: '#94a3b8',
                     strokeWidth: 2,
                     dashed: true,
@@ -286,7 +294,7 @@ export const ExerciseProgressCharts: React.FC<ExerciseProgressChartsProps> = ({
                   },
                 ]}
                 renderTooltip={(point) => (
-                  <SessionTooltipCard data={point} dateLocale={dateLocale} tr={tr} />
+                  <SessionTooltipCard data={point} dateLocale={dateLocale} tr={tr} weightUnit={weightUnit} />
                 )}
               />
             </div>
@@ -300,7 +308,10 @@ export const ExerciseProgressCharts: React.FC<ExerciseProgressChartsProps> = ({
                     {tr('1RM Preditivo', 'Predictive 1RM', '1RM Predictivo')} ({formula1RM === 'epley' ? 'Epley' : 'Brzycki'})
                   </span>
                   <span className="font-mono font-bold text-sm text-white tabular-nums">
-                    ~{activePred1RM} kg <span className="text-[11px] text-slate-400">({baseW}kg &times; {baseR})</span>
+                    ~{formatWeight(activePred1RM, weightUnit, { space: true })}{' '}
+                    <span className="text-[11px] text-slate-400">
+                      ({formatWeight(baseW, weightUnit)} &times; {baseR})
+                    </span>
                   </span>
                 </div>
               </div>
@@ -313,9 +324,9 @@ export const ExerciseProgressCharts: React.FC<ExerciseProgressChartsProps> = ({
                   </span>
                   <span className="font-mono font-bold text-sm text-emerald-400 tabular-nums">
                     {safeSavedGoal > 0
-                      ? `${safeSavedGoal} kg`
-                      : activePred1RM > 0
-                      ? `${Math.round(activePred1RM * 1.05 * 2) / 2} kg (+5%)`
+                      ? formatWeight(safeSavedGoal, weightUnit, { space: true })
+                      : nextGoalTargetKg > 0
+                      ? `${formatWeight(nextGoalTargetKg, weightUnit, { space: true })} (+5%)`
                       : '—'}
                   </span>
                 </div>
@@ -335,16 +346,15 @@ export const ExerciseProgressCharts: React.FC<ExerciseProgressChartsProps> = ({
                       : undefined
                   }
                   onClick={() => {
-                    if (isDemoMode || activePred1RM <= 0) return;
-                    const nextTarget = (Math.round(activePred1RM * 1.05 * 2) / 2).toString();
-                    onSaveGoal(nextTarget);
+                    if (isDemoMode || nextGoalTargetKg <= 0) return;
+                    onSaveGoal(nextGoalTargetKg.toString());
                   }}
                   className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-40 disabled:cursor-not-allowed text-emerald-300 border border-emerald-500/30 font-semibold text-xs cursor-pointer transition-colors"
                 >
                   {isDemoMode
                     ? tr('Indisponível em simulação', 'Disabled in demo', 'Desactivado en demo')
-                    : activePred1RM > 0
-                    ? `${tr('Definir Meta +5%', 'Set +5% Goal', 'Definir Meta +5%')} (${Math.round(activePred1RM * 1.05 * 2) / 2}kg)`
+                    : nextGoalTargetKg > 0
+                    ? `${tr('Definir Meta +5%', 'Set +5% Goal', 'Definir Meta +5%')} (${formatWeight(nextGoalTargetKg, weightUnit)})`
                     : tr('Registre carga p/ meta', 'Log load for goal', 'Registra carga p/ meta')}
                 </button>
               </div>
@@ -366,7 +376,7 @@ export const ExerciseProgressCharts: React.FC<ExerciseProgressChartsProps> = ({
         <h3 className="text-xs sm:text-sm font-bold text-white">
           {kpis.isBodyweightOnly
             ? tr('Repetições Totais por Sessão', 'Total Reps per Session', 'Repeticiones Totales por Sesión')
-            : tr('Volume de Carga Total por Sessão (kg)', 'Total Volume Load per Session (kg)', 'Volumen de Carga Total por Sesión (kg)')}
+            : tr(`Volume de Carga Total por Sessão (${weightUnit})`, `Total Volume Load per Session (${weightUnit})`, `Volumen de Carga Total por Sesión (${weightUnit})`)}
         </h3>
         <span className="text-[11px] font-mono text-slate-400">
           {kpis.isBodyweightOnly
@@ -380,15 +390,15 @@ export const ExerciseProgressCharts: React.FC<ExerciseProgressChartsProps> = ({
           <NativeBarChart
             data={chartData}
             getXLabel={(d) => d.displayDate}
-            getValue={(d) => (kpis.isBodyweightOnly ? d.totalReps : d.totalVolume)}
+            getValue={(d) => (kpis.isBodyweightOnly ? d.totalReps : Math.round(kgToDisplay(d.totalVolume, weightUnit)))}
             seriesLabel={
               kpis.isBodyweightOnly
                 ? tr('Repetições Totais por Sessão', 'Total Reps per Session', 'Repeticiones Totales por Sesión')
-                : tr('Volume Total por Sessão (kg)', 'Total Volume per Session (kg)', 'Volumen Total por Sesión (kg)')
+                : tr(`Volume Total por Sessão (${weightUnit})`, `Total Volume per Session (${weightUnit})`, `Volumen Total por Sesión (${weightUnit})`)
             }
             barColor="#10b981"
             barHoverColor="#34d399"
-            yUnit={kpis.isBodyweightOnly ? 'reps' : 'kg'}
+            yUnit={kpis.isBodyweightOnly ? 'reps' : weightUnit}
             isLight={isLight}
             ariaLabel={
               kpis.isBodyweightOnly
@@ -401,6 +411,7 @@ export const ExerciseProgressCharts: React.FC<ExerciseProgressChartsProps> = ({
                 dateLocale={dateLocale}
                 tr={tr}
                 isBodyweightOnly={kpis.isBodyweightOnly}
+                weightUnit={weightUnit}
               />
             )}
           />

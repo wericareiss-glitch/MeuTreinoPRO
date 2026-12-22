@@ -20,6 +20,7 @@ import { Exercise, ProgressionSuggestion } from '../../types/workout';
 import { ExerciseCardMenu } from './ExerciseCardMenu';
 import { ExerciseGuideModal } from '../ExerciseGuideModal';
 import { useI18n } from '../../utils/i18n';
+import { formatWeight, formatWeightDelta, useWeightUnit } from '../../utils/weightUnit';
 
 interface ExerciseCardHeaderProps {
   index: number;
@@ -51,6 +52,8 @@ interface ExerciseCardHeaderProps {
   onDeleteExercise?: (index: number) => void;
   onOpenAnalytics?: (exerciseName: string) => void;
   onOpenPlateCalculator?: () => void;
+  onOpenGoalEditor?: () => void;
+  goalLabel?: string;
   supersetGroup?: string;
   canToggleSuperset?: boolean;
   onToggleSuperset?: (index: number) => void;
@@ -86,11 +89,14 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
   onDeleteExercise,
   onOpenAnalytics,
   onOpenPlateCalculator,
+  onOpenGoalEditor,
+  goalLabel,
   supersetGroup,
   canToggleSuperset = false,
   onToggleSuperset,
 }) => {
   const { tr } = useI18n();
+  const [weightUnit] = useWeightUnit();
   const [showMenu, setShowMenu] = React.useState(false);
   const [showGuide, setShowGuide] = React.useState(false);
   const [isRestEditing, setIsRestEditing] = React.useState(false);
@@ -188,6 +194,8 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
                 onOpenAnalytics={onOpenAnalytics}
                 onOpenGuide={() => setShowGuide(true)}
                 onOpenPlateCalculator={onOpenPlateCalculator}
+                onOpenGoalEditor={onOpenGoalEditor}
+                goalLabel={goalLabel}
                 supersetGroup={supersetGroup}
                 canToggleSuperset={canToggleSuperset}
                 onToggleSuperset={onToggleSuperset}
@@ -302,17 +310,16 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
 
       {/* Linha 3 (opcional): Sugestão única e enxuta de Sobrecarga Progressiva */}
       {progression && progression.status === 'progress' && (
-        <div
-          className="pt-2 border-t border-slate-800/70 flex items-center justify-between gap-2 text-xs"
-          title={progression.reason}
-        >
+        <div className="pt-2 border-t border-slate-800/70 flex items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-1.5 min-w-0 text-slate-300">
             <TrendingUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             <span className="truncate">
               {tr('Sugestão:', 'Suggested:', 'Sugerencia:')}{' '}
-              <strong className="text-emerald-400 font-mono tabular-nums">{progression.suggestedWeight}kg</strong>
+              <strong className="text-emerald-400 font-mono tabular-nums">
+                {formatWeight(progression.suggestedWeight, weightUnit)}
+              </strong>
               <span className="text-slate-500 font-mono ml-1 tabular-nums">
-                (+{Math.round((progression.suggestedWeight - (progression.currentWeight || 0)) * 10) / 10}kg)
+                ({formatWeightDelta(Math.round((progression.suggestedWeight - (progression.currentWeight || 0)) * 10) / 10, weightUnit)})
               </span>
             </span>
           </div>
@@ -323,25 +330,6 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
           >
             {tr('Aplicar', 'Apply', 'Aplicar')}
           </button>
-        </div>
-      )}
-      {progression && progression.rirAdjusted && progression.status !== 'progress' && (
-        <div
-          className="pt-2 border-t border-slate-800/70 flex items-center justify-between gap-2 text-xs"
-          title={progression.reason}
-        >
-          <span className="text-amber-300/90 font-medium truncate">
-            {progression.actionText}
-          </span>
-          {progression.status === 'deload' && progression.suggestedWeight > 0 && (
-            <button
-              type="button"
-              onClick={() => onApplySuggestedWeight(progression.suggestedWeight)}
-              className="min-h-[36px] px-3 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-bold text-xs transition-colors cursor-pointer shrink-0 active:scale-95 whitespace-nowrap touch-manipulation"
-            >
-              {tr('Aplicar', 'Apply', 'Aplicar')}
-            </button>
-          )}
         </div>
       )}
       <ExerciseGuideModal

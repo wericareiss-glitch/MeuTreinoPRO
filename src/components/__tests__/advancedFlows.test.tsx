@@ -23,6 +23,7 @@ import {
   clearAllDirtySyncQueue,
 } from '../../utils/syncQueue';
 import {
+  reportPendingSyncConflict,
   reportSyncFinished,
   resetSyncStatus,
   runWithExponentialBackoff,
@@ -286,5 +287,46 @@ describe('Fluxos avançados de UI, paginação e sincronização resiliente', ()
     expect(result.status).toBe('healthy');
     expect(attempts).toBe(3);
     expect(delays).toEqual([100, 200]);
+  });
+
+  it('OfflineIndicator exibe aviso discreto de conflito inteligente quando há treino local pendente e novidades na nuvem', () => {
+    const userId = 'uid_conflict_ui';
+    Object.defineProperty(navigator, 'onLine', {
+      configurable: true,
+      value: true,
+    });
+
+    render(
+      <TestWrapper>
+        <OfflineIndicator userId={userId} />
+      </TestWrapper>
+    );
+
+    act(() => {
+      reportPendingSyncConflict({
+        userId,
+        detectedAt: new Date().toISOString(),
+        localPendingCount: 1,
+        remoteNewerCount: 2,
+        directConflictCount: 0,
+        hasLocalPendingSessions: true,
+        items: [],
+      });
+    });
+
+    const region = screen.getByRole('region', { name: /Sincronização entre dispositivos/i });
+    expect(region.textContent).toContain('Dados locais e nuvem divergiram');
+    expect(region.textContent).toContain('1 pendente aqui · 2 mais novos na nuvem');
+    expect(screen.getByRole('button', { name: /^Mesclar$/i })).toBeTruthy();
+
+    // Expande opções secundárias (Manter local / Usar nuvem)
+    fireEvent.click(screen.getByRole('button', { name: /Mais opções de sincronização/i }));
+    expect(screen.getByRole('button', { name: /Manter local/i })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Usar nuvem/i })).toBeTruthy();
+    expect(region.textContent).toContain('treino feito offline intacto');
+
+    // Fecha aviso discreto
+    fireEvent.click(screen.getByRole('button', { name: /Fechar/i }));
+    expect(screen.queryByRole('region', { name: /Sincronização entre dispositivos/i })).toBeNull();
   });
 });

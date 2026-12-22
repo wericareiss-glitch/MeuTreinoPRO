@@ -5,8 +5,21 @@
 
 import { BodyMeasurement } from '../types/workout';
 import { safeStorage } from './storage';
+import {
+  IDB_PHOTO_SOFT_BUDGET_BYTES,
+  getCachedPhotoBytes,
+  isIdbPhotoRef,
+  isPhotoVaultIndexedDbSupported,
+} from './photoVaultIdb';
 
-export const LOCAL_PHOTO_SOFT_BUDGET_BYTES = 3_500_000; // ~3.5 MB practical localStorage budget
+export const LOCAL_PHOTO_SOFT_BUDGET_BYTES = 3_500_000; // Legacy localStorage budget fallback
+export { IDB_PHOTO_SOFT_BUDGET_BYTES, isPhotoVaultIndexedDbSupported };
+
+export function getEffectivePhotoBudgetBytes(
+  idbSupported: boolean = isPhotoVaultIndexedDbSupported()
+): number {
+  return idbSupported ? IDB_PHOTO_SOFT_BUDGET_BYTES : LOCAL_PHOTO_SOFT_BUDGET_BYTES;
+}
 
 export function getLocalOnlyPhotosKey(userId?: string | null): string {
   return userId
@@ -26,20 +39,33 @@ export function setLocalOnlyPhotosPref(
 }
 
 export function estimatePhotoStringBytes(dataUrl?: string): number {
-  if (typeof dataUrl !== 'string' || !dataUrl) return 0;
+  if (typeof dataUrl !== 'string' || !dataUrl || isIdbPhotoRef(dataUrl)) return 0;
   return dataUrl.length;
 }
 
 export function estimateMeasurementsPhotoBytes(
-  measurements: BodyMeasurement[]
+  measurements: BodyMeasurement[],
+  userId?: string | null
 ): { totalBytes: number; photoCount: number } {
   let totalBytes = 0;
   let photoCount = 0;
 
   for (const m of measurements) {
-    for (const photo of [m.photoFront, m.photoBack, m.photoSide]) {
-      if (typeof photo === 'string' && photo.length > 0) {
-        totalBytes += photo.length;
+    const entries: Array<{ slot: 'front' | 'back' | 'side'; val?: string }> = [
+      { slot: 'front', val: m.photoFront },
+      { slot: 'back', val: m.photoBack },
+      { slot: 'side', val: m.photoSide },
+    ];
+    for (const { slot, val } of entries) {
+      if (typeof val !== 'string' || val.length === 0) continue;
+      if (isIdbPhotoRef(val)) {
+        const cachedBytes = getCachedPhotoBytes(userId, m.id, slot, val);
+        if (cachedBytes > 0) {
+          totalBytes += cachedBytes;
+          photoCount += 1;
+        }
+      } else {
+        totalBytes += val.length;
         photoCount += 1;
       }
     }
@@ -58,11 +84,12 @@ export function formatPhotoByteSize(bytes: number): string {
 /**
  * Compresses an HTMLImageElement to WebP (with automatic JPEG fallback when WebP
  * encoding is unsupported by the browser's canvas implementation).
+ * Uses higher quality defaults (960px @ 0.80) now that photos live in IndexedDB rather than 5 MB localStorage.
  */
 export function compressProgressPhotoCanvas(
   img: HTMLImageElement,
-  maxDim = 640,
-  quality = 0.72
+  maxDim = 960,
+  quality = 0.8
 ): { dataUrl: string; format: 'webp' | 'jpeg' } {
   const canvas = document.createElement('canvas');
   const largestSide = Math.max(img.width, img.height);

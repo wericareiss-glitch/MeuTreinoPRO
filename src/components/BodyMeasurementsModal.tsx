@@ -7,14 +7,16 @@ import React, { useMemo, useState } from 'react';
 import { X, Camera, Lock, Eye, EyeOff, HardDrive } from 'lucide-react';
 import { BodyMeasurement, UserProfile } from '../types/workout';
 import { useI18n } from '../utils/i18n';
+import { displayToKg, formatWeightValue, useWeightUnit } from '../utils/weightUnit';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
 import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 import {
-  LOCAL_PHOTO_SOFT_BUDGET_BYTES,
   compressProgressPhotoCanvas,
   estimateMeasurementsPhotoBytes,
   formatPhotoByteSize,
+  getEffectivePhotoBudgetBytes,
   getLocalOnlyPhotosPref,
+  isPhotoVaultIndexedDbSupported,
   setLocalOnlyPhotosPref,
 } from '../utils/measurementPhotos';
 import { getLocalDateInputValue } from './bodyMeasurements/measurementFormatters';
@@ -41,6 +43,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
   onDeleteMeasurement,
 }) => {
   const { t, tr } = useI18n();
+  const [weightUnit] = useWeightUnit();
   const titleId = React.useId();
   useModalBodyLock(isOpen);
   const { handleProps: sheetDragProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
@@ -49,8 +52,8 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
 
   // New entry form state
   const [date, setDate] = useState(() => getLocalDateInputValue());
-  const [weightKg, setWeightKg] = useState<string>(
-    () => String(measurements[0]?.weightKg || user?.weightKg || 75)
+  const [weightKg, setWeightKg] = useState<string>(() =>
+    formatWeightValue(measurements[0]?.weightKg || user?.weightKg || 75, weightUnit, 1)
   );
   const [waistCm, setWaistCm] = useState<string>('');
   const [chestCm, setChestCm] = useState<string>('');
@@ -80,13 +83,15 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
   const isMountedRef = React.useRef(true);
   const saveTimerRef = React.useRef<number | null>(null);
 
+  const isIdbPhotoVault = isPhotoVaultIndexedDbSupported();
+  const effectivePhotoBudgetBytes = getEffectivePhotoBudgetBytes(isIdbPhotoVault);
   const photoStorage = useMemo(
-    () => estimateMeasurementsPhotoBytes(measurements),
-    [measurements]
+    () => estimateMeasurementsPhotoBytes(measurements, user?.id),
+    [measurements, user?.id]
   );
   const photoStoragePercent = Math.min(
     100,
-    Math.round((photoStorage.totalBytes / LOCAL_PHOTO_SOFT_BUDGET_BYTES) * 100)
+    Math.round((photoStorage.totalBytes / effectivePhotoBudgetBytes) * 100)
   );
 
   const handleToggleLocalOnlyPhotos = () => {
@@ -145,8 +150,8 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
   const [compareIdA, setCompareIdA] = useState<string>(() => measurements[measurements.length - 1]?.id || '');
   const [compareIdB, setCompareIdB] = useState<string>(() => measurements[0]?.id || '');
 
-  const resetFormFields = React.useCallback((defaultWeightVal: number) => {
-    setWeightKg(String(defaultWeightVal));
+  const resetFormFields = React.useCallback((defaultWeightValKg: number) => {
+    setWeightKg(formatWeightValue(defaultWeightValKg, weightUnit, 1));
     setDate(getLocalDateInputValue());
     setWaistCm('');
     setChestCm('');
@@ -161,7 +166,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
     setPhotoError(null);
     setFormError(null);
     setSaveSuccess(false);
-  }, []);
+  }, [weightUnit]);
 
   React.useEffect(() => {
     const justOpened = isOpen && !wasOpenRef.current;
@@ -299,7 +304,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
       img.onload = () => {
         if (!isMountedRef.current) return;
         try {
-          const { dataUrl } = compressProgressPhotoCanvas(img, 640, 0.72);
+          const { dataUrl } = compressProgressPhotoCanvas(img, 960, 0.8);
           if (slot === 'front') setPhotoFront(dataUrl);
           if (slot === 'back') setPhotoBack(dataUrl);
           if (slot === 'side') setPhotoSide(dataUrl);
@@ -351,12 +356,14 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
     e.preventDefault();
     setFormError(null);
     const parsedWeight = parseFloat(weightKg.replace(',', '.'));
-    if (!Number.isFinite(parsedWeight) || parsedWeight < 20 || parsedWeight > 300) {
+    const weightInKg = displayToKg(parsedWeight, weightUnit);
+    if (!Number.isFinite(parsedWeight) || !Number.isFinite(weightInKg) || weightInKg < 20 || weightInKg > 300) {
+      const rangeLabel = weightUnit === 'lb' ? '44 lb – 661 lb' : '20 kg – 300 kg';
       setFormError(
         tr(
-          'Informe um peso válido entre 20 kg e 300 kg.',
-          'Please enter a valid weight between 20 kg and 300 kg.',
-          'Ingresa un peso válido entre 20 kg y 300 kg.'
+          `Informe um peso válido entre ${rangeLabel}.`,
+          `Please enter a valid weight between ${rangeLabel}.`,
+          `Ingresa un peso válido entre ${rangeLabel}.`
         )
       );
       return;
@@ -380,7 +387,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
     const newEntry: BodyMeasurement = {
       id: `measure_${Date.now()}`,
       date: date || getLocalDateInputValue(),
-      weightKg: Math.round(parsedWeight * 10) / 10,
+      weightKg: Math.round(weightInKg * 10) / 10,
       waistCm: waistRes.ok ? waistRes.value : undefined,
       chestCm: chestRes.ok ? chestRes.value : undefined,
       armsCm: armsRes.ok ? armsRes.value : undefined,
@@ -537,6 +544,8 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
           {(showStoragePanel || photoStoragePercent >= 85) && (
             <PhotoStoragePanel
               totalBytes={photoStorage.totalBytes}
+              budgetBytes={effectivePhotoBudgetBytes}
+              isHighCapacityVault={isIdbPhotoVault}
               photoCount={photoStorage.photoCount}
               storagePercent={photoStoragePercent}
               localOnlyPhotos={localOnlyPhotos}

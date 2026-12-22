@@ -106,45 +106,6 @@ export function useActiveWorkoutMutations({
       { weight: '', reps: '', done: false };
 
     const updated = { ...current, setType };
-    if (setType === 'warmup' && 'rir' in updated) {
-      delete updated.rir;
-    }
-    const next: WorkoutLogs = {
-      ...prev,
-      [key]: updated,
-    };
-    if (legacyKey && legacyKey !== key && !hasDuplicateExercise && legacyKey in next) {
-      delete next[legacyKey];
-    }
-    logsRef.current = next;
-    setLogs(next);
-  }, []);
-
-  const handleUpdateSetRir = useCallback((key: string, rir: number | undefined) => {
-    const prev = logsRef.current;
-    const matchIdx = findWorkoutItemIndexByLogKey(workoutItemsRef.current, key);
-    const matchItem = matchIdx >= 0 ? workoutItemsRef.current[matchIdx] : undefined;
-    const lastUnderscore = key.lastIndexOf('_');
-    const setNum = lastUnderscore > 0 ? parseInt(key.slice(lastUnderscore + 1), 10) : NaN;
-    const legacyKey =
-      matchItem && Number.isFinite(setNum) ? getLegacySetLogKey(matchItem.exercise.id, setNum) : null;
-    const hasDuplicateExercise = Boolean(
-      matchItem &&
-        workoutItemsRef.current.some((it, i) => i !== matchIdx && it.exercise.id === matchItem.exercise.id)
-    );
-
-    const current =
-      prev[key] ??
-      (legacyKey && !hasDuplicateExercise ? prev[legacyKey] : undefined) ??
-      { weight: '', reps: '', done: false };
-
-    const updated = { ...current };
-    if (typeof rir === 'number' && Number.isFinite(rir)) {
-      updated.rir = Math.max(0, Math.min(4, Math.round(rir)));
-    } else {
-      delete updated.rir;
-    }
-
     const next: WorkoutLogs = {
       ...prev,
       [key]: updated,
@@ -653,7 +614,6 @@ export function useActiveWorkoutMutations({
   return {
     handleUpdateLog,
     handleUpdateSetType,
-    handleUpdateSetRir,
     handleToggleSuperset,
     handleToggleSet,
     handleAddSet,

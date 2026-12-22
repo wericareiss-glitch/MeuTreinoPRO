@@ -20,10 +20,14 @@ import {
   Activity,
   Bluetooth,
   HeartPulse,
+  Dumbbell,
+  ChevronRight,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { GenderOption } from '../types/workout';
 import { authStorage } from '../utils/auth';
 import { useI18n } from '../utils/i18n';
+import { formatWeight, useWeightUnit } from '../utils/weightUnit';
 import { useExperienceMode } from '../utils/experienceMode';
 import { heartRateBleManager, isWebBluetoothSupported } from '../utils/heartRateBle';
 import { downloadTcxFile } from '../utils/healthExport';
@@ -32,6 +36,13 @@ import { markBiometricSessionUnlocked } from '../utils/biometricSession';
 const DonationModal = React.lazy(() =>
   import('./DonationModal').then((m) => ({ default: m.DonationModal }))
 );
+const CustomExercisesModal = React.lazy(() =>
+  import('./CustomExercisesModal').then((m) => ({ default: m.CustomExercisesModal }))
+);
+const CsvWorkoutImportModal = React.lazy(() =>
+  import('./CsvWorkoutImportModal').then((m) => ({ default: m.CsvWorkoutImportModal }))
+);
+import { getStoredCustomExercises } from '../utils/exerciseFilters';
 import {
   ProfileViewProps,
   ProfileHeaderCard,
@@ -55,6 +66,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onClearHistory,
 }) => {
   const { t, tr, language } = useI18n();
+  const [weightUnit] = useWeightUnit();
   const { mode: experienceMode, isEssential, setMode: setExperienceMode } = useExperienceMode();
 
   // Acordeão ativo (recolhido por padrão para minimizar rolagem)
@@ -101,6 +113,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [isLinkingGoogle, setIsLinkingGoogle] = useState(false);
   const [linkGoogleError, setLinkGoogleError] = useState<string | null>(null);
   const [isDonationOpen, setIsDonationOpen] = useState(false);
+  const [isCustomExercisesOpen, setIsCustomExercisesOpen] = useState(false);
+  const [isCsvImportOpen, setIsCsvImportOpen] = useState(false);
   const [confirmClearHistory, setConfirmClearHistory] = useState(false);
   const [showEncryptedExportForm, setShowEncryptedExportForm] = useState(false);
   const [backupPassword, setBackupPassword] = useState('');
@@ -292,7 +306,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <div className="px-2 py-2 sm:py-1 border-r border-b sm:border-b-0 border-slate-800/75">
             <span className="text-xs font-medium text-slate-400 block truncate">{t.profile.weightInputLabel}</span>
             <strong className="text-base font-mono font-extrabold text-white tabular-nums tracking-tight mt-0.5 block">
-              {user.weightKg}kg
+              {formatWeight(user.weightKg, weightUnit)}
             </strong>
           </div>
           <div className="px-2 py-2 sm:py-1 border-b sm:border-b-0 sm:border-r border-slate-800/75">
@@ -447,7 +461,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     {t.profile.bodyMetricsTitle}
                   </h2>
                   <p className="text-xs text-slate-400 truncate mt-0.5">
-                    {user.weightKg}kg · {savedHeightCm}cm · {t.bmiLabel} {savedImcStr} ({savedBmiCat.label})
+                    {formatWeight(user.weightKg, weightUnit)} · {savedHeightCm}cm · {t.bmiLabel} {savedImcStr} ({savedBmiCat.label})
                   </p>
                 </div>
               </div>
@@ -482,6 +496,48 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 />
               </div>
             )}
+          </div>
+
+          {/* Linha 3: Meus Exercícios (Máquinas Customizadas) */}
+          <div>
+            <button
+              type="button"
+              onClick={() => setIsCustomExercisesOpen(true)}
+              className="w-full min-h-[60px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 transition-colors cursor-pointer touch-manipulation"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-slate-800/80 text-emerald-400 border border-slate-700/75 flex items-center justify-center shrink-0">
+                  <Dumbbell className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="text-sm sm:text-base font-bold text-white tracking-tight truncate">
+                    {tr('Meus Exercícios', 'My Exercises', 'Mis Ejercicios')}
+                  </h2>
+                  <p className="text-xs text-slate-400 truncate mt-0.5">
+                    {(() => {
+                      const count =
+                        Array.isArray(user.customExercises) && user.customExercises.length > 0
+                          ? user.customExercises.length
+                          : getStoredCustomExercises(user.id).length;
+                      return count > 0
+                        ? tr(
+                            `${count} exercício(s) cadastrado(s) · Máquinas e notas`,
+                            `${count} custom exercise(s) · Gym machines & notes`,
+                            `${count} ejercicio(s) guardado(s) · Máquinas y notas`
+                          )
+                        : tr(
+                            'Cadastre máquinas específicas da sua academia',
+                            'Register specific machines from your gym',
+                            'Registra máquinas específicas de tu gimnasio'
+                          );
+                    })()}
+                  </p>
+                </div>
+              </div>
+              <div className="text-slate-400 shrink-0 p-1">
+                <ChevronRight className="w-4 h-4" />
+              </div>
+            </button>
           </div>
         </div>
 
@@ -521,7 +577,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           {t.profile.archiveTitle}
                         </h3>
                         <p className="text-[11px] text-slate-400 truncate mt-0.5">
-                          {sessions.length} {sessions.length === 1 ? t.home.workoutSingular : t.home.workoutPlural} · JSON / AES-256
+                          {sessions.length} {sessions.length === 1 ? t.home.workoutSingular : t.home.workoutPlural} · JSON / CSV (Strong & Hevy)
                         </p>
                       </div>
                     </div>
@@ -569,6 +625,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                             />
                           </label>
                         )}
+
+                        <button
+                          type="button"
+                          onClick={() => setIsCsvImportOpen(true)}
+                          className="min-h-[38px] px-3 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <FileSpreadsheet className="w-3.5 h-3.5" />
+                          <span>{tr('Importar Strong / Hevy (.CSV)', 'Import Strong / Hevy (.CSV)', 'Importar Strong / Hevy (.CSV)')}</span>
+                        </button>
 
                         {onViewSummary && sessions.length > 0 && (
                           <button
@@ -822,6 +887,25 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <DonationModal
             isOpen={isDonationOpen}
             onClose={() => setIsDonationOpen(false)}
+          />
+        </React.Suspense>
+      )}
+
+      {isCustomExercisesOpen && (
+        <React.Suspense fallback={null}>
+          <CustomExercisesModal
+            isOpen={isCustomExercisesOpen}
+            onClose={() => setIsCustomExercisesOpen(false)}
+          />
+        </React.Suspense>
+      )}
+
+      {isCsvImportOpen && (
+        <React.Suspense fallback={null}>
+          <CsvWorkoutImportModal
+            isOpen={isCsvImportOpen}
+            onClose={() => setIsCsvImportOpen(false)}
+            existingSessions={sessions}
           />
         </React.Suspense>
       )}

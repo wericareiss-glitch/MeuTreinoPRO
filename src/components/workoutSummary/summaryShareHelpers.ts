@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { MuscleGroup, SetType, WorkoutSessionSummary } from '../../types/workout';
+import { MuscleGroup, SetType, WeightUnit, WorkoutSessionSummary } from '../../types/workout';
 import { estimate1RM, SessionPR } from '../../utils/prEngine';
 import { isConditioningExercise, isConditioningSession } from '../../utils/conditioningFilter';
+import { formatWeight, getWeightUnit, kgToDisplay } from '../../utils/weightUnit';
 
 export interface ExercisePerformanceHistoryEntry {
   sessionId: string;
@@ -37,7 +38,7 @@ export interface EditableExerciseDraft {
   name: string;
   muscleKey?: MuscleGroup;
   muscleGroup: string;
-  sets: { weight: string; reps: string; setType?: SetType; rir?: number }[];
+  sets: { weight: string; reps: string; setType?: SetType }[];
 }
 
 export type TrFn = (pt: string, en: string, es: string) => string;
@@ -47,7 +48,8 @@ export function buildExercisePerformanceHistory(
   previousSessions: WorkoutSessionSummary[],
   selectedExerciseName: string,
   dateLocale: string,
-  tr: TrFn
+  tr: TrFn,
+  weightUnit: WeightUnit = getWeightUnit()
 ): ExercisePerformanceHistoryEntry[] {
   if (!session || !selectedExerciseName) return [];
   const targetKey = selectedExerciseName.trim().toLowerCase();
@@ -145,17 +147,9 @@ export function buildExercisePerformanceHistory(
           .map((st) => {
             const w = Number(st.weight) || 0;
             const prefix = st.setType === 'warmup' ? '[W] ' : '';
-            const rirTag =
-              st.setType !== 'warmup' && typeof st.rir === 'number' && Number.isFinite(st.rir)
-                ? st.rir === 0
-                  ? ` (${tr('Falha', 'Fail', 'Fallo')})`
-                  : st.rir >= 3
-                  ? ' (RIR 3+)'
-                  : ` (RIR ${st.rir})`
-                : '';
             return w > 0
-              ? `${prefix}${w}kg×${st.reps || 0}${rirTag}`
-              : `${prefix}${st.reps || 0} ${repsLabel}${rirTag}`;
+              ? `${prefix}${formatWeight(w, weightUnit)}×${st.reps || 0}`
+              : `${prefix}${st.reps || 0} ${repsLabel}`;
           })
           .join(' · ');
 
@@ -197,6 +191,7 @@ export function buildSessionShareText({
   conditioningTotalRounds,
   dateLocale,
   tr,
+  weightUnit = getWeightUnit(),
 }: {
   session: WorkoutSessionSummary;
   athleteName: string;
@@ -206,6 +201,7 @@ export function buildSessionShareText({
   conditioningTotalRounds: number;
   dateLocale: string;
   tr: TrFn;
+  weightUnit?: WeightUnit;
 }): string {
   const safeCompletedExercises = session.completedExercises || [];
   const isCardioHiitSession = isConditioningSession(session);
@@ -226,12 +222,17 @@ export function buildSessionShareText({
       lines.push(`🔥 ${tr('Rounds / Blocos Concluídos', 'Completed Rounds', 'Rondas Completadas')}: *${conditioningTotalRounds}*`);
     }
   } else {
+    const tonnageDisplay = Math.round(kgToDisplay(session.totalVolumeLoadKg || 0, weightUnit)).toLocaleString(
+      dateLocale
+    );
     lines.push(
-      `🏋️‍♂️ ${tr('Tonelagem Total', 'Total Tonnage', 'Tonelaje Total')}: *${(session.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} kg*`,
+      `🏋️‍♂️ ${tr('Tonelagem Total', 'Total Tonnage', 'Tonelaje Total')}: *${tonnageDisplay} ${weightUnit}*`,
       `🔥 ${tr('Séries Efetivas Concluídas', 'Completed Working Sets', 'Series Efectivas Completadas')}: *${session.totalSets || 0}*`
     );
     if (maxLift > 0) {
-      lines.push(`⚡ ${tr('Carga Máxima da Sessão', 'Session Max Load', 'Carga Máxima de la Sesión')}: *${maxLift} kg*`);
+      lines.push(
+        `⚡ ${tr('Carga Máxima da Sessão', 'Session Max Load', 'Carga Máxima de la Sesión')}: *${formatWeight(maxLift, weightUnit, { space: true })}*`
+      );
     }
   }
 
@@ -240,10 +241,10 @@ export function buildSessionShareText({
     lines.push(`🔥 *${tr('NOVOS RECORDES PESSOAIS (PRs):', 'NEW PERSONAL RECORDS (PRs):', 'NUEVOS RÉCORDS PERSONALES (PRs):')}*`);
     sessionPRs.forEach((pr) => {
       lines.push(
-        `• *${pr.exerciseName}*: ${pr.weight}kg × ${pr.reps} reps (+${
+        `• *${pr.exerciseName}*: ${formatWeight(pr.weight, weightUnit)} × ${pr.reps} reps (+${
           pr.isWeightPR
-            ? `${pr.diffWeight}kg ${tr('na carga', 'load', 'en carga')}`
-            : `${pr.diff1RM}kg ${tr('no 1RM', 'est. 1RM', 'en 1RM')}`
+            ? `${formatWeight(pr.diffWeight, weightUnit)} ${tr('na carga', 'load', 'en carga')}`
+            : `${formatWeight(pr.diff1RM, weightUnit)} ${tr('no 1RM', 'est. 1RM', 'en 1RM')}`
         })`
       );
     });
@@ -281,7 +282,7 @@ export function buildSessionShareText({
       );
     } else {
       lines.push(
-        `${idx + 1}. *${ex.name}* (${workingSets.length} ${tr('séries', 'sets', 'series')}) · Top: *${maxSet?.weight || 0}kg x ${maxSet?.reps || 0}*`
+        `${idx + 1}. *${ex.name}* (${workingSets.length} ${tr('séries', 'sets', 'series')}) · Top: *${formatWeight(maxSet?.weight || 0, weightUnit)} x ${maxSet?.reps || 0}*`
       );
     }
   });
@@ -297,7 +298,12 @@ export function buildSessionShareText({
   return lines.join('\n');
 }
 
-export function exportSessionToCsv(session: WorkoutSessionSummary, dateLocale: string, tr: TrFn): void {
+export function exportSessionToCsv(
+  session: WorkoutSessionSummary,
+  dateLocale: string,
+  tr: TrFn,
+  weightUnit: WeightUnit = getWeightUnit()
+): void {
   const escapeCsvCell = (raw: unknown): string => {
     let str = String(raw ?? '').replace(/\r?\n/g, ' ');
     if (/^[=+\-@\t\r]/.test(str)) {
@@ -318,9 +324,8 @@ export function exportSessionToCsv(session: WorkoutSessionSummary, dateLocale: s
     tr('Divisao', 'Split', 'Division'),
     tr('Exercicio', 'Exercise', 'Ejercicio'),
     tr('Serie', 'Set', 'Serie'),
-    tr('Carga (kg)', 'Load (kg)', 'Carga (kg)'),
+    tr(`Carga (${weightUnit})`, `Load (${weightUnit})`, `Carga (${weightUnit})`),
     'Reps',
-    'RIR',
   ];
   const rows: string[][] = [];
   (session.completedExercises || []).forEach((ex) => {
@@ -330,9 +335,8 @@ export function exportSessionToCsv(session: WorkoutSessionSummary, dateLocale: s
         escapeCsvCell(session.splitName),
         escapeCsvCell(ex.name),
         escapeCsvCell(sIdx + 1),
-        escapeCsvCell(s.weight),
+        escapeCsvCell(kgToDisplay(s.weight, weightUnit)),
         escapeCsvCell(s.reps),
-        escapeCsvCell(typeof s.rir === 'number' && s.setType !== 'warmup' ? s.rir : ''),
       ]);
     });
   });

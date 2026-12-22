@@ -84,6 +84,9 @@ const HiitCardioModal = React.lazy(() =>
 const QuickOnboardingModal = React.lazy(() =>
   import('./components/QuickOnboardingModal').then((m) => ({ default: m.QuickOnboardingModal }))
 );
+const CsvWorkoutImportModal = React.lazy(() =>
+  import('./components/CsvWorkoutImportModal').then((m) => ({ default: m.CsvWorkoutImportModal }))
+);
 
 function AppContent() {
   const { t, tr } = useI18n();
@@ -183,6 +186,7 @@ function AppContent() {
   const [timerResetKey, setTimerResetKey] = useState(0);
   const [isHiitTimerOpen, setIsHiitTimerOpen] = useState(false);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
+  const [isOnboardingCsvImportOpen, setIsOnboardingCsvImportOpen] = useState(false);
   const [shareModalState, setShareModalState] = useState<{
     isOpen: boolean;
     routine: GeneratedWorkoutRoutine | null;
@@ -284,6 +288,7 @@ function AppContent() {
     prevUidRef.current = currentUser?.id;
     setTimerResetKey((k) => k + 1);
     setIsHiitTimerOpen(false);
+    setIsOnboardingCsvImportOpen(false);
     resetDecryptState();
     setShareModalState({ isOpen: false, routine: null, importedRoutine: null, mode: 'share' });
     if (!currentUser?.id) {
@@ -754,11 +759,12 @@ function AppContent() {
           />
         )}
 
-        {currentUser && isOnboardingOpen && (
+        {currentUser && isOnboardingOpen && !isOnboardingCsvImportOpen && (
           <QuickOnboardingModal
-            isOpen={isOnboardingOpen}
+            isOpen={isOnboardingOpen && !isOnboardingCsvImportOpen}
             athleteName={currentUser.name || tr('Atleta', 'Athlete', 'Atleta')}
             initialLevel={currentUser.level}
+            onOpenCsvImport={() => setIsOnboardingCsvImportOpen(true)}
             onDismiss={() => {
               markOnboardingCompleted(currentUser.id);
               setIsOnboardingOpen(false);
@@ -795,6 +801,20 @@ function AppContent() {
                 if (firstReady) {
                   handleStartWorkout(firstReady, () => setActiveTab('treino_ativo'));
                 }
+              }
+            }}
+          />
+        )}
+
+        {currentUser && isOnboardingCsvImportOpen && (
+          <CsvWorkoutImportModal
+            isOpen={isOnboardingCsvImportOpen}
+            onClose={() => setIsOnboardingCsvImportOpen(false)}
+            existingSessions={sessions}
+            onImported={(count) => {
+              if (count > 0) {
+                markOnboardingCompleted(currentUser.id);
+                setIsOnboardingOpen(false);
               }
             }}
           />

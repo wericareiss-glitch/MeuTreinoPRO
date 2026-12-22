@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { WeightUnit } from './weightUnit';
+
 export interface BarbellPreset {
   id: string;
   weightKg: number;
@@ -160,17 +162,127 @@ export const STANDARD_PLATES: PlateSpec[] = [
 
 export const DEFAULT_ENABLED_PLATES: number[] = STANDARD_PLATES.map((p) => p.weightKg);
 
+export const BARBELL_PRESETS_LB: BarbellPreset[] = [
+  {
+    id: 'olympic_45',
+    weightKg: 45,
+    labelPt: 'Barra Olímpica (45 lb)',
+    labelEn: 'Olympic Barbell (45 lb)',
+    labelEs: 'Barra Olímpica (45 lb)',
+    shortLabel: '45 lb',
+  },
+  {
+    id: 'olympic_35',
+    weightKg: 35,
+    labelPt: 'Barra Técnica / Fem. (35 lb)',
+    labelEn: 'Women / Tech Bar (35 lb)',
+    labelEs: 'Barra Técnica (35 lb)',
+    shortLabel: '35 lb',
+  },
+  {
+    id: 'short_25',
+    weightKg: 25,
+    labelPt: 'Barra Reta Curta (25 lb)',
+    labelEn: 'Short Straight Bar (25 lb)',
+    labelEs: 'Barra Corta (25 lb)',
+    shortLabel: '25 lb',
+  },
+  {
+    id: 'ez_15',
+    weightKg: 15,
+    labelPt: 'Barra W / EZ (15 lb)',
+    labelEn: 'EZ Curl Bar (15 lb)',
+    labelEs: 'Barra W / EZ (15 lb)',
+    shortLabel: '15 lb W',
+  },
+  {
+    id: 'none_0_lb',
+    weightKg: 0,
+    labelPt: 'Sem barra / Máquina (0 lb)',
+    labelEn: 'No bar / Machine (0 lb)',
+    labelEs: 'Sin barra / Máquina (0 lb)',
+    shortLabel: '0 lb',
+  },
+];
+
+export const STANDARD_PLATES_LB: PlateSpec[] = [
+  {
+    weightKg: 45,
+    label: '45',
+    heightPct: 100,
+    thicknessPx: 18,
+    bgClass: 'bg-rose-600',
+    borderClass: 'border-rose-400/70',
+    textClass: 'text-white',
+  },
+  {
+    weightKg: 35,
+    label: '35',
+    heightPct: 92,
+    thicknessPx: 17,
+    bgClass: 'bg-blue-600',
+    borderClass: 'border-blue-400/70',
+    textClass: 'text-white',
+  },
+  {
+    weightKg: 25,
+    label: '25',
+    heightPct: 84,
+    thicknessPx: 16,
+    bgClass: 'bg-amber-400',
+    borderClass: 'border-amber-200/80',
+    textClass: 'text-slate-950',
+  },
+  {
+    weightKg: 10,
+    label: '10',
+    heightPct: 72,
+    thicknessPx: 15,
+    bgClass: 'bg-emerald-500',
+    borderClass: 'border-emerald-300/80',
+    textClass: 'text-slate-950',
+  },
+  {
+    weightKg: 5,
+    label: '5',
+    heightPct: 58,
+    thicknessPx: 13,
+    bgClass: 'bg-slate-200',
+    borderClass: 'border-white',
+    textClass: 'text-slate-950',
+  },
+  {
+    weightKg: 2.5,
+    label: '2.5',
+    heightPct: 46,
+    thicknessPx: 12,
+    bgClass: 'bg-slate-700',
+    borderClass: 'border-slate-500',
+    textClass: 'text-white',
+  },
+];
+
+export function getBarbellPresets(unit: WeightUnit = 'kg'): BarbellPreset[] {
+  return unit === 'lb' ? BARBELL_PRESETS_LB : BARBELL_PRESETS;
+}
+
+export function getStandardPlates(unit: WeightUnit = 'kg'): PlateSpec[] {
+  return unit === 'lb' ? STANDARD_PLATES_LB : STANDARD_PLATES;
+}
+
 /**
  * Calcula a distribuição ideal de anilhas por lado para uma carga total alvo.
- * Usa aritmética em centésimos de kg para eliminar imprecisão de ponto flutuante.
+ * Usa aritmética em centésimos de unidade para eliminar imprecisão de ponto flutuante.
  */
 export function calculatePlatesForWeight(
   targetWeightKg: number,
   barWeightKg: number = 20,
-  enabledPlateWeights: number[] = DEFAULT_ENABLED_PLATES
+  enabledPlateWeights?: number[],
+  unit: WeightUnit = 'kg'
 ): PlateCalculationResult {
+  const plateCatalog = getStandardPlates(unit);
   const safeTarget = Number.isFinite(targetWeightKg) && targetWeightKg > 0 ? targetWeightKg : 0;
-  const safeBar = Number.isFinite(barWeightKg) && barWeightKg >= 0 ? barWeightKg : 20;
+  const safeBar = Number.isFinite(barWeightKg) && barWeightKg >= 0 ? barWeightKg : unit === 'lb' ? 45 : 20;
 
   if (safeTarget <= safeBar) {
     return {
@@ -185,8 +297,9 @@ export function calculatePlatesForWeight(
     };
   }
 
-  const enabledSet = new Set(enabledPlateWeights);
-  const available = STANDARD_PLATES.filter((p) => enabledSet.has(p.weightKg)).sort(
+  const activeWeights = enabledPlateWeights ?? plateCatalog.map((p) => p.weightKg);
+  const enabledSet = new Set(activeWeights);
+  const available = plateCatalog.filter((p) => enabledSet.has(p.weightKg)).sort(
     (a, b) => b.weightKg - a.weightKg
   );
 

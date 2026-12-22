@@ -4,10 +4,25 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { WifiOff, CloudCheck, RefreshCw, GitMerge, X } from 'lucide-react';
+import {
+  WifiOff,
+  CloudCheck,
+  RefreshCw,
+  GitMerge,
+  X,
+  ChevronDown,
+  ChevronUp,
+  Smartphone,
+  Cloud,
+} from 'lucide-react';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useI18n } from '../utils/i18n';
-import { dismissSyncConflictNotice, useSyncStatus } from '../utils/syncStatus';
+import {
+  clearPendingSyncConflict,
+  dismissSyncConflictNotice,
+  useSyncStatus,
+} from '../utils/syncStatus';
+import type { SyncConflictResolution } from '../utils/syncConflict';
 
 interface OfflineIndicatorProps {
   userId?: string | null;
@@ -19,6 +34,8 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ userId = nul
   const syncStatus = useSyncStatus(userId);
   const wasOfflineRef = useRef<boolean>(false);
   const [showReconnected, setShowReconnected] = useState(false);
+  const [showConflictOptions, setShowConflictOptions] = useState(false);
+  const [resolvingMode, setResolvingMode] = useState<SyncConflictResolution | null>(null);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -35,6 +52,14 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ userId = nul
     };
   }, [isOnline]);
 
+  // Reset expanded options whenever the pending conflict clears
+  useEffect(() => {
+    if (!syncStatus.pendingConflict) {
+      setShowConflictOptions(false);
+      setResolvingMode(null);
+    }
+  }, [syncStatus.pendingConflict]);
+
   // Auto-oculta aviso de merge após 9s para não poluir a tela de treino
   useEffect(() => {
     if (syncStatus.conflictCount <= 0) return;
@@ -43,6 +68,21 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ userId = nul
     }, 9000);
     return () => clearTimeout(timer);
   }, [syncStatus.conflictCount]);
+
+  const handleResolveConflict = async (resolution: SyncConflictResolution) => {
+    const targetUserId = syncStatus.pendingConflict?.userId || userId;
+    if (!targetUserId || resolvingMode) return;
+    setResolvingMode(resolution);
+    try {
+      const { verifyAndMergeDatabase } = await import('../services/dataIntegritySync');
+      await verifyAndMergeDatabase(targetUserId, { force: true, resolution });
+      setShowConflictOptions(false);
+    } catch {
+      // Errors are surfaced via syncStatus
+    } finally {
+      setResolvingMode(null);
+    }
+  };
 
   // 1. Offline (com contador real da fila pendente)
   if (!isOnline) {
@@ -70,7 +110,141 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ userId = nul
     );
   }
 
-  // 2. Reconectado / Sincronizando alterações pendentes ou retentando com backoff
+  // 2. Aviso discreto de conflito inteligente (alterações locais pendentes + dados mais novos na nuvem)
+  const activeConflict =
+    syncStatus.pendingConflict && (!userId || syncStatus.pendingConflict.userId === userId)
+      ? syncStatus.pendingConflict
+      : null;
+
+  if (activeConflict) {
+    const localCount = activeConflict.localPendingCount;
+    const remoteCount = activeConflict.remoteNewerCount;
+    const metaText = tr(
+      `${localCount} ${localCount === 1 ? 'pendente aqui' : 'pendentes aqui'} · ${remoteCount} ${remoteCount === 1 ? 'mais novo na nuvem' : 'mais novos na nuvem'}`,
+      `${localCount} pending here · ${remoteCount} newer in cloud`,
+      `${localCount} ${localCount === 1 ? 'pendiente aquí' : 'pendientes aquí'} · ${remoteCount} ${remoteCount === 1 ? 'más nuevo en la nube' : 'más nuevos en la nube'}`
+    );
+
+    return (
+      <div
+        role="region"
+        aria-label={tr(
+          'Sincronização entre dispositivos',
+          'Multi-device sync conflict',
+          'Sincronización entre dispositivos'
+        )}
+        className="fixed top-[calc(3.75rem+env(safe-area-inset-top))] sm:top-[calc(4.75rem+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-40 w-[calc(100vw-1.5rem)] max-w-md rounded-2xl bg-[#0e1628]/95 border border-amber-500/40 px-3 py-2 shadow-2xl backdrop-blur-md animate-fadeIn"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 flex items-center justify-center shrink-0">
+              <GitMerge className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-white truncate">
+                {tr(
+                  'Dados locais e nuvem divergiram',
+                  'Local & cloud changes found',
+                  'Cambios locales y en la nube'
+                )}
+              </p>
+              <p className="text-[11px] text-slate-300 truncate font-mono tabular-nums">
+                {metaText}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              disabled={resolvingMode !== null}
+              onClick={() => handleResolveConflict('smart_merge')}
+              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition-colors disabled:opacity-60 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
+            >
+              {resolvingMode === 'smart_merge' && (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+              )}
+              <span>{tr('Mesclar', 'Merge', 'Combinar')}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={resolvingMode !== null}
+              onClick={() => setShowConflictOptions((prev) => !prev)}
+              aria-expanded={showConflictOptions}
+              aria-label={tr('Mais opções de sincronização', 'More sync options', 'Más opciones de sincronización')}
+              className="min-w-[36px] min-h-[38px] rounded-xl text-slate-300 hover:text-white hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            >
+              {showConflictOptions ? (
+                <ChevronUp className="w-4 h-4" />
+              ) : (
+                <ChevronDown className="w-4 h-4" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              disabled={resolvingMode !== null}
+              onClick={clearPendingSyncConflict}
+              aria-label={t.common.close}
+              className="min-w-[36px] min-h-[38px] rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        {showConflictOptions && (
+          <div className="mt-2 pt-2 border-t border-slate-800/80 space-y-2 animate-fadeIn">
+            <p className="text-[11px] text-slate-400 leading-relaxed">
+              {activeConflict.hasLocalPendingSessions
+                ? tr(
+                    'Mesclar mantém seu treino feito offline intacto junto com as novidades da nuvem.',
+                    'Merge keeps your offline workout intact alongside newer cloud updates.',
+                    'Combinar mantiene tu entreno offline intacto junto con los cambios de la nube.'
+                  )
+                : tr(
+                    'Escolha combinar as alterações dos dois aparelhos ou priorizar uma das cópias.',
+                    'Choose to combine changes from both devices or prioritize one copy.',
+                    'Elige combinar cambios de ambos dispositivos o priorizar una copia.'
+                  )}
+            </p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={resolvingMode !== null}
+                onClick={() => handleResolveConflict('keep_local')}
+                className="flex-1 min-h-[38px] px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              >
+                {resolvingMode === 'keep_local' ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : (
+                  <Smartphone className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
+                )}
+                <span>{tr('Manter local', 'Keep local', 'Mantener local')}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={resolvingMode !== null}
+                onClick={() => handleResolveConflict('use_cloud')}
+                className="flex-1 min-h-[38px] px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer whitespace-nowrap"
+              >
+                {resolvingMode === 'use_cloud' ? (
+                  <RefreshCw className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : (
+                  <Cloud className="w-3.5 h-3.5 shrink-0 text-sky-400" />
+                )}
+                <span>{tr('Usar nuvem', 'Use cloud', 'Usar nube')}</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // 3. Reconectado / Sincronizando alterações pendentes ou retentando com backoff
   if (showReconnected || (syncStatus.isSyncing && (syncStatus.pendingCount > 0 || syncStatus.retryAttempt > 0))) {
     const label =
       syncStatus.retryAttempt > 0
@@ -107,7 +281,7 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ userId = nul
     );
   }
 
-  // 3. Aviso claro quando edições offline de outro dispositivo foram reconciliadas
+  // 4. Aviso claro quando edições offline de outro dispositivo foram reconciliadas
   if (syncStatus.conflictCount > 0) {
     const mergeMessage =
       syncStatus.conflictSummary ||

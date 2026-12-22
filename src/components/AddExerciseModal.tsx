@@ -8,7 +8,7 @@ import { Plus, Search, BookOpen } from 'lucide-react';
 import { EquipmentRequirement, Exercise, MuscleGroup, PeriodizationStrategy, WorkoutItem } from '../types/workout';
 import { EXERCISE_DATABASE, MUSCLE_NAMES } from '../data/exerciseDatabase';
 import { ALL_MUSCLE_GROUPS } from '../utils/auth';
-import { getStoredCustomExercises, saveCustomExercise } from '../utils/exerciseFilters';
+import { getStoredCustomExercises } from '../utils/exerciseFilters';
 import { useI18n } from '../utils/i18n';
 import { useAuth } from '../contexts/AuthContext';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
@@ -35,7 +35,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
   const titleId = useId();
   useModalBodyLock(isOpen);
   const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
-  const { currentUser } = useAuth();
+  const { currentUser, saveUserCustomExercise } = useAuth();
   const activeUserId = currentUser?.id;
   const resolvedDefaultReps =
     periodizationStrategy === 'strength'
@@ -60,6 +60,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
   const [customSets, setCustomSets] = useState('3');
   const [customReps, setCustomReps] = useState(resolvedDefaultReps);
   const [customRest, setCustomRest] = useState(String(resolvedDefaultRest));
+  const [customNotes, setCustomNotes] = useState('');
 
   useEffect(() => {
     if (isOpen) {
@@ -73,6 +74,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
       setCustomSets('3');
       setCustomReps(resolvedDefaultReps);
       setCustomRest(String(resolvedDefaultRest));
+      setCustomNotes('');
     }
   }, [isOpen, resolvedDefaultReps, resolvedDefaultRest]);
 
@@ -103,7 +105,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
       (EXERCISE_DATABASE[m] || []).forEach(pushUnique);
     });
     return list;
-  }, [isOpen, activeUserId]);
+  }, [isOpen, activeUserId, currentUser?.customExercises]);
 
   const deferredSearchQuery = useDeferredValue(searchQuery);
 
@@ -118,6 +120,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
       normalizedQuery === '' ||
       (ex.name || '').toLowerCase().includes(normalizedQuery) ||
       (ex.target || '').toLowerCase().includes(normalizedQuery) ||
+      (ex.notes || '').toLowerCase().includes(normalizedQuery) ||
       muscleLabel.includes(normalizedQuery) ||
       rawMuscleLabel.includes(normalizedQuery);
     return matchesMuscle && matchesSearch;
@@ -150,6 +153,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
         : ['full_gym', 'cables_free', 'dumbbells_only'];
 
     const uid = Math.random().toString(36).slice(2, 7);
+    const trimmedNotes = customNotes.trim();
     const customEx: Exercise = {
       id: `custom_${Date.now()}_${uid}`,
       name: customName.trim(),
@@ -157,20 +161,24 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
       muscleKey: customMuscle,
       equip: equipList,
       profile: 'Personalizado',
-      stability: 'Alta',
+      stability: customCategory === 'Máquina' ? 'Máxima' : 'Alta',
       target: t.muscles[customMuscle] || MUSCLE_NAMES[customMuscle],
       bio: tr(
         'Exercício personalizado adicionado pelo atleta.',
         'Custom exercise added by the athlete.',
         'Ejercicio personalizado añadido por el atleta.'
       ),
-      cue: tr(
-        'Mantenha a postura controlada e respeite a cadência de 3 segundos na fase excêntrica.',
-        'Keep controlled posture and respect a 3-second eccentric tempo.',
-        'Mantén una postura controlada y respeta una cadencia excéntrica de 3 segundos.'
-      ),
+      cue:
+        trimmedNotes ||
+        tr(
+          'Mantenha a postura controlada e respeite a cadência de 3 segundos na fase excêntrica.',
+          'Keep controlled posture and respect a 3-second eccentric tempo.',
+          'Mantén una postura controlada y respeta una cadencia excéntrica de 3 segundos.'
+        ),
+      notes: trimmedNotes || undefined,
+      isCustom: true,
     };
-    saveCustomExercise(customEx, activeUserId);
+    saveUserCustomExercise(customEx);
 
     const parsedSets = parseInt(customSets, 10);
     const parsedRest = parseInt(customRest, 10);
@@ -320,14 +328,14 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
                           {t.muscles[ex.muscleKey] || MUSCLE_NAMES[ex.muscleKey]}
                         </span>
                         <span className="text-[11px] text-slate-400 font-medium">
-                          · {ex.profile}
+                          · {ex.isCustom ? tr('Meu exercício', 'My exercise', 'Mi ejercicio') : ex.profile}
                         </span>
                       </div>
                       <span className="text-xs font-bold text-white group-hover:text-emerald-300 transition-colors truncate block">
                         {ex.name}
                       </span>
                       <span className="text-[11px] text-slate-400 truncate block">
-                        {ex.target}
+                        {ex.notes || ex.target}
                       </span>
                     </div>
 
@@ -459,12 +467,26 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
               </div>
             </div>
 
+            <div>
+              <label className="text-xs font-semibold text-slate-300 block mb-1">
+                {tr('Notas de ajuste / execução (opcional)', 'Setup / execution notes (optional)', 'Notas de ajuste / ejecución (opcional)')}
+              </label>
+              <input
+                type="text"
+                maxLength={300}
+                value={customNotes}
+                onChange={(e) => setCustomNotes(e.target.value)}
+                placeholder={tr('Ex: Banco no furo 3, pegada neutra...', 'E.g. Seat notch 3, neutral grip...', 'Ej: Asiento punto 3, agarre neutro...')}
+                className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+
             <button
               type="submit"
               className="w-full mt-4 py-2.5 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors flex items-center justify-center gap-1.5 shadow-md shadow-emerald-500/20 cursor-pointer"
             >
               <Plus className="w-4 h-4 stroke-[2.5]" />
-              <span>{tr('Inserir no Treino', 'Add to Workout', 'Añadir al Entreno')}</span>
+              <span>{tr('Salvar e Inserir no Treino', 'Save & Add to Workout', 'Guardar y Añadir al Entreno')}</span>
             </button>
           </form>
         )}

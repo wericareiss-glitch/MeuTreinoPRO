@@ -25,20 +25,30 @@ export default defineConfig(() => {
       rollupOptions: {
         output: {
           manualChunks(id) {
-            if (id.includes('node_modules')) {
-              if (id.includes('/@firebase/auth') || id.includes('/firebase/auth')) {
+            const normalizedId = id.replace(/\\/g, '/');
+            if (normalizedId.includes('/src/utils/i18nLocales/pt')) {
+              return 'locale-pt';
+            }
+            if (normalizedId.includes('/src/utils/i18nLocales/en')) {
+              return 'locale-en';
+            }
+            if (normalizedId.includes('/src/utils/i18nLocales/es')) {
+              return 'locale-es';
+            }
+            if (normalizedId.includes('node_modules')) {
+              if (normalizedId.includes('/@firebase/auth') || normalizedId.includes('/firebase/auth')) {
                 return 'vendor-firebase-auth';
               }
-              if (id.includes('/@firebase/firestore') || id.includes('/firebase/firestore')) {
+              if (normalizedId.includes('/@firebase/firestore') || normalizedId.includes('/firebase/firestore')) {
                 return 'vendor-firebase-firestore';
               }
-              if (id.includes('/firebase/') || id.includes('/@firebase/')) {
+              if (normalizedId.includes('/firebase/') || normalizedId.includes('/@firebase/')) {
                 return 'vendor-firebase-core';
               }
               if (
-                id.includes('/react/') ||
-                id.includes('/react-dom/') ||
-                id.includes('/scheduler/')
+                normalizedId.includes('/react/') ||
+                normalizedId.includes('/react-dom/') ||
+                normalizedId.includes('/scheduler/')
               ) {
                 return 'vendor-react';
               }

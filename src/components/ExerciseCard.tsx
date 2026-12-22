@@ -4,15 +4,32 @@
  */
 
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
-import { ChevronDown, Trash2 } from 'lucide-react';
+import { ChevronDown, Trash2, Target, Check, X, ArrowUpRight } from 'lucide-react';
 import { WorkoutItem, WorkoutLogs, WorkoutSessionSummary } from '../types/workout';
 import { MUSCLE_NAMES } from '../data/muscleNames';
 import { safeStorage, parseDecimalNumber } from '../utils/storage';
 import { getOptimalProgressionSuggestion } from '../utils/progressiveOverload';
 import { soundManager } from '../utils/audio';
 import { getExerciseHistoricalPR, checkSetPR } from '../utils/prEngine';
+import {
+  getExerciseGoal,
+  saveExerciseGoal,
+  deleteExerciseGoal,
+  evaluateSetAgainstGoal,
+  formatExerciseGoalLabel,
+  EXERCISE_GOALS_UPDATED_EVENT,
+} from '../utils/exerciseGoals';
+import { useOptionalAuth } from '../contexts/AuthContext';
 import { useI18n } from '../utils/i18n';
 import { useExperienceMode } from '../utils/experienceMode';
+import {
+  displayToKg,
+  formatWeightValue,
+  getDefaultWeightStep,
+  getWeightStepOptions,
+  kgToDisplay,
+  useWeightUnit,
+} from '../utils/weightUnit';
 
 import { ExerciseCardProps, LocalSetLog } from './exerciseCard/types';
 import { ExerciseCardHeader } from './exerciseCard/ExerciseCardHeader';
@@ -49,8 +66,7 @@ export function areExerciseLogsEqualForCard(
         a.weight !== b.weight ||
         a.reps !== b.reps ||
         a.done !== b.done ||
-        a.setType !== b.setType ||
-        a.rir !== b.rir
+        a.setType !== b.setType
       ) {
         return false;
       }
@@ -125,7 +141,6 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
   sessions = [],
   onUpdateLog,
   onUpdateSetType,
-  onUpdateSetRir,
   onToggleSuperset,
   onToggleSet,
   onOpenWarmup,
@@ -153,19 +168,56 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
   onPointerDownDragHandle,
 }) => {
   const { isEssential } = useExperienceMode();
+  const [weightUnit] = useWeightUnit();
+  const auth = useOptionalAuth();
+  const currentUser = auth?.currentUser ?? null;
+  const saveUserExerciseGoal = useCallback(
+    (goal: Parameters<typeof saveExerciseGoal>[0]) => {
+      if (auth) {
+        auth.saveUserExerciseGoal(goal);
+      } else {
+        saveExerciseGoal(goal, currentUser?.id);
+      }
+    },
+    [auth, currentUser?.id]
+  );
+  const removeUserExerciseGoal = useCallback(
+    (exerciseName: string) => {
+      if (auth) {
+        auth.removeUserExerciseGoal(exerciseName);
+      } else {
+        deleteExerciseGoal(exerciseName, currentUser?.id);
+      }
+    },
+    [auth, currentUser?.id]
+  );
   const [expandedSets, setExpandedSets] = useState<Record<string, boolean>>({});
   const [isCardCollapsed, setIsCardCollapsed] = useState<boolean>(false);
+  const [goalRevision, setGoalRevision] = useState(0);
+  const [isEditingGoal, setIsEditingGoal] = useState(false);
+  const [goalWeightDraft, setGoalWeightDraft] = useState('');
+  const [goalRepsDraft, setGoalRepsDraft] = useState('');
+  const [goalAchievedNotice, setGoalAchievedNotice] = useState<{
+    detailLabel: string;
+    goalLabel: string;
+  } | null>(null);
   const [plateCalcState, setPlateCalcState] = useState<{
     isOpen: boolean;
     logKey: string | null;
     initialWeightKg: number;
   }>({ isOpen: false, logKey: null, initialWeightKg: 60 });
   const [weightStep, setWeightStep] = useState<number>(() => {
-    const saved = safeStorage.get<number>('meutreino_weight_step', 2.5);
-    return saved === 1 || saved === 2.5 || saved === 5 ? saved : 2.5;
+    const opts = getWeightStepOptions(weightUnit);
+    const saved = safeStorage.get<number>('meutreino_weight_step', getDefaultWeightStep(weightUnit));
+    return opts.includes(saved) ? saved : getDefaultWeightStep(weightUnit);
   });
 
-  const handleSelectWeightStep = useCallback((step: 1 | 2.5 | 5) => {
+  useEffect(() => {
+    const opts = getWeightStepOptions(weightUnit);
+    setWeightStep((curr) => (opts.includes(curr) ? curr : getDefaultWeightStep(weightUnit)));
+  }, [weightUnit]);
+
+  const handleSelectWeightStep = useCallback((step: number) => {
     setWeightStep(step);
     safeStorage.set('meutreino_weight_step', step);
     if (typeof window !== 'undefined') {
@@ -175,21 +227,24 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
   }, []);
 
   const handleCycleWeightStep = useCallback(() => {
-    const nextStep: 1 | 2.5 | 5 = weightStep === 1 ? 2.5 : weightStep === 2.5 ? 5 : 1;
+    const opts = getWeightStepOptions(weightUnit);
+    const idx = opts.indexOf(weightStep);
+    const nextStep = opts[(idx + 1) % opts.length];
     handleSelectWeightStep(nextStep);
-  }, [weightStep, handleSelectWeightStep]);
+  }, [weightStep, weightUnit, handleSelectWeightStep]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const onStepChange = (e: Event) => {
       const next = (e as CustomEvent<{ step?: number }>).detail?.step;
-      if (next === 1 || next === 2.5 || next === 5) {
+      const opts = getWeightStepOptions(weightUnit);
+      if (typeof next === 'number' && opts.includes(next)) {
         setWeightStep(next);
       }
     };
     window.addEventListener('meutreino:weight-step-changed', onStepChange);
     return () => window.removeEventListener('meutreino:weight-step-changed', onStepChange);
-  }, []);
+  }, [weightUnit]);
 
   // Swipe-to-delete horizontal do card de exercício inteiro com animação suave de saída
   const { t, language } = useI18n();
@@ -211,6 +266,80 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
   const ex = item.exercise;
   const isBodyweight = useMemo(() => isBodyweightExercise(ex), [ex]);
   const muscleName = t.muscles?.[item.muscleKey] || MUSCLE_NAMES[item.muscleKey] || item.muscleKey;
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onGoalsUpdated = () => setGoalRevision((n) => n + 1);
+    window.addEventListener(EXERCISE_GOALS_UPDATED_EVENT, onGoalsUpdated);
+    return () => window.removeEventListener(EXERCISE_GOALS_UPDATED_EVENT, onGoalsUpdated);
+  }, []);
+
+  const activeGoal = useMemo(
+    () => getExerciseGoal(ex.name, currentUser?.id, currentUser?.exerciseGoals),
+    [ex.name, currentUser?.id, currentUser?.exerciseGoals, goalRevision]
+  );
+  const activeGoalLabel = useMemo(
+    () => formatExerciseGoalLabel(activeGoal, weightUnit),
+    [activeGoal, weightUnit]
+  );
+
+  const handleOpenGoalEditor = useCallback(() => {
+    setGoalWeightDraft(
+      activeGoal?.targetWeightKg ? formatWeightValue(activeGoal.targetWeightKg, weightUnit, 1) : ''
+    );
+    setGoalRepsDraft(activeGoal?.targetReps ? String(activeGoal.targetReps) : '');
+    setIsEditingGoal(true);
+    setIsCardCollapsed(false);
+  }, [activeGoal, weightUnit]);
+
+  const handleSaveInlineGoal = useCallback(
+    (e: React.FormEvent) => {
+      e.preventDefault();
+      const parsedW = parseDecimalNumber(goalWeightDraft);
+      const parsedR = parseInt(goalRepsDraft, 10);
+      const cleanW =
+        Number.isFinite(parsedW) && parsedW > 0
+          ? Math.round(displayToKg(parsedW, weightUnit) * 10) / 10
+          : undefined;
+      const cleanR = Number.isFinite(parsedR) && parsedR > 0 ? Math.round(parsedR) : undefined;
+      if (!cleanW && !cleanR) {
+        removeUserExerciseGoal(ex.name);
+        setGoalAchievedNotice(null);
+      } else {
+        saveUserExerciseGoal({
+          exerciseName: ex.name,
+          targetWeightKg: cleanW,
+          targetReps: cleanR,
+        });
+        setGoalAchievedNotice(null);
+      }
+      setIsEditingGoal(false);
+    },
+    [ex.name, goalRepsDraft, goalWeightDraft, removeUserExerciseGoal, saveUserExerciseGoal, weightUnit]
+  );
+
+  const handleBumpGoal = useCallback(() => {
+    if (!activeGoal) return;
+    const bumpKgValue = (kgVal: number) =>
+      weightUnit === 'lb'
+        ? Math.round(displayToKg(kgToDisplay(kgVal, 'lb') + weightStep, 'lb') * 10) / 10
+        : Math.round((kgVal + weightStep) * 10) / 10;
+    const nextGoal = {
+      exerciseName: ex.name,
+      ...(activeGoal.targetWeightKg
+        ? { targetWeightKg: bumpKgValue(activeGoal.targetWeightKg) }
+        : {}),
+      ...(activeGoal.targetReps
+        ? { targetReps: activeGoal.targetWeightKg ? activeGoal.targetReps : activeGoal.targetReps + 1 }
+        : {}),
+      ...(activeGoal.target1RMKg && !activeGoal.targetWeightKg && !activeGoal.targetReps
+        ? { target1RMKg: bumpKgValue(activeGoal.target1RMKg) }
+        : {}),
+    };
+    saveUserExerciseGoal(nextGoal);
+    setGoalAchievedNotice(null);
+    soundManager.vibrate(15);
+  }, [activeGoal, ex.name, saveUserExerciseGoal, weightStep, weightUnit]);
 
   // Estado local simplificado sem RPE e sem RIR (indexado por chave única do item)
   const [localLogs, setLocalLogs] = useState<Record<string, LocalSetLog>>(() => {
@@ -526,18 +655,35 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
       onUpdateLog(logKey, 'weight', finalWeight);
       onUpdateLog(logKey, 'reps', finalReps);
 
-      // Só dispara fanfarra de PR ou vibração ao CONCLUIR a série (nunca ao desmarcar; aquecimentos não contam como PR)
+      // Só dispara fanfarra de PR, meta atingida ou vibração ao CONCLUIR a série (nunca ao desmarcar; aquecimentos não contam)
       if (willBeDone) {
         const isWarmupSet = existingSetLog?.setType === 'warmup';
+        const numericWeight = parseDecimalNumber(finalWeight) || 0;
+        const numericReps = parseInt(finalReps, 10) || 0;
         const checkFinalPR = isWarmupSet
           ? null
-          : checkSetPR(
-              ex.name,
-              parseDecimalNumber(finalWeight) || 0,
-              parseInt(finalReps, 10) || 0,
-              historicalPR
-            );
-        if (checkFinalPR) {
+          : checkSetPR(ex.name, numericWeight, numericReps, historicalPR);
+
+        const goalEval = evaluateSetAgainstGoal(activeGoal, numericWeight, numericReps, {
+          isWarmup: isWarmupSet,
+          isBodyweight,
+          unit: weightUnit,
+        });
+
+        if (goalEval?.achieved && activeGoal) {
+          setGoalAchievedNotice({
+            detailLabel: goalEval.detailLabel,
+            goalLabel: formatExerciseGoalLabel(activeGoal, weightUnit),
+          });
+          if (!activeGoal.achievedAt) {
+            saveUserExerciseGoal({
+              ...activeGoal,
+              achievedAt: new Date().toISOString(),
+            });
+          }
+        }
+
+        if (checkFinalPR || goalEval?.achieved) {
           soundManager.playPRCelebration();
         } else {
           soundManager.vibrateSetComplete();
@@ -548,7 +694,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
       onToggleSet(logKey, item.rest);
       setExpandedSets((prev) => ({ ...prev, [logKey]: false }));
     },
-    [allWorkoutItems, ex.name, historicalPR, item, localLogs, logs, onToggleSet, onUpdateLog]
+    [activeGoal, allWorkoutItems, ex.name, historicalPR, isBodyweight, item, localLogs, logs, onToggleSet, onUpdateLog, saveUserExerciseGoal, weightUnit]
   );
 
   const handleRepeatAndCompleteSet = useCallback(
@@ -874,6 +1020,8 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
                 }
               : undefined
           }
+          onOpenGoalEditor={handleOpenGoalEditor}
+          goalLabel={activeGoalLabel || undefined}
           supersetGroup={item.supersetGroup}
           canToggleSuperset={(allWorkoutItems?.length || 0) >= 2}
           onToggleSuperset={onToggleSuperset}
@@ -906,7 +1054,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
           </div>
         ) : (
           <div className="p-2 sm:p-4 landscape:p-3 space-y-2 sm:space-y-3">
-            {/* Barra Superior da Seção de Séries: PR Histórico, Passo de Carga & Replicar #1 */}
+            {/* Barra Superior da Seção de Séries: PR Histórico, Meta, Passo de Carga & Replicar #1 */}
             <ExerciseCardToolbar
               historicalPR={historicalPR}
               isEssential={isEssential}
@@ -917,6 +1065,9 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
               onSelectWeightStep={handleSelectWeightStep}
               setsCount={item.sets}
               onReplicateFirstSetToAll={handleReplicateFirstSetToAll}
+              goalLabel={activeGoalLabel || undefined}
+              goalAchieved={Boolean(goalAchievedNotice || activeGoal?.achievedAt)}
+              onOpenGoalEditor={handleOpenGoalEditor}
               onOpenPlateCalculator={
                 !isBodyweight
                   ? () => {
@@ -934,6 +1085,115 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
               }
             />
 
+            {/* Aviso discreto visual quando o usuário atinge a meta no treino ativo */}
+            {goalAchievedNotice && (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs animate-fadeIn"
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Target className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span className="text-emerald-200 font-semibold truncate">
+                    {tr('Meta atingida', 'Goal hit', 'Meta lograda')}
+                    <span className="text-emerald-400/70 mx-1.5" aria-hidden="true">·</span>
+                    <strong className="font-mono text-emerald-300 tabular-nums">{goalAchievedNotice.detailLabel}</strong>
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleBumpGoal}
+                    className="min-h-[32px] px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                    title={tr('Aumentar meta para o próximo objetivo', 'Raise goal for next milestone', 'Subir meta al próximo objetivo')}
+                  >
+                    <ArrowUpRight className="w-3 h-3" />
+                    <span>{tr('Subir meta', 'Raise goal', 'Subir meta')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGoalAchievedNotice(null)}
+                    className="w-7 h-7 rounded-lg text-emerald-300/70 hover:text-emerald-200 hover:bg-emerald-500/15 flex items-center justify-center cursor-pointer"
+                    aria-label={t.common.close}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Editor compacto inline de Meta do Exercício */}
+            {isEditingGoal && (
+              <form
+                onSubmit={handleSaveInlineGoal}
+                className="p-2.5 sm:p-3 rounded-xl bg-[#0c1426] border border-emerald-500/30 space-y-2 animate-fadeIn"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-white inline-flex items-center gap-1.5">
+                    <Target className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>{tr('Meta deste exercício', 'Goal for this exercise', 'Meta de este ejercicio')}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsEditingGoal(false)}
+                    className="text-slate-400 hover:text-white p-1 cursor-pointer"
+                    aria-label={t.common.close}
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {!isBodyweight && (
+                    <input
+                      type="text"
+                      inputMode="decimal"
+                      value={goalWeightDraft}
+                      onChange={(e) => setGoalWeightDraft(e.target.value)}
+                      placeholder={tr(`Carga (${weightUnit})`, `Load (${weightUnit})`, `Carga (${weightUnit})`)}
+                      className="flex-1 min-w-[96px] min-h-[40px] bg-[#070b14] border border-slate-700 rounded-lg px-2.5 py-1.5 text-[16px] sm:text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+                    />
+                  )}
+                  <input
+                    type="number"
+                    min="1"
+                    max="200"
+                    value={goalRepsDraft}
+                    onChange={(e) => setGoalRepsDraft(e.target.value)}
+                    placeholder={
+                      isBodyweight
+                        ? tr('Reps alvo', 'Target reps', 'Reps objetivo')
+                        : tr('Reps (opc.)', 'Reps (opt.)', 'Reps (opc.)')
+                    }
+                    className="flex-1 min-w-[90px] min-h-[40px] bg-[#070b14] border border-slate-700 rounded-lg px-2.5 py-1.5 text-[16px] sm:text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+                  />
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {activeGoal && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          removeUserExerciseGoal(ex.name);
+                          setGoalAchievedNotice(null);
+                          setIsEditingGoal(false);
+                        }}
+                        className="min-h-[40px] px-2.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 text-xs font-bold cursor-pointer"
+                        title={tr('Remover meta', 'Remove goal', 'Eliminar meta')}
+                        aria-label={tr('Remover meta', 'Remove goal', 'Eliminar meta')}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="submit"
+                      className="min-h-[40px] px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                      <span>{t.common.save}</span>
+                    </button>
+                  </div>
+                </div>
+              </form>
+            )}
+
             {/* CARD ÚNICO UNIFICADO COM TODAS AS SÉRIES DO EXERCÍCIO */}
             <div className="set-table-container bg-[#080d19] border border-slate-800/80 rounded-xl overflow-hidden">
               {/* Cabeçalho Único da Tabela de Séries */}
@@ -942,10 +1202,8 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
                 <div className="hidden sm:block sm:col-span-3">{t.colPrev}</div>
                 <div className="flex-1 sm:col-span-4">
                   {isBodyweight
-                    ? tr('Extra (+kg)', 'Extra (+kg)', 'Extra (+kg)')
-                    : t.colWeight.toLowerCase().includes('kg')
-                    ? t.colWeight
-                    : `${t.colWeight} (kg)`}
+                    ? tr(`Extra (+${weightUnit})`, `Extra (+${weightUnit})`, `Extra (+${weightUnit})`)
+                    : `${t.colWeight.replace(/\s*\(kg\)/i, '')} (${weightUnit})`}
                 </div>
                 <div className="w-[96px] sm:w-auto sm:col-span-3 shrink-0">{t.colReps}</div>
                 <div className="w-[48px] sm:w-auto sm:col-span-2 shrink-0">{t.colDone}</div>
@@ -978,11 +1236,10 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
                     ? historyWorkingSets[currentWorkingIdx]
                     : null;
 
-                  // Evita duplicar banner ou contrariar a decisão do motor (ex.: consolidação por RIR 0)
+                  // Evita duplicar banner de sugestão quando o cabeçalho do exercício já exibe sobrecarga preditiva
                   const hasHeaderProgression = Boolean(progression && progression.status === 'progress' && progression.suggestedWeight > 0);
-                  const hasEngineDecision = Boolean(progression && progression.status !== 'baseline');
                   const setAutoProgression = (() => {
-                    if (hasHeaderProgression || hasEngineDecision || isWarmupRow || currentWorkingIdx > 0) return null;
+                    if (hasHeaderProgression || isWarmupRow || currentWorkingIdx > 0) return null;
                     if (prevSetRecord) {
                       const pw = parseDecimalNumber(prevSetRecord.weight) || 0;
                       const pr = parseInt(prevSetRecord.reps, 10) || 0;
@@ -1024,7 +1281,6 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
                       isBodyweight={isBodyweight}
                       onInputChange={handleInputChange}
                       onChangeSetType={onUpdateSetType}
-                      onChangeSetRir={onUpdateSetRir}
                       onOpenPlateCalculator={
                         !isBodyweight
                           ? (targetKey, currentW) =>

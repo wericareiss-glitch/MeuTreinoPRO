@@ -7,7 +7,7 @@ import React, { useId, useState, useEffect, useMemo, useDeferredValue } from 're
 import { Check, Plus, Dumbbell, Sparkles, Search, BookOpen } from 'lucide-react';
 import { Exercise, EquipmentRequirement, MuscleGroup } from '../types/workout';
 import { EXERCISE_DATABASE, MUSCLE_NAMES } from '../data/exerciseDatabase';
-import { getStoredCustomExercises, saveCustomExercise } from '../utils/exerciseFilters';
+import { getStoredCustomExercises } from '../utils/exerciseFilters';
 import { useAuth } from '../contexts/AuthContext';
 import { useI18n } from '../utils/i18n';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
@@ -37,7 +37,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
   const { t, tr } = useI18n();
   const titleId = useId();
   useModalBodyLock(isOpen);
-  const { currentUser } = useAuth();
+  const { currentUser, saveUserCustomExercise } = useAuth();
   const activeUserId = currentUser?.id || null;
   const [isCreatingNew, setIsCreatingNew] = useState(false);
   const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, () => {
@@ -46,6 +46,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
   });
   const [searchQuery, setSearchQuery] = useState('');
   const [customName, setCustomName] = useState('');
+  const [customNotes, setCustomNotes] = useState('');
   const [customError, setCustomError] = useState<string | null>(null);
   const [customProfile, setCustomProfile] = useState<'Alongamento' | 'Encurtamento' | 'Tensão Contínua'>('Alongamento');
   const [customEquip, setCustomEquip] = useState<'full_gym' | 'cables_free' | 'dumbbells_only'>('full_gym');
@@ -57,6 +58,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
     setIsCreatingNew(false);
     setSearchQuery('');
     setCustomName('');
+    setCustomNotes('');
     setCustomError(null);
     setCustomCategory('compound');
     setGuideExercise(null);
@@ -89,7 +91,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
       }
     }
     return combined;
-  }, [muscleKey, isOpen, activeUserId]);
+  }, [muscleKey, isOpen, activeUserId, currentUser?.customExercises]);
 
   const deferredSearchQuery = useDeferredValue(searchQuery);
 
@@ -148,6 +150,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
         ? ['full_gym', 'cables_free']
         : ['full_gym'];
 
+    const trimmedNotes = customNotes.trim();
     const newEx: Exercise = {
       id: `custom_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
       name: trimmedName,
@@ -158,22 +161,27 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
         'Custom exercise added by the athlete.',
         'Ejercicio personalizado añadido por el atleta.'
       ),
-      cue: tr(
-        'Mantenha cadência controlada e amplitude completa com segurança.',
-        'Maintain controlled tempo and full range of motion safely.',
-        'Mantén una cadencia controlada y un rango de movimiento completo con seguridad.'
-      ),
+      cue:
+        trimmedNotes ||
+        tr(
+          'Mantenha cadência controlada e amplitude completa com segurança.',
+          'Maintain controlled tempo and full range of motion safely.',
+          'Mantén una cadencia controlada y un rango de movimiento completo con seguridad.'
+        ),
+      notes: trimmedNotes || undefined,
+      isCustom: true,
       profile: customProfile,
       stability: customCategory === 'compound' ? 'Média' : 'Alta',
       equip: equipList,
       category: customCategory,
     };
 
-    saveCustomExercise(newEx, activeUserId);
+    saveUserCustomExercise(newEx);
 
     onSelectExercise(targetItemIndex, newEx);
     setIsCreatingNew(false);
     setCustomName('');
+    setCustomNotes('');
     setCustomError(null);
     onClose();
   };
@@ -311,6 +319,20 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                 </div>
               </div>
 
+              <div>
+                <label className="text-xs font-medium text-slate-400 block mb-1">
+                  {tr('Notas da máquina / ajuste (opcional)', 'Machine setup notes (optional)', 'Notas de máquina / ajuste (opcional)')}
+                </label>
+                <input
+                  type="text"
+                  maxLength={300}
+                  value={customNotes}
+                  onChange={(e) => setCustomNotes(e.target.value)}
+                  placeholder={tr('Ex: Banco furo 3, pegada neutra...', 'E.g. Seat notch 3, neutral grip...', 'Ej: Asiento punto 3, agarre neutro...')}
+                  className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                />
+              </div>
+
               <button
                 type="submit"
                 className="w-full py-2.5 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all cursor-pointer"
@@ -395,7 +417,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                       </h4>
                       <div className="flex items-center gap-1.5 flex-wrap mt-0.5 text-[11px] text-slate-400">
                         <span className="font-semibold text-emerald-400">
-                          {exercise.profile}
+                          {exercise.isCustom ? tr('Meu exercício', 'My exercise', 'Mi ejercicio') : exercise.profile}
                         </span>
                         <span className="text-slate-600" aria-hidden="true">·</span>
                         <span className="text-slate-300">
@@ -405,10 +427,10 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                             ? tr('Isolador', 'Isolation', 'Aislamiento')
                             : exercise.category || tr('Exercício', 'Exercise', 'Ejercicio')}
                         </span>
-                        {exercise.target && (
+                        {(exercise.notes || exercise.target) && (
                           <>
                             <span className="text-slate-600" aria-hidden="true">·</span>
-                            <span className="truncate">{exercise.target}</span>
+                            <span className="truncate">{exercise.notes || exercise.target}</span>
                           </>
                         )}
                       </div>

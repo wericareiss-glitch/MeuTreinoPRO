@@ -13,6 +13,7 @@ import {
   Bell,
   Globe,
   Check,
+  Loader2,
 } from 'lucide-react';
 import { UserProfile, WorkoutSessionSummary } from '../../types/workout';
 import { ThemeToggle } from '../ThemeToggle';
@@ -57,7 +58,7 @@ export const CollapsiblePreferences: React.FC<CollapsiblePreferencesProps> = ({
   isEssential = false,
   onSwitchToAdvanced,
 }) => {
-  const { t, tr, language, languagePreference, setLanguagePreference } = useI18n();
+  const { t, tr, language, languagePreference, setLanguagePreference, isLoadingLanguage } = useI18n();
   const [openPref, setOpenPref] = useState<PrefSection | null>(null);
 
   React.useEffect(() => {
@@ -149,7 +150,11 @@ export const CollapsiblePreferences: React.FC<CollapsiblePreferencesProps> = ({
                       </div>
                       {isSelected && (
                         <span className="p-1 rounded-full bg-emerald-500 text-slate-950 shrink-0">
-                          <Check className="w-3 h-3 stroke-[3]" />
+                          {isLoadingLanguage ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Check className="w-3 h-3 stroke-[3]" />
+                          )}
                         </span>
                       )}
                     </button>

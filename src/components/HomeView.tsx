@@ -14,6 +14,7 @@ import {
   BarChart3,
   History,
   CalendarDays,
+  Sparkles,
 } from 'lucide-react';
 import {
   UserProfile,
@@ -24,13 +25,13 @@ import {
 import { useI18n } from '../utils/i18n';
 import { useExperienceMode } from '../utils/experienceMode';
 import { safeStorage } from '../utils/storage';
+import { formatTonnage, formatWeight, kgToDisplay, useWeightUnit } from '../utils/weightUnit';
 import {
   computeWeeklyConditioningStats,
   isConditioningExercise,
   isConditioningSession,
 } from '../utils/conditioningFilter';
 import { RecentSessionsList } from './home/RecentSessionsList';
-import { MuscleRecoveryCard } from './home/MuscleRecoveryCard';
 
 const ReminderSettingsPanel = React.lazy(() =>
   import('./home/ReminderSettingsPanel').then((m) => ({ default: m.ReminderSettingsPanel }))
@@ -43,6 +44,9 @@ const HomeAnalyticsDashboard = React.lazy(() =>
 );
 const ConsistencyCalendar = React.lazy(() =>
   import('./ConsistencyCalendar').then((m) => ({ default: m.ConsistencyCalendar }))
+);
+const MonthlyRecapModal = React.lazy(() =>
+  import('./MonthlyRecapModal').then((m) => ({ default: m.MonthlyRecapModal }))
 );
 import {
   getWeeklyMicrocycleStatus,
@@ -97,6 +101,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 }) => {
   const { t, tr, language, dateLocale } = useI18n();
   const { isEssential } = useExperienceMode();
+  const [weightUnit] = useWeightUnit();
 
   // Sugere automaticamente o próximo treino na sequência (rotação após o último concluído)
   const suggestedNextRoutine = useMemo<GeneratedWorkoutRoutine | null>(() => {
@@ -176,6 +181,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     getNotificationPermissionStatus()
   );
   const [showReminderSettings, setShowReminderSettings] = useState(false);
+  const [isMonthlyRecapOpen, setIsMonthlyRecapOpen] = useState(false);
   const [testNotifSuccess, setTestNotifSuccess] = useState(false);
   const notifTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const testNotifTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -423,11 +429,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
   }, [user, t]);
 
   const formattedTonnage = useMemo(() => {
+    if (weightUnit === 'lb') {
+      return formatTonnage(stats.totalTonnage, 'lb');
+    }
     if (stats.totalTonnage >= 10000) {
       return `${(stats.totalTonnage / 1000).toFixed(1)}t`;
     }
-    return `${stats.totalTonnage.toLocaleString(dateLocale)}kg`;
-  }, [stats.totalTonnage, dateLocale]);
+    return `${Math.round(kgToDisplay(stats.totalTonnage, 'kg')).toLocaleString(dateLocale)}kg`;
+  }, [stats.totalTonnage, dateLocale, weightUnit]);
 
   const weeklyConditioning = useMemo(
     () => computeWeeklyConditioningStats(sessions),
@@ -493,12 +502,12 @@ export const HomeView: React.FC<HomeViewProps> = ({
         </div>
 
         {/* Barra de Atalhos Rápidos (limpa com divisor hairline no mobile, sem caixas aninhadas) */}
-        <div className="grid grid-cols-2 divide-x divide-slate-800/75 sm:divide-x-0 sm:gap-2 pt-2 sm:pt-3 border-t border-slate-800/75">
+        <div className="grid grid-cols-3 divide-x divide-slate-800/75 sm:divide-x-0 sm:gap-2 pt-2 sm:pt-3 border-t border-slate-800/75">
           <button
             type="button"
             onClick={() => onOpenMeasurements?.()}
             disabled={!onOpenMeasurements}
-            className="min-h-[44px] px-2 sm:px-3 sm:rounded-xl sm:bg-[#090f1d]/90 hover:bg-slate-800/50 sm:hover:bg-[#131f37] sm:border sm:border-slate-800/80 sm:hover:border-slate-700 flex items-center justify-center gap-1.5 sm:gap-2 text-xs font-semibold text-slate-200 transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap disabled:opacity-50 touch-manipulation rounded-l-xl"
+            className="min-h-[44px] px-1.5 sm:px-3 sm:rounded-xl sm:bg-[#090f1d]/90 hover:bg-slate-800/50 sm:hover:bg-[#131f37] sm:border sm:border-slate-800/80 sm:hover:border-slate-700 flex items-center justify-center gap-1.5 sm:gap-2 text-xs font-semibold text-slate-200 transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap disabled:opacity-50 touch-manipulation rounded-l-xl"
           >
             <Camera className="w-4 h-4 text-emerald-400 shrink-0" />
             <span className="truncate">{t.home.bodyMeasurementsBtn}</span>
@@ -506,8 +515,19 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
           <button
             type="button"
+            onClick={() => setIsMonthlyRecapOpen(true)}
+            className="min-h-[44px] px-1.5 sm:px-3 sm:rounded-xl sm:bg-[#090f1d]/90 hover:bg-slate-800/50 sm:hover:bg-[#131f37] sm:border sm:border-slate-800/80 sm:hover:border-slate-700 flex items-center justify-center gap-1.5 sm:gap-2 text-xs font-semibold text-slate-200 transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap touch-manipulation"
+            title={tr('Ver retrospectiva visual do mês', 'View visual monthly recap', 'Ver resumen visual del mes')}
+          >
+            <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+            <span className="truncate sm:hidden">{tr('Resumo', 'Recap', 'Resumen')}</span>
+            <span className="truncate hidden sm:inline">{tr('Resumo do Mês', 'Monthly Recap', 'Resumen del Mes')}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowReminderSettings((prev) => !prev)}
-            className={`min-h-[44px] px-2 sm:px-3 sm:rounded-xl sm:border flex items-center justify-center gap-1.5 sm:gap-2 text-xs font-semibold transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap touch-manipulation rounded-r-xl ${
+            className={`min-h-[44px] px-1.5 sm:px-3 sm:rounded-xl sm:border flex items-center justify-center gap-1.5 sm:gap-2 text-xs font-semibold transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap touch-manipulation rounded-r-xl ${
               reminderConfig.enabled
                 ? 'text-amber-300 sm:bg-amber-500/12 sm:border-amber-500/35'
                 : 'text-slate-200 hover:bg-slate-800/50 sm:bg-[#090f1d]/90 sm:hover:bg-[#131f37] sm:border-slate-800/80 sm:hover:border-slate-700'
@@ -587,7 +607,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <span className="hidden sm:inline">{t.kpiMaxLoadPR}</span>
             </span>
             <strong className="text-lg sm:text-xl font-extrabold font-mono text-amber-300 tabular-nums tracking-tight mt-0.5 block truncate">
-              {stats.highestWeight}kg
+              {formatWeight(stats.highestWeight, weightUnit)}
             </strong>
           </div>
         </div>
@@ -640,14 +660,6 @@ export const HomeView: React.FC<HomeViewProps> = ({
           )}
         </div>
       </section>
-
-      {/* 3. Mapa de Recuperação Muscular (48h–72h) + Ficha Mais Descansada Hoje */}
-      <MuscleRecoveryCard
-        sessions={sessions}
-        routines={routines}
-        isWorkoutActive={totalSetsInWorkout > 0}
-        onStartRoutine={onStartRoutine}
-      />
 
       {/* 4. Navegação Segmentada dos Módulos da Home (100% visível sem rolagem horizontal em 360px) */}
       <div
@@ -758,6 +770,18 @@ export const HomeView: React.FC<HomeViewProps> = ({
           </React.Suspense>
         )}
       </div>
+
+      {isMonthlyRecapOpen && (
+        <React.Suspense fallback={null}>
+          <MonthlyRecapModal
+            isOpen={isMonthlyRecapOpen}
+            onClose={() => setIsMonthlyRecapOpen(false)}
+            sessions={sessions}
+            athleteName={user?.name || 'Atleta'}
+            weeklyFrequencyGoal={user?.frequency || 4}
+          />
+        </React.Suspense>
+      )}
     </div>
   );
 };

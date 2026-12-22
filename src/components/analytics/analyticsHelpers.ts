@@ -3,9 +3,10 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { WorkoutSessionSummary } from '../../types/workout';
+import { WeightUnit, WorkoutSessionSummary } from '../../types/workout';
 import { calculate1RM } from '../../utils/storage';
 import { isConditioningExercise } from '../../utils/conditioningFilter';
+import { formatWeight, formatWeightDelta } from '../../utils/weightUnit';
 
 export interface ProgressionPoint {
   sessionDate: string;
@@ -172,7 +173,11 @@ export function buildSimulatedProgression(formula1RM: 'epley' | 'brzycki'): Prog
   });
 }
 
-export function computeExerciseKpis(chartData: ProgressionPoint[], tr: TranslateFn): ExerciseAnalyticsKpis {
+export function computeExerciseKpis(
+  chartData: ProgressionPoint[],
+  tr: TranslateFn,
+  weightUnit: WeightUnit = 'kg'
+): ExerciseAnalyticsKpis {
   if (chartData.length === 0) {
     return {
       prWeight: 0,
@@ -300,11 +305,12 @@ export function computeExerciseKpis(chartData: ProgressionPoint[], tr: Translate
         'La carga se ha mantenido estable en las últimas 3 sesiones sin ganar repeticiones. Considera una descarga, variar el tempo o sumar reps.'
       );
     } else if (weightDelta > 0) {
+      const deltaStr = formatWeightDelta(weightDelta, weightUnit);
       diagnosticType = 'effective';
       diagnosticMessage = tr(
-        `Sobrecarga Progressiva Efetiva: Ganho de +${weightDelta}kg em relação à primeira sessão. Excelente ganho de força e adaptação muscular!`,
-        `Effective Progressive Overload: +${weightDelta}kg gain compared to the first session. Great strength and hypertrophy adaptation!`,
-        `Sobrecarga Progresiva Efectiva: Ganancia de +${weightDelta}kg respecto a la primera sesión. ¡Excelente ganancia de fuerza y adaptación!`
+        `Sobrecarga Progressiva Efetiva: Ganho de ${deltaStr} em relação à primeira sessão. Excelente ganho de força e adaptação muscular!`,
+        `Effective Progressive Overload: ${deltaStr} gain compared to the first session. Great strength and hypertrophy adaptation!`,
+        `Sobrecarga Progresiva Efectiva: Ganancia de ${deltaStr} respecto a la primera sesión. ¡Excelente ganancia de fuerza y adaptación!`
       );
     } else if (weightDelta === 0) {
       diagnosticType = 'efficiency';
@@ -333,18 +339,21 @@ export function computeExerciseKpis(chartData: ProgressionPoint[], tr: Translate
         `Peso corporal: buscar ${Math.max(1, lastPoint.bestSetReps + 1)}–${lastPoint.bestSetReps + 2} repeticiones con técnica controlada`
       );
     } else if (isPlateaued) {
+      const curWText = formatWeight(curW, weightUnit);
       nextSessionSuggestion = tr(
-        `Manter ${curW}kg e buscar +1 repetição com técnica estrita antes de elevar a carga`,
-        `Hold ${curW}kg and aim for +1 strict rep before increasing load`,
-        `Mantener ${curW}kg y buscar +1 repetición estricta antes de subir la carga`
+        `Manter ${curWText} e buscar +1 repetição com técnica estrita antes de elevar a carga`,
+        `Hold ${curWText} and aim for +1 strict rep before increasing load`,
+        `Mantener ${curWText} y buscar +1 repetición estricta antes de subir la carga`
       );
     } else {
       const nextW = Math.max(curW + 0.5, Math.round(curW * 1.025 * 2) / 2);
       const deltaW = Math.round((nextW - curW) * 10) / 10;
+      const nextWText = formatWeight(nextW, weightUnit);
+      const deltaWText = formatWeightDelta(deltaW, weightUnit);
       nextSessionSuggestion = tr(
-        `Carga sugerida: ~${nextW}kg (+${deltaW}kg) mantendo repetições completas`,
-        `Suggested load: ~${nextW}kg (+${deltaW}kg) keeping full target reps`,
-        `Carga sugerida: ~${nextW}kg (+${deltaW}kg) manteniendo las repeticiones`
+        `Carga sugerida: ~${nextWText} (${deltaWText}) mantendo repetições completas`,
+        `Suggested load: ~${nextWText} (${deltaWText}) keeping full target reps`,
+        `Carga sugerida: ~${nextWText} (${deltaWText}) manteniendo las repeticiones`
       );
     }
   }

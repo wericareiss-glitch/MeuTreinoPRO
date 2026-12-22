@@ -29,6 +29,7 @@ import { recalculateSessionSummary, resolveExerciseMuscleKey } from '../utils/se
 import { isConditioningExercise, isConditioningSession } from '../utils/conditioningFilter';
 import { MUSCLE_NAMES } from '../data/muscleNames';
 import { useI18n } from '../utils/i18n';
+import { displayToKg, formatWeightValue, useWeightUnit } from '../utils/weightUnit';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
 import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 import { ActionSheet, ActionSheetItem } from './common/ActionSheet';
@@ -68,6 +69,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
   initialEditMode = false,
 }) => {
   const { t, tr, dateLocale, language } = useI18n();
+  const [weightUnit] = useWeightUnit();
   const getLocalizedMuscleLabel = useCallback(
     (ex: { muscleKey?: MuscleGroup; muscleGroup?: string; exerciseId?: string; name?: string }) => {
       if (isConditioningExercise(ex)) {
@@ -187,12 +189,9 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
     setDraftExercises(
       targetCompleted.map((ex, idx) => {
         const baseSets = (ex.sets || []).map((st) => ({
-          weight: String(st.weight ?? 0),
+          weight: formatWeightValue(st.weight ?? 0, weightUnit, 2),
           reps: String(st.reps ?? 0),
           ...(st.setType && st.setType !== 'working' ? { setType: st.setType } : {}),
-          ...(st.setType !== 'warmup' && typeof st.rir === 'number' && Number.isFinite(st.rir)
-            ? { rir: st.rir }
-            : {}),
         }));
         if (expandLegacyHiit && idx === 0 && baseSets.length > 0) {
           const template = baseSets[baseSets.length - 1];
@@ -211,7 +210,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
       })
     );
     setEditError(null);
-  }, []);
+  }, [weightUnit]);
 
   useEffect(() => {
     if (!isOpen || !session) {
@@ -249,9 +248,9 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
   const selectedExerciseHistory = useMemo(
     () =>
       session
-        ? buildExercisePerformanceHistory(session, previousSessions, selectedExerciseName, dateLocale, tr)
+        ? buildExercisePerformanceHistory(session, previousSessions, selectedExerciseName, dateLocale, tr, weightUnit)
         : [],
-    [session, previousSessions, selectedExerciseName, dateLocale, tr]
+    [session, previousSessions, selectedExerciseName, dateLocale, tr, weightUnit]
   );
 
   const handleSelectExercise = useCallback((name: string) => {
@@ -273,16 +272,13 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
         muscleKey: ex.muscleKey,
         muscleGroup: ex.muscleGroup,
         sets: ex.sets.map((st) => ({
-          weight: Math.max(0, parseFloat(st.weight.replace(',', '.')) || 0),
+          weight: displayToKg(Math.max(0, parseFloat(st.weight.replace(',', '.')) || 0), weightUnit),
           reps: Math.max(0, parseInt(st.reps, 10) || 0),
           ...(st.setType && st.setType !== 'working' ? { setType: st.setType } : {}),
-          ...(st.setType !== 'warmup' && typeof st.rir === 'number' && Number.isFinite(st.rir)
-            ? { rir: st.rir }
-            : {}),
         })),
       })),
     });
-  }, [session, draftNotes, draftExercises]);
+  }, [session, draftNotes, draftExercises, weightUnit]);
 
   const totalDraftSets = useMemo(
     () => draftExercises.reduce((sum, ex) => sum + ex.sets.length, 0),
@@ -421,7 +417,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
 
   useEffect(() => {
     setCardImage(null);
-  }, [session?.id, session?.updatedAt, cardFormat, athleteName]);
+  }, [session?.id, session?.updatedAt, cardFormat, athleteName, weightUnit]);
 
   const shouldGenerateCardImage = isOpen && Boolean(session) && (activeTab === 'image_card' || isShareSheetOpen);
   useEffect(() => {
@@ -448,7 +444,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [shouldGenerateCardImage, session, athleteName, cardFormat, sessionPRs.length]);
+  }, [shouldGenerateCardImage, session, athleteName, cardFormat, sessionPRs.length, weightUnit]);
 
   if (!isOpen || !session) return null;
 
@@ -490,6 +486,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
       conditioningTotalRounds,
       dateLocale,
       tr,
+      weightUnit,
     });
 
   const handleWhatsAppShare = () => {
@@ -504,7 +501,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
   };
 
   const handleExportSessionCSV = () => {
-    exportSessionToCsv(session, dateLocale, tr);
+    exportSessionToCsv(session, dateLocale, tr, weightUnit);
     showShareFeedback(tr('CSV exportado com sucesso!', 'CSV exported successfully!', '¡CSV exportado con éxito!'));
   };
 
@@ -727,6 +724,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
             totalDraftWorkingSets={totalDraftWorkingSets}
             editError={editError}
             dateLocale={dateLocale}
+            weightUnit={weightUnit}
             tr={tr}
             getLocalizedMuscleLabel={getLocalizedMuscleLabel}
             onAddDraftSet={handleAddDraftSet}
@@ -746,6 +744,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
             selectedExerciseHistory={selectedExerciseHistory}
             visibleHistoryCount={visibleHistoryCount}
             dateLocale={dateLocale}
+            weightUnit={weightUnit}
             tr={tr}
             getLocalizedMuscleLabel={getLocalizedMuscleLabel}
             onSelectExercise={handleSelectExercise}

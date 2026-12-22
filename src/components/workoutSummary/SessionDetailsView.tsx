@@ -5,14 +5,16 @@
 
 import React from 'react';
 import { Calendar, FileText, Flame, History, Timer } from 'lucide-react';
-import { MuscleGroup, WorkoutSessionSummary } from '../../types/workout';
+import { MuscleGroup, WeightUnit, WorkoutSessionSummary } from '../../types/workout';
 import { SessionPR } from '../../utils/prEngine';
 import { isConditioningExercise } from '../../utils/conditioningFilter';
+import { formatWeight, getWeightUnit, kgToDisplay } from '../../utils/weightUnit';
 import { ExercisePerformanceHistoryEntry, TrFn } from './summaryShareHelpers';
 
 export const HISTORY_PAGE_SIZE = 20;
 
-const ExerciseHistoryRow = React.memo(({ entry }: { entry: ExercisePerformanceHistoryEntry }) => {
+const ExerciseHistoryRow = React.memo(
+  ({ entry, weightUnit }: { entry: ExercisePerformanceHistoryEntry; weightUnit: WeightUnit }) => {
   return (
     <div
       className="py-2.5 px-2.5 flex items-center justify-between gap-2.5 transition-colors rounded-xl"
@@ -62,13 +64,13 @@ const ExerciseHistoryRow = React.memo(({ entry }: { entry: ExercisePerformanceHi
         ) : (
           <>
             <div className="text-xs font-bold text-emerald-400">
-              {entry.topWeight} kg &times; {entry.topReps}
+              {formatWeight(entry.topWeight, weightUnit, { space: true })} &times; {entry.topReps}
             </div>
             <div className="text-[11px] text-slate-400 flex items-center justify-end gap-1.5">
-              <span>1RM ~{entry.estimated1RM}kg</span>
+              <span>1RM ~{formatWeight(entry.estimated1RM, weightUnit)}</span>
               <span>·</span>
               <span className="text-slate-300 font-semibold">
-                {entry.volumeLoadKg.toLocaleString(entry.dateLocale)}kg
+                {Math.round(kgToDisplay(entry.volumeLoadKg, weightUnit)).toLocaleString(entry.dateLocale)}{weightUnit}
               </span>
             </div>
           </>
@@ -88,6 +90,7 @@ interface SessionDetailsViewProps {
   selectedExerciseHistory: ExercisePerformanceHistoryEntry[];
   visibleHistoryCount: number;
   dateLocale: string;
+  weightUnit?: WeightUnit;
   tr: TrFn;
   getLocalizedMuscleLabel: (ex: {
     muscleKey?: MuscleGroup;
@@ -110,6 +113,7 @@ export const SessionDetailsView: React.FC<SessionDetailsViewProps> = React.memo(
     selectedExerciseHistory,
     visibleHistoryCount,
     dateLocale,
+    weightUnit = getWeightUnit(),
     tr,
     getLocalizedMuscleLabel,
     onSelectExercise,
@@ -153,7 +157,7 @@ export const SessionDetailsView: React.FC<SessionDetailsViewProps> = React.memo(
                 {tr('Tonelagem', 'Tonnage', 'Tonelaje')}
               </span>
               <strong className="text-base sm:text-lg font-extrabold font-mono text-emerald-400 tabular-nums mt-0.5 block truncate">
-                {(session.totalVolumeLoadKg || 0).toLocaleString(dateLocale)}kg
+                {Math.round(kgToDisplay(session.totalVolumeLoadKg || 0, weightUnit)).toLocaleString(dateLocale)}{weightUnit}
               </strong>
             </div>
             <div className="px-2 min-w-0">
@@ -169,7 +173,7 @@ export const SessionDetailsView: React.FC<SessionDetailsViewProps> = React.memo(
                 {tr('Carga Máx.', 'Max Load', 'Carga Máx.')}
               </span>
               <strong className="text-base sm:text-lg font-extrabold font-mono text-amber-300 tabular-nums mt-0.5 block">
-                {maxLift > 0 ? `${maxLift}kg` : `${safeCompletedExercises.length} ex.`}
+                {maxLift > 0 ? formatWeight(maxLift, weightUnit) : `${safeCompletedExercises.length} ex.`}
               </strong>
             </div>
           </div>
@@ -198,12 +202,12 @@ export const SessionDetailsView: React.FC<SessionDetailsViewProps> = React.memo(
                   <div className="min-w-0">
                     <span className="font-bold text-white block truncate">{pr.exerciseName}</span>
                     <span className="text-[11px] text-slate-400 font-mono tabular-nums">
-                      {pr.weight}kg &times; {pr.reps} reps
+                      {formatWeight(pr.weight, weightUnit)} &times; {pr.reps} reps
                     </span>
                   </div>
                   <div className="text-right shrink-0">
                     <span className="font-mono font-bold text-amber-300 block text-xs sm:text-sm tabular-nums">
-                      +{pr.isWeightPR ? `${pr.diffWeight}kg` : `${pr.diff1RM}kg 1RM`}
+                      +{pr.isWeightPR ? formatWeight(pr.diffWeight, weightUnit) : `${formatWeight(pr.diff1RM, weightUnit)} 1RM`}
                     </span>
                     <span className="text-[11px] text-slate-400">
                       {pr.isWeightPR
@@ -307,7 +311,7 @@ export const SessionDetailsView: React.FC<SessionDetailsViewProps> = React.memo(
                       <strong className="text-emerald-400 font-bold">{topSet?.reps || 0} reps</strong>
                     ) : (
                       <strong className="text-emerald-400 font-bold">
-                        {topSet?.weight || 0}kg &times; {topSet?.reps || 0}
+                        {formatWeight(topSet?.weight || 0, weightUnit)} &times; {topSet?.reps || 0}
                       </strong>
                     )}
                   </div>
@@ -340,7 +344,11 @@ export const SessionDetailsView: React.FC<SessionDetailsViewProps> = React.memo(
               {selectedExerciseHistory.length > 0 ? (
                 <div className="max-h-[280px] overflow-y-auto theme-scrollbar divide-y divide-slate-800/60 pr-0.5">
                   {selectedExerciseHistory.slice(0, visibleHistoryCount).map((entry) => (
-                    <ExerciseHistoryRow key={`${entry.sessionId}_${entry.dateIso}`} entry={entry} />
+                    <ExerciseHistoryRow
+                      key={`${entry.sessionId}_${entry.dateIso}`}
+                      entry={entry}
+                      weightUnit={weightUnit}
+                    />
                   ))}
                   {selectedExerciseHistory.length > visibleHistoryCount && (
                     <div className="pt-2">

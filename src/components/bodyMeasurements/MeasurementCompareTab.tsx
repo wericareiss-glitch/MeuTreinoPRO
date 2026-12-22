@@ -6,6 +6,7 @@
 import React from 'react';
 import { BodyMeasurement } from '../../types/workout';
 import { useI18n } from '../../utils/i18n';
+import { formatWeight, kgToDisplay, useWeightUnit } from '../../utils/weightUnit';
 import { BeforeAfterPhotoSlider } from '../BeforeAfterPhotoSlider';
 import { formatLocalDate, formatMeasurementDelta } from './measurementFormatters';
 
@@ -39,6 +40,7 @@ export const MeasurementCompareTab: React.FC<MeasurementCompareTabProps> = ({
   onSelectPhotoLayout,
 }) => {
   const { t, tr, dateLocale } = useI18n();
+  const [weightUnit] = useWeightUnit();
 
   const photoA =
     comparePhotoAngle === 'front'
@@ -73,7 +75,7 @@ export const MeasurementCompareTab: React.FC<MeasurementCompareTabProps> = ({
           >
             {measurements.map((m) => (
               <option key={m.id} value={m.id}>
-                {formatLocalDate(m.date, dateLocale)} ({m.weightKg} kg)
+                {formatLocalDate(m.date, dateLocale)} ({formatWeight(m.weightKg, weightUnit, { space: true })})
               </option>
             ))}
           </select>
@@ -90,7 +92,7 @@ export const MeasurementCompareTab: React.FC<MeasurementCompareTabProps> = ({
           >
             {measurements.map((m) => (
               <option key={m.id} value={m.id}>
-                {formatLocalDate(m.date, dateLocale)} ({m.weightKg} kg)
+                {formatLocalDate(m.date, dateLocale)} ({formatWeight(m.weightKg, weightUnit, { space: true })})
               </option>
             ))}
           </select>
@@ -104,7 +106,7 @@ export const MeasurementCompareTab: React.FC<MeasurementCompareTabProps> = ({
             <div className="px-1.5 min-w-0">
               <span className="text-[11px] text-slate-400 font-medium block truncate">{tr('Peso', 'Weight', 'Peso')}</span>
               <strong className={`text-sm sm:text-base font-extrabold font-mono block mt-0.5 tabular-nums ${itemB.weightKg <= itemA.weightKg ? 'text-emerald-400' : 'text-amber-300'}`}>
-                {formatMeasurementDelta(itemB.weightKg, itemA.weightKg, 'kg')}
+                {formatMeasurementDelta(kgToDisplay(itemB.weightKg, weightUnit), kgToDisplay(itemA.weightKg, weightUnit), weightUnit)}
               </strong>
             </div>
 
@@ -186,9 +188,9 @@ export const MeasurementCompareTab: React.FC<MeasurementCompareTabProps> = ({
               afterSrc={photoB}
               beforeLabel={`${t.modals.measurementsBefore} · ${angleLabel}`}
               afterLabel={`${t.modals.measurementsAfter} · ${angleLabel}`}
-              beforeMeta={`${formatLocalDate(itemA.date, dateLocale)} · ${itemA.weightKg} kg`}
-              afterMeta={`${formatLocalDate(itemB.date, dateLocale)} · ${itemB.weightKg} kg`}
-              deltaLabel={formatMeasurementDelta(itemB.weightKg, itemA.weightKg, 'kg')}
+              beforeMeta={`${formatLocalDate(itemA.date, dateLocale)} · ${formatWeight(itemA.weightKg, weightUnit, { space: true })}`}
+              afterMeta={`${formatLocalDate(itemB.date, dateLocale)} · ${formatWeight(itemB.weightKg, weightUnit, { space: true })}`}
+              deltaLabel={formatMeasurementDelta(kgToDisplay(itemB.weightKg, weightUnit), kgToDisplay(itemA.weightKg, weightUnit), weightUnit)}
               blurred={isShielded}
               gridToggleLabel={tr('Grade 3×3', '3×3 Grid', 'Cuadrícula')}
               dragHintLabel={tr(

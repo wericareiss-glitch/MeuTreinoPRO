@@ -182,8 +182,8 @@ export function sanitizeUntrustedObject<T>(input: T): T {
   if (Array.isArray(input)) {
     return input.map((item) => sanitizeUntrustedObject(item)) as unknown as T;
   }
-  const cleanObj: Record<string, any> = {};
-  for (const [k, v] of Object.entries(input as Record<string, any>)) {
+  const cleanObj: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
     if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
     cleanObj[k] = sanitizeUntrustedObject(v);
   }

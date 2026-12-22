@@ -1,10 +1,11 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   applyRestoredBackup,
   sanitizeWeeklyVolumeMap,
   sanitizeWorkoutLogsMap,
 } from '../backupRestore';
 import { safeStorage } from '../storage';
+import { getWeightUnit, setWeightUnit } from '../weightUnit';
 import { UserProfile } from '../../types/workout';
 
 const mockUser: UserProfile = {
@@ -47,9 +48,16 @@ describe('backupRestore', () => {
       `alex_u_${uid}_deleted_tombstones`,
       `alex_u_${uid}_workout_items`,
       `alex_u_${uid}_custom_exercises`,
+      `alex_u_${uid}_exercise_goals`,
+      `alex_u_${uid}_achieved_goals`,
       `alex_u_${uid}_logs`,
       `alex_u_${uid}_weekly_vol`,
     ].forEach((k) => safeStorage.remove(k));
+    setWeightUnit('kg');
+  });
+
+  afterEach(() => {
+    setWeightUnit('kg');
   });
 
   it('rejects empty or unrecognized backup payloads', async () => {
@@ -111,5 +119,44 @@ describe('backupRestore', () => {
     );
     expect(tombstones.routines['old_r1']).toBeDefined();
     expect(tombstones.routines['new_r1']).toBeUndefined();
+  });
+
+  it('restores exerciseGoals, achievedGoals, and weightUnit from backup payload', async () => {
+    await applyRestoredBackup(
+      {
+        app: 'MeuTreinoPro',
+        weightUnit: 'lb',
+        exerciseGoals: {
+          supino_reto: {
+            exerciseName: 'Supino Reto',
+            targetWeightKg: 100,
+            targetReps: 8,
+            updatedAt: '2026-04-01T10:00:00.000Z',
+          },
+        },
+        achievedGoals: [
+          {
+            id: 'goal_1',
+            exerciseName: 'Supino Reto',
+            detailLabel: '100kg × 8',
+            achievedAt: '2026-04-02T10:00:00.000Z',
+          },
+        ],
+      },
+      mockUser
+    );
+
+    expect(getWeightUnit()).toBe('lb');
+    const restoredGoals = safeStorage.get<Record<string, { targetWeightKg?: number }>>(
+      `alex_u_${mockUser.id}_exercise_goals`,
+      {}
+    );
+    const restoredAchieved = safeStorage.get<Array<{ id: string; exerciseName: string }>>(
+      `alex_u_${mockUser.id}_achieved_goals`,
+      []
+    );
+    expect(restoredGoals.supino_reto?.targetWeightKg).toBe(100);
+    expect(restoredAchieved).toHaveLength(1);
+    expect(restoredAchieved[0].exerciseName).toBe('Supino Reto');
   });
 });

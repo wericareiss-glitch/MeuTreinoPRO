@@ -7,14 +7,15 @@ import React, { useState, useMemo, useId, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Disc, Minus, Plus, RotateCcw, Check } from 'lucide-react';
 import {
-  BARBELL_PRESETS,
-  STANDARD_PLATES,
+  getBarbellPresets,
+  getStandardPlates,
   calculatePlatesForWeight,
   formatPlateWeight,
 } from '../utils/plateCalculator';
 import { safeStorage, parseDecimalNumber } from '../utils/storage';
 import { soundManager } from '../utils/audio';
 import { useI18n } from '../utils/i18n';
+import { displayToKg, kgToDisplay, useWeightUnit } from '../utils/weightUnit';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
@@ -28,7 +29,8 @@ interface PlateCalculatorModalProps {
   onApplyWeight?: (weightKg: number) => void;
 }
 
-const STORAGE_BAR_KEY = 'meutreino_plate_calc_bar_kg';
+const STORAGE_BAR_KEY_KG = 'meutreino_plate_calc_bar_kg';
+const STORAGE_BAR_KEY_LB = 'meutreino_plate_calc_bar_lb';
 
 export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
   isOpen,
@@ -38,23 +40,40 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
   onApplyWeight,
 }) => {
   const { t, tr } = useI18n();
+  const [weightUnit] = useWeightUnit();
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
-  const [barWeightKg, setBarWeightKg] = useState<number>(() => {
-    const saved = safeStorage.get<number>(STORAGE_BAR_KEY, 20);
-    return BARBELL_PRESETS.some((p) => p.weightKg === saved) ? saved : 20;
+  const presets = useMemo(() => getBarbellPresets(weightUnit), [weightUnit]);
+  const standardPlates = useMemo(() => getStandardPlates(weightUnit), [weightUnit]);
+  const barStorageKey = weightUnit === 'lb' ? STORAGE_BAR_KEY_LB : STORAGE_BAR_KEY_KG;
+  const defaultBarWeight = weightUnit === 'lb' ? 45 : 20;
+  const defaultTargetWeight = weightUnit === 'lb' ? '135' : '60';
+  const maxLoad = weightUnit === 'lb' ? 1320 : 600;
+  const smallStep = weightUnit === 'lb' ? 5 : 2.5;
+  const largeStep = weightUnit === 'lb' ? 10 : 5;
+
+  const [barWeight, setBarWeight] = useState<number>(() => {
+    const saved = safeStorage.get<number>(barStorageKey, defaultBarWeight);
+    return presets.some((p) => p.weightKg === saved) ? saved : defaultBarWeight;
   });
 
   const [targetWeightStr, setTargetWeightStr] = useState<string>(() =>
-    initialWeightKg > 0 ? formatPlateWeight(initialWeightKg) : '60'
+    initialWeightKg > 0 ? formatPlateWeight(kgToDisplay(initialWeightKg, weightUnit)) : defaultTargetWeight
   );
 
   useEffect(() => {
+    const saved = safeStorage.get<number>(barStorageKey, defaultBarWeight);
+    setBarWeight(presets.some((p) => p.weightKg === saved) ? saved : defaultBarWeight);
+  }, [barStorageKey, defaultBarWeight, presets]);
+
+  useEffect(() => {
     if (isOpen) {
-      setTargetWeightStr(initialWeightKg > 0 ? formatPlateWeight(initialWeightKg) : '60');
+      setTargetWeightStr(
+        initialWeightKg > 0 ? formatPlateWeight(kgToDisplay(initialWeightKg, weightUnit)) : defaultTargetWeight
+      );
     }
-  }, [isOpen, initialWeightKg]);
+  }, [isOpen, initialWeightKg, weightUnit, defaultTargetWeight]);
 
   useModalBodyLock(isOpen, { trapFocus: false });
   useFocusTrap(dialogRef, isOpen, { onClose });
@@ -62,32 +81,32 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
 
   const parsedTarget = useMemo(() => {
     const val = parseDecimalNumber(targetWeightStr);
-    return Number.isFinite(val) && val >= 0 ? Math.min(600, val) : 0;
-  }, [targetWeightStr]);
+    return Number.isFinite(val) && val >= 0 ? Math.min(maxLoad, val) : 0;
+  }, [targetWeightStr, maxLoad]);
 
   const result = useMemo(
-    () => calculatePlatesForWeight(parsedTarget, barWeightKg),
-    [parsedTarget, barWeightKg]
+    () => calculatePlatesForWeight(parsedTarget, barWeight, undefined, weightUnit),
+    [parsedTarget, barWeight, weightUnit]
   );
 
-  const handleSelectBar = (kg: number) => {
-    setBarWeightKg(kg);
-    safeStorage.set(STORAGE_BAR_KEY, kg);
-    if (parsedTarget < kg) {
-      setTargetWeightStr(formatPlateWeight(kg));
+  const handleSelectBar = (w: number) => {
+    setBarWeight(w);
+    safeStorage.set(barStorageKey, w);
+    if (parsedTarget < w) {
+      setTargetWeightStr(formatPlateWeight(w));
     }
     soundManager.vibrate(10);
   };
 
-  const handleAdjustTotal = (deltaKg: number) => {
-    const next = Math.max(barWeightKg, Math.min(600, Math.round((parsedTarget + deltaKg) * 100) / 100));
+  const handleAdjustTotal = (delta: number) => {
+    const next = Math.max(barWeight, Math.min(maxLoad, Math.round((parsedTarget + delta) * 100) / 100));
     setTargetWeightStr(formatPlateWeight(next));
     soundManager.vibrate(12);
   };
 
-  const handleAddPlatePair = (plateKg: number) => {
-    const base = Math.max(barWeightKg, result.achievedWeightKg);
-    const next = Math.min(600, Math.round((base + plateKg * 2) * 100) / 100);
+  const handleAddPlatePair = (plateWeight: number) => {
+    const base = Math.max(barWeight, result.achievedWeightKg);
+    const next = Math.min(maxLoad, Math.round((base + plateWeight * 2) * 100) / 100);
     setTargetWeightStr(formatPlateWeight(next));
     soundManager.vibrate(14);
   };
@@ -133,12 +152,12 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
           <div className="rounded-2xl bg-[#0a101d] border border-slate-800/80 p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-slate-400">
-                {tr('Carga total desejada (kg)', 'Target total load (kg)', 'Carga total deseada (kg)')}
+                {tr(`Carga total desejada (${weightUnit})`, `Target total load (${weightUnit})`, `Carga total deseada (${weightUnit})`)}
               </span>
               <button
                 type="button"
                 onClick={() => {
-                  setTargetWeightStr(formatPlateWeight(barWeightKg));
+                  setTargetWeightStr(formatPlateWeight(barWeight));
                   soundManager.vibrate(10);
                 }}
                 className="text-xs font-semibold text-slate-400 hover:text-white inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-slate-800/70 cursor-pointer transition-colors"
@@ -151,17 +170,17 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => handleAdjustTotal(-5)}
+                onClick={() => handleAdjustTotal(-largeStep)}
                 className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center font-mono text-xs font-bold cursor-pointer active:scale-95 touch-manipulation"
-                aria-label={tr('Diminuir 5 kg', 'Decrease 5 kg', 'Disminuir 5 kg')}
+                aria-label={tr(`Diminuir ${largeStep} ${weightUnit}`, `Decrease ${largeStep} ${weightUnit}`, `Disminuir ${largeStep} ${weightUnit}`)}
               >
-                -5
+                -{largeStep}
               </button>
               <button
                 type="button"
-                onClick={() => handleAdjustTotal(-2.5)}
+                onClick={() => handleAdjustTotal(-smallStep)}
                 className="w-10 h-11 min-w-[40px] min-h-[44px] rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 flex items-center justify-center cursor-pointer active:scale-95 touch-manipulation"
-                aria-label={tr('Diminuir 2,5 kg', 'Decrease 2.5 kg', 'Disminuir 2,5 kg')}
+                aria-label={tr(`Diminuir ${smallStep} ${weightUnit}`, `Decrease ${smallStep} ${weightUnit}`, `Disminuir ${smallStep} ${weightUnit}`)}
               >
                 <Minus className="w-4 h-4 stroke-[2.5]" />
               </button>
@@ -178,29 +197,29 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
                     const parts = raw.split('.');
                     setTargetWeightStr(parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : raw);
                   }}
-                  aria-label={tr('Carga total em kg', 'Total weight in kg', 'Carga total en kg')}
+                  aria-label={tr(`Carga total em ${weightUnit}`, `Total weight in ${weightUnit}`, `Carga total en ${weightUnit}`)}
                   className="w-full min-h-[44px] bg-[#060a12] border border-slate-700 focus:border-emerald-500 rounded-xl px-3 py-2 text-center font-mono font-black text-[16px] sm:text-lg text-white tabular-nums focus:outline-none"
                 />
                 <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-mono font-bold text-slate-500">
-                  kg
+                  {weightUnit}
                 </span>
               </div>
 
               <button
                 type="button"
-                onClick={() => handleAdjustTotal(2.5)}
+                onClick={() => handleAdjustTotal(smallStep)}
                 className="w-10 h-11 min-w-[40px] min-h-[44px] rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 flex items-center justify-center cursor-pointer active:scale-95 touch-manipulation"
-                aria-label={tr('Aumentar 2,5 kg', 'Increase 2.5 kg', 'Aumentar 2,5 kg')}
+                aria-label={tr(`Aumentar ${smallStep} ${weightUnit}`, `Increase ${smallStep} ${weightUnit}`, `Aumentar ${smallStep} ${weightUnit}`)}
               >
                 <Plus className="w-4 h-4 stroke-[2.5]" />
               </button>
               <button
                 type="button"
-                onClick={() => handleAdjustTotal(5)}
+                onClick={() => handleAdjustTotal(largeStep)}
                 className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center font-mono text-xs font-bold cursor-pointer active:scale-95 touch-manipulation"
-                aria-label={tr('Aumentar 5 kg', 'Increase 5 kg', 'Aumentar 5 kg')}
+                aria-label={tr(`Aumentar ${largeStep} ${weightUnit}`, `Increase ${largeStep} ${weightUnit}`, `Aumentar ${largeStep} ${weightUnit}`)}
               >
-                +5
+                +{largeStep}
               </button>
             </div>
           </div>
@@ -212,7 +231,7 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
                 {tr('Montagem por lado', 'Per side loading', 'Discos por lado')}
               </span>
               <span className="font-mono font-bold text-emerald-400 tabular-nums">
-                {formatPlateWeight(result.perSideWeightKg)} kg / {tr('lado', 'side', 'lado')}
+                {formatPlateWeight(result.perSideWeightKg)} {weightUnit} / {tr('lado', 'side', 'lado')}
               </span>
             </div>
 
@@ -236,7 +255,7 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
                       width: `${plate.thicknessPx}px`,
                     }}
                     className={`${plate.bgClass} ${plate.borderClass} ${plate.textClass} border rounded-[3px] shadow-md flex items-center justify-center shrink-0`}
-                    title={`${plate.weightKg} kg`}
+                    title={`${plate.weightKg} ${weightUnit}`}
                   >
                     <span className="text-[8px] font-mono font-black leading-none -rotate-90 select-none">
                       {plate.label}
@@ -249,7 +268,7 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
 
               {/* Centro da Barra */}
               <div className="relative z-10 px-2 py-1 rounded-md bg-slate-900/95 border border-slate-700 text-[10px] font-mono font-bold text-slate-300 shrink-0 tabular-nums">
-                {barWeightKg > 0 ? `${barWeightKg}kg` : tr('LIVRE', 'FREE', 'LIBRE')}
+                {barWeight > 0 ? `${barWeight}${weightUnit}` : tr('LIVRE', 'FREE', 'LIBRE')}
               </div>
 
               {/* Lado Direito */}
@@ -264,7 +283,7 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
                       width: `${plate.thicknessPx}px`,
                     }}
                     className={`${plate.bgClass} ${plate.borderClass} ${plate.textClass} border rounded-[3px] shadow-md flex items-center justify-center shrink-0`}
-                    title={`${plate.weightKg} kg`}
+                    title={`${plate.weightKg} ${weightUnit}`}
                   >
                     <span className="text-[8px] font-mono font-black leading-none -rotate-90 select-none">
                       {plate.label}
@@ -289,18 +308,18 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
                   >
                     <span className={`w-2.5 h-2.5 rounded-full ${plate.bgClass} shrink-0`} />
                     <span>
-                      {count}× {plate.label}kg
+                      {count}× {plate.label}{weightUnit}
                     </span>
                   </span>
                 ))}
               </div>
             ) : (
               <p className="text-xs text-slate-400 text-center py-0.5">
-                {barWeightKg > 0
+                {barWeight > 0
                   ? tr(
-                      `Apenas a barra (${barWeightKg} kg). Adicione anilhas abaixo ou aumente a carga.`,
-                      `Bar only (${barWeightKg} kg). Tap plates below or raise target weight.`,
-                      `Solo la barra (${barWeightKg} kg). Toca discos abajo o sube la carga.`
+                      `Apenas a barra (${barWeight} ${weightUnit}). Adicione anilhas abaixo ou aumente a carga.`,
+                      `Bar only (${barWeight} ${weightUnit}). Tap plates below or raise target weight.`,
+                      `Solo la barra (${barWeight} ${weightUnit}). Toca discos abajo o sube la carga.`
                     )
                   : tr(
                       'Nenhuma anilha selecionada. Toque nas anilhas abaixo para somar.',
@@ -310,22 +329,22 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
               </p>
             )}
 
-            {parsedTarget > 0 && parsedTarget < barWeightKg && (
+            {parsedTarget > 0 && parsedTarget < barWeight && (
               <p className="text-[11px] text-amber-300 font-medium">
                 {tr(
-                  `A carga alvo (${formatPlateWeight(parsedTarget)} kg) é menor que a barra selecionada (${barWeightKg} kg). Escolha uma barra mais leve ou "0 kg" abaixo.`,
-                  `Target load (${formatPlateWeight(parsedTarget)} kg) is lighter than the selected bar (${barWeightKg} kg). Pick a lighter bar or "0 kg" below.`,
-                  `La carga objetivo (${formatPlateWeight(parsedTarget)} kg) es menor que la barra seleccionada (${barWeightKg} kg). Elige una barra más ligera o "0 kg" abajo.`
+                  `A carga alvo (${formatPlateWeight(parsedTarget)} ${weightUnit}) é menor que a barra selecionada (${barWeight} ${weightUnit}). Escolha uma barra mais leve ou "0 ${weightUnit}" abaixo.`,
+                  `Target load (${formatPlateWeight(parsedTarget)} ${weightUnit}) is lighter than the selected bar (${barWeight} ${weightUnit}). Pick a lighter bar or "0 ${weightUnit}" below.`,
+                  `La carga objetivo (${formatPlateWeight(parsedTarget)} ${weightUnit}) es menor que la barra seleccionada (${barWeight} ${weightUnit}). Elige una barra más ligera o "0 ${weightUnit}" abajo.`
                 )}
               </p>
             )}
 
-            {!result.isExact && parsedTarget > barWeightKg && (
+            {!result.isExact && parsedTarget > barWeight && (
               <p className="text-[11px] text-amber-300 font-medium">
                 {tr(
-                  `Carga mais próxima possível com anilhas padrão: ${formatPlateWeight(result.achievedWeightKg)} kg (diferença de ${formatPlateWeight(Math.abs(result.remainderKg))} kg).`,
-                  `Closest achievable load with standard plates: ${formatPlateWeight(result.achievedWeightKg)} kg (${formatPlateWeight(Math.abs(result.remainderKg))} kg diff).`,
-                  `Carga más cercana con discos estándar: ${formatPlateWeight(result.achievedWeightKg)} kg (diferencia de ${formatPlateWeight(Math.abs(result.remainderKg))} kg).`
+                  `Carga mais próxima possível com anilhas padrão: ${formatPlateWeight(result.achievedWeightKg)} ${weightUnit} (diferença de ${formatPlateWeight(Math.abs(result.remainderKg))} ${weightUnit}).`,
+                  `Closest achievable load with standard plates: ${formatPlateWeight(result.achievedWeightKg)} ${weightUnit} (${formatPlateWeight(Math.abs(result.remainderKg))} ${weightUnit} diff).`,
+                  `Carga más cercana con discos estándar: ${formatPlateWeight(result.achievedWeightKg)} ${weightUnit} (diferencia de ${formatPlateWeight(Math.abs(result.remainderKg))} ${weightUnit}).`
                 )}
               </p>
             )}
@@ -336,8 +355,8 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
             <span className="text-xs font-semibold text-slate-400 block">
               {tr('Adicionar par de anilhas (+1 de cada lado)', 'Add plate pair (+1 per side)', 'Agregar par de discos (+1 por lado)')}
             </span>
-            <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
-              {STANDARD_PLATES.map((plate) => (
+            <div className={`grid grid-cols-3 ${standardPlates.length === 7 ? 'sm:grid-cols-7' : 'sm:grid-cols-6'} gap-1.5`}>
+              {standardPlates.map((plate) => (
                 <button
                   key={plate.weightKg}
                   type="button"
@@ -357,8 +376,8 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
               {tr('Peso da barra', 'Barbell weight', 'Peso de la barra')}
             </span>
             <div className="grid grid-cols-3 gap-1.5">
-              {BARBELL_PRESETS.map((preset) => {
-                const isSelected = barWeightKg === preset.weightKg;
+              {presets.map((preset) => {
+                const isSelected = barWeight === preset.weightKg;
                 return (
                   <button
                     key={preset.id}
@@ -393,7 +412,7 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
               type="button"
               onClick={() => {
                 soundManager.vibrate(20);
-                onApplyWeight(result.achievedWeightKg);
+                onApplyWeight(displayToKg(result.achievedWeightKg, weightUnit));
                 onClose();
               }}
               className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-colors shadow-md"
@@ -401,9 +420,9 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
               <Check className="w-4 h-4 stroke-[3]" />
               <span>
                 {tr(
-                  `Aplicar ${formatPlateWeight(result.achievedWeightKg)} kg`,
-                  `Apply ${formatPlateWeight(result.achievedWeightKg)} kg`,
-                  `Aplicar ${formatPlateWeight(result.achievedWeightKg)} kg`
+                  `Aplicar ${formatPlateWeight(result.achievedWeightKg)} ${weightUnit}`,
+                  `Apply ${formatPlateWeight(result.achievedWeightKg)} ${weightUnit}`,
+                  `Aplicar ${formatPlateWeight(result.achievedWeightKg)} ${weightUnit}`
                 )}
               </span>
             </button>

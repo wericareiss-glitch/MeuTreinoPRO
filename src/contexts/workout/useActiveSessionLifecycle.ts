@@ -32,6 +32,7 @@ import {
   getLegacySetLogKey,
   getWorkoutSetLog,
 } from '../../utils/workoutLogKeys';
+import { getWeightUnit, kgToDisplay } from '../../utils/weightUnit';
 import { ToastOptions } from '../../types/toast';
 
 interface UseActiveSessionLifecycleParams {
@@ -255,19 +256,15 @@ export function useActiveSessionLifecycle({
 
       const completedExercisesSummary = currentWorkoutItems
         .map((item) => {
-          const itemSets: { weight: number; reps: number; setType?: SetType; rir?: number }[] = [];
+          const itemSets: { weight: number; reps: number; setType?: SetType }[] = [];
           for (let s = 1; s <= item.sets; s++) {
             const itemKey = getWorkoutSetLogKey(item, s);
-            const setEntry = completedLogsByItemKey[itemKey];
-            if (setEntry?.done) {
-              const st = setEntry.setType;
-              const hasValidRir =
-                st !== 'warmup' && typeof setEntry.rir === 'number' && Number.isFinite(setEntry.rir);
+            if (completedLogsByItemKey[itemKey]?.done) {
+              const st = completedLogsByItemKey[itemKey].setType;
               itemSets.push({
-                weight: parseDecimalNumber(setEntry.weight) || 0,
-                reps: parseInt(setEntry.reps, 10) || 0,
+                weight: parseDecimalNumber(completedLogsByItemKey[itemKey].weight) || 0,
+                reps: parseInt(completedLogsByItemKey[itemKey].reps, 10) || 0,
                 ...(st && st !== 'working' ? { setType: st } : {}),
-                ...(hasValidRir ? { rir: Math.max(0, Math.min(4, Math.round(setEntry.rir as number))) } : {}),
               });
             }
           }
@@ -357,11 +354,13 @@ export function useActiveSessionLifecycle({
 
       soundManager.playCelebration();
       soundManager.vibrate([100, 60, 120, 60, 250]);
+      const activeUnit = getWeightUnit();
+      const displayVolume = Math.round(kgToDisplay(totalVolumeLoad, activeUnit)).toLocaleString();
       onShowToast(
         trRef.current(
-          `🏆 Parabéns! Sessão Concluída — Volume: ${totalVolumeLoad.toLocaleString()} kg.`,
-          `🏆 Congrats! Session Complete — Volume: ${totalVolumeLoad.toLocaleString()} kg.`,
-          `🏆 ¡Felicidades! Sesión Completada — Volumen: ${totalVolumeLoad.toLocaleString()} kg.`
+          `🏆 Parabéns! Sessão Concluída — Volume: ${displayVolume} ${activeUnit}.`,
+          `🏆 Congrats! Session Complete — Volume: ${displayVolume} ${activeUnit}.`,
+          `🏆 ¡Felicidades! Sesión Completada — Volumen: ${displayVolume} ${activeUnit}.`
         )
       );
 

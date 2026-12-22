@@ -1,7 +1,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
-import { I18nProvider, getCurrentLanguage, pickLang } from './utils/i18n.tsx';
+import { I18nProvider, ensureLanguageLoaded, getCurrentLanguage, pickLang } from './utils/i18n.tsx';
 import { safeStorage } from './utils/storage.ts';
 import './index.css';
 
@@ -200,12 +200,18 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
   }
 }
 
-createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <ErrorBoundary>
-      <I18nProvider>
-        <App />
-      </I18nProvider>
-    </ErrorBoundary>
-  </React.StrictMode>
-);
+const mountApp = () => {
+  createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <ErrorBoundary>
+        <I18nProvider>
+          <App />
+        </I18nProvider>
+      </ErrorBoundary>
+    </React.StrictMode>
+  );
+};
+
+// Carrega apenas o dicionário do idioma ativo antes do primeiro render (PT, EN ou ES sob demanda).
+const initialLanguage = getCurrentLanguage();
+void ensureLanguageLoaded(initialLanguage).finally(mountApp);

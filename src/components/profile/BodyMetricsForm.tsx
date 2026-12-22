@@ -15,6 +15,7 @@ import {
 import { GenderOption } from '../../types/workout';
 import { useI18n } from '../../utils/i18n';
 import { parseDecimalNumber } from '../../utils/storage';
+import { displayToKg, kgToDisplay, useWeightUnit } from '../../utils/weightUnit';
 
 export interface BodyMetricsFormProps {
   name: string;
@@ -54,8 +55,13 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
   savedSuccess,
 }) => {
   const { t, tr } = useI18n();
+  const [weightUnit] = useWeightUnit();
+  const minDisplayWeight = weightUnit === 'lb' ? 44 : 20;
+  const maxDisplayWeight = weightUnit === 'lb' ? 660 : 300;
 
-  const [weightDraft, setWeightDraft] = useState(() => String(weightKg));
+  const [weightDraft, setWeightDraft] = useState(() =>
+    String(Math.round(kgToDisplay(weightKg, weightUnit) * 10) / 10)
+  );
   const [heightDraft, setHeightDraft] = useState(() => String(heightCm));
   const [ageDraft, setAgeDraft] = useState(() => String(age));
   const [bodyFatDraft, setBodyFatDraft] = useState(() =>
@@ -63,8 +69,15 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
   );
 
   useEffect(() => {
-    setWeightDraft((prev) => (parseDecimalNumber(prev) === weightKg ? prev : String(weightKg)));
-  }, [weightKg]);
+    const expectedDisplay = Math.round(kgToDisplay(weightKg, weightUnit) * 10) / 10;
+    setWeightDraft((prev) => {
+      const parsed = parseDecimalNumber(prev);
+      if (Number.isFinite(parsed) && Math.abs(displayToKg(parsed, weightUnit) - weightKg) <= 0.15) {
+        return prev;
+      }
+      return String(expectedDisplay);
+    });
+  }, [weightKg, weightUnit]);
 
   useEffect(() => {
     setHeightDraft((prev) => (parseInt(prev, 10) === heightCm ? prev : String(heightCm)));
@@ -109,8 +122,8 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
               type="number"
               inputMode="decimal"
               step="0.1"
-              min="20"
-              max="300"
+              min={minDisplayWeight}
+              max={maxDisplayWeight}
               required
               value={weightDraft}
               onFocus={(e) => e.target.select()}
@@ -118,21 +131,24 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
                 const raw = e.target.value;
                 setWeightDraft(raw);
                 const parsed = parseDecimalNumber(raw);
-                if (Number.isFinite(parsed) && parsed >= 20 && parsed <= 300) {
-                  setWeightKg(Math.round(parsed * 10) / 10);
+                if (Number.isFinite(parsed) && parsed >= minDisplayWeight && parsed <= maxDisplayWeight) {
+                  const inKg = displayToKg(parsed, weightUnit);
+                  setWeightKg(Math.round(inKg * 10) / 10);
                 }
               }}
               onBlur={() => {
                 const parsed = parseDecimalNumber(weightDraft);
-                const clamped = Number.isFinite(parsed)
-                  ? Math.min(300, Math.max(20, Math.round(parsed * 10) / 10))
-                  : weightKg || 70;
-                setWeightKg(clamped);
-                setWeightDraft(String(clamped));
+                const fallbackDisplay = Math.round(kgToDisplay(weightKg || 70, weightUnit) * 10) / 10;
+                const clampedDisplay = Number.isFinite(parsed)
+                  ? Math.min(maxDisplayWeight, Math.max(minDisplayWeight, Math.round(parsed * 10) / 10))
+                  : fallbackDisplay;
+                const clampedKg = Math.min(300, Math.max(20, Math.round(displayToKg(clampedDisplay, weightUnit) * 10) / 10));
+                setWeightKg(clampedKg);
+                setWeightDraft(String(clampedDisplay));
               }}
               className="w-full bg-[#0a101d] border border-slate-700/80 rounded-xl pl-3 pr-8 py-2.5 text-[16px] sm:text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
             />
-            <span className="absolute right-2.5 text-xs text-slate-500 font-mono">kg</span>
+            <span className="absolute right-2.5 text-xs text-slate-500 font-mono">{weightUnit}</span>
           </div>
         </div>
 

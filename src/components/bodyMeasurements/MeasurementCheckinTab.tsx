@@ -6,6 +6,7 @@
 import React from 'react';
 import { Camera, Check, Image as ImageIcon, Ruler, X } from 'lucide-react';
 import { useI18n } from '../../utils/i18n';
+import { useWeightUnit } from '../../utils/weightUnit';
 
 interface MeasurementCheckinTabProps {
   date: string;
@@ -67,6 +68,7 @@ export const MeasurementCheckinTab: React.FC<MeasurementCheckinTabProps> = ({
   onSubmit,
 }) => {
   const { t, tr } = useI18n();
+  const [weightUnit] = useWeightUnit();
 
   return (
     <form onSubmit={onSubmit} className="space-y-4">
@@ -86,13 +88,13 @@ export const MeasurementCheckinTab: React.FC<MeasurementCheckinTabProps> = ({
 
         <div>
           <label className="text-xs font-semibold text-slate-300 block mb-1">
-            {tr('Peso Corporal (kg)', 'Body Weight (kg)', 'Peso Corporal (kg)')}
+            {tr(`Peso Corporal (${weightUnit})`, `Body Weight (${weightUnit})`, `Peso Corporal (${weightUnit})`)}
           </label>
           <input
             type="number"
             step="0.1"
-            min="20"
-            max="300"
+            min={weightUnit === 'lb' ? '44' : '20'}
+            max={weightUnit === 'lb' ? '662' : '300'}
             required
             value={weightKg}
             onChange={(e) => onWeightChange(e.target.value)}

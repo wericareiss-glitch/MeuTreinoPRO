@@ -23,6 +23,14 @@ import { checkSetPR, ExercisePRData } from '../../utils/prEngine';
 import { soundManager } from '../../utils/audio';
 import { SetLogData, LocalSetLog } from './types';
 import { useI18n } from '../../utils/i18n';
+import {
+  displayToKg,
+  formatWeight,
+  formatWeightDelta,
+  formatWeightValue,
+  kgToDisplay,
+  useWeightUnit,
+} from '../../utils/weightUnit';
 
 interface SetRowProps {
   setNum: number;
@@ -43,7 +51,6 @@ interface SetRowProps {
   isBodyweight?: boolean;
   onInputChange: (logKey: string, field: 'weight' | 'reps', val: string) => void;
   onChangeSetType?: (logKey: string, nextType: SetType) => void;
-  onChangeSetRir?: (logKey: string, nextRir: number | undefined) => void;
   onOpenPlateCalculator?: (logKey: string, currentWeightKg: number) => void;
   onCompleteSet: (logKey: string, finalWeight: string, finalReps: string) => void;
   onReplicateSet?: (targetSetNum: number, sourceSetNum: number) => void;
@@ -73,7 +80,6 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
   isBodyweight = false,
   onInputChange,
   onChangeSetType,
-  onChangeSetRir,
   onOpenPlateCalculator,
   onCompleteSet,
   onReplicateSet,
@@ -83,11 +89,13 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
   isNextPendingSet = true,
 }) => {
   const { tr } = useI18n();
+  const [weightUnit] = useWeightUnit();
   const [swipeOffset, setSwipeOffset] = useState<number>(0);
   const [isSwiping, setIsSwiping] = useState<boolean>(false);
   const [isSwipeRevealed, setIsSwipeRevealed] = useState<boolean>(false);
   const [justCompleted, setJustCompleted] = useState<boolean>(false);
   const [focusedField, setFocusedField] = useState<'weight' | 'reps' | null>(null);
+  const [lbDraft, setLbDraft] = useState<string | null>(null);
 
   const pointerStartRef = useRef<{ x: number; y: number; baseOffset: number } | null>(null);
   const swipePointerIdRef = useRef<number | null>(null);
@@ -159,7 +167,33 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
   const currWeightVal = localLog.weight !== undefined ? localLog.weight : setLog.weight;
   const currRepsVal = localLog.reps !== undefined ? localLog.reps : setLog.reps;
 
-  // 1RM Estimado puro
+  // Limpa o rascunho em lb ao sair do modo lb ou quando o campo perde foco / recebe atualização externa
+  useEffect(() => {
+    if (weightUnit === 'kg') {
+      setLbDraft(null);
+      return;
+    }
+    if (focusedField !== 'weight') {
+      setLbDraft(null);
+    }
+  }, [weightUnit, focusedField, currWeightVal]);
+
+  const formatKgStrForUnit = (rawKgStr: string): string => {
+    if (!rawKgStr || !rawKgStr.trim()) return '';
+    if (weightUnit === 'kg') return rawKgStr;
+    const parsed = parseDecimalNumber(rawKgStr);
+    if (!Number.isFinite(parsed)) return '';
+    return formatWeightValue(parsed, 'lb', 1);
+  };
+
+  const displayWeightInputVal =
+    weightUnit === 'lb'
+      ? lbDraft !== null
+        ? lbDraft
+        : formatKgStrForUnit(currWeightVal)
+      : currWeightVal;
+
+  // 1RM Estimado puro (calculado internamente em kg)
   const est1RM = calculate1RM(currWeightVal, currRepsVal);
 
   // Detecção de PR na série (séries de aquecimento nunca contam como PR)
@@ -170,11 +204,13 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
       ? null
       : checkSetPR(exerciseName, setWeightNum, setRepsNum, historicalPR);
 
-  // Valores de fallback inteligentes
+  // Valores de fallback inteligentes (sempre em kg internamente)
   const smartFallbackWeight =
     (prevSessionSet?.weight && parseDecimalNumber(prevSessionSet.weight) > 0 ? prevSessionSet.weight : '') ||
     (prevSetRecord?.weight && parseDecimalNumber(prevSetRecord.weight) > 0 ? prevSetRecord.weight : '') ||
     (setAutoProgression?.suggestedKg ? setAutoProgression.suggestedKg.toString() : '');
+
+  const smartFallbackWeightDisplay = formatKgStrForUnit(smartFallbackWeight);
 
   const smartFallbackReps =
     (prevSessionSet?.reps && parseInt(prevSessionSet.reps, 10) > 0 ? prevSessionSet.reps : '') ||
@@ -184,15 +220,24 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
   const adjustWeightByStep = (delta: number) => {
     const parsedCurr = parseDecimalNumber(currWeightVal);
     const parsedFallback = parseDecimalNumber(smartFallbackWeight);
-    const defaultStart = isBodyweight ? 0 : 20;
-    const baseW =
+    const defaultStartKg = isBodyweight ? 0 : 20;
+    const baseKg =
       currWeightVal.trim() !== '' && Number.isFinite(parsedCurr)
         ? parsedCurr
         : Number.isFinite(parsedFallback) && parsedFallback > 0
         ? parsedFallback
-        : defaultStart;
-    const nextW = Math.max(0, Math.round((baseW + delta) * 10) / 10);
-    onInputChange(logKey, 'weight', nextW.toString());
+        : defaultStartKg;
+
+    if (weightUnit === 'lb') {
+      const baseDisplay = kgToDisplay(baseKg, 'lb');
+      const nextDisplay = Math.max(0, Math.round((baseDisplay + delta) * 10) / 10);
+      const nextKg = displayToKg(nextDisplay, 'lb');
+      setLbDraft(String(nextDisplay));
+      onInputChange(logKey, 'weight', nextKg.toString());
+    } else {
+      const nextW = Math.max(0, Math.round((baseKg + delta) * 10) / 10);
+      onInputChange(logKey, 'weight', nextW.toString());
+    }
     soundManager.vibrate(15);
   };
 
@@ -333,7 +378,7 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
   const compactPrevLabel = prevSessionSet
     ? isBodyweight && (parseDecimalNumber(prevSessionSet.weight || '0') || 0) === 0
       ? `${tr('Corporal', 'BW', 'Corporal')} × ${prevSessionSet.reps || '0'}`
-      : `${isBodyweight ? '+' : ''}${prevSessionSet.weight || '0'}kg × ${prevSessionSet.reps || '0'}`
+      : `${isBodyweight ? '+' : ''}${formatWeight(parseDecimalNumber(prevSessionSet.weight || '0') || 0, weightUnit)} × ${prevSessionSet.reps || '0'}`
     : '';
 
   const doubleStep = Math.round(weightStep * 2 * 10) / 10;
@@ -380,29 +425,6 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
         };
     }
   })();
-
-  const rirOptions = [
-    {
-      value: 3,
-      short: '3+',
-      activeClass: 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300',
-    },
-    {
-      value: 2,
-      short: '2',
-      activeClass: 'bg-sky-500/20 border-sky-500/50 text-sky-300',
-    },
-    {
-      value: 1,
-      short: '1',
-      activeClass: 'bg-amber-500/20 border-amber-500/50 text-amber-300',
-    },
-    {
-      value: 0,
-      short: tr('0 Falha', '0 Fail', '0 Fallo'),
-      activeClass: 'bg-rose-500/20 border-rose-500/50 text-rose-300',
-    },
-  ];
 
   return (
     <div
@@ -478,7 +500,7 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                   {prevSetRecord
                     ? isBodyweight && (parseDecimalNumber(prevSetRecord.weight) || 0) === 0
                       ? `${tr('Corporal', 'BW', 'Corporal')} × ${prevSetRecord.reps}`
-                      : `${isBodyweight ? '+' : ''}${prevSetRecord.weight}k × ${prevSetRecord.reps}`
+                      : `${isBodyweight ? '+' : ''}${formatWeightValue(parseDecimalNumber(prevSetRecord.weight) || 0, weightUnit)}${weightUnit === 'lb' ? 'lb' : 'k'} × ${prevSetRecord.reps}`
                     : '-'}
                 </span>
               </div>
@@ -488,36 +510,17 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                 <span className="font-mono font-black text-emerald-300 text-sm sm:text-base truncate block tabular-nums">
                   {isBodyweight
                     ? setWeightNum > 0
-                      ? `+${currWeightVal} kg`
+                      ? `+${formatWeight(setWeightNum, weightUnit, { space: true })}`
                       : tr('Corporal', 'Bodyweight', 'Corporal')
-                    : `${currWeightVal || '0'} kg`}
+                    : formatWeight(setWeightNum, weightUnit, { space: true })}
                 </span>
               </div>
 
-              {/* 3. Reps + RIR opcional */}
-              <div className="w-[78px] sm:w-auto sm:col-span-3 text-center min-w-0 shrink-0">
+              {/* 3. Reps */}
+              <div className="w-[72px] sm:w-auto sm:col-span-3 text-center min-w-0 shrink-0">
                 <span className="font-mono font-bold text-white text-sm truncate block tabular-nums">
                   {currRepsVal || '0'} reps
                 </span>
-                {currentSetType !== 'warmup' && typeof setLog.rir === 'number' && (
-                  <span
-                    className={`font-mono text-[11px] font-semibold block leading-tight tabular-nums truncate ${
-                      setLog.rir === 0
-                        ? 'text-rose-400'
-                        : setLog.rir === 1
-                        ? 'text-amber-300'
-                        : setLog.rir === 2
-                        ? 'text-sky-300'
-                        : 'text-emerald-400'
-                    }`}
-                  >
-                    {setLog.rir === 0
-                      ? tr('RIR 0 · Falha', 'RIR 0 · Fail', 'RIR 0 · Fallo')
-                      : setLog.rir >= 3
-                      ? 'RIR 3+'
-                      : `RIR ${setLog.rir}`}
-                  </span>
-                )}
               </div>
 
               {/* 4. Ações (alvos táteis ≥ 40px) */}
@@ -610,7 +613,7 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                   >
                     {isBodyweight && (parseDecimalNumber(prevSetRecord.weight) || 0) === 0
                       ? `${tr('Corporal', 'BW', 'Corporal')} × ${prevSetRecord.reps}`
-                      : `${isBodyweight ? '+' : ''}${prevSetRecord.weight}k × ${prevSetRecord.reps}`}
+                      : `${isBodyweight ? '+' : ''}${formatWeightValue(parseDecimalNumber(prevSetRecord.weight) || 0, weightUnit)}${weightUnit === 'lb' ? 'lb' : 'k'} × ${prevSetRecord.reps}`}
                   </button>
                 ) : (
                   <span className="font-mono text-[11px] text-slate-600">-</span>
@@ -623,8 +626,8 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                   type="button"
                   onClick={() => adjustWeightByStep(-weightStep)}
                   className="hidden sm:flex w-9 h-10 min-h-[40px] rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-slate-200 items-center justify-center text-xs font-bold cursor-pointer transition-colors active:scale-90 touch-manipulation shadow-sm shrink-0"
-                  title={tr(`Diminuir carga (-${stepLabel} kg)`, `Decrease weight (-${stepLabel} kg)`, `Disminuir carga (-${stepLabel} kg)`)}
-                  aria-label={tr(`Diminuir carga em ${stepLabel} kg`, `Decrease weight by ${stepLabel} kg`, `Disminuir carga en ${stepLabel} kg`)}
+                  title={tr(`Diminuir carga (-${stepLabel} ${weightUnit})`, `Decrease weight (-${stepLabel} ${weightUnit})`, `Disminuir carga (-${stepLabel} ${weightUnit})`)}
+                  aria-label={tr(`Diminuir carga em ${stepLabel} ${weightUnit}`, `Decrease weight by ${stepLabel} ${weightUnit}`, `Disminuir carga en ${stepLabel} ${weightUnit}`)}
                 >
                   <Minus className="w-3.5 h-3.5 stroke-[2.75]" />
                 </button>
@@ -639,10 +642,10 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                     autoCorrect="off"
                     spellCheck="false"
                     placeholder={
-                      smartFallbackWeight ||
-                      (isBodyweight ? tr('+kg', '+kg', '+kg') : '0')
+                      smartFallbackWeightDisplay ||
+                      (isBodyweight ? `+${weightUnit}` : '0')
                     }
-                    value={currWeightVal}
+                    value={displayWeightInputVal}
                     onFocus={(e) => handleFieldFocus('weight', e)}
                     onBlur={() => handleFieldBlur('weight')}
                     onKeyDown={(e) => {
@@ -655,9 +658,21 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                       const raw = e.target.value.replace(/,/g, '.').replace(/[^0-9.]/g, '');
                       const parts = raw.split('.');
                       const sanitized = parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : raw;
-                      onInputChange(logKey, 'weight', sanitized);
+                      if (weightUnit === 'lb') {
+                        setLbDraft(sanitized);
+                        if (sanitized === '') {
+                          onInputChange(logKey, 'weight', '');
+                        } else {
+                          const parsed = parseDecimalNumber(sanitized);
+                          if (Number.isFinite(parsed)) {
+                            onInputChange(logKey, 'weight', displayToKg(parsed, 'lb').toString());
+                          }
+                        }
+                      } else {
+                        onInputChange(logKey, 'weight', sanitized);
+                      }
                     }}
-                    aria-label={tr(`Carga em kg da série ${setNum}`, `Weight in kg for set ${setNum}`, `Carga en kg de la serie ${setNum}`)}
+                    aria-label={tr(`Carga em ${weightUnit} da série ${setNum}`, `Weight in ${weightUnit} for set ${setNum}`, `Carga en ${weightUnit} de la serie ${setNum}`)}
                     className="w-full h-[46px] sm:h-10 bg-[#060a12] border border-slate-700 focus:border-emerald-500 rounded-xl px-2 sm:px-1 text-center font-mono font-black text-base tabular-nums text-white focus:outline-none transition-colors"
                   />
                 </div>
@@ -665,8 +680,8 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                   type="button"
                   onClick={() => adjustWeightByStep(weightStep)}
                   className="hidden sm:flex w-9 h-10 min-h-[40px] rounded-xl bg-slate-800 hover:bg-slate-700 active:bg-slate-600 text-slate-200 items-center justify-center text-xs font-bold cursor-pointer transition-colors active:scale-90 touch-manipulation shadow-sm shrink-0"
-                  title={tr(`Aumentar carga (+${stepLabel} kg)`, `Increase weight (+${stepLabel} kg)`, `Aumentar carga (+${stepLabel} kg)`)}
-                  aria-label={tr(`Aumentar carga em ${stepLabel} kg`, `Increase weight by ${stepLabel} kg`, `Aumentar carga en ${stepLabel} kg`)}
+                  title={tr(`Aumentar carga (+${stepLabel} ${weightUnit})`, `Increase weight (+${stepLabel} ${weightUnit})`, `Aumentar carga (+${stepLabel} ${weightUnit})`)}
+                  aria-label={tr(`Aumentar carga em ${stepLabel} ${weightUnit}`, `Increase weight by ${stepLabel} ${weightUnit}`, `Aumentar carga en ${stepLabel} ${weightUnit}`)}
                 >
                   <Plus className="w-3.5 h-3.5 stroke-[2.75]" />
                 </button>
@@ -896,74 +911,6 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
               </div>
             )}
 
-            {/* Seletor rápido opcional de RIR / Esforço percebido (1 toque para marcar ou limpar; oculto em aquecimentos) */}
-            {onChangeSetRir &&
-              currentSetType !== 'warmup' &&
-              focusedField === null &&
-              (isNextPendingSet || isExpanded || typeof setLog.rir === 'number') && (
-                <div
-                  className="mt-2 pt-2 border-t border-slate-800/60 flex items-center justify-between gap-2"
-                  aria-label={tr('Esforço percebido (RIR)', 'Perceived effort (RIR)', 'Esfuerzo percibido (RIR)')}
-                >
-                  <span className="text-[11px] font-semibold text-slate-400 shrink-0">
-                    RIR
-                    <span className="hidden sm:inline text-slate-500 font-normal">
-                      {' '}· {tr('opcional', 'optional', 'opcional')}
-                    </span>
-                  </span>
-                  <div className="flex items-center gap-1 flex-1 justify-end max-w-[270px]">
-                    {rirOptions.map((opt) => {
-                      const isSelected =
-                        typeof setLog.rir === 'number' &&
-                        (opt.value === 3 ? setLog.rir >= 3 : setLog.rir === opt.value);
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          aria-pressed={isSelected}
-                          onClick={() => {
-                            onChangeSetRir(logKey, isSelected ? undefined : opt.value);
-                            soundManager.vibrate(10);
-                          }}
-                          title={
-                            opt.value === 0
-                              ? tr(
-                                  'RIR 0 (RPE 10) — Até a falha',
-                                  'RIR 0 (RPE 10) — To failure',
-                                  'RIR 0 (RPE 10) — Al fallo'
-                                )
-                              : opt.value === 1
-                              ? tr(
-                                  'RIR 1 (RPE 9) — 1 rep na reserva',
-                                  'RIR 1 (RPE 9) — 1 rep in reserve',
-                                  'RIR 1 (RPE 9) — 1 rep en reserva'
-                                )
-                              : opt.value === 2
-                              ? tr(
-                                  'RIR 2 (RPE 8) — 2 reps na reserva',
-                                  'RIR 2 (RPE 8) — 2 reps in reserve',
-                                  'RIR 2 (RPE 8) — 2 reps en reserva'
-                                )
-                              : tr(
-                                  'RIR 3+ (RPE ≤7) — Com sobra',
-                                  'RIR 3+ (RPE ≤7) — Easy reserve',
-                                  'RIR 3+ (RPE ≤7) — Con margen'
-                                )
-                          }
-                          className={`flex-1 min-h-[40px] sm:min-h-[34px] px-1.5 rounded-lg border font-mono text-[11px] font-bold tabular-nums transition-colors cursor-pointer active:scale-95 touch-manipulation whitespace-nowrap ${
-                            isSelected
-                              ? opt.activeClass
-                              : 'bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'
-                          }`}
-                        >
-                          {opt.short}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
             {/* Sugestão de Carga (exibida no máx. na 1ª série quando não há banner no cabeçalho) */}
             {setAutoProgression && !setLog.done && (
               <div className="mt-2 pt-1.5 border-t border-slate-800/60 flex items-center justify-between gap-2 text-xs">
@@ -971,8 +918,12 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                   <Zap className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   <span className="truncate">
                     {tr('Sugestão:', 'Suggestion:', 'Sugerencia:')}{' '}
-                    <strong className="font-mono text-emerald-400 tabular-nums">{setAutoProgression.suggestedKg} kg</strong>
-                    <span className="text-slate-500 font-mono ml-1">(+{setAutoProgression.incrementKg} kg)</span>
+                    <strong className="font-mono text-emerald-400 tabular-nums">
+                      {formatWeight(setAutoProgression.suggestedKg, weightUnit, { space: true })}
+                    </strong>
+                    <span className="text-slate-500 font-mono ml-1">
+                      ({formatWeightDelta(setAutoProgression.incrementKg, weightUnit, { space: true })})
+                    </span>
                   </span>
                 </div>
                 <button
@@ -998,8 +949,12 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                 <span>
                   {tr('Novo PR:', 'New PR:', 'Nuevo PR:')}{' '}
                   {prResult.isWeightPR
-                    ? tr(`+${prResult.diffWeight}kg carga máx.`, `+${prResult.diffWeight}kg max load`, `+${prResult.diffWeight}kg carga máx.`)
-                    : `+${prResult.diff1RM}kg 1RM`}
+                    ? tr(
+                        `${formatWeightDelta(prResult.diffWeight, weightUnit)} carga máx.`,
+                        `${formatWeightDelta(prResult.diffWeight, weightUnit)} max load`,
+                        `${formatWeightDelta(prResult.diffWeight, weightUnit)} carga máx.`
+                      )
+                    : `${formatWeightDelta(prResult.diff1RM, weightUnit)} 1RM`}
                 </span>
               </div>
             )}
@@ -1024,7 +979,7 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                         {tr('Último:', 'Last:', 'Último:')}{' '}
                         {isBodyweight && (parseDecimalNumber(prevSetRecord.weight) || 0) === 0
                           ? `${tr('Corporal', 'BW', 'Corporal')} × ${prevSetRecord.reps}`
-                          : `${isBodyweight ? '+' : ''}${prevSetRecord.weight}kg × ${prevSetRecord.reps}`}
+                          : `${isBodyweight ? '+' : ''}${formatWeight(parseDecimalNumber(prevSetRecord.weight) || 0, weightUnit)} × ${prevSetRecord.reps}`}
                       </span>
                     </button>
                   )}
@@ -1074,7 +1029,7 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
                       canRepeatPrevSet ? 'hidden sm:inline' : ''
                     }`}
                   >
-                    1RM ~{est1RM}kg
+                    1RM ~{formatWeight(est1RM, weightUnit)}
                   </span>
                 )}
               </div>

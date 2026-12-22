@@ -14,7 +14,7 @@ import {
 } from '../types/workout';
 import { MUSCLE_NAMES } from '../data/exerciseDatabase';
 import { soundManager } from '../utils/audio';
-import { EquipmentFilterOption, saveCustomExercise } from '../utils/exerciseFilters';
+import { EquipmentFilterOption } from '../utils/exerciseFilters';
 import { useI18n } from '../utils/i18n';
 import { useAuth } from '../contexts/AuthContext';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
@@ -45,7 +45,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
   const { t, tr } = useI18n();
   useModalBodyLock(isOpen);
   const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
-  const { currentUser } = useAuth();
+  const { currentUser, saveUserCustomExercise } = useAuth();
   const activeUserId = currentUser?.id;
   const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
   const usedLetters = new Set(existingLetters.map((l) => l.trim().toUpperCase()));
@@ -317,8 +317,9 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
         'Controlled execution focusing on the target muscle group.',
         'Ejecución controlada enfocada en el grupo muscular objetivo.'
       ),
+      isCustom: true,
     };
-    saveCustomExercise(newEx, activeUserId);
+    saveUserCustomExercise(newEx);
 
     if (swappingIdx !== null && items[swappingIdx]) {
       const prevItem = items[swappingIdx];
@@ -561,7 +562,8 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
               <button
                 type="button"
                 onClick={() => setValidationError(null)}
-                className="text-rose-400 hover:text-white cursor-pointer"
+                aria-label={t.common.close}
+                className="p-1.5 rounded-lg text-rose-400 hover:text-white hover:bg-rose-500/20 transition-colors cursor-pointer shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
               </button>

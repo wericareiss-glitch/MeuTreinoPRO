@@ -13,8 +13,16 @@ import {
   PeriodizationStrategy,
   WorkoutSessionSummary,
   GeneratedWorkoutRoutine,
+  WorkoutLogs,
+  Exercise,
+  ExerciseGoal,
+  AchievedGoalMilestone,
+  WeightUnit,
 } from '../../types/workout';
 import { safeStorage } from '../storage';
+import { isValidWeightUnit, setWeightUnit } from '../weightUnit';
+import { mergeExerciseGoals, mergeAchievedGoals } from '../exerciseGoals';
+import { clearUserPhotosFromIdb, migrateUserPhotosInIdb } from '../photoVaultIdb';
 import {
   rebuildHistoryLogsFromSessions,
   recalculateWeeklyVolumeFromSessions,
@@ -39,7 +47,7 @@ export interface AuthStorageBridge {
 }
 
 export function deleteUserStorageData(userId: string): void {
-  const userRoutines = safeStorage.get<any[]>(`alex_u_${userId}_routines`, []);
+  const userRoutines = safeStorage.get<Array<{ id?: string }>>(`alex_u_${userId}_routines`, []);
   if (Array.isArray(userRoutines)) {
     userRoutines.forEach((r) => {
       if (r && r.id) {
@@ -74,6 +82,9 @@ export function deleteUserStorageData(userId: string): void {
     `alex_u_${userId}_deleted_tombstones`,
     `alex_u_${userId}_dirty_sync_queue`,
     `alex_u_${userId}_custom_exercises`,
+    `alex_u_${userId}_exercise_goals`,
+    `alex_u_${userId}_achieved_goals`,
+    `meutreino_onboarding_done_${userId}`,
     `alex_reminder_cfg_${userId}`,
     `alex_quick_reminder_${userId}`,
     `mtp_reminder_${userId}`,
@@ -100,7 +111,7 @@ export function deleteUserStorageData(userId: string): void {
     // Ignore storage access errors
   }
 
-  const bioCreds = safeStorage.get<any[]>('mtp_webauthn_credentials_v1', []);
+  const bioCreds = safeStorage.get<Array<{ userId?: string } & Record<string, unknown>>>('mtp_webauthn_credentials_v1', []);
   if (Array.isArray(bioCreds) && bioCreds.length > 0) {
     safeStorage.set(
       'mtp_webauthn_credentials_v1',
@@ -127,6 +138,8 @@ export function deleteUserStorageData(userId: string): void {
     delete pinAttemptsMap[userId];
     safeStorage.set('mtp_pin_attempts_v1', pinAttemptsMap);
   }
+
+  void clearUserPhotosFromIdb(userId).catch(() => {});
 }
 
 export function migrateUserDataImpl(
@@ -207,12 +220,35 @@ export function migrateUserDataImpl(
     const mergedSessions = safeStorage.get<WorkoutSessionSummary[]>(`alex_u_${newUserId}_sessions`, []);
     const mergedRoutines = safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${newUserId}_routines`, []);
     const rebuiltHistory = rebuildHistoryLogsFromSessions(mergedSessions, mergedRoutines, newUserId);
-    const existingHistory = safeStorage.get<Record<string, any>>(`alex_u_${newUserId}_history_logs`, {});
+    const existingHistory = safeStorage.get<WorkoutLogs>(`alex_u_${newUserId}_history_logs`, {});
     safeStorage.set(`alex_u_${newUserId}_history_logs`, { ...existingHistory, ...rebuiltHistory });
     safeStorage.set(
       `alex_u_${newUserId}_weekly_volume`,
       recalculateWeeklyVolumeFromSessions(mergedSessions)
     );
+  }
+
+  // Migra e mescla metas por exercício e marcos concluídos
+  const oldGoalsKey = `alex_u_${oldUserId}_exercise_goals`;
+  const newGoalsKey = `alex_u_${newUserId}_exercise_goals`;
+  const oldGoals = safeStorage.get<Record<string, ExerciseGoal> | null>(oldGoalsKey, null);
+  if (oldGoals && typeof oldGoals === 'object' && !Array.isArray(oldGoals)) {
+    const existingTargetGoals = preserveExistingTarget
+      ? safeStorage.get<Record<string, ExerciseGoal>>(newGoalsKey, {})
+      : {};
+    safeStorage.set(newGoalsKey, mergeExerciseGoals(existingTargetGoals, oldGoals));
+    safeStorage.remove(oldGoalsKey);
+  }
+
+  const oldAchievedKey = `alex_u_${oldUserId}_achieved_goals`;
+  const newAchievedKey = `alex_u_${newUserId}_achieved_goals`;
+  const oldAchieved = safeStorage.get<AchievedGoalMilestone[] | null>(oldAchievedKey, null);
+  if (Array.isArray(oldAchieved)) {
+    const existingTargetAchieved = preserveExistingTarget
+      ? safeStorage.get<AchievedGoalMilestone[]>(newAchievedKey, [])
+      : [];
+    safeStorage.set(newAchievedKey, mergeAchievedGoals(existingTargetAchieved, oldAchieved));
+    safeStorage.remove(oldAchievedKey);
   }
 
   const oldDirtyKey = `alex_u_${oldUserId}_dirty_sync_queue`;
@@ -251,6 +287,7 @@ export function migrateUserDataImpl(
     'mtp_water_tracker_',
     'mtp_deload_',
     'meutreino_local_only_photos_',
+    'meutreino_onboarding_done_',
     'firebase_last_sync_',
     'firebase_last_integrity_check_',
     'firebase_last_integrity_report_',
@@ -298,7 +335,7 @@ export function migrateUserDataImpl(
     // Ignore storage access errors
   }
 
-  const bioCreds = safeStorage.get<any[]>('mtp_webauthn_credentials_v1', []);
+  const bioCreds = safeStorage.get<Array<{ userId?: string } & Record<string, unknown>>>('mtp_webauthn_credentials_v1', []);
   if (Array.isArray(bioCreds) && bioCreds.some((c) => c && c.userId === oldUserId)) {
     safeStorage.set(
       'mtp_webauthn_credentials_v1',
@@ -334,6 +371,9 @@ export function migrateUserDataImpl(
     delete pinAttemptsMap[oldUserId];
     safeStorage.set('mtp_pin_attempts_v1', pinAttemptsMap);
   }
+
+  // Migra fotos de progresso armazenadas no cofre IndexedDB para o novo namespace do usuário
+  void migrateUserPhotosInIdb(oldUserId, newUserId, preserveExistingTarget).catch(() => {});
 }
 
 export function importBackupFileImpl(
@@ -437,6 +477,71 @@ export function importBackupFileImpl(
         ? (rawPeriodization as PeriodizationStrategy)
         : undefined;
 
+    const rawWeightUnit = rawUser.weightUnit ?? backupSettings?.weightUnit;
+    const safeWeightUnit: WeightUnit | undefined = isValidWeightUnit(rawWeightUnit)
+      ? rawWeightUnit
+      : undefined;
+
+    const rawCustomExercises = Array.isArray(sanitizedBackup.customExercises)
+      ? sanitizedBackup.customExercises
+      : Array.isArray(rawUser.customExercises)
+      ? rawUser.customExercises
+      : undefined;
+    const safeCustomExercises: Exercise[] | undefined = rawCustomExercises
+      ? (rawCustomExercises.filter(
+          (ex: unknown): ex is Record<string, unknown> =>
+            isPlainObj(ex) &&
+            typeof ex.id === 'string' &&
+            ex.id.trim().length > 0 &&
+            typeof ex.name === 'string' &&
+            ex.name.trim().length > 0
+        ) as unknown as Exercise[])
+      : undefined;
+
+    const rawGoalsSource = isPlainObj(sanitizedBackup.exerciseGoals)
+      ? sanitizedBackup.exerciseGoals
+      : isPlainObj(rawUser.exerciseGoals)
+      ? rawUser.exerciseGoals
+      : undefined;
+    const safeExerciseGoals: Record<string, ExerciseGoal> | undefined = rawGoalsSource
+      ? (() => {
+          const cleanGoals: Record<string, ExerciseGoal> = {};
+          for (const [gk, gv] of Object.entries(rawGoalsSource)) {
+            if (!isPlainObj(gv) || typeof gv.exerciseName !== 'string' || !gv.exerciseName.trim()) continue;
+            cleanGoals[gk] = {
+              exerciseName: gv.exerciseName.trim().slice(0, 120),
+              ...(typeof gv.targetWeightKg === 'number' && Number.isFinite(gv.targetWeightKg) && gv.targetWeightKg > 0
+                ? { targetWeightKg: Math.round(Math.min(2000, gv.targetWeightKg) * 10) / 10 }
+                : {}),
+              ...(typeof gv.targetReps === 'number' && Number.isFinite(gv.targetReps) && gv.targetReps > 0
+                ? { targetReps: Math.round(Math.min(500, gv.targetReps)) }
+                : {}),
+              ...(typeof gv.target1RMKg === 'number' && Number.isFinite(gv.target1RMKg) && gv.target1RMKg > 0
+                ? { target1RMKg: Math.round(Math.min(3000, gv.target1RMKg) * 10) / 10 }
+                : {}),
+              ...(typeof gv.achievedAt === 'string' && gv.achievedAt ? { achievedAt: gv.achievedAt } : {}),
+              updatedAt: typeof gv.updatedAt === 'string' && gv.updatedAt ? gv.updatedAt : nowIso,
+            };
+          }
+          return cleanGoals;
+        })()
+      : undefined;
+
+    const rawAchievedSource = Array.isArray(sanitizedBackup.achievedGoals)
+      ? sanitizedBackup.achievedGoals
+      : Array.isArray(rawUser.achievedGoals)
+      ? rawUser.achievedGoals
+      : undefined;
+    const safeAchievedGoals: AchievedGoalMilestone[] | undefined = rawAchievedSource
+      ? (rawAchievedSource.filter(
+          (m: unknown): m is Record<string, unknown> =>
+            isPlainObj(m) &&
+            typeof m.id === 'string' &&
+            typeof m.exerciseName === 'string' &&
+            typeof m.achievedAt === 'string'
+        ) as unknown as AchievedGoalMilestone[])
+      : undefined;
+
     const importedUser: UserProfile = {
       id: safeId,
       name: cleanName,
@@ -463,6 +568,10 @@ export function importBackupFileImpl(
       equip: safeEquip,
       restSeconds: safeRestSeconds,
       periodizationStrategy: safePeriodization,
+      weightUnit: safeWeightUnit,
+      customExercises: safeCustomExercises,
+      exerciseGoals: safeExerciseGoals,
+      achievedGoals: safeAchievedGoals,
       nutritionPlan: isPlainObj(rawUser.nutritionPlan)
         ? (rawUser.nutritionPlan as unknown as UserProfile['nutritionPlan'])
         : undefined,
@@ -563,12 +672,20 @@ export function importBackupFileImpl(
       }
     }
 
-    if (Array.isArray(sanitizedBackup.customExercises)) {
-      const validCustom = sanitizedBackup.customExercises.filter(
-        (ex: unknown): ex is Record<string, unknown> =>
-          isPlainObj(ex) && typeof ex.id === 'string' && typeof ex.name === 'string'
-      );
-      safeStorage.set(`alex_u_${uid}_custom_exercises`, validCustom);
+    if (safeWeightUnit) {
+      setWeightUnit(safeWeightUnit);
+    }
+
+    if (safeCustomExercises) {
+      safeStorage.set(`alex_u_${uid}_custom_exercises`, safeCustomExercises);
+    }
+
+    if (safeExerciseGoals) {
+      safeStorage.set(`alex_u_${uid}_exercise_goals`, safeExerciseGoals);
+    }
+
+    if (safeAchievedGoals) {
+      safeStorage.set(`alex_u_${uid}_achieved_goals`, safeAchievedGoals);
     }
 
     let restoredRoutines: GeneratedWorkoutRoutine[] = [];

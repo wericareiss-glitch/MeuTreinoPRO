@@ -7,6 +7,7 @@ import React from 'react';
 import { Camera, Plus, Trash2, TrendingDown, TrendingUp } from 'lucide-react';
 import { BodyMeasurement } from '../../types/workout';
 import { useI18n } from '../../utils/i18n';
+import { formatWeight, formatWeightDelta, useWeightUnit } from '../../utils/weightUnit';
 import { EmptyState } from '../common/EmptyState';
 import { formatLocalDate } from './measurementFormatters';
 
@@ -32,6 +33,7 @@ export const MeasurementHistoryTab: React.FC<MeasurementHistoryTabProps> = ({
   onLoadMore,
 }) => {
   const { t, tr, dateLocale } = useI18n();
+  const [weightUnit] = useWeightUnit();
 
   if (measurements.length === 0) {
     return (
@@ -72,12 +74,12 @@ export const MeasurementHistoryTab: React.FC<MeasurementHistoryTabProps> = ({
                 </span>
                 <span aria-hidden="true" className="text-slate-600">·</span>
                 <span className="text-xs font-bold text-emerald-400 font-mono tabular-nums">
-                  {m.weightKg} kg
+                  {formatWeight(m.weightKg, weightUnit, { space: true })}
                 </span>
                 {weightDiff !== 0 && (
                   <span className={`text-[11px] font-semibold inline-flex items-center gap-0.5 font-mono tabular-nums ${weightDiff > 0 ? 'text-amber-300' : 'text-emerald-400'}`}>
                     {weightDiff > 0 ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
-                    {weightDiff > 0 ? `+${weightDiff}` : weightDiff} kg
+                    {formatWeightDelta(weightDiff, weightUnit, { space: true })}
                   </span>
                 )}
               </div>
@@ -173,6 +175,7 @@ export const MeasurementHistoryTab: React.FC<MeasurementHistoryTabProps> = ({
                   onClick={() => onSetConfirmDeleteId(m.id)}
                   className="p-2 rounded-xl text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
                   title={tr('Excluir este check-in', 'Delete this check-in', 'Eliminar este registro')}
+                  aria-label={tr('Excluir este check-in', 'Delete this check-in', 'Eliminar este registro')}
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>

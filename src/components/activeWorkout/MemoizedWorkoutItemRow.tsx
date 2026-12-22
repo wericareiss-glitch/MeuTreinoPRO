@@ -27,7 +27,6 @@ export const MemoizedWorkoutItemRow: React.FC<WorkoutItemRowProps> = React.memo(
     onDeleteExercise,
     onUpdateLog,
     onUpdateSetType,
-    onUpdateSetRir,
     onToggleSuperset,
     onToggleSet,
     onUpdateRest,
@@ -58,7 +57,6 @@ export const MemoizedWorkoutItemRow: React.FC<WorkoutItemRowProps> = React.memo(
         onDeleteExercise={onDeleteExercise}
         onUpdateLog={onUpdateLog}
         onUpdateSetType={onUpdateSetType}
-        onUpdateSetRir={onUpdateSetRir}
         onToggleSuperset={onToggleSuperset}
         onToggleSet={onToggleSet}
         onUpdateRest={onUpdateRest}

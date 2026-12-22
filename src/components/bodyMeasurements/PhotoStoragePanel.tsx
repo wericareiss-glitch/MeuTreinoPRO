@@ -6,10 +6,16 @@
 import React from 'react';
 import { HardDrive, Smartphone } from 'lucide-react';
 import { useI18n } from '../../utils/i18n';
-import { LOCAL_PHOTO_SOFT_BUDGET_BYTES, formatPhotoByteSize } from '../../utils/measurementPhotos';
+import {
+  formatPhotoByteSize,
+  getEffectivePhotoBudgetBytes,
+  isPhotoVaultIndexedDbSupported,
+} from '../../utils/measurementPhotos';
 
 interface PhotoStoragePanelProps {
   totalBytes: number;
+  budgetBytes?: number;
+  isHighCapacityVault?: boolean;
   photoCount: number;
   storagePercent: number;
   localOnlyPhotos: boolean;
@@ -18,21 +24,31 @@ interface PhotoStoragePanelProps {
 
 export const PhotoStoragePanel: React.FC<PhotoStoragePanelProps> = ({
   totalBytes,
+  budgetBytes,
+  isHighCapacityVault,
   photoCount,
   storagePercent,
   localOnlyPhotos,
   onToggleLocalOnlyPhotos,
 }) => {
   const { tr } = useI18n();
+  const idbEnabled = isHighCapacityVault ?? isPhotoVaultIndexedDbSupported();
+  const resolvedBudgetBytes = budgetBytes ?? getEffectivePhotoBudgetBytes(idbEnabled);
 
   return (
     <div className="p-3 rounded-xl bg-[#090f1d] border border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 animate-fadeIn">
       <div className="flex items-center gap-2.5 min-w-0 flex-1">
-        <HardDrive className="w-4 h-4 text-slate-400 shrink-0" />
+        <HardDrive className="w-4 h-4 text-emerald-400 shrink-0" />
         <div className="min-w-0 flex-1">
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="text-slate-300 font-semibold truncate">
-              {tr('Fotos locais (WebP)', 'Local photos (WebP)', 'Fotos locales (WebP)')}
+              {idbEnabled
+                ? tr(
+                    'Cofre de fotos do aparelho (HD)',
+                    'Device photo vault (HD)',
+                    'Bóveda de fotos local (HD)'
+                  )
+                : tr('Fotos locais (WebP)', 'Local photos (WebP)', 'Fotos locales (WebP)')}
               {photoCount > 0 ? ` · ${photoCount}` : ''}
             </span>
             <span
@@ -44,7 +60,7 @@ export const PhotoStoragePanel: React.FC<PhotoStoragePanelProps> = ({
                     : 'text-slate-300'
               }`}
             >
-              {formatPhotoByteSize(totalBytes)} / {formatPhotoByteSize(LOCAL_PHOTO_SOFT_BUDGET_BYTES)}
+              {formatPhotoByteSize(totalBytes)} / {formatPhotoByteSize(resolvedBudgetBytes)}
             </span>
           </div>
           <div className="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden mt-1.5">

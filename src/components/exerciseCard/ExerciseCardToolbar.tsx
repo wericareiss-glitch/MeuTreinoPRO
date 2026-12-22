@@ -4,9 +4,10 @@
  */
 
 import React from 'react';
-import { Trophy, History, Copy, Disc } from 'lucide-react';
+import { Trophy, History, Copy, Disc, Target } from 'lucide-react';
 import { SmartTermTooltip } from '../SmartTermTooltip';
 import { useI18n } from '../../utils/i18n';
+import { formatWeight, getWeightStepOptions, useWeightUnit } from '../../utils/weightUnit';
 
 interface ExerciseCardToolbarProps {
   historicalPR: { maxWeight: number; best1RM: number };
@@ -15,10 +16,13 @@ interface ExerciseCardToolbarProps {
   onFillFromLastSession: () => void;
   weightStep: number;
   onCycleWeightStep: () => void;
-  onSelectWeightStep: (step: 1 | 2.5 | 5) => void;
+  onSelectWeightStep: (step: number) => void;
   setsCount: number;
   onReplicateFirstSetToAll: () => void;
   onOpenPlateCalculator?: () => void;
+  goalLabel?: string;
+  goalAchieved?: boolean;
+  onOpenGoalEditor?: () => void;
 }
 
 export const ExerciseCardToolbar: React.FC<ExerciseCardToolbarProps> = ({
@@ -32,8 +36,14 @@ export const ExerciseCardToolbar: React.FC<ExerciseCardToolbarProps> = ({
   setsCount,
   onReplicateFirstSetToAll,
   onOpenPlateCalculator,
+  goalLabel,
+  goalAchieved = false,
+  onOpenGoalEditor,
 }) => {
   const { tr } = useI18n();
+  const [weightUnit] = useWeightUnit();
+  const stepOptions = getWeightStepOptions(weightUnit);
+  const stepListLabel = stepOptions.map((s) => `±${s}`).join(' / ');
 
   return (
     <div className="flex items-center justify-between gap-1.5 sm:gap-2 px-0.5 text-xs flex-nowrap">
@@ -44,12 +54,16 @@ export const ExerciseCardToolbar: React.FC<ExerciseCardToolbarProps> = ({
             <SmartTermTooltip term="PR" align="left">
               <span>PR</span>
             </SmartTermTooltip>
-            <strong className="text-theme-heading font-mono">{historicalPR.maxWeight}kg</strong>
+            <strong className="text-theme-heading font-mono">
+              {formatWeight(historicalPR.maxWeight, weightUnit)}
+            </strong>
             {!isEssential && historicalPR.best1RM > 0 && (
               <span className="hidden sm:inline-flex items-center gap-1">
                 <span aria-hidden="true" className="text-theme-faint">·</span>
                 <SmartTermTooltip term="1RM" align="left" showIcon={false}>
-                  <span className="text-theme-muted font-mono">1RM ~{historicalPR.best1RM}kg</span>
+                  <span className="text-theme-muted font-mono">
+                    1RM ~{formatWeight(historicalPR.best1RM, weightUnit)}
+                  </span>
                 </SmartTermTooltip>
               </span>
             )}
@@ -61,6 +75,20 @@ export const ExerciseCardToolbar: React.FC<ExerciseCardToolbarProps> = ({
               {tr('Sem histórico anterior', 'No previous history', 'Sin historial previo')}
             </span>
           </span>
+        )}
+        {goalLabel && onOpenGoalEditor && (
+          <button
+            type="button"
+            onClick={onOpenGoalEditor}
+            className={`inline-flex items-center gap-1 ml-1 shrink-0 text-xs sm:text-[11px] font-mono font-semibold cursor-pointer transition-colors hover:underline tabular-nums ${
+              goalAchieved ? 'text-emerald-400' : 'text-sky-400/90 hover:text-sky-300'
+            }`}
+            title={tr('Toque para editar a meta deste exercício', 'Tap to edit goal for this exercise', 'Toca para editar la meta de este ejercicio')}
+          >
+            <span aria-hidden="true" className="text-theme-faint">·</span>
+            <Target className="w-3 h-3 shrink-0" />
+            <span>{goalLabel}</span>
+          </button>
         )}
       </div>
 
@@ -85,32 +113,32 @@ export const ExerciseCardToolbar: React.FC<ExerciseCardToolbarProps> = ({
 
         {!isEssential && (
           <>
-            {/* Mobile: botão limpo sem caixa que alterna o passo (±1 → ±2.5 → ±5 kg) */}
+            {/* Mobile: botão limpo sem caixa que alterna o passo */}
             <button
               type="button"
               onClick={onCycleWeightStep}
               className="sm:hidden min-h-[38px] px-2 py-1 rounded-lg text-theme-muted hover:text-emerald-400 hover:bg-theme-card-subtle font-mono text-xs font-bold inline-flex items-center justify-center cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0 touch-manipulation tabular-nums"
               title={tr(
-                `Incremento atual: ±${weightStep}kg. Toque para alternar (±1 / ±2.5 / ±5)`,
-                `Current step: ±${weightStep}kg. Tap to cycle (±1 / ±2.5 / ±5)`,
-                `Incremento actual: ±${weightStep}kg. Toca para cambiar (±1 / ±2.5 / ±5)`
+                `Incremento atual: ±${weightStep}${weightUnit}. Toque para alternar (${stepListLabel})`,
+                `Current step: ±${weightStep}${weightUnit}. Tap to cycle (${stepListLabel})`,
+                `Incremento actual: ±${weightStep}${weightUnit}. Toca para cambiar (${stepListLabel})`
               )}
               aria-label={tr(
-                `Alternar incremento de carga (atual ±${weightStep} kg)`,
-                `Cycle weight increment (current ±${weightStep} kg)`,
-                `Cambiar incremento de carga (actual ±${weightStep} kg)`
+                `Alternar incremento de carga (atual ±${weightStep} ${weightUnit})`,
+                `Cycle weight increment (current ±${weightStep} ${weightUnit})`,
+                `Cambiar incremento de carga (actual ±${weightStep} ${weightUnit})`
               )}
             >
               <span>±{weightStep}</span>
             </button>
 
-            {/* Desktop/Tablet: seletor direto (±1 / ±2.5 / ±5 kg) */}
+            {/* Desktop/Tablet: seletor direto */}
             <div
               className="hidden sm:inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-theme-input border border-theme-subtle"
               role="group"
               aria-label={tr('Incremento de carga', 'Weight increment', 'Incremento de carga')}
             >
-              {([1, 2.5, 5] as const).map((step) => (
+              {stepOptions.map((step) => (
                 <button
                   key={step}
                   type="button"

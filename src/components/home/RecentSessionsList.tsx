@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { WorkoutSessionSummary } from '../../types/workout';
 import { useI18n } from '../../utils/i18n';
+import { formatWeight, kgToDisplay, useWeightUnit } from '../../utils/weightUnit';
 import {
   formatConditioningSummaryLine,
   isConditioningExercise,
@@ -44,6 +45,7 @@ export const RecentSessionsList: React.FC<RecentSessionsListProps> = ({
   onEditSession,
 }) => {
   const { t, tr, dateLocale } = useI18n();
+  const [weightUnit] = useWeightUnit();
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_SESSIONS);
   const [expandedSessionId, setExpandedSessionId] = useState<string | null>(null);
 
@@ -169,14 +171,14 @@ export const RecentSessionsList: React.FC<RecentSessionsListProps> = ({
                           <span aria-hidden="true" className="text-slate-700">·</span>
                           <span className="text-emerald-400 font-semibold inline-flex items-center gap-1">
                             <Award className="w-3.5 h-3.5" />
-                            {(sess.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} kg
+                            {Math.round(kgToDisplay(sess.totalVolumeLoadKg || 0, weightUnit)).toLocaleString(dateLocale)} {weightUnit}
                           </span>
                           {sessionMax > 0 && (
                             <>
                               <span aria-hidden="true" className="text-slate-700">·</span>
                               <span className="text-amber-400 font-semibold inline-flex items-center gap-1">
                                 <Trophy className="w-3.5 h-3.5" />
-                                {t.home.maxAbbr} {sessionMax}kg
+                                {t.home.maxAbbr} {formatWeight(sessionMax, weightUnit)}
                               </span>
                             </>
                           )}
@@ -281,7 +283,9 @@ export const RecentSessionsList: React.FC<RecentSessionsListProps> = ({
                                     <React.Fragment key={sIdx}>
                                       {sIdx > 0 && <span aria-hidden="true" className="text-slate-700">·</span>}
                                       <span className="text-slate-300">
-                                        {s.weight > 0 ? `${tag}${s.weight}kg × ${s.reps}` : `${tag}${s.reps} reps`}
+                                        {s.weight > 0
+                                          ? `${tag}${formatWeight(s.weight, weightUnit)} × ${s.reps}`
+                                          : `${tag}${s.reps} reps`}
                                       </span>
                                     </React.Fragment>
                                   );

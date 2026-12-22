@@ -3,21 +3,110 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback, useMemo } from 'react';
+import React, {
+  createContext,
+  useContext,
+  useState,
+  useEffect,
+  ReactNode,
+  useCallback,
+  useMemo,
+  useRef,
+} from 'react';
 import { safeStorage } from './storage';
 import type { Language, LanguagePreference, Translations } from './i18nLocales/types';
-import { ptTranslations } from './i18nLocales/pt';
 
 export type { Language, LanguagePreference, Translations };
 
 export const LANGUAGE_PREF_STORAGE_KEY = 'meutreino_language_pref';
 
-// Keeps Portuguese synchronous as the baseline dictionary; EN and ES load lazily as separate chunks.
-const loadedTranslations: Partial<Record<Language, Translations>> = {
-  pt: ptTranslations,
-};
+const NESTED_TRANSLATION_SECTIONS = new Set<string>([
+  'muscles',
+  'splits',
+  'common',
+  'nav',
+  'theme',
+  'home',
+  'calendar',
+  'analytics',
+  'volume',
+  'workout',
+  'active',
+  'profile',
+  'auth',
+  'sync',
+  'biometric',
+  'notifications',
+  'modals',
+]);
 
+const EMPTY_MONTHS = Array.from({ length: 12 }, () => '');
+const EMPTY_WEEKDAYS = Array.from({ length: 7 }, () => '');
+
+function createSafeSectionProxy(section: string): Record<string, unknown> {
+  const paletteProxy = new Proxy(
+    {},
+    {
+      get: (_target, prop) => {
+        if (typeof prop === 'symbol') return undefined;
+        return { label: '', subtitle: '' };
+      },
+    }
+  );
+
+  return new Proxy(
+    {},
+    {
+      get: (_target, prop) => {
+        if (typeof prop === 'symbol') return undefined;
+        if (section === 'calendar' && prop === 'months') return EMPTY_MONTHS;
+        if ((section === 'calendar' || section === 'notifications') && prop === 'weekdaysShort') {
+          return EMPTY_WEEKDAYS;
+        }
+        if (section === 'theme' && prop === 'palettes') return paletteProxy;
+        return '';
+      },
+    }
+  );
+}
+
+const FALLBACK_TRANSLATIONS: Translations = new Proxy(
+  {},
+  {
+    get: (_target, prop) => {
+      if (typeof prop === 'symbol') return undefined;
+      if (NESTED_TRANSLATION_SECTIONS.has(prop)) {
+        return createSafeSectionProxy(prop);
+      }
+      return '';
+    },
+  }
+) as Translations;
+
+// All 3 language dictionaries (PT, EN, ES) are loaded strictly on demand as separate chunks.
+const loadedTranslations: Partial<Record<Language, Translations>> = {};
 const pendingLoads: Partial<Record<Language, Promise<Translations>>> = {};
+
+function getAnyLoadedTranslations(): Translations | null {
+  return loadedTranslations.pt || loadedTranslations.en || loadedTranslations.es || null;
+}
+
+export function isLanguageLoaded(lang: Language): boolean {
+  return Boolean(loadedTranslations[lang]);
+}
+
+export function getLoadedLanguages(): Language[] {
+  return (Object.keys(loadedTranslations) as Language[]).filter((k) => Boolean(loadedTranslations[k]));
+}
+
+export function _resetLoadedLanguagesForTesting(): void {
+  delete loadedTranslations.pt;
+  delete loadedTranslations.en;
+  delete loadedTranslations.es;
+  delete pendingLoads.pt;
+  delete pendingLoads.en;
+  delete pendingLoads.es;
+}
 
 export function ensureLanguageLoaded(lang: Language): Promise<Translations> {
   const cached = loadedTranslations[lang];
@@ -30,14 +119,14 @@ export function ensureLanguageLoaded(lang: Language): Promise<Translations> {
       ? import('./i18nLocales/en').then((m) => m.enTranslations)
       : lang === 'es'
       ? import('./i18nLocales/es').then((m) => m.esTranslations)
-      : Promise.resolve(ptTranslations);
+      : import('./i18nLocales/pt').then((m) => m.ptTranslations);
 
   const tracked = loader
     .then((dict) => {
       loadedTranslations[lang] = dict;
       return dict;
     })
-    .catch(() => ptTranslations)
+    .catch(() => getAnyLoadedTranslations() || FALLBACK_TRANSLATIONS)
     .finally(() => {
       delete pendingLoads[lang];
     });
@@ -89,7 +178,7 @@ export function getCurrentLanguage(): Language {
 
 export function getTranslations(lang?: Language): Translations {
   const resolved = lang || getCurrentLanguage();
-  return loadedTranslations[resolved] || ptTranslations;
+  return loadedTranslations[resolved] || getAnyLoadedTranslations() || FALLBACK_TRANSLATIONS;
 }
 
 export function pickLang(lang: Language, pt: string, en: string, es: string): string {
@@ -106,6 +195,7 @@ interface I18nContextType {
   setLanguagePreference: (pref: LanguagePreference) => void;
   isAutoDetect: boolean;
   setIsAutoDetect: (auto: boolean) => void;
+  isLoadingLanguage: boolean;
   t: Translations;
   tr: (pt: string, en: string, es: string) => string;
 }
@@ -118,10 +208,22 @@ export const I18nProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   );
   const [systemLanguage, setSystemLanguage] = useState<Language>(() => detectSystemLanguage());
   const [, setLocaleLoadTick] = useState(0);
+  const [isLoadingLanguage, setIsLoadingLanguage] = useState<boolean>(() => {
+    const initialLang = resolveLanguage(getStoredLanguagePreference());
+    return !loadedTranslations[initialLang];
+  });
 
   const language: Language = languagePreference === 'auto' ? systemLanguage : languagePreference;
   const isAutoDetect = languagePreference === 'auto';
   const dateLocale = getDateLocale(language);
+
+  const lastReadyDictionaryRef = useRef<Translations | null>(
+    loadedTranslations[language] || getAnyLoadedTranslations()
+  );
+
+  if (loadedTranslations[language]) {
+    lastReadyDictionaryRef.current = loadedTranslations[language]!;
+  }
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
@@ -129,8 +231,11 @@ export const I18nProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
     if (!loadedTranslations[language]) {
       let active = true;
-      ensureLanguageLoaded(language).then(() => {
+      setIsLoadingLanguage(true);
+      ensureLanguageLoaded(language).then((dict) => {
         if (active) {
+          lastReadyDictionaryRef.current = dict;
+          setIsLoadingLanguage(false);
           setLocaleLoadTick((prev) => prev + 1);
         }
       });
@@ -138,6 +243,7 @@ export const I18nProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         active = false;
       };
     }
+    setIsLoadingLanguage(false);
   }, [language]);
 
   useEffect(() => {
@@ -185,7 +291,11 @@ export const I18nProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     [language]
   );
 
-  const activeDictionary = loadedTranslations[language] || ptTranslations;
+  const activeDictionary =
+    loadedTranslations[language] ||
+    lastReadyDictionaryRef.current ||
+    getAnyLoadedTranslations() ||
+    FALLBACK_TRANSLATIONS;
 
   const contextValue = useMemo<I18nContextType>(
     () => ({
@@ -196,6 +306,7 @@ export const I18nProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       setLanguagePreference,
       isAutoDetect,
       setIsAutoDetect,
+      isLoadingLanguage,
       t: activeDictionary,
       tr,
     }),
@@ -207,6 +318,7 @@ export const I18nProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       setLanguagePreference,
       isAutoDetect,
       setIsAutoDetect,
+      isLoadingLanguage,
       activeDictionary,
       tr,
     ]
@@ -231,7 +343,8 @@ export function useI18n() {
       setLanguagePreference: () => {},
       isAutoDetect: true,
       setIsAutoDetect: () => {},
-      t: ptTranslations,
+      isLoadingLanguage: false,
+      t: getTranslations(fallbackLang),
       tr: (pt: string, _en: string, _es: string) => pt,
     };
   }

@@ -4,9 +4,11 @@
  */
 
 import {
+  AchievedGoalMilestone,
   BodyMeasurement,
   EquipmentRequirement,
   Exercise,
+  ExerciseGoal,
   FocusOption,
   GenderOption,
   GeneratedWorkoutRoutine,
@@ -15,18 +17,21 @@ import {
   PeriodizationStrategy,
   SplitOption,
   UserProfile,
+  WeightUnit,
   WorkoutItem,
   WorkoutLogs,
   WorkoutSessionSummary,
 } from '../types/workout';
 import { ALL_MUSCLE_GROUPS, authStorage, createDefaultBudgets } from './auth';
 import { safeStorage } from './storage';
+import { isValidWeightUnit, setWeightUnit } from './weightUnit';
 import {
   rebuildHistoryLogsFromSessions,
   recalculateWeeklyVolumeFromSessions,
   sanitizeFirestoreDocId,
 } from './sessionRebuilder';
 import { readTombstones, recordDirtySyncItems } from './syncQueue';
+import { saveMeasurementsPhotosBatchToIdb } from './photoVaultIdb';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -182,7 +187,10 @@ export async function applyRestoredBackup(
     Array.isArray(parsed.sessions) ||
     Array.isArray(parsed.measurements) ||
     Array.isArray(parsed.workoutItems) ||
-    Array.isArray(parsed.customExercises);
+    Array.isArray(parsed.customExercises) ||
+    isPlainObject(parsed.exerciseGoals) ||
+    Array.isArray(parsed.achievedGoals) ||
+    isValidWeightUnit(parsed.weightUnit);
 
   if (!hasValidAppTag && !hasRecognizedPayload) {
     throw new Error('Unrecognized backup format');
@@ -257,6 +265,65 @@ export async function applyRestoredBackup(
       ? rawPeriodization
       : currentUser.periodizationStrategy;
 
+    const rawWeightUnit = parsed.weightUnit ?? parsed.user.weightUnit ?? settingsObj?.weightUnit;
+    const safeWeightUnit: WeightUnit | undefined = isValidWeightUnit(rawWeightUnit)
+      ? rawWeightUnit
+      : currentUser.weightUnit;
+
+    const rawCustomSource = Array.isArray(parsed.customExercises)
+      ? parsed.customExercises
+      : Array.isArray(parsed.user.customExercises)
+      ? parsed.user.customExercises
+      : null;
+    const safeCustomExercises = rawCustomSource
+      ? rawCustomSource.filter(isValidCustomExerciseRecord)
+      : currentUser.customExercises;
+
+    const rawGoalsSource = isPlainObject(parsed.exerciseGoals)
+      ? parsed.exerciseGoals
+      : isPlainObject(parsed.user.exerciseGoals)
+      ? parsed.user.exerciseGoals
+      : null;
+    const safeExerciseGoals: Record<string, ExerciseGoal> | undefined = rawGoalsSource
+      ? (() => {
+          const cleanGoals: Record<string, ExerciseGoal> = {};
+          for (const [gk, gv] of Object.entries(rawGoalsSource)) {
+            if (gk === '__proto__' || gk === 'constructor' || gk === 'prototype') continue;
+            if (!isPlainObject(gv) || typeof gv.exerciseName !== 'string' || !gv.exerciseName.trim()) continue;
+            cleanGoals[gk] = {
+              exerciseName: gv.exerciseName.trim().slice(0, 120),
+              ...(typeof gv.targetWeightKg === 'number' && Number.isFinite(gv.targetWeightKg) && gv.targetWeightKg > 0
+                ? { targetWeightKg: Math.round(Math.min(2000, gv.targetWeightKg) * 10) / 10 }
+                : {}),
+              ...(typeof gv.targetReps === 'number' && Number.isFinite(gv.targetReps) && gv.targetReps > 0
+                ? { targetReps: Math.round(Math.min(500, gv.targetReps)) }
+                : {}),
+              ...(typeof gv.target1RMKg === 'number' && Number.isFinite(gv.target1RMKg) && gv.target1RMKg > 0
+                ? { target1RMKg: Math.round(Math.min(3000, gv.target1RMKg) * 10) / 10 }
+                : {}),
+              ...(typeof gv.achievedAt === 'string' && gv.achievedAt ? { achievedAt: gv.achievedAt } : {}),
+              updatedAt: typeof gv.updatedAt === 'string' && gv.updatedAt ? gv.updatedAt : nowIso,
+            };
+          }
+          return cleanGoals;
+        })()
+      : currentUser.exerciseGoals;
+
+    const rawAchievedSource = Array.isArray(parsed.achievedGoals)
+      ? parsed.achievedGoals
+      : Array.isArray(parsed.user.achievedGoals)
+      ? parsed.user.achievedGoals
+      : null;
+    const safeAchievedGoals: AchievedGoalMilestone[] | undefined = rawAchievedSource
+      ? (rawAchievedSource.filter(
+          (m): m is AchievedGoalMilestone =>
+            isPlainObject(m) &&
+            typeof m.id === 'string' &&
+            typeof m.exerciseName === 'string' &&
+            typeof m.achievedAt === 'string'
+        ) as AchievedGoalMilestone[])
+      : currentUser.achievedGoals;
+
     const restoredUser: UserProfile = {
       ...currentUser,
       name:
@@ -282,6 +349,10 @@ export async function applyRestoredBackup(
       equip: safeEquip,
       restSeconds: safeRestSeconds,
       periodizationStrategy: safePeriodization,
+      weightUnit: safeWeightUnit,
+      customExercises: safeCustomExercises,
+      exerciseGoals: safeExerciseGoals,
+      achievedGoals: safeAchievedGoals,
       nutritionPlan: isPlainObject(parsed.user.nutritionPlan)
         ? (parsed.user.nutritionPlan as unknown as UserProfile['nutritionPlan'])
         : currentUser.nutritionPlan,
@@ -298,6 +369,52 @@ export async function applyRestoredBackup(
       updatedAt: nowIso,
     };
     authStorage.updateUserPreservingPassword(restoredUser);
+    if (safeWeightUnit) {
+      setWeightUnit(safeWeightUnit);
+    }
+    if (rawGoalsSource && safeExerciseGoals) {
+      safeStorage.set(`alex_u_${uid}_exercise_goals`, safeExerciseGoals);
+    }
+    if (rawAchievedSource && safeAchievedGoals) {
+      safeStorage.set(`alex_u_${uid}_achieved_goals`, safeAchievedGoals);
+    }
+  } else {
+    const fallbackWeightUnit = parsed.weightUnit ?? settingsObj?.weightUnit;
+    if (isValidWeightUnit(fallbackWeightUnit)) {
+      setWeightUnit(fallbackWeightUnit);
+    }
+    if (isPlainObject(parsed.exerciseGoals)) {
+      const cleanGoals: Record<string, ExerciseGoal> = {};
+      for (const [gk, gv] of Object.entries(parsed.exerciseGoals)) {
+        if (gk === '__proto__' || gk === 'constructor' || gk === 'prototype') continue;
+        if (!isPlainObject(gv) || typeof gv.exerciseName !== 'string' || !gv.exerciseName.trim()) continue;
+        cleanGoals[gk] = {
+          exerciseName: gv.exerciseName.trim().slice(0, 120),
+          ...(typeof gv.targetWeightKg === 'number' && Number.isFinite(gv.targetWeightKg) && gv.targetWeightKg > 0
+            ? { targetWeightKg: Math.round(Math.min(2000, gv.targetWeightKg) * 10) / 10 }
+            : {}),
+          ...(typeof gv.targetReps === 'number' && Number.isFinite(gv.targetReps) && gv.targetReps > 0
+            ? { targetReps: Math.round(Math.min(500, gv.targetReps)) }
+            : {}),
+          ...(typeof gv.target1RMKg === 'number' && Number.isFinite(gv.target1RMKg) && gv.target1RMKg > 0
+            ? { target1RMKg: Math.round(Math.min(3000, gv.target1RMKg) * 10) / 10 }
+            : {}),
+          ...(typeof gv.achievedAt === 'string' && gv.achievedAt ? { achievedAt: gv.achievedAt } : {}),
+          updatedAt: typeof gv.updatedAt === 'string' && gv.updatedAt ? gv.updatedAt : nowIso,
+        };
+      }
+      safeStorage.set(`alex_u_${uid}_exercise_goals`, cleanGoals);
+    }
+    if (Array.isArray(parsed.achievedGoals)) {
+      const cleanAchieved = parsed.achievedGoals.filter(
+        (m): m is AchievedGoalMilestone =>
+          isPlainObject(m) &&
+          typeof m.id === 'string' &&
+          typeof m.exerciseName === 'string' &&
+          typeof m.achievedAt === 'string'
+      );
+      safeStorage.set(`alex_u_${uid}_achieved_goals`, cleanAchieved);
+    }
   }
 
   if (settingsObj) {
@@ -398,7 +515,8 @@ export async function applyRestoredBackup(
       .filter(isValidMeasurementRecord)
       .map((m) => ({ ...m, updatedAt: nowIso }))
       .sort((a, b) => parseDateMs(b.date) - parseDateMs(a.date));
-    safeStorage.set(`alex_u_${uid}_measurements`, stampedMeasurements);
+    const strippedMeasurements = await saveMeasurementsPhotosBatchToIdb(uid, stampedMeasurements);
+    safeStorage.set(`alex_u_${uid}_measurements`, strippedMeasurements);
     const restoredMeasurementIds = new Set(
       stampedMeasurements.map((m) => sanitizeFirestoreDocId(m.id, 'm', m.date))
     );

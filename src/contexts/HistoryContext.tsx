@@ -18,6 +18,13 @@ import {
   recordDirtySyncItem,
   clearDirtySyncItem,
 } from '../utils/syncQueue';
+import {
+  hydrateMeasurementsSyncFromCache,
+  hydrateMeasurementsWithIdbPhotos,
+  saveMeasurementPhotosToIdb,
+  stripMeasurementsPhotosForStorageSync,
+  deleteMeasurementPhotosFromIdb,
+} from '../utils/photoVaultIdb';
 
 export interface HistoryContextType {
   sessions: WorkoutSessionSummary[];
@@ -48,6 +55,7 @@ export interface HistoryContextType {
     newHistory: WorkoutLogs,
     newWeeklyVolume: Record<MuscleGroup, number>
   ) => void;
+  importWorkoutSessions: (newSessions: WorkoutSessionSummary[]) => Promise<{ importedCount: number }>;
 }
 
 const HistoryContext = createContext<HistoryContextType | undefined>(undefined);
@@ -82,7 +90,8 @@ export const HistoryProvider: React.FC<{
 
   const [measurements, setMeasurements] = useState<BodyMeasurement[]>(() => {
     if (!uid) return [];
-    return safeStorage.get(`alex_u_${uid}_measurements`, []);
+    const raw = safeStorage.get<BodyMeasurement[]>(`alex_u_${uid}_measurements`, []);
+    return hydrateMeasurementsSyncFromCache(uid, raw);
   });
 
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
@@ -140,6 +149,46 @@ export const HistoryProvider: React.FC<{
     });
   }, []);
 
+  const hydrateAndMigrateMeasurements = useCallback(
+    (targetUid: string, rawList: BodyMeasurement[]) => {
+      const sortedRaw = sortMeasurementsDesc(rawList);
+      const syncHydrated = hydrateMeasurementsSyncFromCache(targetUid, sortedRaw);
+      measurementsRef.current = syncHydrated;
+      setMeasurements(syncHydrated);
+
+      void hydrateMeasurementsWithIdbPhotos(targetUid, sortedRaw)
+        .then(({ hydrated, strippedForStorage, migratedCount, resolvedFromIdbCount }) => {
+          if (uidRef.current !== targetUid) return;
+          if (migratedCount > 0) {
+            safeStorage.set(`alex_u_${targetUid}_measurements`, strippedForStorage);
+          }
+          if (resolvedFromIdbCount > 0 || migratedCount > 0) {
+            const currentById = new Map(hydrated.map((m) => [m.id, m]));
+            const merged = measurementsRef.current.map((curr) => {
+              const resolved = currentById.get(curr.id);
+              if (!resolved) return curr;
+              return {
+                ...curr,
+                photoFront: curr.photoFront?.startsWith('data:image/')
+                  ? curr.photoFront
+                  : resolved.photoFront,
+                photoBack: curr.photoBack?.startsWith('data:image/')
+                  ? curr.photoBack
+                  : resolved.photoBack,
+                photoSide: curr.photoSide?.startsWith('data:image/')
+                  ? curr.photoSide
+                  : resolved.photoSide,
+              };
+            });
+            measurementsRef.current = merged;
+            setMeasurements(merged);
+          }
+        })
+        .catch(() => {});
+    },
+    [sortMeasurementsDesc]
+  );
+
   // Re-sync on user switch & close transient modals
   useEffect(() => {
     flushAllPendingDeletes();
@@ -164,16 +213,15 @@ export const HistoryProvider: React.FC<{
     const nextHistory = safeStorage.get<WorkoutLogs>(`alex_u_${uid}_history_logs`, {});
     const nextWeekly = recomputeWeeklyVolumeFromSessions(nextSessions);
     safeStorage.set(`alex_u_${uid}_weekly_volume`, nextWeekly);
-    const nextMeasurements = sortMeasurementsDesc(safeStorage.get<BodyMeasurement[]>(`alex_u_${uid}_measurements`, []));
+    const rawMeasurements = safeStorage.get<BodyMeasurement[]>(`alex_u_${uid}_measurements`, []);
 
     sessionsRef.current = nextSessions;
     historyRef.current = nextHistory;
-    measurementsRef.current = nextMeasurements;
     setSessions(nextSessions);
     setHistory(nextHistory);
     setWeeklyCompletedSets(nextWeekly);
-    setMeasurements(nextMeasurements);
-  }, [uid, sortMeasurementsDesc, flushAllPendingDeletes]);
+    hydrateAndMigrateMeasurements(uid, rawMeasurements);
+  }, [uid, hydrateAndMigrateMeasurements, flushAllPendingDeletes]);
 
   // Listen to remote sync events
   useEffect(() => {
@@ -191,9 +239,7 @@ export const HistoryProvider: React.FC<{
           });
         }
         if (detail.measurements) {
-          const sortedM = sortMeasurementsDesc(detail.measurements);
-          measurementsRef.current = sortedM;
-          setMeasurements(sortedM);
+          hydrateAndMigrateMeasurements(uid, detail.measurements);
         }
         const effectiveSessions = detail.sessions || sessionsRef.current;
         const nextHistory = safeStorage.get<WorkoutLogs>(`alex_u_${uid}_history_logs`, {});
@@ -211,14 +257,13 @@ export const HistoryProvider: React.FC<{
       const nextHistory = safeStorage.get<WorkoutLogs>(`alex_u_${uid}_history_logs`, {});
       const nextWeekly = recomputeWeeklyVolumeFromSessions(nextSessions);
       safeStorage.set(`alex_u_${uid}_weekly_volume`, nextWeekly);
-      const nextMeasurements = sortMeasurementsDesc(safeStorage.get<BodyMeasurement[]>(`alex_u_${uid}_measurements`, []));
+      const rawMeasurements = safeStorage.get<BodyMeasurement[]>(`alex_u_${uid}_measurements`, []);
       sessionsRef.current = nextSessions;
       historyRef.current = nextHistory;
-      measurementsRef.current = nextMeasurements;
       setSessions(nextSessions);
       setHistory(nextHistory);
       setWeeklyCompletedSets(nextWeekly);
-      setMeasurements(nextMeasurements);
+      hydrateAndMigrateMeasurements(uid, rawMeasurements);
     };
     window.addEventListener('meutreino:idb-hydrated', handleIdbHydrated);
 
@@ -226,7 +271,7 @@ export const HistoryProvider: React.FC<{
       window.removeEventListener('meutreino:remote-sync-applied', handleRemoteSync);
       window.removeEventListener('meutreino:idb-hydrated', handleIdbHydrated);
     };
-  }, [uid, sortMeasurementsDesc]);
+  }, [uid, hydrateAndMigrateMeasurements]);
 
   const handleSaveMeasurement = useCallback((item: BodyMeasurement) => {
     if (!uid) return;
@@ -246,7 +291,9 @@ export const HistoryProvider: React.FC<{
     updated = sortMeasurementsDesc(updated);
     measurementsRef.current = updated;
     setMeasurements(updated);
-    safeStorage.set(`alex_u_${uid}_measurements`, updated);
+    const lightweightForStorage = stripMeasurementsPhotosForStorageSync(uid, updated);
+    safeStorage.set(`alex_u_${uid}_measurements`, lightweightForStorage);
+    void saveMeasurementPhotosToIdb(uid, stampedItem).catch(() => {});
 
     if (currentUser && !currentUser.isVisitor) {
       recordDirtySyncItem(uid, 'measurements', stampedItem.id);
@@ -283,7 +330,7 @@ export const HistoryProvider: React.FC<{
     const updated = currentList.filter((m) => m.id !== id);
     measurementsRef.current = updated;
     setMeasurements(updated);
-    safeStorage.set(`alex_u_${deleteUid}_measurements`, updated);
+    safeStorage.set(`alex_u_${deleteUid}_measurements`, stripMeasurementsPhotosForStorageSync(deleteUid, updated));
 
     const existingPending = pendingMeasurementDeletesRef.current.get(id);
     if (existingPending) {
@@ -291,16 +338,17 @@ export const HistoryProvider: React.FC<{
       pendingMeasurementDeletesRef.current.delete(id);
     }
 
-    if (isCloudEligible) {
-      const flushCloudDelete = () => {
-        pendingMeasurementDeletesRef.current.delete(id);
+    const flushMeasurementDelete = () => {
+      pendingMeasurementDeletesRef.current.delete(id);
+      void deleteMeasurementPhotosFromIdb(deleteUid, id).catch(() => {});
+      if (isCloudEligible) {
         void import('../services/firebase')
           .then(({ deleteMeasurementFromCloud }) => deleteMeasurementFromCloud(deleteUid, id))
           .catch(() => {});
-      };
-      const timer = setTimeout(flushCloudDelete, 5500);
-      pendingMeasurementDeletesRef.current.set(id, { timer, flush: flushCloudDelete });
-    }
+      }
+    };
+    const timer = setTimeout(flushMeasurementDelete, 5500);
+    pendingMeasurementDeletesRef.current.set(id, { timer, flush: flushMeasurementDelete });
 
     const lang = getCurrentLanguage();
     let undoApplied = false;
@@ -335,7 +383,11 @@ export const HistoryProvider: React.FC<{
             const restoredList = sortMeasurementsDesc([restoredItem, ...latestList]);
             measurementsRef.current = restoredList;
             setMeasurements(restoredList);
-            safeStorage.set(`alex_u_${deleteUid}_measurements`, restoredList);
+            safeStorage.set(
+              `alex_u_${deleteUid}_measurements`,
+              stripMeasurementsPhotosForStorageSync(deleteUid, restoredList)
+            );
+            void saveMeasurementPhotosToIdb(deleteUid, restoredItem).catch(() => {});
 
             if (isCloudEligible) {
               recordDirtySyncItem(deleteUid, 'measurements', restoredItem.id);
@@ -532,7 +584,10 @@ export const HistoryProvider: React.FC<{
       ...newSession,
       updatedAt: newSession.updatedAt || new Date().toISOString(),
     };
-    const updatedSessions = [stampedSession, ...sessionsRef.current];
+    const updatedSessions = [
+      stampedSession,
+      ...sessionsRef.current.filter((s) => s.id !== stampedSession.id),
+    ].sort((a, b) => (new Date(b.date).getTime() || 0) - (new Date(a.date).getTime() || 0));
     sessionsRef.current = updatedSessions;
     historyRef.current = newHistory;
     setSessions(updatedSessions);
@@ -574,7 +629,9 @@ export const HistoryProvider: React.FC<{
       ...recalculateSessionSummary(updatedSession),
       updatedAt: new Date().toISOString(),
     };
-    const nextSessions = sessionsRef.current.map((s) => (s.id === normalized.id ? normalized : s));
+    const nextSessions = sessionsRef.current
+      .map((s) => (s.id === normalized.id ? normalized : s))
+      .sort((a, b) => (new Date(b.date).getTime() || 0) - (new Date(a.date).getTime() || 0));
     sessionsRef.current = nextSessions;
 
     setSessions(nextSessions);
@@ -614,6 +671,71 @@ export const HistoryProvider: React.FC<{
     );
   }, [uid, currentUser, onShowToast]);
 
+  const importWorkoutSessions = useCallback(
+    async (incoming: WorkoutSessionSummary[]): Promise<{ importedCount: number }> => {
+      if (!uid || !Array.isArray(incoming) || incoming.length === 0) {
+        return { importedCount: 0 };
+      }
+
+      const existingIds = new Set(sessionsRef.current.map((s) => s.id));
+      const nowIso = new Date().toISOString();
+      const uniqueNew = incoming
+        .filter((s) => s?.id && !existingIds.has(s.id))
+        .map((s) => ({
+          ...s,
+          updatedAt: s.updatedAt || nowIso,
+        }));
+
+      if (uniqueNew.length === 0) {
+        return { importedCount: 0 };
+      }
+
+      const mergedSessions = [...uniqueNew, ...sessionsRef.current].sort(
+        (a, b) => (new Date(b.date).getTime() || 0) - (new Date(a.date).getTime() || 0)
+      );
+      sessionsRef.current = mergedSessions;
+      setSessions(mergedSessions);
+      safeStorage.set(`alex_u_${uid}_sessions`, mergedSessions);
+
+      const nextWeekly = recomputeWeeklyVolumeFromSessions(mergedSessions);
+      setWeeklyCompletedSets(nextWeekly);
+      safeStorage.set(`alex_u_${uid}_weekly_volume`, nextWeekly);
+
+      const userRoutines = safeStorage.get<GeneratedWorkoutRoutine[]>(`alex_u_${uid}_routines`, []);
+      const rebuiltHistory = rebuildHistoryLogsFromSessions(mergedSessions, userRoutines, uid);
+      historyRef.current = rebuiltHistory;
+      setHistory(rebuiltHistory);
+      safeStorage.set(`alex_u_${uid}_history_logs`, rebuiltHistory);
+
+      if (currentUser && !currentUser.isVisitor) {
+        uniqueNew.forEach((s) => recordDirtySyncItem(uid, 'sessions', s.id));
+        try {
+          const { buildSessionCloudOp, commitBatchWrites } = await import('../services/firebase');
+          const ops = uniqueNew.map((s) => buildSessionCloudOp(uid, s));
+          const res = await commitBatchWrites(ops);
+          if (res.failed === 0) {
+            uniqueNew.forEach((s) => clearDirtySyncItem(uid, 'sessions', s.id));
+          }
+        } catch {
+          // Mantém na fila dirty para próxima sincronização automática
+        }
+      }
+
+      const lang = getCurrentLanguage();
+      onShowToast(
+        pickLang(
+          lang,
+          `${uniqueNew.length} treino(s) importado(s) para seus gráficos e recordes!`,
+          `${uniqueNew.length} workout(s) imported into your charts and PRs!`,
+          `¡${uniqueNew.length} entreno(s) importado(s) a tus gráficos y récords!`
+        )
+      );
+
+      return { importedCount: uniqueNew.length };
+    },
+    [uid, currentUser, onShowToast]
+  );
+
   const contextValue = useMemo<HistoryContextType>(
     () => ({
       sessions,
@@ -640,6 +762,7 @@ export const HistoryProvider: React.FC<{
       handleOpenAnalytics,
       clearHistory,
       addCompletedSession,
+      importWorkoutSessions,
     }),
     [
       sessions,
@@ -661,6 +784,7 @@ export const HistoryProvider: React.FC<{
       handleOpenAnalytics,
       clearHistory,
       addCompletedSession,
+      importWorkoutSessions,
     ]
   );
 
