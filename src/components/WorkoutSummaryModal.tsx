@@ -580,37 +580,42 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
   };
 
   const handleShare = async () => {
-    const text = getShareText();
-    if (typeof navigator !== 'undefined' && navigator.share) {
+    const fileToShare = cardImage?.file;
+    if (fileToShare && typeof navigator !== 'undefined' && navigator.share) {
       try {
-        if (cardImage?.file && navigator.canShare && navigator.canShare({ files: [cardImage.file] })) {
+        if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [fileToShare] })) {
           await navigator.share({
-            title: `${tr('Treino Concluído', 'Workout Completed', 'Entreno Completado')} - ${athleteName}`,
-            text,
-            files: [cardImage.file],
+            files: [fileToShare],
           });
           showShareFeedback(
             tr(
-              'Treino e imagem compartilhados com sucesso!',
-              'Workout and image shared successfully!',
-              '¡Entreno e imagen compartidos con éxito!'
+              'Imagem compartilhada com sucesso!',
+              'Image shared successfully!',
+              '¡Imagen compartida con éxito!'
             ),
             3500
           );
           return;
         }
-        await navigator.share({
-          title: `${tr('Treino Concluído', 'Workout Completed', 'Entreno Completado')} - ${athleteName}`,
-          text,
-        });
-        if (cardImage) handleDownloadImage();
       } catch (err: unknown) {
-        if (err instanceof Error && err.name !== 'AbortError') handleCopy();
+        if (err instanceof Error && err.name === 'AbortError') return;
       }
-    } else {
-      handleCopy();
-      if (cardImage) handleDownloadImage();
     }
+
+    if (cardImage) {
+      handleDownloadImage();
+      return;
+    }
+
+    showShareFeedback(
+      tr(
+        'Não foi possível preparar a imagem para compartilhamento.',
+        'Could not prepare the image for sharing.',
+        'No se pudo preparar la imagen para compartir.'
+      ),
+      3500,
+      'error'
+    );
   };
 
   return (
@@ -838,11 +843,11 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
           }}
           disabled={isGenerating}
           icon={isGenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Share2 className="w-4 h-4" />}
-          title={tr('Compartilhar Treino + Cartão', 'Share Workout + Card', 'Compartir Entreno + Tarjeta')}
+          title={tr('Compartilhar Imagem do Treino', 'Share Workout Image', 'Compartir Imagen del Entreno')}
           description={tr(
-            'Abre o menu nativo do celular com imagem e resumo',
-            'Opens native share menu with image and summary',
-            'Abre el menú nativo con imagen y resumen'
+            'Abre o menu nativo do celular somente com a imagem',
+            'Opens native share menu with the image only',
+            'Abre el menú nativo solo con la imagen'
           )}
           variant="accent"
         />
