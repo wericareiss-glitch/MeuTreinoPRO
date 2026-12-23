@@ -13,6 +13,10 @@ import {
   Plus,
   MoreVertical,
   TrendingUp,
+  TrendingDown,
+  AlertTriangle,
+  RefreshCw,
+  Check,
   BookOpen,
   Link2,
 } from 'lucide-react';
@@ -44,7 +48,7 @@ interface ExerciseCardHeaderProps {
   onAddSet: (index: number) => void;
   onRemoveSet: (index: number) => void;
   onOpenSwap: (index: number) => void;
-  onOpenWarmup: (name: string, targetWeight: string) => void;
+  onOpenWarmup: (name: string, targetWeight: string, itemIndex?: number) => void;
   canMoveUp?: boolean;
   canMoveDown?: boolean;
   onMoveUp?: (index: number) => void;
@@ -100,6 +104,29 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
   const [showMenu, setShowMenu] = React.useState(false);
   const [showGuide, setShowGuide] = React.useState(false);
   const [isRestEditing, setIsRestEditing] = React.useState(false);
+  const [showProgressionReason, setShowProgressionReason] = React.useState(false);
+  const [appliedFlash, setAppliedFlash] = React.useState(false);
+  const appliedFlashTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      if (appliedFlashTimerRef.current) {
+        clearTimeout(appliedFlashTimerRef.current);
+      }
+    };
+  }, []);
+
+  const triggerApplySuggestedWeight = (weightKg: number) => {
+    onApplySuggestedWeight(weightKg);
+    setAppliedFlash(true);
+    if (appliedFlashTimerRef.current) {
+      clearTimeout(appliedFlashTimerRef.current);
+    }
+    appliedFlashTimerRef.current = setTimeout(() => {
+      appliedFlashTimerRef.current = null;
+      setAppliedFlash(false);
+    }, 1600);
+  };
 
   return (
     <div className="px-3 py-2.5 sm:px-4 sm:py-3.5 bg-[#0e1628] border-b border-slate-800/80 space-y-1 sm:space-y-2">
@@ -308,30 +335,113 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
         </div>
       </div>
 
-      {/* Linha 3 (opcional): Sugestão única e enxuta de Sobrecarga Progressiva */}
-      {progression && progression.status === 'progress' && (
-        <div className="pt-2 border-t border-slate-800/70 flex items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-1.5 min-w-0 text-slate-300">
-            <TrendingUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span className="truncate">
-              {tr('Sugestão:', 'Suggested:', 'Sugerencia:')}{' '}
-              <strong className="text-emerald-400 font-mono tabular-nums">
-                {formatWeight(progression.suggestedWeight, weightUnit)}
-              </strong>
-              <span className="text-slate-500 font-mono ml-1 tabular-nums">
-                ({formatWeightDelta(Math.round((progression.suggestedWeight - (progression.currentWeight || 0)) * 10) / 10, weightUnit)})
-              </span>
-            </span>
+      {/* Linha 3 (opcional): Sugestão inteligente de Sobrecarga Progressiva (Progressão / Deload / Platô / Consolidação pós-falha) */}
+      {progression &&
+        (progression.status === 'progress' ||
+          progression.status === 'deload' ||
+          progression.status === 'plateau' ||
+          (progression.status === 'maintain' && progression.lastSessionAllFailure)) && (
+          <div className="pt-2 border-t border-slate-800/70 space-y-1.5 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setShowProgressionReason((prev) => !prev)}
+                className="flex items-center gap-1.5 min-w-0 text-left text-slate-300 hover:text-white transition-colors cursor-pointer"
+                aria-expanded={showProgressionReason}
+                title={tr('Ver detalhes da análise', 'View analysis details', 'Ver detalles del análisis')}
+              >
+                {progression.status === 'progress' ? (
+                  <TrendingUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                ) : progression.status === 'deload' ? (
+                  <TrendingDown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                )}
+
+                <span className="truncate">
+                  {progression.status === 'progress' ? (
+                    <>
+                      {tr('Sugestão:', 'Suggested:', 'Sugerencia:')}{' '}
+                      <strong className="text-emerald-400 font-mono tabular-nums">
+                        {formatWeight(progression.suggestedWeight, weightUnit)}
+                      </strong>
+                      <span className="text-slate-500 font-mono ml-1 tabular-nums">
+                        ({formatWeightDelta(Math.round((progression.suggestedWeight - (progression.currentWeight || 0)) * 10) / 10, weightUnit)})
+                      </span>
+                    </>
+                  ) : progression.status === 'deload' ? (
+                    <>
+                      {tr('Micro-deload:', 'Micro-deload:', 'Micro-descarga:')}{' '}
+                      <strong className="text-amber-400 font-mono tabular-nums">
+                        {formatWeight(progression.suggestedWeight, weightUnit)}
+                      </strong>
+                      <span className="text-slate-500 font-mono ml-1 tabular-nums">(-10%)</span>
+                    </>
+                  ) : progression.status === 'plateau' ? (
+                    <>
+                      <strong className="text-sky-300">
+                        {tr('Platô (3 sessões)', 'Plateau (3 sessions)', 'Estancado (3 sesiones)')}
+                      </strong>
+                      <span className="text-slate-400 ml-1 font-mono tabular-nums">
+                        · {formatWeight(progression.currentWeight, weightUnit)}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      {tr('Consolidar:', 'Consolidate:', 'Consolidar:')}{' '}
+                      <strong className="text-sky-300 font-mono tabular-nums">
+                        {formatWeight(progression.suggestedWeight, weightUnit)}
+                      </strong>
+                      <span className="text-slate-500 ml-1">
+                        · {tr('séries limpas', 'clean sets', 'series limpias')}
+                      </span>
+                    </>
+                  )}
+                </span>
+              </button>
+
+              {progression.status === 'plateau' ? (
+                <button
+                  type="button"
+                  onClick={() => onOpenSwap(index)}
+                  className="min-h-[36px] px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-sky-300 border border-sky-500/30 font-bold text-xs inline-flex items-center gap-1 transition-colors cursor-pointer shrink-0 active:scale-95 whitespace-nowrap touch-manipulation"
+                >
+                  <RefreshCw className="w-3 h-3 shrink-0" />
+                  <span>{tr('Variar', 'Swap', 'Variar')}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => triggerApplySuggestedWeight(progression.suggestedWeight)}
+                  className={`min-h-[36px] px-3 py-1 rounded-lg font-bold text-xs inline-flex items-center gap-1 transition-colors cursor-pointer shrink-0 active:scale-95 whitespace-nowrap touch-manipulation ${
+                    appliedFlash
+                      ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                      : progression.status === 'deload'
+                      ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                      : progression.status === 'progress'
+                      ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
+                      : 'bg-slate-800 hover:bg-slate-700 text-sky-300 border border-sky-500/30'
+                  }`}
+                >
+                  {appliedFlash ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                      <span>{tr('Aplicado', 'Applied', 'Aplicado')}</span>
+                    </>
+                  ) : (
+                    <span>{tr('Aplicar', 'Apply', 'Aplicar')}</span>
+                  )}
+                </button>
+              )}
+            </div>
+
+            {showProgressionReason && (
+              <p className="text-[11px] text-slate-400 leading-relaxed pl-5 animate-fadeIn">
+                {progression.reason}
+              </p>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={() => onApplySuggestedWeight(progression.suggestedWeight)}
-            className="min-h-[36px] px-3 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs transition-colors cursor-pointer shrink-0 active:scale-95 whitespace-nowrap touch-manipulation"
-          >
-            {tr('Aplicar', 'Apply', 'Aplicar')}
-          </button>
-        </div>
-      )}
+        )}
       <ExerciseGuideModal
         exercise={exercise}
         isOpen={showGuide}

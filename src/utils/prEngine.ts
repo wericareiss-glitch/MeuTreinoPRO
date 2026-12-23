@@ -30,7 +30,7 @@ export interface PRCheckResult {
  * Fórmula de Epley unificada para estimativa de 1RM (consistente com storage.ts / Analytics / PDF)
  */
 export function estimate1RM(weight: number, reps: number): number {
-  if (weight <= 0 || reps <= 0) return 0;
+  if (!Number.isFinite(weight) || !Number.isFinite(reps) || weight <= 0 || reps <= 0) return 0;
   if (reps === 1) return Math.round(weight * 10) / 10;
   const safeReps = Math.min(reps, 30);
   return Math.round(weight * (1 + safeReps / 30) * 10) / 10;
@@ -50,17 +50,18 @@ export function getExerciseHistoricalPR(
   let best1RM = 0;
   let lastDate: string | undefined = undefined;
 
-  const targetName = exerciseName.trim().toLowerCase();
+  const targetName = (exerciseName || '').trim().toLowerCase();
 
   // 1. Vasculha sessões anteriores salvas
   for (const session of sessions) {
-    if (!session.completedExercises) continue;
+    if (!session?.completedExercises) continue;
 
     for (const ex of session.completedExercises) {
+      if (!ex) continue;
       const idMatches = Boolean(exerciseId && ex.exerciseId && ex.exerciseId === exerciseId);
-      const nameMatches = ex.name.trim().toLowerCase() === targetName;
+      const nameMatches = Boolean(targetName) && (ex.name || '').trim().toLowerCase() === targetName;
 
-      if ((idMatches || nameMatches) && ex.sets) {
+      if ((idMatches || nameMatches) && Array.isArray(ex.sets)) {
         const workingSets = ex.sets.filter((st) => st.setType !== 'warmup');
         for (const s of workingSets) {
           const w = typeof s.weight === 'number' ? s.weight : parseDecimalNumber(s.weight);
@@ -144,7 +145,7 @@ export function checkSetPR(
   reps: number,
   historicalPR: ExercisePRData
 ): PRCheckResult | null {
-  if (weight <= 0 || reps <= 0) return null;
+  if (!Number.isFinite(weight) || !Number.isFinite(reps) || weight <= 0 || reps <= 0) return null;
 
   const current1RM = estimate1RM(weight, reps);
   const isWeightPR = historicalPR.maxWeight > 0 && weight > historicalPR.maxWeight;
@@ -187,7 +188,11 @@ export function extractSessionPRs(
   if (!session.completedExercises) return prs;
 
   for (const ex of session.completedExercises) {
-    const historicalPR = getExerciseHistoricalPR(ex.name, previousSessions, {}, ex.exerciseId);
+    if (!ex) continue;
+    const safeExName = (ex.name || '').trim();
+    if (!safeExName && !ex.exerciseId) continue;
+
+    const historicalPR = getExerciseHistoricalPR(safeExName, previousSessions, {}, ex.exerciseId);
     let bestWeightResult: PRCheckResult | null = null;
     let best1RMResult: PRCheckResult | null = null;
 
@@ -196,7 +201,7 @@ export function extractSessionPRs(
       const w = typeof s.weight === 'number' ? s.weight : parseDecimalNumber(s.weight);
       const r = typeof s.reps === 'number' ? s.reps : parseInt(String(s.reps ?? ''), 10) || 0;
 
-      const check = checkSetPR(ex.name, w, r, historicalPR);
+      const check = checkSetPR(safeExName, w, r, historicalPR);
       if (!check) continue;
 
       if (
@@ -216,7 +221,7 @@ export function extractSessionPRs(
     const primaryResult = bestWeightResult || best1RMResult;
     if (primaryResult) {
       prs.push({
-        exerciseName: ex.name,
+        exerciseName: safeExName,
         weight: primaryResult.currentWeight,
         reps: primaryResult.currentReps,
         isWeightPR: Boolean(bestWeightResult),

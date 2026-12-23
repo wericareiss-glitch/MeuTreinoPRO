@@ -159,4 +159,42 @@ describe('backupRestore', () => {
     expect(restoredAchieved).toHaveLength(1);
     expect(restoredAchieved[0].exerciseName).toBe('Supino Reto');
   });
+
+  it('restores customExercises from user.customExercises fallback and filters target-less corrupt goals', async () => {
+    await applyRestoredBackup(
+      {
+        app: 'MeuTreinoPro',
+        user: {
+          name: 'Atleta',
+          customExercises: [
+            {
+              id: 'custom_belt_squat',
+              name: 'Belt Squat',
+              muscleKey: 'quadriceps',
+              category: 'Máquina',
+              equip: ['full_gym'],
+            },
+          ],
+          exerciseGoals: {
+            corrupt_empty: { exerciseName: 'Sem Meta', updatedAt: '2026-04-01T10:00:00.000Z' },
+            valid_goal: { exerciseName: 'Agachamento', targetWeightKg: 140, updatedAt: '2026-04-01T10:00:00.000Z' },
+          },
+        },
+      },
+      mockUser
+    );
+
+    const storedCustom = safeStorage.get<Array<{ id: string }>>(
+      `alex_u_${mockUser.id}_custom_exercises`,
+      []
+    );
+    expect(storedCustom.map((e) => e.id)).toEqual(['custom_belt_squat']);
+
+    const storedGoals = safeStorage.get<Record<string, unknown>>(
+      `alex_u_${mockUser.id}_exercise_goals`,
+      {}
+    );
+    expect(storedGoals.corrupt_empty).toBeUndefined();
+    expect(storedGoals.valid_goal).toBeDefined();
+  });
 });

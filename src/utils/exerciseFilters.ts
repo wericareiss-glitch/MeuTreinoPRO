@@ -49,10 +49,12 @@ export function getStoredCustomExercises(userId?: string | null): Exercise[] {
 export function saveCustomExercise(exercise: Exercise, userId?: string | null): Exercise[] {
   const key = getCustomExercisesStorageKey(userId);
   const existing = getStoredCustomExercises(userId);
-  const normalizedName = exercise.name.trim().toLowerCase();
+  const trimmedName = (exercise?.name || '').trim();
+  if (!trimmedName) return existing;
+  const normalizedName = trimmedName.toLowerCase();
   const normalizedExercise: Exercise = {
     ...exercise,
-    name: exercise.name.trim(),
+    name: trimmedName,
     isCustom: true,
     notes: exercise.notes?.trim() || undefined,
     cue: exercise.cue?.trim() || exercise.notes?.trim() || 'Mantenha controle na fase excêntrica e amplitude completa.',
@@ -158,22 +160,31 @@ export function matchesEquipmentFilter(
 
   switch (filter) {
     case 'machine':
-      return cat.includes('máquina') || cat.includes('maquina') || cat.includes('smith');
+      return (
+        cat.includes('máquina') ||
+        cat.includes('maquina') ||
+        cat.includes('machine') ||
+        cat.includes('smith')
+      );
     case 'dumbbell':
-      return cat.includes('halter');
+      return cat.includes('halter') || cat.includes('dumbbell') || cat.includes('mancuerna');
     case 'barbell':
-      return cat.includes('barra');
+      return cat.includes('barra') || cat.includes('barbell');
     case 'cable':
-      return cat.includes('cabo') || cat.includes('polia');
+      return cat.includes('cabo') || cat.includes('polia') || cat.includes('cable') || cat.includes('polea');
     case 'bodyweight':
       return (
         cat.includes('livre') ||
         cat.includes('corporal') ||
+        cat.includes('bodyweight') ||
         name.includes('barra fixa') ||
         name.includes('chin-up') ||
+        name.includes('pull-up') ||
         name.includes('paralelas') ||
         name.includes('flexão') ||
+        name.includes('push-up') ||
         name.includes('prancha') ||
+        name.includes('plank') ||
         name.includes('roda abdominal')
       );
     default:
@@ -181,7 +192,8 @@ export function matchesEquipmentFilter(
   }
 }
 
-function normalizeSearchText(str: string): string {
+function normalizeSearchText(str?: string | null): string {
+  if (!str) return '';
   return str
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -225,6 +237,7 @@ export function filterExercisesCatalog(params: {
       normalizeSearchText(ex.category).includes(query) ||
       normalizeSearchText(ex.target).includes(query) ||
       normalizeSearchText(ex.profile).includes(query) ||
+      normalizeSearchText(ex.notes).includes(query) ||
       muscleLabel.includes(query)
     );
   });

@@ -3,20 +3,35 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useId, useState, useEffect } from 'react';
-import { Flame, ShieldAlert, Zap } from 'lucide-react';
+import React, { useId, useState, useEffect, useMemo } from 'react';
+import { Flame, ShieldAlert, Zap, Check, Plus, Disc } from 'lucide-react';
 import { parseDecimalNumber } from '../utils/storage';
 import { useI18n } from '../utils/i18n';
-import { formatWeightValue, useWeightUnit } from '../utils/weightUnit';
+import { displayToKg, formatWeightValue, useWeightUnit } from '../utils/weightUnit';
+import {
+  buildWarmupRampWithPlates,
+  formatPlateWeight,
+  getBarbellPresets,
+  getEnabledPlateWeights,
+  getExerciseBarWeight,
+  setExerciseBarWeight,
+} from '../utils/plateCalculator';
+import { soundManager } from '../utils/audio';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
 import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 import { ModalHeader } from './common/ModalHeader';
+
+export interface InjectedWarmupSet {
+  weightKg: number;
+  reps: number;
+}
 
 interface WarmupModalProps {
   isOpen: boolean;
   onClose: () => void;
   exerciseName: string;
   initialWeight: string;
+  onInjectWarmupSets?: (sets: InjectedWarmupSet[]) => void;
 }
 
 export const WarmupModal: React.FC<WarmupModalProps> = ({
@@ -24,6 +39,7 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
   onClose,
   exerciseName,
   initialWeight,
+  onInjectWarmupSets,
 }) => {
   const { t, tr } = useI18n();
   const [weightUnit] = useWeightUnit();
@@ -31,6 +47,7 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
   useModalBodyLock(isOpen);
   const { handleProps: sheetDragProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const maxDisplayWeight = weightUnit === 'lb' ? 2200 : 1000;
+
   const resolveInitialDisplayWeight = (rawKg: string, unit: 'kg' | 'lb') => {
     const parsed = parseDecimalNumber(rawKg);
     if (Number.isFinite(parsed) && parsed > 0) {
@@ -38,14 +55,31 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
     }
     return unit === 'lb' ? '135' : '60';
   };
+
   const [targetWeightInput, setTargetWeightInput] = useState<string>(() =>
     resolveInitialDisplayWeight(initialWeight, weightUnit)
   );
+  const [barWeight, setBarWeight] = useState<number>(() =>
+    getExerciseBarWeight(exerciseName, weightUnit)
+  );
+  const [enabledPlates, setEnabledPlates] = useState<number[]>(() =>
+    getEnabledPlateWeights(weightUnit)
+  );
+  const [selectedStepIds, setSelectedStepIds] = useState<Array<'light' | 'prep' | 'prime'>>([
+    'light',
+    'prep',
+    'prime',
+  ]);
+
+  const barPresets = useMemo(() => getBarbellPresets(weightUnit), [weightUnit]);
 
   useEffect(() => {
     if (!isOpen) return;
     setTargetWeightInput(resolveInitialDisplayWeight(initialWeight, weightUnit));
-  }, [isOpen, initialWeight, weightUnit]);
+    setBarWeight(getExerciseBarWeight(exerciseName, weightUnit));
+    setEnabledPlates(getEnabledPlateWeights(weightUnit));
+    setSelectedStepIds(['light', 'prep', 'prime']);
+  }, [isOpen, initialWeight, exerciseName, weightUnit]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -56,14 +90,83 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [isOpen, onClose]);
 
-  if (!isOpen) return null;
-
   const parsedTarget = parseDecimalNumber(targetWeightInput);
   const safeTargetWeight = Number.isFinite(parsedTarget) ? Math.max(0, parsedTarget) : 0;
 
-  const w1 = Math.round(safeTargetWeight * 0.5);
-  const w2 = Math.round(safeTargetWeight * 0.7);
-  const w3 = Math.round(safeTargetWeight * 0.85);
+  const rampSteps = useMemo(
+    () => buildWarmupRampWithPlates(safeTargetWeight, barWeight, weightUnit, enabledPlates),
+    [safeTargetWeight, barWeight, weightUnit, enabledPlates]
+  );
+
+  if (!isOpen) return null;
+
+  const toggleStep = (stepId: 'light' | 'prep' | 'prime') => {
+    setSelectedStepIds((prev) => {
+      if (prev.includes(stepId)) {
+        if (prev.length <= 1) return prev;
+        return prev.filter((id) => id !== stepId);
+      }
+      return [...prev, stepId];
+    });
+    soundManager.vibrate(10);
+  };
+
+  const handleSelectBar = (w: number) => {
+    setBarWeight(w);
+    setExerciseBarWeight(exerciseName, weightUnit, w);
+    soundManager.vibrate(10);
+  };
+
+  const selectedSteps = rampSteps.filter((step) => selectedStepIds.includes(step.id));
+
+  const handleInject = () => {
+    if (!onInjectWarmupSets || selectedSteps.length === 0) return;
+    const payload: InjectedWarmupSet[] = selectedSteps.map((step) => ({
+      weightKg: displayToKg(step.weightDisplay, weightUnit),
+      reps: step.reps,
+    }));
+    soundManager.vibrate(18);
+    onInjectWarmupSets(payload);
+    onClose();
+  };
+
+  const stepMeta: Record<
+    'light' | 'prep' | 'prime',
+    { title: string; desc: string; borderClass: string; titleColorClass: string; dotClass?: string }
+  > = {
+    light: {
+      title: tr('Série 1 · Aquecimento Leve (50%)', 'Set 1 · Light Warm-up (50%)', 'Serie 1 · Calentamiento Ligero (50%)'),
+      desc: tr(
+        'Movimento lento e controlado para aquecer as articulações. Descanso: 45s.',
+        'Slow and controlled movement to warm up the joints. Rest: 45s.',
+        'Movimiento lento y controlado para calentar las articulaciones. Descanso: 45s.'
+      ),
+      borderClass: 'border-slate-700/80',
+      titleColorClass: 'text-slate-200',
+      dotClass: 'bg-slate-400',
+    },
+    prep: {
+      title: tr('Série 2 · Preparação de Carga (70%)', 'Set 2 · Load Preparation (70%)', 'Serie 2 · Preparación de Carga (70%)'),
+      desc: tr(
+        'Movimento firme e controlado, sem cansar o músculo. Descanso: 60s.',
+        'Firm and controlled movement without fatiguing the muscle. Rest: 60s.',
+        'Movimiento firme y controlado sin fatigar el músculo. Descanso: 60s.'
+      ),
+      borderClass: 'border-emerald-500/25',
+      titleColorClass: 'text-emerald-400',
+      dotClass: 'bg-emerald-400',
+    },
+    prime: {
+      title: tr('Série 3 · Teste de Carga (85%)', 'Set 3 · Load Priming (85%)', 'Serie 3 · Prueba de Carga (85%)'),
+      desc: tr(
+        'Sinta o peso com postura firme, sem fatigar o músculo. Descanso: 90s antes da 1ª série efetiva.',
+        'Feel the load with firm posture without fatiguing the muscle. Rest: 90s before your 1st working set.',
+        'Siente el peso con postura firme sin fatigar el músculo. Descanso: 90s antes de tu 1ª serie efectiva.'
+      ),
+      borderClass: 'border-amber-500/25',
+      titleColorClass: 'text-amber-400',
+    },
+  };
 
   return (
     <div
@@ -89,136 +192,201 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
           onClose={onClose}
         />
 
-        <div className="p-5 sm:p-6 overflow-y-auto">
+        <div className="p-4 sm:p-5 overflow-y-auto overscroll-contain space-y-4 flex-1">
+          {/* Target Weight + Barbell Preset */}
+          <div className="bg-[#0c1220] p-3.5 rounded-2xl border border-slate-800 space-y-3">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <label className="text-xs font-semibold text-slate-300 block mb-0.5">
+                  {tr('Carga Efetiva de Trabalho (1ª Série)', 'Working Load (1st Set)', 'Carga Efectiva de Trabajo (1ª Serie)')}
+                </label>
+                <span className="text-[11px] text-slate-500">
+                  {tr(
+                    'Ajustada automaticamente às anilhas da sua academia.',
+                    'Automatically snapped to your gym plate inventory.',
+                    'Ajustada automáticamente a los discos de tu gimnasio.'
+                  )}
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  pattern="[0-9]*[.,]?[0-9]*"
+                  value={targetWeightInput}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => {
+                    const raw = e.target.value.replace(/,/g, '.').replace(/[^0-9.]/g, '');
+                    const parts = raw.split('.');
+                    setTargetWeightInput(parts.length > 2 ? `${parts[0]}.${parts.slice(1).join('')}` : raw);
+                  }}
+                  onBlur={() => {
+                    const parsed = parseDecimalNumber(targetWeightInput);
+                    const clamped = Number.isFinite(parsed)
+                      ? Math.max(0, Math.min(maxDisplayWeight, parsed))
+                      : 0;
+                    setTargetWeightInput(formatPlateWeight(clamped));
+                  }}
+                  aria-label={tr(`Carga efetiva em ${weightUnit}`, `Working load in ${weightUnit}`, `Carga efectiva en ${weightUnit}`)}
+                  className="w-20 min-h-[40px] bg-[#131d31] border border-slate-700 rounded-xl px-2.5 py-1.5 text-center font-mono font-bold text-white text-base tabular-nums focus:outline-none focus:border-amber-400"
+                />
+                <span className="text-xs font-bold text-slate-400 font-mono">{weightUnit}</span>
+              </div>
+            </div>
 
-        {/* Target Weight Input */}
-        <div className="bg-[#0c1220] p-3.5 rounded-2xl border border-slate-800 mb-4 flex items-center justify-between gap-4">
-          <div>
-            <label className="text-xs font-semibold text-slate-400 block mb-0.5">
-              {tr('Carga Efetiva de Trabalho (1ª Série):', 'Working Load (1st Set):', 'Carga Efectiva de Trabajo (1ª Serie):')}
-            </label>
-            <span className="text-[11px] text-slate-500">
+            {/* Compact Barbell Selector */}
+            <div className="pt-2.5 border-t border-slate-800/80 flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-[11px] font-semibold text-slate-400 inline-flex items-center gap-1.5">
+                <Disc className="w-3.5 h-3.5 text-sky-400" />
+                {tr('Barra / Máquina:', 'Bar / Machine:', 'Barra / Máquina:')}
+              </span>
+              <div className="flex items-center gap-1 flex-wrap">
+                {barPresets.map((preset) => {
+                  const active = barWeight === preset.weightKg;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => handleSelectBar(preset.weightKg)}
+                      className={`min-h-[30px] px-2 py-1 rounded-lg text-[11px] font-mono font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                        active
+                          ? 'bg-emerald-500 text-slate-950'
+                          : 'bg-slate-800/80 text-slate-300 hover:text-white border border-slate-700/70'
+                      }`}
+                    >
+                      {preset.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* 3-Step Plate-Aware Ramp */}
+          <div className="space-y-2.5">
+            {rampSteps.map((step) => {
+              const meta = stepMeta[step.id];
+              const isSelected = selectedStepIds.includes(step.id);
+              const showPlateHint =
+                step.weightDisplay > 0 &&
+                (step.plateCalc.platesPerSide.length > 0 || (barWeight > 0 && step.weightDisplay === barWeight));
+
+              return (
+                <div
+                  key={step.id}
+                  onClick={onInjectWarmupSets ? () => toggleStep(step.id) : undefined}
+                  role={onInjectWarmupSets ? 'button' : undefined}
+                  tabIndex={onInjectWarmupSets ? 0 : undefined}
+                  onKeyDown={
+                    onInjectWarmupSets
+                      ? (e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            toggleStep(step.id);
+                          }
+                        }
+                      : undefined
+                  }
+                  className={`bg-[#0d1424] border rounded-xl p-3.5 transition-all ${
+                    onInjectWarmupSets ? 'cursor-pointer active:scale-[0.99]' : ''
+                  } ${
+                    isSelected
+                      ? meta.borderClass
+                      : 'border-slate-800/60 opacity-50'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <span className={`text-xs font-bold flex items-center gap-2 ${meta.titleColorClass}`}>
+                      {onInjectWarmupSets ? (
+                        <span
+                          className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                            isSelected
+                              ? 'bg-emerald-500 border-emerald-400 text-slate-950'
+                              : 'bg-slate-900 border-slate-700 text-transparent'
+                          }`}
+                        >
+                          <Check className="w-3 h-3 stroke-[3]" />
+                        </span>
+                      ) : step.id === 'prime' ? (
+                        <Zap className="w-3.5 h-3.5" />
+                      ) : (
+                        <span className={`w-2 h-2 rounded-full ${meta.dotClass}`} />
+                      )}
+                      <span>{meta.title}</span>
+                    </span>
+                    <span className="text-sm font-bold font-mono text-white tabular-nums whitespace-nowrap shrink-0">
+                      {formatPlateWeight(step.weightDisplay)} {weightUnit} &times; {step.reps}{' '}
+                      {step.reps === 1 ? 'rep' : 'reps'}
+                    </span>
+                  </div>
+
+                  {showPlateHint && (
+                    <div className="text-[11px] font-mono text-sky-300/90 tabular-nums mb-1 pl-6 sm:pl-6">
+                      {step.plateCalc.platesPerSide.length > 0
+                        ? tr(
+                            `Por lado: ${step.platesSummary} ${weightUnit}`,
+                            `Per side: ${step.platesSummary} ${weightUnit}`,
+                            `Por lado: ${step.platesSummary} ${weightUnit}`
+                          )
+                        : tr(
+                            `Apenas barra (${formatPlateWeight(barWeight)} ${weightUnit})`,
+                            `Bar only (${formatPlateWeight(barWeight)} ${weightUnit})`,
+                            `Solo barra (${formatPlateWeight(barWeight)} ${weightUnit})`
+                          )}
+                    </div>
+                  )}
+
+                  <p className={`text-xs text-slate-400 ${onInjectWarmupSets ? 'pl-6' : ''}`}>
+                    {meta.desc}
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Note */}
+          <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 text-[11px] text-slate-400 flex items-start gap-2">
+            <ShieldAlert className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+            <span>
+              <strong>{tr('Dica:', 'Tip:', 'Consejo:')}</strong>{' '}
               {tr(
-                'As porcentagens de rampa serão calculadas com base neste valor.',
-                'Ramp percentages will be calculated based on this value.',
-                'Los porcentajes de rampa se calcularán en base a este valor.'
+                'Séries marcadas como [W] aquecem suas articulações sem entrar na conta de séries efetivas nem nos recordes.',
+                'Sets marked as [W] warm up your joints without counting toward working volume or PRs.',
+                'Las series marcadas como [W] calientan tus articulaciones sin sumar al volumen efectivo ni a los récords.'
               )}
             </span>
           </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <input
-              type="number"
-              min="0"
-              max={maxDisplayWeight}
-              step={weightUnit === 'lb' ? '5' : '2.5'}
-              value={targetWeightInput}
-              onChange={(e) => {
-                const raw = e.target.value;
-                if (raw === '') {
-                  setTargetWeightInput('');
-                  return;
-                }
-                const parsed = parseDecimalNumber(raw);
-                if (Number.isFinite(parsed) && parsed < 0) {
-                  setTargetWeightInput('0');
-                  return;
-                }
-                setTargetWeightInput(raw);
-              }}
-              onBlur={() => {
-                const parsed = parseDecimalNumber(targetWeightInput);
-                const clamped = Number.isFinite(parsed) ? Math.max(0, Math.min(maxDisplayWeight, parsed)) : 0;
-                setTargetWeightInput(String(clamped));
-              }}
-              className="w-20 bg-[#131d31] border border-slate-700 rounded-xl px-2.5 py-1.5 text-center font-mono font-bold text-white text-base focus:outline-none focus:border-amber-400"
-            />
-            <span className="text-xs font-bold text-slate-400 font-mono">{weightUnit}</span>
-          </div>
         </div>
 
-        {/* 3-Step Ramp */}
-        <div className="space-y-2.5">
-          {/* Step 1 */}
-          <div className="bg-[#0d1424] border border-slate-700/80 rounded-xl p-3.5">
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-slate-400" />
-                {tr('Série 1 · Aquecimento Leve (50%)', 'Set 1 · Light Warm-up (50%)', 'Serie 1 · Calentamiento Ligero (50%)')}
-              </span>
-              <span className="text-sm font-bold font-mono text-white tabular-nums">
-                {w1} {weightUnit} &times; 5 reps
-              </span>
-            </div>
-            <p className="text-xs text-slate-400">
-              {tr(
-                'Movimento lento e controlado para aquecer as articulações. Descanso: 45s.',
-                'Slow and controlled movement to warm up the joints. Rest: 45s.',
-                'Movimiento lento y controlado para calentar las articulaciones. Descanso: 45s.'
-              )}
-            </p>
-          </div>
+        {/* Footer Actions */}
+        <div className="p-4 border-t border-slate-800/80 bg-[#0b1220] flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={onClose}
+            className={`${onInjectWarmupSets ? 'px-4' : 'w-full'} min-h-[44px] py-2.5 rounded-xl font-bold text-xs sm:text-sm bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer`}
+          >
+            {onInjectWarmupSets
+              ? t.common.close
+              : tr('Fechar Calculadora', 'Close Calculator', 'Cerrar Calculadora')}
+          </button>
 
-          {/* Step 2 */}
-          <div className="bg-[#0d1424] border border-emerald-500/20 rounded-xl p-3.5">
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                {tr('Série 2 · Preparação de Carga (70%)', 'Set 2 · Load Preparation (70%)', 'Serie 2 · Preparación de Carga (70%)')}
+          {onInjectWarmupSets && (
+            <button
+              type="button"
+              onClick={handleInject}
+              disabled={selectedSteps.length === 0}
+              className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 font-black text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-colors shadow-md whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4 stroke-[3]" />
+              <span>
+                {tr(
+                  `Inserir ${selectedSteps.length} ${selectedSteps.length === 1 ? 'série' : 'séries'} [W]`,
+                  `Insert ${selectedSteps.length} [W] ${selectedSteps.length === 1 ? 'set' : 'sets'}`,
+                  `Insertar ${selectedSteps.length} ${selectedSteps.length === 1 ? 'serie' : 'series'} [W]`
+                )}
               </span>
-              <span className="text-sm font-bold font-mono text-white tabular-nums">
-                {w2} {weightUnit} &times; 3 reps
-              </span>
-            </div>
-            <p className="text-xs text-slate-400">
-              {tr(
-                'Movimento firme e controlado, sem cansar o músculo. Descanso: 60s.',
-                'Firm and controlled movement without fatiguing the muscle. Rest: 60s.',
-                'Movimiento firme y controlado sin fatigar el músculo. Descanso: 60s.'
-              )}
-            </p>
-          </div>
-
-          {/* Step 3 */}
-          <div className="bg-[#0d1424] border border-amber-500/20 rounded-xl p-3.5">
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
-                <Zap className="w-3.5 h-3.5" />
-                {tr('Série 3 · Teste de Carga (85%)', 'Set 3 · Load Priming (85%)', 'Serie 3 · Prueba de Carga (85%)')}
-              </span>
-              <span className="text-sm font-bold font-mono text-white tabular-nums">
-                {w3} {weightUnit} &times; 1 rep
-              </span>
-            </div>
-            <p className="text-xs text-slate-400">
-              {tr(
-                'Sinta o peso nas mãos com postura firme, sem queimar o músculo. Descanso: 90s antes da primeira série pra valer.',
-                'Feel the load with firm posture without burning the muscle. Rest: 90s before your first working set.',
-                'Siente el peso con postura firme sin fatigar el músculo. Descanso: 90s antes de tu primera serie efectiva.'
-              )}
-            </p>
-          </div>
-        </div>
-
-        {/* Note */}
-        <div className="mt-4 p-3 rounded-xl bg-slate-900 border border-slate-800 text-[11px] text-slate-400 flex items-start gap-2">
-          <ShieldAlert className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-          <span>
-            <strong>{tr('Dica:', 'Tip:', 'Consejo:')}</strong>{' '}
-            {tr(
-              'Séries de aquecimento preparam suas articulações e ajudam a evitar lesões. Faça antes de começar a contar suas séries principais!',
-              'Warm-up sets prepare your joints and help prevent injuries. Do them before counting your working sets!',
-              'Las series de calentamiento preparan tus articulaciones y ayudan a prevenir lesiones. ¡Hazlas antes de contar tus series principales!'
-            )}
-          </span>
-        </div>
-
-        <button
-          type="button"
-          onClick={onClose}
-          className="w-full min-h-[44px] mt-4 py-2.5 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer"
-        >
-          {tr('Fechar Calculadora', 'Close Calculator', 'Cerrar Calculadora')}
-        </button>
+            </button>
+          )}
         </div>
       </div>
     </div>

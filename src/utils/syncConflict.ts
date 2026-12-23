@@ -59,9 +59,12 @@ export interface DetectMultiDeviceConflictsParams {
  * Generates a non-colliding sibling session ID so a conflicting offline workout
  * is preserved instead of overwritten during a Smart Merge.
  */
+let conflictIdSeq = 0;
+
 export function buildConflictPreservedSessionId(originalId: string): string {
-  const base = sanitizeFirestoreDocId(originalId, 'session').slice(0, 72);
-  const suffix = Date.now().toString(36);
+  const base = sanitizeFirestoreDocId(originalId, 'session').slice(0, 64);
+  conflictIdSeq = (conflictIdSeq + 1) % 46656;
+  const suffix = `${Date.now().toString(36)}_${conflictIdSeq.toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
   return sanitizeFirestoreDocId(`${base}_offline_${suffix}`, 'session');
 }
 
@@ -92,9 +95,12 @@ export function detectMultiDeviceConflicts(
     parseTimestampValue,
   } = params;
 
-  const dirtySessions = new Set(dirtyQueue.sessions);
-  const dirtyRoutines = new Set(dirtyQueue.routines);
-  const dirtyMeasurements = new Set(dirtyQueue.measurements);
+  const dirtySessions = new Set(dirtyQueue?.sessions || []);
+  const dirtyRoutines = new Set(dirtyQueue?.routines || []);
+  const dirtyMeasurements = new Set(dirtyQueue?.measurements || []);
+  const sessionTombstones = tombstones?.sessions || {};
+  const routineTombstones = tombstones?.routines || {};
+  const measurementTombstones = tombstones?.measurements || {};
 
   let localPendingCount = 0;
   let remoteNewerCount = 0;
@@ -120,7 +126,7 @@ export function detectMultiDeviceConflicts(
     remoteSessionKeys.add(key);
     const local = localSessionMap.get(key);
     const isDirty = dirtySessions.has(key);
-    const localDeletedAt = parseTimestampValue(tombstones.sessions[key]);
+    const localDeletedAt = parseTimestampValue(sessionTombstones[key]);
     const label = r.splitName || local?.splitName || 'Treino';
 
     if (r.deleted) {
@@ -197,7 +203,7 @@ export function detectMultiDeviceConflicts(
     remoteRoutineKeys.add(key);
     const local = localRoutineMap.get(key);
     const isDirty = dirtyRoutines.has(key);
-    const localDeletedAt = parseTimestampValue(tombstones.routines[key]);
+    const localDeletedAt = parseTimestampValue(routineTombstones[key]);
     const label = r.name || local?.name || 'Rotina';
 
     if (r.deleted) {
@@ -271,7 +277,7 @@ export function detectMultiDeviceConflicts(
     remoteMeasurementKeys.add(key);
     const local = localMeasurementMap.get(key);
     const isDirty = dirtyMeasurements.has(key);
-    const localDeletedAt = parseTimestampValue(tombstones.measurements[key]);
+    const localDeletedAt = parseTimestampValue(measurementTombstones[key]);
     const label = r.date || local?.date || 'Medida';
 
     if (r.deleted) {

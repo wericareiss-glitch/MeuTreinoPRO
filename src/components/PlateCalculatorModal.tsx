@@ -5,14 +5,18 @@
 
 import React, { useState, useMemo, useId, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { Disc, Minus, Plus, RotateCcw, Check } from 'lucide-react';
+import { Disc, Minus, Plus, RotateCcw, Check, SlidersHorizontal, ChevronDown } from 'lucide-react';
 import {
   getBarbellPresets,
   getStandardPlates,
   calculatePlatesForWeight,
   formatPlateWeight,
+  getEnabledPlateWeights,
+  setEnabledPlateWeights,
+  getExerciseBarWeight,
+  setExerciseBarWeight,
 } from '../utils/plateCalculator';
-import { safeStorage, parseDecimalNumber } from '../utils/storage';
+import { parseDecimalNumber } from '../utils/storage';
 import { soundManager } from '../utils/audio';
 import { useI18n } from '../utils/i18n';
 import { displayToKg, kgToDisplay, useWeightUnit } from '../utils/weightUnit';
@@ -29,9 +33,6 @@ interface PlateCalculatorModalProps {
   onApplyWeight?: (weightKg: number) => void;
 }
 
-const STORAGE_BAR_KEY_KG = 'meutreino_plate_calc_bar_kg';
-const STORAGE_BAR_KEY_LB = 'meutreino_plate_calc_bar_lb';
-
 export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
   isOpen,
   initialWeightKg,
@@ -46,38 +47,41 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
 
   const presets = useMemo(() => getBarbellPresets(weightUnit), [weightUnit]);
   const standardPlates = useMemo(() => getStandardPlates(weightUnit), [weightUnit]);
-  const barStorageKey = weightUnit === 'lb' ? STORAGE_BAR_KEY_LB : STORAGE_BAR_KEY_KG;
-  const defaultBarWeight = weightUnit === 'lb' ? 45 : 20;
   const defaultTargetWeight = weightUnit === 'lb' ? '135' : '60';
   const maxLoad = weightUnit === 'lb' ? 1320 : 600;
   const smallStep = weightUnit === 'lb' ? 5 : 2.5;
   const largeStep = weightUnit === 'lb' ? 10 : 5;
 
-  const [barWeight, setBarWeight] = useState<number>(() => {
-    const saved = safeStorage.get<number>(barStorageKey, defaultBarWeight);
-    return presets.some((p) => p.weightKg === saved) ? saved : defaultBarWeight;
-  });
+  const [barWeight, setBarWeight] = useState<number>(() =>
+    getExerciseBarWeight(exerciseName, weightUnit)
+  );
+  const [enabledPlateWeights, setEnabledPlateWeightsState] = useState<number[]>(() =>
+    getEnabledPlateWeights(weightUnit)
+  );
+  const [showGymInventory, setShowGymInventory] = useState(false);
 
   const [targetWeightStr, setTargetWeightStr] = useState<string>(() =>
     initialWeightKg > 0 ? formatPlateWeight(kgToDisplay(initialWeightKg, weightUnit)) : defaultTargetWeight
   );
 
   useEffect(() => {
-    const saved = safeStorage.get<number>(barStorageKey, defaultBarWeight);
-    setBarWeight(presets.some((p) => p.weightKg === saved) ? saved : defaultBarWeight);
-  }, [barStorageKey, defaultBarWeight, presets]);
-
-  useEffect(() => {
-    if (isOpen) {
-      setTargetWeightStr(
-        initialWeightKg > 0 ? formatPlateWeight(kgToDisplay(initialWeightKg, weightUnit)) : defaultTargetWeight
-      );
-    }
-  }, [isOpen, initialWeightKg, weightUnit, defaultTargetWeight]);
+    if (!isOpen) return;
+    setBarWeight(getExerciseBarWeight(exerciseName, weightUnit));
+    setEnabledPlateWeightsState(getEnabledPlateWeights(weightUnit));
+    setTargetWeightStr(
+      initialWeightKg > 0 ? formatPlateWeight(kgToDisplay(initialWeightKg, weightUnit)) : defaultTargetWeight
+    );
+  }, [isOpen, initialWeightKg, exerciseName, weightUnit, defaultTargetWeight]);
 
   useModalBodyLock(isOpen, { trapFocus: false });
   useFocusTrap(dialogRef, isOpen, { onClose });
   const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
+
+  const activePlates = useMemo(() => {
+    const enabledSet = new Set(enabledPlateWeights);
+    const filtered = standardPlates.filter((p) => enabledSet.has(p.weightKg));
+    return filtered.length > 0 ? filtered : standardPlates;
+  }, [standardPlates, enabledPlateWeights]);
 
   const parsedTarget = useMemo(() => {
     const val = parseDecimalNumber(targetWeightStr);
@@ -85,16 +89,34 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
   }, [targetWeightStr, maxLoad]);
 
   const result = useMemo(
-    () => calculatePlatesForWeight(parsedTarget, barWeight, undefined, weightUnit),
-    [parsedTarget, barWeight, weightUnit]
+    () => calculatePlatesForWeight(parsedTarget, barWeight, enabledPlateWeights, weightUnit),
+    [parsedTarget, barWeight, enabledPlateWeights, weightUnit]
   );
 
   const handleSelectBar = (w: number) => {
     setBarWeight(w);
-    safeStorage.set(barStorageKey, w);
+    setExerciseBarWeight(exerciseName, weightUnit, w);
     if (parsedTarget < w) {
       setTargetWeightStr(formatPlateWeight(w));
     }
+    soundManager.vibrate(10);
+  };
+
+  const handleToggleGymPlate = (plateWeight: number) => {
+    const exists = enabledPlateWeights.includes(plateWeight);
+    if (exists && enabledPlateWeights.length <= 1) return;
+    const next = exists
+      ? enabledPlateWeights.filter((w) => w !== plateWeight)
+      : [...enabledPlateWeights, plateWeight];
+    const saved = setEnabledPlateWeights(weightUnit, next);
+    setEnabledPlateWeightsState(saved);
+    soundManager.vibrate(10);
+  };
+
+  const handleResetGymPlates = () => {
+    const allWeights = standardPlates.map((p) => p.weightKg);
+    const saved = setEnabledPlateWeights(weightUnit, allWeights);
+    setEnabledPlateWeightsState(saved);
     soundManager.vibrate(10);
   };
 
@@ -352,11 +374,75 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
 
           {/* 3. Toque Rápido para Somar Par de Anilhas (+1 de cada lado) */}
           <div className="space-y-2">
-            <span className="text-xs font-semibold text-slate-400 block">
-              {tr('Adicionar par de anilhas (+1 de cada lado)', 'Add plate pair (+1 per side)', 'Agregar par de discos (+1 por lado)')}
-            </span>
-            <div className={`grid grid-cols-3 ${standardPlates.length === 7 ? 'sm:grid-cols-7' : 'sm:grid-cols-6'} gap-1.5`}>
-              {standardPlates.map((plate) => (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-400">
+                {tr('Adicionar par de anilhas (+1 de cada lado)', 'Add plate pair (+1 per side)', 'Agregar par de discos (+1 por lado)')}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowGymInventory((prev) => !prev)}
+                aria-expanded={showGymInventory}
+                className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-300 hover:text-emerald-400 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <SlidersHorizontal className="w-3 h-3" />
+                <span>{tr('Anilhas da academia', 'Gym plates', 'Discos del gym')}</span>
+                <ChevronDown
+                  className={`w-3 h-3 transition-transform ${showGymInventory ? 'rotate-180' : ''}`}
+                />
+              </button>
+            </div>
+
+            {showGymInventory && (
+              <div className="rounded-xl bg-[#0a101d] border border-slate-800/90 p-3 space-y-2.5 animate-fadeIn">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-400">
+                    {tr(
+                      'Desmarque anilhas que não existem na sua academia:',
+                      'Uncheck plates not available at your gym:',
+                      'Desmarca los discos que no hay en tu gimnasio:'
+                    )}
+                  </span>
+                  {enabledPlateWeights.length < standardPlates.length && (
+                    <button
+                      type="button"
+                      onClick={handleResetGymPlates}
+                      className="text-[11px] font-bold text-emerald-400 hover:text-emerald-300 cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      {tr('Todas', 'All', 'Todos')}
+                    </button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {standardPlates.map((plate) => {
+                    const isEnabled = enabledPlateWeights.includes(plate.weightKg);
+                    return (
+                      <button
+                        key={`inv-${plate.weightKg}`}
+                        type="button"
+                        onClick={() => handleToggleGymPlate(plate.weightKg)}
+                        aria-pressed={isEnabled}
+                        className={`min-h-[36px] px-2.5 py-1 rounded-lg border text-xs font-mono font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer touch-manipulation ${
+                          isEnabled
+                            ? 'bg-emerald-500/15 border-emerald-500/40 text-white'
+                            : 'bg-slate-900/70 border-slate-800 text-slate-500 line-through'
+                        }`}
+                      >
+                        <span
+                          className={`w-2 h-2 rounded-full ${isEnabled ? plate.bgClass : 'bg-slate-700'}`}
+                        />
+                        <span>
+                          {plate.label}
+                          {weightUnit}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
+              {activePlates.map((plate) => (
                 <button
                   key={plate.weightKg}
                   type="button"
@@ -372,9 +458,16 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
 
           {/* 4. Peso da Barra */}
           <div className="space-y-2">
-            <span className="text-xs font-semibold text-slate-400 block">
-              {tr('Peso da barra', 'Barbell weight', 'Peso de la barra')}
-            </span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-400">
+                {tr('Peso da barra', 'Barbell weight', 'Peso de la barra')}
+              </span>
+              {exerciseName && (
+                <span className="text-[11px] text-slate-500 truncate max-w-[190px]">
+                  {tr('Salvo para este exercício', 'Saved for this exercise', 'Guardado para este ejercicio')}
+                </span>
+              )}
+            </div>
             <div className="grid grid-cols-3 gap-1.5">
               {presets.map((preset) => {
                 const isSelected = barWeight === preset.weightKg;

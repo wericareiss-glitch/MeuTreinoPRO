@@ -145,10 +145,47 @@ export function detectCsvSource(headers: string[]): CsvImportSource {
 
 function parseFlexibleNumber(raw: string | undefined): number {
   if (!raw) return 0;
-  const cleaned = raw.trim().replace(',', '.').replace(/[^0-9.-]/g, '');
+  let cleaned = raw.trim().replace(/[^0-9.,-]/g, '');
   if (!cleaned) return 0;
+  const lastComma = cleaned.lastIndexOf(',');
+  const lastDot = cleaned.lastIndexOf('.');
+  if (lastComma >= 0 && lastDot >= 0) {
+    // Whichever appears last is the decimal separator; strip the thousands separator
+    if (lastComma > lastDot) {
+      cleaned = cleaned.replace(/\./g, '').replace(',', '.');
+    } else {
+      cleaned = cleaned.replace(/,/g, '');
+    }
+  } else if (lastComma >= 0) {
+    // Treat "1,200" (exact 3-digit grouping) as thousands, otherwise decimal comma ("82,5")
+    cleaned = /^-?\d{1,3}(,\d{3})+$/.test(cleaned)
+      ? cleaned.replace(/,/g, '')
+      : cleaned.replace(',', '.');
+  }
   const n = parseFloat(cleaned);
   return Number.isFinite(n) && n >= 0 ? n : 0;
+}
+
+function buildValidatedLocalDate(
+  year: number,
+  monthZeroBased: number,
+  day: number,
+  hour: number,
+  minute: number,
+  second: number
+): string | null {
+  if (monthZeroBased < 0 || monthZeroBased > 11 || day < 1 || day > 31) return null;
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) return null;
+  const dt = new Date(year, monthZeroBased, day, hour, minute, second);
+  if (
+    isNaN(dt.getTime()) ||
+    dt.getFullYear() !== year ||
+    dt.getMonth() !== monthZeroBased ||
+    dt.getDate() !== day
+  ) {
+    return null;
+  }
+  return dt.toISOString();
 }
 
 export function parseFlexibleWorkoutDate(raw: string | undefined): string | null {
@@ -165,8 +202,7 @@ export function parseFlexibleWorkoutDate(raw: string | undefined): string | null
   const isoLike = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s](\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
   if (isoLike) {
     const [, y, m, d, hh = '12', mm = '00', ss = '00'] = isoLike;
-    const dt = new Date(Number(y), Number(m) - 1, Number(d), Number(hh), Number(mm), Number(ss));
-    if (!isNaN(dt.getTime())) return dt.toISOString();
+    return buildValidatedLocalDate(Number(y), Number(m) - 1, Number(d), Number(hh), Number(mm), Number(ss));
   }
 
   // 2. Hevy format: "15 Nov 2025, 18:30" or "15 Nov 2025 18:30"
@@ -195,8 +231,7 @@ export function parseFlexibleWorkoutDate(raw: string | undefined): string | null
   const brFormat = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);
   if (brFormat) {
     const [, d, m, y, hh = '12', mm = '00'] = brFormat;
-    const dt = new Date(Number(y), Number(m) - 1, Number(d), Number(hh), Number(mm), 0);
-    if (!isNaN(dt.getTime())) return dt.toISOString();
+    return buildValidatedLocalDate(Number(y), Number(m) - 1, Number(d), Number(hh), Number(mm), 0);
   }
 
   // 5. Fallback native Date parser
@@ -304,8 +339,19 @@ const MUSCLE_KEYWORDS: Array<{ muscle: MuscleGroup; patterns: string[] }> = [
   },
 ];
 
+const SPECIFIC_MUSCLE_OVERRIDES: Array<{ muscle: MuscleGroup; patterns: string[] }> = [
+  { muscle: 'triceps', patterns: ['close grip bench', 'supino fechado', 'triceps corda', 'tricep pushdown'] },
+  { muscle: 'shoulders', patterns: ['upright row', 'remada alta'] },
+  { muscle: 'abs', patterns: ['abdominal na corda', 'cable crunch', 'abdominal infra', 'abdominal supra'] },
+];
+
 export function inferMuscleGroupFromName(name: string): MuscleGroup {
   const norm = normalizeText(name);
+  for (const entry of SPECIFIC_MUSCLE_OVERRIDES) {
+    if (entry.patterns.some((p) => norm.includes(p))) {
+      return entry.muscle;
+    }
+  }
   for (const entry of MUSCLE_KEYWORDS) {
     if (entry.patterns.some((p) => norm.includes(p))) {
       return entry.muscle;

@@ -264,7 +264,10 @@ export interface ProgressionSuggestion {
   suggestedWeight: number;
   suggestedReps: string;
   suggestedRestSeconds: number;
-  status: 'progress' | 'maintain' | 'deload' | 'baseline';
+  status: 'progress' | 'maintain' | 'deload' | 'plateau' | 'baseline';
   reason: string;
   actionText: string;
+  sessionsAnalyzed?: number;
+  trendDelta1RMKg?: number;
+  lastSessionAllFailure?: boolean;
 }

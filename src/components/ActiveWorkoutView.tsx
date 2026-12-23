@@ -649,18 +649,31 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   // Pré-indexa as séries de referência anteriores por exercício (evita varrer sessions/history a cada digitação de carga/reps)
   const referenceSetsByItemIndex = useMemo(() => {
     return workoutItems.map((item) => {
+      let latestTs = -Infinity;
+      let latestNonWarmup: { weight: number; reps: number }[] | null = null;
+      const targetNameLower = (item.exercise.name || '').trim().toLowerCase();
+
       for (const sess of sessions) {
         const found = (sess.completedExercises || []).find(
           (ce) =>
             (ce.exerciseId && ce.exerciseId === item.exercise.id) ||
-            (ce.name || '').toLowerCase() === item.exercise.name.toLowerCase()
+            (Boolean(targetNameLower) && (ce.name || '').trim().toLowerCase() === targetNameLower)
         );
         if (found && Array.isArray(found.sets) && found.sets.length > 0) {
           const nonWarmup = found.sets.filter((st) => st.setType !== 'warmup');
           if (nonWarmup.length > 0) {
-            return nonWarmup;
+            const parsedTs = sess.date ? Date.parse(sess.date) : NaN;
+            const ts = Number.isFinite(parsedTs) ? parsedTs : 0;
+            if (!latestNonWarmup || ts > latestTs) {
+              latestTs = ts;
+              latestNonWarmup = nonWarmup;
+            }
           }
         }
+      }
+
+      if (latestNonWarmup) {
+        return latestNonWarmup;
       }
 
       const histWorkingSets: { weight: number; reps: number }[] = [];

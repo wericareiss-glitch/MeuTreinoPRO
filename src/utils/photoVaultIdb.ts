@@ -33,10 +33,32 @@ interface StoredPhotoRecord {
   updatedAt: string;
 }
 
+const MAX_MEMORY_PHOTO_CACHE_ENTRIES = 36;
 const memoryPhotoCache = new Map<string, string>();
 const memoryPhotoBytes = new Map<string, number>();
 let vaultDbPromise: Promise<IDBDatabase | null> | null = null;
 let cachedDbInstance: IDBDatabase | null = null;
+
+function setMemoryPhotoCacheLru(key: string, dataUrl: string): void {
+  if (memoryPhotoCache.has(key)) {
+    memoryPhotoCache.delete(key);
+  }
+  memoryPhotoCache.set(key, dataUrl);
+  while (memoryPhotoCache.size > MAX_MEMORY_PHOTO_CACHE_ENTRIES) {
+    const oldestKey = memoryPhotoCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    memoryPhotoCache.delete(oldestKey);
+  }
+}
+
+function getMemoryPhotoCacheLru(key: string): string | undefined {
+  const hit = memoryPhotoCache.get(key);
+  if (hit !== undefined) {
+    memoryPhotoCache.delete(key);
+    memoryPhotoCache.set(key, hit);
+  }
+  return hit;
+}
 
 function buildVaultKey(userId: string, measurementId: string, slot: PhotoSlot): string {
   return `${userId}::${measurementId}::${slot}`;
@@ -114,9 +136,10 @@ export function blobToDataUrl(blob: Blob): Promise<string> {
       .arrayBuffer()
       .then((buf) => {
         const bytes = new Uint8Array(buf);
+        const chunkSize = 0x8000;
         let binary = '';
-        for (let i = 0; i < bytes.length; i++) {
-          binary += String.fromCharCode(bytes[i]);
+        for (let i = 0; i < bytes.length; i += chunkSize) {
+          binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
         }
         const mime = blob.type || 'image/webp';
         resolve(`data:${mime};base64,${btoa(binary)}`);
@@ -175,7 +198,7 @@ async function putPhotoRecord(
   const mimeType = mimeMatch ? mimeMatch[1] : 'image/webp';
   const bytes = blob ? blob.size : dataUrl.length;
 
-  memoryPhotoCache.set(key, dataUrl);
+  setMemoryPhotoCacheLru(key, dataUrl);
   memoryPhotoBytes.set(key, bytes);
 
   const db = await openPhotoVaultDB();
@@ -211,7 +234,7 @@ async function getPhotoDataUrlFromIdb(
   slot: PhotoSlot
 ): Promise<string | undefined> {
   const key = buildVaultKey(userId, measurementId, slot);
-  const cached = memoryPhotoCache.get(key);
+  const cached = getMemoryPhotoCacheLru(key);
   if (cached) return cached;
 
   const db = await openPhotoVaultDB();
@@ -242,7 +265,7 @@ async function getPhotoDataUrlFromIdb(
   }
 
   if (resolvedUrl) {
-    memoryPhotoCache.set(key, resolvedUrl);
+    setMemoryPhotoCacheLru(key, resolvedUrl);
     memoryPhotoBytes.set(key, record.bytes || resolvedUrl.length);
   }
   return resolvedUrl;
@@ -361,7 +384,7 @@ export function stripMeasurementsPhotosForStorageSync(
       if (isInlineDataUrlPhoto(val)) {
         const key = buildVaultKey(userId, m.id, slot);
         if (memoryPhotoCache.get(key) !== val) {
-          memoryPhotoCache.set(key, val);
+          setMemoryPhotoCacheLru(key, val);
           const commaIdx = val.indexOf(',');
           const b64Len = commaIdx >= 0 ? val.length - commaIdx - 1 : val.length;
           memoryPhotoBytes.set(key, Math.round((b64Len * 3) / 4));
@@ -393,7 +416,7 @@ export function hydrateMeasurementsSyncFromCache(
         const parsed = parsePhotoRef(val);
         const targetId = parsed?.measurementId || m.id;
         const targetSlot = parsed?.slot || slot;
-        const cached = memoryPhotoCache.get(buildVaultKey(userId, targetId, targetSlot));
+        const cached = getMemoryPhotoCacheLru(buildVaultKey(userId, targetId, targetSlot));
         if (cached) {
           next[field] = cached;
           changed = true;

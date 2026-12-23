@@ -221,7 +221,7 @@ export function useActiveWorkoutMutations({
   const handleAddSet = useCallback(
     (itemIndex: number) => {
       const prev = workoutItemsRef.current;
-      if (!prev[itemIndex]) return;
+      if (!prev[itemIndex] || prev[itemIndex].sets >= 20) return;
       const copy = [...prev];
       copy[itemIndex] = { ...copy[itemIndex], sets: copy[itemIndex].sets + 1 };
       workoutItemsRef.current = copy;
@@ -230,6 +230,118 @@ export function useActiveWorkoutMutations({
       onShowToast(trRef.current('Série adicional adicionada.', 'Extra set added.', 'Serie adicional agregada.'));
     },
     [syncActiveRoutineItems, onShowToast]
+  );
+
+  const handleInjectWarmupSets = useCallback(
+    (itemIndex: number, warmupSets: Array<{ weightKg: number; reps: number }>) => {
+      const prev = workoutItemsRef.current;
+      const target = prev[itemIndex];
+      if (!target || warmupSets.length === 0) return;
+
+      const maxAllowedToAdd = Math.max(0, 15 - target.sets);
+      const setsToInsert = warmupSets.slice(0, maxAllowedToAdd);
+      if (setsToInsert.length === 0) return;
+
+      const insertCount = setsToInsert.length;
+      const originalTotalSets = target.sets;
+      const routineSnapshotId = activeRoutineIdRef.current;
+      const targetItemId = target.id;
+      const hasDuplicateExercise = prev.some(
+        (it, i) => i !== itemIndex && it.exercise.id === target.exercise.id
+      );
+
+      const prevLogsSnapshot: WorkoutLogs = { ...logsRef.current };
+      const nextLogs: WorkoutLogs = { ...prevLogsSnapshot };
+
+      // Desloca séries existentes para baixo (de trás para frente para não sobrescrever)
+      for (let s = originalTotalSets; s >= 1; s--) {
+        const fromItemKey = getWorkoutSetLogKey(target, s);
+        const legacyKey = getLegacySetLogKey(target.exercise.id, s);
+        const existing =
+          prevLogsSnapshot[fromItemKey] ?? (!hasDuplicateExercise ? prevLogsSnapshot[legacyKey] : undefined);
+        const destKey = getWorkoutSetLogKey(target, s + insertCount);
+        if (existing) {
+          nextLogs[destKey] = { ...existing };
+        } else {
+          delete nextLogs[destKey];
+        }
+        if (!hasDuplicateExercise && legacyKey in nextLogs) {
+          delete nextLogs[legacyKey];
+        }
+      }
+
+      // Insere séries de aquecimento [W] no topo (1..insertCount)
+      setsToInsert.forEach((ws, idx) => {
+        const setNum = idx + 1;
+        const key = getWorkoutSetLogKey(target, setNum);
+        const safeKg = Number.isFinite(ws.weightKg) ? Math.max(0, ws.weightKg) : 0;
+        const safeReps = Number.isFinite(ws.reps) ? Math.max(1, Math.round(ws.reps)) : 5;
+        const roundedKg = Math.round(safeKg * 100) / 100;
+        nextLogs[key] = {
+          weight: roundedKg > 0 ? String(roundedKg) : '',
+          reps: String(safeReps),
+          done: false,
+          setType: 'warmup',
+        };
+      });
+
+      logsRef.current = nextLogs;
+      setLogs(nextLogs);
+
+      const copy = [...prev];
+      copy[itemIndex] = { ...target, sets: originalTotalSets + insertCount };
+      workoutItemsRef.current = copy;
+      setWorkoutItems(copy);
+      syncActiveRoutineItems(copy);
+      soundManager.vibrate(20);
+
+      let undoApplied = false;
+      onShowToast(
+        trRef.current(
+          `${insertCount} ${insertCount === 1 ? 'série' : 'séries'} de aquecimento [W] adicionadas.`,
+          `${insertCount} warm-up [W] ${insertCount === 1 ? 'set' : 'sets'} added.`,
+          `${insertCount} ${insertCount === 1 ? 'serie' : 'series'} de calentamiento [W] añadidas.`
+        ),
+        {
+          actionLabel: trRef.current('Desfazer', 'Undo', 'Deshacer'),
+          durationMs: 5000,
+          onAction: () => {
+            if (undoApplied || activeRoutineIdRef.current !== routineSnapshotId) return;
+            const currentItems = workoutItemsRef.current;
+            const currentIdx = currentItems.findIndex((it) => it.id === targetItemId);
+            if (currentIdx === -1) return;
+            undoApplied = true;
+
+            const currentTarget = currentItems[currentIdx];
+            const restoredCount = Math.max(1, currentTarget.sets - insertCount);
+            const revertedLogs: WorkoutLogs = { ...logsRef.current };
+
+            for (let s = 1; s <= restoredCount; s++) {
+              const fromKey = getWorkoutSetLogKey(currentTarget, s + insertCount);
+              const toKey = getWorkoutSetLogKey(currentTarget, s);
+              if (revertedLogs[fromKey]) {
+                revertedLogs[toKey] = { ...revertedLogs[fromKey] };
+              } else {
+                delete revertedLogs[toKey];
+              }
+            }
+            for (let s = restoredCount + 1; s <= currentTarget.sets; s++) {
+              delete revertedLogs[getWorkoutSetLogKey(currentTarget, s)];
+            }
+
+            logsRef.current = revertedLogs;
+            setLogs(revertedLogs);
+
+            const restoredItems = [...currentItems];
+            restoredItems[currentIdx] = { ...currentTarget, sets: restoredCount };
+            workoutItemsRef.current = restoredItems;
+            setWorkoutItems(restoredItems);
+            syncActiveRoutineItems(restoredItems);
+          },
+        }
+      );
+    },
+    [activeRoutineIdRef, syncActiveRoutineItems, onShowToast]
   );
 
   const handleRemoveSet = useCallback(
@@ -264,7 +376,7 @@ export function useActiveWorkoutMutations({
     (itemIndex: number, targetSetNum: number) => {
       const prev = workoutItemsRef.current;
       const target = prev[itemIndex];
-      if (!target || target.sets <= 1) return;
+      if (!target || target.sets <= 1 || targetSetNum < 1 || targetSetNum > target.sets) return;
       const totalSets = target.sets;
       const hasDuplicateExercise = prev.some((it, i) => i !== itemIndex && it.exercise.id === target.exercise.id);
       const routineSnapshotId = activeRoutineIdRef.current;
@@ -555,10 +667,11 @@ export function useActiveWorkoutMutations({
     (index: number, newRest: number) => {
       const prev = workoutItemsRef.current;
       if (!prev[index]) return;
+      const safeRest = Number.isFinite(newRest) ? Math.min(600, Math.max(5, Math.round(newRest))) : 60;
       const updated = [...prev];
       updated[index] = {
         ...updated[index],
-        rest: Math.max(5, newRest),
+        rest: safeRest,
       };
       workoutItemsRef.current = updated;
       setWorkoutItems(updated);
@@ -617,6 +730,7 @@ export function useActiveWorkoutMutations({
     handleToggleSuperset,
     handleToggleSet,
     handleAddSet,
+    handleInjectWarmupSets,
     handleRemoveSet,
     handleDeleteSet,
     handleMoveUp,

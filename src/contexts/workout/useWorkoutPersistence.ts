@@ -67,7 +67,7 @@ interface UseWorkoutPersistenceParams {
   setIsMuted: React.Dispatch<React.SetStateAction<boolean>>;
 
   setIsAddExerciseOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  setWarmupData: React.Dispatch<React.SetStateAction<{ isOpen: boolean; name: string; weight: string }>>;
+  setWarmupData: React.Dispatch<React.SetStateAction<{ isOpen: boolean; name: string; weight: string; itemIndex?: number }>>;
   setSwapData: React.Dispatch<
     React.SetStateAction<{ isOpen: boolean; index: number | null; currentExerciseId: string; muscleKey: string }>
   >;

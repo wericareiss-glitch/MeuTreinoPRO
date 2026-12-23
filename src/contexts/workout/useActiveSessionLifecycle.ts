@@ -135,20 +135,21 @@ export function useActiveSessionLifecycle({
     (routine: GeneratedWorkoutRoutine, onStartNav?: () => void) => {
       if (!uid) return;
       const now = Date.now();
+      const clonedItems = (routine.items || []).map((it) => ({ ...it }));
       activeRoutineIdRef.current = routine.id;
       activeRoutineStartedAtRef.current = now;
-      workoutItemsRef.current = routine.items;
+      workoutItemsRef.current = clonedItems;
       logsRef.current = {};
       workoutNotesRef.current = '';
       setActiveRoutineId(routine.id);
       setActiveRoutineStartedAt(now);
-      setWorkoutItems(routine.items);
+      setWorkoutItems(clonedItems);
       setLogs({});
       setWorkoutNotes('');
       setTimerResetKey((prev) => prev + 1);
       safeStorage.set(`alex_u_${uid}_active_routine_id`, routine.id);
       safeStorage.set(`alex_u_${uid}_active_routine_started_at`, now);
-      safeStorage.set(`alex_u_${uid}_workout`, routine.items);
+      safeStorage.set(`alex_u_${uid}_workout`, clonedItems);
       safeStorage.set(`alex_u_${uid}_current_logs`, {});
       safeStorage.remove(`alex_u_${uid}_workout_notes`);
       onShowToast(
@@ -322,7 +323,8 @@ export function useActiveSessionLifecycle({
       const startOfWeekMs = getStartOfCurrentWeekMs();
       const newWeeklyVolume: Record<MuscleGroup, number> = {} as Record<MuscleGroup, number>;
       [newSession, ...sessions].forEach((sess) => {
-        if (new Date(sess.date).getTime() < startOfWeekMs) return;
+        const sessTs = new Date(sess.date).getTime();
+        if (!Number.isFinite(sessTs) || sessTs < startOfWeekMs) return;
         sess.completedExercises?.forEach((ex) => {
           if (isConditioningExercise(ex)) return;
           const mKey = resolveExerciseMuscleKey(ex);

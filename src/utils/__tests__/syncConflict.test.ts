@@ -153,10 +153,12 @@ describe('detectMultiDeviceConflicts & offline workout preservation', () => {
     expect(report!.items[0].kind).toBe('divergent_edit');
   });
 
-  it('builds a non-colliding Firestore-safe sibling ID to preserve colliding offline workouts', () => {
-    const preservedId = buildConflictPreservedSessionId('sess_shared_2026');
-    expect(preservedId).not.toBe('sess_shared_2026');
-    expect(preservedId).toContain('sess_shared_2026_offline_');
-    expect(preservedId).not.toContain('/');
+  it('builds unique non-colliding Firestore-safe sibling IDs even within the same millisecond', () => {
+    const idA = buildConflictPreservedSessionId('sess_shared_2026');
+    const idB = buildConflictPreservedSessionId('sess_shared_2026');
+    expect(idA).not.toBe('sess_shared_2026');
+    expect(idA).toContain('sess_shared_2026_offline_');
+    expect(idA).not.toContain('/');
+    expect(idA).not.toBe(idB);
   });
 });

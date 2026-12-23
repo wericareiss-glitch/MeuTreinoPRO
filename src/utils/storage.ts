@@ -279,6 +279,10 @@ function flushPendingWritesToLocalStorageSync(): void {
   for (const [key, value] of entries) {
     try {
       const json = JSON.stringify(value);
+      if (typeof json !== 'string') {
+        lastWrittenJsonByKey.delete(key);
+        continue;
+      }
       if (lastWrittenJsonByKey.get(key) === json) continue;
       lastWrittenJsonByKey.set(key, json);
       // Dispara persistência assíncrona no IDB em melhor esforço
@@ -315,6 +319,10 @@ async function flushPendingWrites(): Promise<void> {
   for (const [key, value] of entries) {
     try {
       const json = JSON.stringify(value);
+      if (typeof json !== 'string') {
+        lastWrittenJsonByKey.delete(key);
+        continue;
+      }
       if (lastWrittenJsonByKey.get(key) === json) continue;
       lastWrittenJsonByKey.set(key, json);
       // Armazenamento primário no IndexedDB (capacidade ilimitada offline)
@@ -581,6 +589,10 @@ export const safeStorage = {
   },
 
   set<T>(key: string, value: T): void {
+    if (value === undefined) {
+      this.remove(key);
+      return;
+    }
     const clonedValue = cloneSafe(value);
     if (!idbHydrated) {
       writtenKeysDuringHydration.add(key);
@@ -738,7 +750,10 @@ export function estimateNextSetWeight(
 ): number | null {
   const oneRm = calculate1RM(currentWeight, currentReps);
   if (!oneRm || oneRm <= 0) return null;
-  const nextWeight = oneRm / (1 + Math.max(1, targetReps) / 30);
+  const safeTargetReps = Number.isFinite(targetReps)
+    ? Math.min(30, Math.max(1, targetReps))
+    : Math.min(30, Math.max(1, currentReps));
+  const nextWeight = oneRm / (1 + safeTargetReps / 30);
   return Math.round(nextWeight * 2) / 2;
 }
 

@@ -120,5 +120,33 @@ describe('exerciseFilters', () => {
     deleteCustomExercise('custom_hammer_row', uid);
     expect(getStoredCustomExercises(uid).some((e) => e.id === 'custom_hammer_row')).toBe(false);
   });
+
+  it('matches EN/ES equipment categories, searches custom notes, and rejects blank custom names', () => {
+    const uid = 'multilingual_tester';
+    const enDumbbell: Exercise = {
+      id: 'custom_en_db',
+      name: 'Incline Press Special',
+      muscleKey: 'chest',
+      category: 'Dumbbell',
+      equip: ['dumbbells_only'],
+      stability: 'Livre',
+      bio: '',
+      target: '',
+      profile: '',
+      cue: '',
+      notes: 'Banco 30 graus pin 4',
+    };
+    saveCustomExercise({ ...enDumbbell, id: 'blank', name: '   ' }, uid);
+    expect(getStoredCustomExercises(uid)).toHaveLength(0);
+
+    saveCustomExercise(enDumbbell, uid);
+    const hits = filterExercisesCatalog({
+      muscle: 'chest',
+      equipment: 'dumbbell',
+      searchQuery: 'pin 4',
+      userId: uid,
+    });
+    expect(hits.some((e) => e.id === 'custom_en_db')).toBe(true);
+  });
 });
 

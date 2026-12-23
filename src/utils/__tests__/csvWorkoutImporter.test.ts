@@ -134,4 +134,21 @@ describe('csvWorkoutImporter', () => {
     expect(pullSession?.date).toBe('2026-03-11T18:00:00.000Z');
     expect(pullSession?.durationMinutes).toBe(65);
   });
+
+  it('handles European/US thousands separators, rejects impossible dates, and prioritizes specific multi-word muscle names', () => {
+    expect(inferMuscleGroupFromName('Close Grip Bench Press')).toBe('triceps');
+    expect(inferMuscleGroupFromName('Upright Row (Barbell)')).toBe('shoulders');
+    expect(inferMuscleGroupFromName('Abdominal na Corda')).toBe('abs');
+
+    const csv = [
+      'Date,Workout Name,Exercise Name,Weight,Reps',
+      '2026-13-45 10:00:00,Bad Date,Bench Press,100,8',
+      '2026-02-15 10:00:00,Heavy Leg,"Leg Press","1.200,5",10',
+    ].join('\n');
+
+    const preview = parseWorkoutHistoryCsv(csv);
+    expect(preview.skippedRows).toBe(1);
+    expect(preview.newSessions).toHaveLength(1);
+    expect(preview.newSessions[0].completedExercises[0].sets[0].weight).toBe(1200.5);
+  });
 });

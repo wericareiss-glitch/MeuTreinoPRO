@@ -13,7 +13,7 @@ class SoundManager {
 
   private getContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
-    if (!this.ctx) {
+    if (!this.ctx || this.ctx.state === 'closed') {
       const AudioClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioClass) {
         this.ctx = new AudioClass();
@@ -184,6 +184,7 @@ class SoundManager {
 
   public playTone(freq: number, duration: number = 0.12, type: OscillatorType = 'sine') {
     if (this.isMuted) return;
+    if (!Number.isFinite(freq) || freq <= 0 || !Number.isFinite(duration) || duration <= 0) return;
     try {
       const ctx = this.getContext();
       if (!ctx) return;
@@ -216,6 +217,7 @@ class SoundManager {
   }
 
   public playTimerFinish() {
+    if (this.isMuted) return;
     // Tom de alerta potente e nítido mesmo de dentro do bolso
     this.playTone(880, 0.25);
     setTimeout(() => {
@@ -227,6 +229,7 @@ class SoundManager {
   }
 
   public playCelebration() {
+    if (this.isMuted) return;
     // Fanfarra vitoriosa (C5, E5, G5, C6)
     this.playTone(523.25, 0.12, 'triangle');
     setTimeout(() => this.playTone(659.25, 0.12, 'triangle'), 110);
@@ -235,12 +238,13 @@ class SoundManager {
   }
 
   public playPRCelebration() {
+    this.vibrate([100, 50, 150, 50, 300]);
+    if (this.isMuted) return;
     // Fanfarra triunfal especial para Novo Recorde Pessoal (PR)
     this.playTone(587.33, 0.12, 'square'); // D5
     setTimeout(() => this.playTone(739.99, 0.14, 'square'), 120); // F#5
     setTimeout(() => this.playTone(880.00, 0.16, 'square'), 240); // A5
     setTimeout(() => this.playTone(1174.66, 0.5, 'square'), 380); // D6
-    this.vibrate([100, 50, 150, 50, 300]);
   }
 
   public playWarningBeep() {

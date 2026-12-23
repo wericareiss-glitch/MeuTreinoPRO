@@ -186,5 +186,30 @@ describe('prEngine', () => {
       expect(prs[0].weight).toBe(75);
       expect(prs[0].isWeightPR).toBe(true);
     });
+
+    it('handles NaN inputs and malformed sessions missing exercise names without throwing', () => {
+      expect(estimate1RM(NaN, 10)).toBe(0);
+      expect(estimate1RM(100, Infinity)).toBe(0);
+      expect(checkSetPR('Supino Reto', NaN, 8, { maxWeight: 80, maxWeightReps: 8, best1RM: 100 })).toBeNull();
+
+      const malformedSession = {
+        id: 's-bad',
+        splitName: 'Legacy',
+        date: '2026-03-01T10:00:00Z',
+        totalVolumeLoadKg: 0,
+        totalSets: 1,
+        completedExercises: [
+          {
+            name: undefined as unknown as string,
+            muscleGroup: 'Peito',
+            sets: [{ weight: 100, reps: 10 }],
+          },
+        ],
+      } as WorkoutSessionSummary;
+
+      expect(() => getExerciseHistoricalPR('Supino Reto', [malformedSession])).not.toThrow();
+      expect(getExerciseHistoricalPR('', [malformedSession]).maxWeight).toBe(0);
+      expect(() => extractSessionPRs(malformedSession, prevSessions)).not.toThrow();
+    });
   });
 });

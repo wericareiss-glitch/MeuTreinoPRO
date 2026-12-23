@@ -124,13 +124,23 @@ export const HomeViewSlot: React.FC<{
   onOpenAnalytics: () => void;
   onOpenMeasurements: () => void;
 }> = React.memo((props) => {
-  const { activeWorkoutMuscles, totalSetsInWorkout, totalCompletedSetsInWorkout } = useWorkoutLive();
+  const {
+    activeWorkoutMuscles,
+    totalSetsInWorkout,
+    totalCompletedSetsInWorkout,
+    workoutItems,
+    logs,
+  } = useWorkoutLive();
+  const { handleAdjustRoutineItemSets } = useWorkoutActions();
   return (
     <HomeView
       {...props}
       activeWorkoutMuscles={activeWorkoutMuscles}
       totalSetsInWorkout={totalSetsInWorkout}
       totalCompletedSetsInWorkout={totalCompletedSetsInWorkout}
+      activeWorkoutItems={workoutItems}
+      activeWorkoutLogs={logs}
+      onAdjustRoutineItemSets={handleAdjustRoutineItemSets}
     />
   );
 });
@@ -207,7 +217,18 @@ export const ActiveWorkoutTabSlot: React.FC<{
       onToggleSuperset={handleToggleSuperset}
       onToggleSet={handleToggleSet}
       onUpdateRest={handleUpdateRest}
-      onOpenWarmup={(name, weight) => setWarmupData({ isOpen: true, name, weight })}
+      onOpenWarmup={(name, weight, itemIndex) => {
+        const resolvedIdx =
+          typeof itemIndex === 'number'
+            ? itemIndex
+            : workoutItems.findIndex((it) => it.exercise.name === name);
+        setWarmupData({
+          isOpen: true,
+          name,
+          weight,
+          itemIndex: resolvedIdx >= 0 ? resolvedIdx : undefined,
+        });
+      }}
       onOpenSwap={(idx) =>
         setSwapData({
           isOpen: true,

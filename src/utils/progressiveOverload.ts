@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Exercise, WorkoutLogs, WorkoutSessionSummary, ProgressionSuggestion } from '../types/workout';
-import { parseDecimalNumber } from './storage';
+import { Exercise, WorkoutLogs, WorkoutSessionSummary, ProgressionSuggestion, SetType } from '../types/workout';
+import { calculate1RM, parseDecimalNumber } from './storage';
 import { getCurrentLanguage, pickLang } from './i18n';
 import { formatWeight, formatWeightDelta, getWeightUnit } from './weightUnit';
 
@@ -69,8 +69,53 @@ export function getSmartExerciseRest(exercise: Exercise): { restSeconds: number;
   };
 }
 
+interface AnalyzedSessionAppearance {
+  sets: { weight: number; reps: number; setType?: SetType }[];
+  maxWeight: number;
+  topWeightBestReps: number;
+  topWeightAvgReps: number;
+  best1RM: number;
+  totalVolume: number;
+  allTopSetsFailure: boolean;
+}
+
+function summarizeAppearance(
+  rawSets: { weight: number; reps: number; setType?: SetType }[]
+): AnalyzedSessionAppearance {
+  const maxWeight = Math.max(0, ...rawSets.map((s) => s.weight));
+  const topWeightSets = rawSets.filter((s) => s.weight === maxWeight);
+  const topWeightBestReps = Math.max(0, ...topWeightSets.map((s) => s.reps));
+  const topWeightAvgReps =
+    topWeightSets.reduce((acc, s) => acc + s.reps, 0) / Math.max(1, topWeightSets.length);
+
+  let best1RM = 0;
+  let totalVolume = 0;
+  for (const s of rawSets) {
+    totalVolume += s.weight * s.reps;
+    if (s.weight > 0 && s.reps > 0) {
+      const est = calculate1RM(s.weight, s.reps);
+      if (est !== null && est > best1RM) best1RM = est;
+    }
+  }
+
+  const allTopSetsFailure =
+    topWeightSets.length > 0 &&
+    topWeightSets.every((s) => s.setType === 'failure' || s.setType === 'drop');
+
+  return {
+    sets: rawSets,
+    maxWeight,
+    topWeightBestReps,
+    topWeightAvgReps,
+    best1RM,
+    totalVolume,
+    allTopSetsFailure,
+  };
+}
+
 /**
- * Analisa os registros históricos e sessões anteriores do exercício para sugerir a progressão ideal de carga, repetições e descanso.
+ * Analisa as últimas 5 sessões do exercício (tendência de 1RM, contexto de falha/drop-set,
+ * platô e regressão por fadiga) para sugerir progressão de carga, consolidação ou micro-deload.
  */
 export function getOptimalProgressionSuggestion(
   exercise: Exercise,
@@ -89,25 +134,32 @@ export function getOptimalProgressionSuggestion(
   // Parse rep floor & ceiling from any format ("8 a 10", "8-10", "8–10", "15+", "12")
   const rawRange = (targetRepsRange || '').trim();
   const isOpenPlusRange = /\+\s*$/.test(rawRange);
-  const matchedReps = rawRange.match(/\d+/g)?.map((n) => parseInt(n, 10)).filter((n) => !isNaN(n) && n > 0) || [];
+  const matchedReps =
+    rawRange
+      .match(/\d+/g)
+      ?.map((n) => parseInt(n, 10))
+      .filter((n) => !isNaN(n) && n > 0) || [];
   const repFloor = matchedReps.length >= 1 ? matchedReps[0] : 8;
-  const repCeiling = matchedReps.length >= 2
-    ? Math.max(matchedReps[0], matchedReps[matchedReps.length - 1])
-    : isOpenPlusRange
-    ? repFloor + 5
-    : (matchedReps[0] || 10);
+  const repCeiling =
+    matchedReps.length >= 2
+      ? Math.max(matchedReps[0], matchedReps[matchedReps.length - 1])
+      : isOpenPlusRange
+      ? repFloor + 5
+      : matchedReps[0] || 10;
 
-  // 1. Verificar registros em sessões anteriores ordenadas da mais recente para a mais antiga
-  const prevSets: { weight: number; reps: number }[] = [];
+  // 1. Coletar até as últimas 5 aparições concluídas deste exercício (da mais recente para a mais antiga)
   const targetNameLower = exercise.name.trim().toLowerCase();
+  const safeSessions = sessions || [];
+  const sortedSessions =
+    safeSessions.length > 1
+      ? [...safeSessions].sort((a, b) => {
+          const ta = new Date(a?.date || 0).getTime();
+          const tb = new Date(b?.date || 0).getTime();
+          return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
+        })
+      : safeSessions;
 
-  const sortedSessions = [...(sessions || [])].sort((a, b) => {
-    const ta = new Date(a?.date || 0).getTime();
-    const tb = new Date(b?.date || 0).getTime();
-    return (Number.isNaN(tb) ? 0 : tb) - (Number.isNaN(ta) ? 0 : ta);
-  });
-
-  // Buscar primeiro na última sessão concluída que teve este exercício
+  const recentAppearances: AnalyzedSessionAppearance[] = [];
   for (const session of sortedSessions) {
     const foundEx = (session.completedExercises || []).find(
       (e) =>
@@ -116,36 +168,47 @@ export function getOptimalProgressionSuggestion(
     );
     if (foundEx && Array.isArray(foundEx.sets) && foundEx.sets.length > 0) {
       const workingSets = foundEx.sets.filter((st) => st?.setType !== 'warmup');
-      const setsToAnalyze = workingSets.length > 0 ? workingSets : foundEx.sets;
-      setsToAnalyze.forEach((s) => {
-        const parsedW = parseDecimalNumber(s?.weight);
-        const parsedR = parseDecimalNumber(s?.reps);
-        prevSets.push({
-          weight: Number.isFinite(parsedW) && parsedW > 0 ? parsedW : 0,
-          reps: Number.isFinite(parsedR) && parsedR > 0 ? Math.round(parsedR) : 0,
-        });
-      });
-      break;
+      if (workingSets.length === 0) continue;
+      const normalized = workingSets
+        .map((s) => {
+          const parsedW = parseDecimalNumber(s?.weight);
+          const parsedR = parseDecimalNumber(s?.reps);
+          return {
+            weight: Number.isFinite(parsedW) && parsedW > 0 ? parsedW : 0,
+            reps: Number.isFinite(parsedR) && parsedR > 0 ? Math.round(parsedR) : 0,
+            setType: s?.setType,
+          };
+        })
+        .filter((s) => s.reps > 0);
+      if (normalized.length > 0) {
+        recentAppearances.push(summarizeAppearance(normalized));
+        if (recentAppearances.length >= 5) break;
+      }
     }
   }
 
-  // Se não achou em sessões salvas, buscar no histórico de logs
-  if (prevSets.length === 0) {
+  // Fallback: se não achou em sessões salvas, buscar no histórico de logs
+  if (recentAppearances.length === 0) {
+    const fallbackSets: { weight: number; reps: number; setType?: SetType }[] = [];
     for (let s = 1; s <= 6; s++) {
       const hist = historyLogs[`${exercise.id}_${s}`];
       if (hist && hist.setType !== 'warmup' && (hist.weight || hist.reps)) {
         const parsedW = parseDecimalNumber(hist.weight);
         const parsedR = parseInt(hist.reps, 10);
-        prevSets.push({
+        fallbackSets.push({
           weight: Number.isFinite(parsedW) && parsedW > 0 ? parsedW : 0,
           reps: Number.isFinite(parsedR) && parsedR > 0 ? parsedR : 0,
+          setType: hist.setType,
         });
       }
     }
+    if (fallbackSets.length > 0) {
+      recentAppearances.push(summarizeAppearance(fallbackSets));
+    }
   }
 
-  // Se ainda não há histórico para este exercício: Calibração de Linha de Base
-  if (prevSets.length === 0) {
+  // Sem histórico: Calibração de Linha de Base
+  if (recentAppearances.length === 0) {
     return {
       exerciseId: exercise.id,
       exerciseName: exercise.name,
@@ -160,22 +223,20 @@ export function getOptimalProgressionSuggestion(
         'Primer registro de este ejercicio. Comienza con una carga moderada para calibrar la técnica.'
       ),
       actionText: L('Calibrar carga inicial', 'Calibrate starting load', 'Calibrar carga inicial'),
+      sessionsAnalyzed: 0,
     };
   }
 
-  // Analisar os pesos e repetições pareados corretamente na carga de topo
-  const safeWeightOf = (w: number | string) => {
-    const parsed = parseDecimalNumber(w);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-  };
-  const maxWeight = Math.max(...prevSets.map((s) => safeWeightOf(s.weight)));
-  const topWeightSets = prevSets.filter((s) => safeWeightOf(s.weight) === maxWeight);
-  const topWeightBestReps = Math.max(...topWeightSets.map((s) => Math.max(0, Number(s.reps) || 0)));
-  const topWeightAvgReps =
-    topWeightSets.reduce((acc, s) => acc + Math.max(0, Number(s.reps) || 0), 0) /
-    Math.max(1, topWeightSets.length);
+  const latest = recentAppearances[0];
+  const { maxWeight, topWeightBestReps, topWeightAvgReps, allTopSetsFailure } = latest;
+  const sessionsAnalyzed = recentAppearances.length;
+  const oldestAnalyzed = recentAppearances[recentAppearances.length - 1];
+  const trendDelta1RMKg =
+    sessionsAnalyzed >= 2 && latest.best1RM > 0 && oldestAnalyzed.best1RM > 0
+      ? Math.round((latest.best1RM - oldestAnalyzed.best1RM) * 10) / 10
+      : undefined;
 
-  // Exercício com peso corporal (0 kg): sugerir progressão por repetições em vez de "+1kg"
+  // Exercício com peso corporal (0 kg): progressão por repetições
   if (maxWeight <= 0) {
     const nextReps = Math.max(repFloor, topWeightBestReps + 1);
     return {
@@ -196,16 +257,127 @@ export function getOptimalProgressionSuggestion(
         `Aim for ${nextReps} reps (+1 rep)`,
         `Buscar ${nextReps} reps (+1 rep)`
       ),
+      sessionsAnalyzed,
     };
   }
 
-  // Incremento recomendado de carga baseado em grupamento e tipo de exercício
-  const loadIncrement = isLowerBody && isCompound ? 5 : isCompound ? 2.5 : 1;
+  const isDumbbellOnly =
+    Array.isArray(exercise.equip) &&
+    exercise.equip.length === 1 &&
+    exercise.equip[0] === 'dumbbells_only';
+  const loadIncrement = isLowerBody && isCompound ? 5 : isCompound ? 2.5 : isDumbbellOnly ? 2 : 1;
   const unit = getWeightUnit();
   const maxWeightText = formatWeight(maxWeight, unit);
 
-  // REGRA 1: Séries na carga de topo atingiram o teto de repetições
+  // REGRA 0 (Multi-sessão): Queda consecutiva de rendimento -> Micro-Deload inteligente (-10%)
+  if (sessionsAnalyzed >= 3) {
+    const [s0, s1, s2] = recentAppearances;
+    const twoConsecutiveDrops =
+      s0.best1RM > 0 &&
+      s1.best1RM > 0 &&
+      s2.best1RM > 0 &&
+      s0.best1RM < s1.best1RM &&
+      s1.best1RM < s2.best1RM;
+    const sharpFatigueDrop =
+      s0.best1RM > 0 && s2.best1RM > 0 && s0.best1RM <= s2.best1RM * 0.92;
+
+    if (twoConsecutiveDrops || sharpFatigueDrop) {
+      const roundStep = isCompound ? 2.5 : 1;
+      const rawDeload = Math.round((maxWeight * 0.9) / roundStep) * roundStep;
+      const deloadWeight = Math.max(
+        roundStep,
+        rawDeload >= maxWeight && maxWeight > roundStep
+          ? Math.floor((maxWeight - roundStep) / roundStep) * roundStep
+          : rawDeload
+      );
+      const deloadWeightText = formatWeight(deloadWeight, unit);
+      return {
+        exerciseId: exercise.id,
+        exerciseName: exercise.name,
+        currentWeight: maxWeight,
+        suggestedWeight: deloadWeight,
+        suggestedReps: targetRepsRange,
+        suggestedRestSeconds: smartRest + 30,
+        status: 'deload',
+        reason: L(
+          `Queda de rendimento nas últimas ${sessionsAnalyzed} sessões (sinal de fadiga acumulada). Faça um micro-deload com ${deloadWeightText} (-10%) e foco técnico para supercompensar na próxima semana.`,
+          `Performance dipped across the last ${sessionsAnalyzed} sessions (accumulated fatigue signal). Run a quick micro-deload at ${deloadWeightText} (-10%) with crisp form to rebound stronger.`,
+          `Caída de rendimiento en las últimas ${sessionsAnalyzed} sesiones (señal de fatiga acumulada). Haz una micro-descarga con ${deloadWeightText} (-10%) y técnica limpia para volver más fuerte.`
+        ),
+        actionText: L(
+          `Micro-deload: ${deloadWeightText} (-10%)`,
+          `Micro-deload: ${deloadWeightText} (-10%)`,
+          `Micro-descarga: ${deloadWeightText} (-10%)`
+        ),
+        sessionsAnalyzed,
+        trendDelta1RMKg,
+        lastSessionAllFailure: allTopSetsFailure,
+      };
+    }
+  }
+
+  // REGRA 1 (Multi-sessão): Platô real (3+ sessões sem evoluir carga nem 1RM e abaixo do teto)
+  if (sessionsAnalyzed >= 3 && topWeightAvgReps < repCeiling && topWeightBestReps < repCeiling) {
+    const [s0, s1, s2] = recentAppearances;
+    const weightStagnant = s0.maxWeight <= s1.maxWeight && s1.maxWeight <= s2.maxWeight;
+    const oneRmStagnant =
+      s0.best1RM > 0 && s2.best1RM > 0 && s0.best1RM <= s2.best1RM + 0.5;
+    if (weightStagnant && oneRmStagnant) {
+      const nextRepTarget = Math.min(repCeiling, Math.round(topWeightAvgReps + 1));
+      return {
+        exerciseId: exercise.id,
+        exerciseName: exercise.name,
+        currentWeight: maxWeight,
+        suggestedWeight: maxWeight,
+        suggestedReps: `${nextRepTarget} reps`,
+        suggestedRestSeconds: smartRest + 15,
+        status: 'plateau',
+        reason: L(
+          `Platô detectado nas últimas 3 sessões em ${maxWeightText} (1RM estável). Experimente aumentar 15s de descanso, buscar +1 rep na primeira série ou trocar para uma variação equivalente.`,
+          `Plateau detected across the last 3 sessions at ${maxWeightText} (flat 1RM). Try +15s rest, pushing +1 rep on set 1, or swapping to an equivalent variation.`,
+          `Estancamiento detectado en las últimas 3 sesiones con ${maxWeightText} (1RM estable). Prueba +15s de descanso, buscar +1 rep en la serie 1 o cambiar a una variación equivalente.`
+        ),
+        actionText: L(
+          `Platô (3 sessões) em ${maxWeightText}`,
+          `Plateau (3 sessions) at ${maxWeightText}`,
+          `Estancado (3 sesiones) en ${maxWeightText}`
+        ),
+        sessionsAnalyzed,
+        trendDelta1RMKg,
+        lastSessionAllFailure: allTopSetsFailure,
+      };
+    }
+  }
+
+  // REGRA 2: Séries na carga de topo atingiram o teto de repetições
   if (topWeightAvgReps >= repCeiling || topWeightBestReps >= repCeiling) {
+    // Contexto de falha/drop-set: se TODAS as séries de topo foram até a falha ou drop-set,
+    // consolidar a carga com séries limpas antes de subir peso evita estagnação precoce.
+    if (allTopSetsFailure) {
+      return {
+        exerciseId: exercise.id,
+        exerciseName: exercise.name,
+        currentWeight: maxWeight,
+        suggestedWeight: maxWeight,
+        suggestedReps: `${repCeiling} reps`,
+        suggestedRestSeconds: smartRest + 15,
+        status: 'maintain',
+        reason: L(
+          `Você bateu ${topWeightBestReps} reps com ${maxWeightText}, mas levando todas as séries de topo à falha/drop-set. Consolide ${maxWeightText} com execução limpa hoje antes de subir carga.`,
+          `You hit ${topWeightBestReps} reps at ${maxWeightText}, but every top set went to failure/drop-set. Consolidate ${maxWeightText} cleanly today before increasing load.`,
+          `Alcanzaste ${topWeightBestReps} reps con ${maxWeightText}, pero llevando todas las series al fallo/drop-set. Consolida ${maxWeightText} con técnica limpia hoy antes de subir peso.`
+        ),
+        actionText: L(
+          `Consolidar ${maxWeightText} (sem falha total)`,
+          `Consolidate ${maxWeightText} (clean reps)`,
+          `Consolidar ${maxWeightText} (sin fallo total)`
+        ),
+        sessionsAnalyzed,
+        trendDelta1RMKg,
+        lastSessionAllFailure: true,
+      };
+    }
+
     const newWeight = Math.round((maxWeight + loadIncrement) * 10) / 10;
     const newWeightText = formatWeight(newWeight, unit);
     const deltaText = formatWeightDelta(loadIncrement, unit);
@@ -214,7 +386,11 @@ export function getOptimalProgressionSuggestion(
       exerciseName: exercise.name,
       currentWeight: maxWeight,
       suggestedWeight: newWeight,
-      suggestedReps: L(`${repFloor} a ${repFloor + 2}`, `${repFloor}–${repFloor + 2}`, `${repFloor} a ${repFloor + 2}`),
+      suggestedReps: L(
+        `${repFloor} a ${repFloor + 2}`,
+        `${repFloor}–${repFloor + 2}`,
+        `${repFloor} a ${repFloor + 2}`
+      ),
       suggestedRestSeconds: smartRest,
       status: 'progress',
       reason: L(
@@ -227,10 +403,13 @@ export function getOptimalProgressionSuggestion(
         `Increase to ${newWeightText} (${deltaText})`,
         `Subir a ${newWeightText} (${deltaText})`
       ),
+      sessionsAnalyzed,
+      trendDelta1RMKg,
+      lastSessionAllFailure: false,
     };
   }
 
-  // REGRA 2: Repetições na carga de topo abaixo do teto, mas dentro da faixa útil
+  // REGRA 3: Repetições na carga de topo abaixo do teto, mas dentro da faixa útil
   if (topWeightAvgReps >= repFloor) {
     const targetNextReps = Math.min(repCeiling, Math.round(topWeightAvgReps + 1));
     return {
@@ -251,10 +430,13 @@ export function getOptimalProgressionSuggestion(
         `Hold ${maxWeightText} (Aim for +1 rep)`,
         `Mantener ${maxWeightText} (Buscar +1 rep)`
       ),
+      sessionsAnalyzed,
+      trendDelta1RMKg,
+      lastSessionAllFailure: allTopSetsFailure,
     };
   }
 
-  // REGRA 3: Não atingiu o piso de repetições na carga de topo
+  // REGRA 4: Não atingiu o piso de repetições na carga de topo
   const adjustedWeight = Math.max(1, Math.round((maxWeight - (isCompound ? 2.5 : 1)) * 10) / 10);
   const adjustedWeightText = formatWeight(adjustedWeight, unit);
   return {
@@ -275,5 +457,8 @@ export function getOptimalProgressionSuggestion(
       `Hold ${maxWeightText} with strict form`,
       `Mantener ${maxWeightText} cuidando la técnica`
     ),
+    sessionsAnalyzed,
+    trendDelta1RMKg,
+    lastSessionAllFailure: allTopSetsFailure,
   };
 }

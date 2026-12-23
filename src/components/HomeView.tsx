@@ -21,6 +21,8 @@ import {
   WorkoutSessionSummary,
   MuscleGroup,
   GeneratedWorkoutRoutine,
+  WorkoutItem,
+  WorkoutLogs,
 } from '../types/workout';
 import { useI18n } from '../utils/i18n';
 import { useExperienceMode } from '../utils/experienceMode';
@@ -70,10 +72,13 @@ interface HomeViewProps {
   routines?: GeneratedWorkoutRoutine[];
   completedSetsByMuscle: Record<MuscleGroup, number>;
   activeWorkoutMuscles: MuscleGroup[];
+  activeWorkoutItems?: WorkoutItem[];
+  activeWorkoutLogs?: WorkoutLogs;
   totalSetsInWorkout: number;
   totalCompletedSetsInWorkout: number;
   activeRoutineName?: string;
   onOpenVolumeBudget: () => void;
+  onAdjustRoutineItemSets?: (routineId: string, itemId: string, delta: number) => void;
   onStartRoutine?: (routine: GeneratedWorkoutRoutine) => void;
   onGoToWorkout: () => void;
   onViewSummary: (session: WorkoutSessionSummary) => void;
@@ -88,10 +93,13 @@ export const HomeView: React.FC<HomeViewProps> = ({
   routines = [],
   completedSetsByMuscle,
   activeWorkoutMuscles,
+  activeWorkoutItems,
+  activeWorkoutLogs,
   totalSetsInWorkout,
   totalCompletedSetsInWorkout,
   activeRoutineName,
   onOpenVolumeBudget,
+  onAdjustRoutineItemSets,
   onStartRoutine,
   onGoToWorkout,
   onViewSummary,
@@ -343,7 +351,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
     const exists = reminderConfig.days.includes(day);
     const nextDays = exists
       ? reminderConfig.days.filter((d) => d !== day)
-      : [...reminderConfig.days, day].sort();
+      : [...reminderConfig.days, day].sort((a, b) => a - b);
 
     const nextConfig = { ...reminderConfig, days: nextDays.length > 0 ? nextDays : [day] };
     setReminderConfig(nextConfig);
@@ -731,10 +739,15 @@ export const HomeView: React.FC<HomeViewProps> = ({
             <VolumeDashboard
               completedSetsByMuscle={completedSetsByMuscle}
               activeWorkoutMuscles={activeWorkoutMuscles}
+              routines={routines}
+              sessions={sessions}
+              activeWorkoutItems={activeWorkoutItems}
+              activeWorkoutLogs={activeWorkoutLogs}
               muscleBudgets={user?.muscleBudgets}
               totalWeeklyBudget={user?.weeklyBudget}
               userLevel={user?.level}
               onOpenVolumeBudget={onOpenVolumeBudget}
+              onAdjustRoutineItemSets={onAdjustRoutineItemSets}
             />
           </React.Suspense>
         )}

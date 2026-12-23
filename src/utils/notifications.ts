@@ -635,7 +635,7 @@ export function analyzeWorkoutHabits(sessions: WorkoutSessionSummary[]): HabitAn
     .sort((a, b) => b[1] - a[1])
     .map(([day]) => parseInt(day, 10));
 
-  const habitualDays = activeDays.length > 0 ? activeDays.slice(0, 5).sort() : [1, 3, 5];
+  const habitualDays = activeDays.length > 0 ? activeDays.slice(0, 5).sort((a, b) => a - b) : [1, 3, 5];
   const primaryCount = sortedTimes.length > 0 ? sortedTimes[0][1] : 0;
   const confidencePercentage = Math.min(98, Math.round((primaryCount / validSessions.length) * 100) + 20);
 

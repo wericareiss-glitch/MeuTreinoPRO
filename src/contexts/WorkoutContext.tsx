@@ -51,7 +51,7 @@ export interface WorkoutStateContextType {
   activeRoutineId: string | null;
   activeRoutine: GeneratedWorkoutRoutine | null;
   isAddExerciseOpen: boolean;
-  warmupData: { isOpen: boolean; name: string; weight: string };
+  warmupData: { isOpen: boolean; name: string; weight: string; itemIndex?: number };
   swapData: { isOpen: boolean; index: number | null; currentExerciseId: string; muscleKey: string };
 
   // Audio preference & weekly KPI
@@ -94,7 +94,7 @@ export interface WorkoutActionsContextType {
   setWorkoutItems: React.Dispatch<React.SetStateAction<WorkoutItem[]>>;
   setWorkoutNotes: (notes: string) => void;
   setIsAddExerciseOpen: (open: boolean) => void;
-  setWarmupData: React.Dispatch<React.SetStateAction<{ isOpen: boolean; name: string; weight: string }>>;
+  setWarmupData: React.Dispatch<React.SetStateAction<{ isOpen: boolean; name: string; weight: string; itemIndex?: number }>>;
   setSwapData: React.Dispatch<React.SetStateAction<{ isOpen: boolean; index: number | null; currentExerciseId: string; muscleKey: string }>>;
   setIsMuted: (m: boolean) => void;
   getLiveWorkoutSnapshot: () => WorkoutLiveSnapshot;
@@ -108,6 +108,7 @@ export interface WorkoutActionsContextType {
   handleToggleSuperset: (itemIndex: number) => void;
   handleToggleSet: (key: string, restSec: number) => void;
   handleAddSet: (itemIndex: number) => void;
+  handleInjectWarmupSets: (itemIndex: number, warmupSets: Array<{ weightKg: number; reps: number }>) => void;
   handleRemoveSet: (itemIndex: number) => void;
   handleDeleteSet: (itemIndex: number, targetSetNum: number) => void;
   handleMoveUp: (index: number) => void;
@@ -132,6 +133,7 @@ export interface WorkoutActionsContextType {
   handleSaveManualRoutine: (routine: GeneratedWorkoutRoutine) => void;
   handleDuplicateRoutine: (routine: GeneratedWorkoutRoutine) => GeneratedWorkoutRoutine;
   handleDeleteRoutine: (routineId: string) => void;
+  handleAdjustRoutineItemSets: (routineId: string, itemId: string, delta: number) => void;
   handleOpenCreateManualRoutine: () => void;
   handleEditRoutine: (routine: GeneratedWorkoutRoutine) => void;
 }
@@ -236,7 +238,12 @@ export const WorkoutProvider: React.FC<{
 
   // Modals inside workout scope
   const [isAddExerciseOpen, setIsAddExerciseOpen] = useState(false);
-  const [warmupData, setWarmupData] = useState<{ isOpen: boolean; name: string; weight: string }>({
+  const [warmupData, setWarmupData] = useState<{
+    isOpen: boolean;
+    name: string;
+    weight: string;
+    itemIndex?: number;
+  }>({
     isOpen: false,
     name: '',
     weight: '60',
@@ -407,6 +414,7 @@ export const WorkoutProvider: React.FC<{
     handleToggleSuperset,
     handleToggleSet,
     handleAddSet,
+    handleInjectWarmupSets,
     handleRemoveSet,
     handleDeleteSet,
     handleMoveUp,
@@ -474,6 +482,88 @@ export const WorkoutProvider: React.FC<{
     setEditingRoutine,
     setIsManualWorkoutOpen,
   });
+
+  const handleAdjustRoutineItemSets = useCallback(
+    (routineId: string, itemId: string, delta: number) => {
+      if (!delta) return;
+      const nowIso = new Date().toISOString();
+      const prevRoutines = routinesRef.current;
+      let anyChanged = false;
+      let updatedActiveItems: WorkoutItem[] | null = null;
+      let activeReducedTarget: { item: WorkoutItem; oldSets: number; newSets: number } | null = null;
+
+      const nextRoutines = prevRoutines.map((routine) => {
+        if (routine.id !== routineId) return routine;
+        let routineChanged = false;
+        const nextItems = routine.items.map((item) => {
+          if (item.id !== itemId) return item;
+          const clampedSets = Math.max(1, Math.min(10, item.sets + delta));
+          if (clampedSets === item.sets) return item;
+          routineChanged = true;
+          anyChanged = true;
+          if (routine.id === activeRoutineIdRef.current && clampedSets < item.sets) {
+            activeReducedTarget = { item, oldSets: item.sets, newSets: clampedSets };
+          }
+          return { ...item, sets: clampedSets };
+        });
+        if (!routineChanged) return routine;
+
+        const nextTotalSets = nextItems.reduce((sum, it) => sum + it.sets, 0);
+        const nextEstimatedMinutes = Math.max(
+          15,
+          Math.round(nextItems.reduce((sum, it) => sum + it.sets * ((it.rest || 75) + 45), 0) / 60)
+        );
+        if (routine.id === activeRoutineIdRef.current) {
+          updatedActiveItems = nextItems;
+        }
+        return {
+          ...routine,
+          items: nextItems,
+          totalSets: nextTotalSets,
+          estimatedMinutes: nextEstimatedMinutes,
+          updatedAt: nowIso,
+        };
+      });
+
+      if (!anyChanged) return;
+      routinesRef.current = nextRoutines;
+      setRoutines(nextRoutines);
+
+      if (updatedActiveItems) {
+        if (activeReducedTarget) {
+          const { item, oldSets, newSets } = activeReducedTarget as {
+            item: WorkoutItem;
+            oldSets: number;
+            newSets: number;
+          };
+          const hasDuplicateExercise = (updatedActiveItems as WorkoutItem[]).some(
+            (it) => it.id !== item.id && it.exercise.id === item.exercise.id
+          );
+          const nextLogs = { ...logsRef.current };
+          let logsDirty = false;
+          for (let s = newSets + 1; s <= oldSets; s++) {
+            const primaryKey = `${item.id}__${s}`;
+            const legacyKey = `${item.exercise.id}_${s}`;
+            if (primaryKey in nextLogs) {
+              delete nextLogs[primaryKey];
+              logsDirty = true;
+            }
+            if (!hasDuplicateExercise && legacyKey in nextLogs) {
+              delete nextLogs[legacyKey];
+              logsDirty = true;
+            }
+          }
+          if (logsDirty) {
+            logsRef.current = nextLogs;
+            setLogs(nextLogs);
+          }
+        }
+        workoutItemsRef.current = updatedActiveItems;
+        setWorkoutItems(updatedActiveItems);
+      }
+    },
+    []
+  );
 
   const getLiveWorkoutSnapshot = useCallback<() => WorkoutLiveSnapshot>(
     () => ({
@@ -584,6 +674,7 @@ export const WorkoutProvider: React.FC<{
       handleToggleSuperset,
       handleToggleSet,
       handleAddSet,
+      handleInjectWarmupSets,
       handleRemoveSet,
       handleDeleteSet,
       handleMoveUp,
@@ -600,6 +691,7 @@ export const WorkoutProvider: React.FC<{
       handleSaveManualRoutine,
       handleDuplicateRoutine,
       handleDeleteRoutine,
+      handleAdjustRoutineItemSets,
       handleOpenCreateManualRoutine,
       handleEditRoutine,
     }),
@@ -614,6 +706,7 @@ export const WorkoutProvider: React.FC<{
       handleToggleSuperset,
       handleToggleSet,
       handleAddSet,
+      handleInjectWarmupSets,
       handleRemoveSet,
       handleDeleteSet,
       handleMoveUp,
@@ -630,6 +723,7 @@ export const WorkoutProvider: React.FC<{
       handleSaveManualRoutine,
       handleDuplicateRoutine,
       handleDeleteRoutine,
+      handleAdjustRoutineItemSets,
       handleOpenCreateManualRoutine,
       handleEditRoutine,
     ]

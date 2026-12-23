@@ -450,25 +450,36 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
   );
 
   const progression = useMemo(
-    () => getOptimalProgressionSuggestion(ex, item.reps, history, logs, sessions),
-    [ex, item.reps, history, logs, sessions]
+    () => getOptimalProgressionSuggestion(ex, item.reps, history, {}, sessions),
+    // language & weightUnit ensure localized labels and kg/lb formatting stay reactive without recomputing on live typing
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [ex, item.reps, history, sessions, language, weightUnit]
   );
 
   const prevWorkingSets = useMemo(() => {
+    let latestTs = -Infinity;
+    let latestSets: { weight: number; reps: number }[] = [];
+    const targetNameLower = (ex.name || '').trim().toLowerCase();
+
     for (const sess of sessions) {
       const match = (sess.completedExercises || []).find(
         (ce) =>
           (ce.exerciseId && ce.exerciseId === ex.id) ||
-          (ce.name || '').toLowerCase() === ex.name.toLowerCase()
+          (Boolean(targetNameLower) && (ce.name || '').trim().toLowerCase() === targetNameLower)
       );
       if (match && (match.sets || []).length > 0) {
         const nonWarmup = match.sets.filter((st) => st.setType !== 'warmup');
         if (nonWarmup.length > 0) {
-          return nonWarmup;
+          const parsedTs = sess.date ? Date.parse(sess.date) : NaN;
+          const ts = Number.isFinite(parsedTs) ? parsedTs : 0;
+          if (latestSets.length === 0 || ts > latestTs) {
+            latestTs = ts;
+            latestSets = nonWarmup;
+          }
         }
       }
     }
-    return [] as { weight: number; reps: number }[];
+    return latestSets;
   }, [sessions, ex.id, ex.name]);
 
   const historyWorkingSets = useMemo(() => {
@@ -523,8 +534,16 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
   );
 
   const handleReplicateFirstSetToAll = useCallback(() => {
-    const firstKey = getWorkoutSetLogKey(item, 1);
-    const first = localLogs[firstKey] || getWorkoutSetLog(logs, item, 1, allWorkoutItems);
+    let sourceSetNum = 1;
+    for (let s = 1; s <= item.sets; s++) {
+      const existing = getWorkoutSetLog(logs, item, s, allWorkoutItems);
+      if (existing?.setType !== 'warmup') {
+        sourceSetNum = s;
+        break;
+      }
+    }
+    const sourceKey = getWorkoutSetLogKey(item, sourceSetNum);
+    const first = localLogs[sourceKey] || getWorkoutSetLog(logs, item, sourceSetNum, allWorkoutItems);
     if (!first || (!first.weight && !first.reps)) return;
 
     if (debounceTimerRef.current) {
@@ -535,10 +554,10 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
     const localUpdates: Record<string, LocalSetLog> = {};
     const firstWeight = first.weight || (isBodyweight ? '0' : '');
 
-    for (let s = 2; s <= item.sets; s++) {
+    for (let s = sourceSetNum + 1; s <= item.sets; s++) {
       const k = getWorkoutSetLogKey(item, s);
       const existingSet = getWorkoutSetLog(logs, item, s, allWorkoutItems);
-      if (!existingSet?.done) {
+      if (!existingSet?.done && existingSet?.setType !== 'warmup') {
         onUpdateLog(k, 'weight', firstWeight);
         if (first.reps) {
           onUpdateLog(k, 'reps', first.reps);
@@ -566,9 +585,24 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
     [index, item.rest, onUpdateRest]
   );
 
-  const firstSetKey = getWorkoutSetLogKey(item, 1);
-  const firstSetWeight =
-    localLogs[firstSetKey]?.weight || getWorkoutSetLog(logs, item, 1, allWorkoutItems)?.weight || '60';
+  const firstSetWeight = useMemo(() => {
+    for (let s = 1; s <= item.sets; s++) {
+      const k = getWorkoutSetLogKey(item, s);
+      const existing = getWorkoutSetLog(logs, item, s, allWorkoutItems);
+      if (existing?.setType === 'warmup') continue;
+      const w = localLogs[k]?.weight || existing?.weight;
+      if (w) return w;
+    }
+    if (progression.currentWeight > 0) {
+      return String(progression.currentWeight);
+    }
+    const fallbackKey = getWorkoutSetLogKey(item, 1);
+    return (
+      localLogs[fallbackKey]?.weight ||
+      getWorkoutSetLog(logs, item, 1, allWorkoutItems)?.weight ||
+      '60'
+    );
+  }, [allWorkoutItems, item, localLogs, logs, progression.currentWeight]);
 
   const targetMaxReps = useMemo(() => {
     const repsText = typeof item.reps === 'string' ? item.reps : '';
@@ -604,7 +638,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
       for (let s = 1; s <= item.sets; s++) {
         const k = getWorkoutSetLogKey(item, s);
         const existingSet = getWorkoutSetLog(logs, item, s, allWorkoutItems);
-        if (!existingSet?.done) {
+        if (!existingSet?.done && existingSet?.setType !== 'warmup') {
           onUpdateLog(k, 'weight', weightStr);
           localUpdates[k] = {
             weight: weightStr,
@@ -615,6 +649,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
 
       if (Object.keys(localUpdates).length > 0) {
         setLocalLogs((prev) => ({ ...prev, ...localUpdates }));
+        soundManager.vibrate(20);
       }
       setAutoSaveStatus('idle');
     },
@@ -1236,8 +1271,14 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
                     ? historyWorkingSets[currentWorkingIdx]
                     : null;
 
-                  // Evita duplicar banner de sugestão quando o cabeçalho do exercício já exibe sobrecarga preditiva
-                  const hasHeaderProgression = Boolean(progression && progression.status === 'progress' && progression.suggestedWeight > 0);
+                  // Evita duplicar banner de sugestão quando o cabeçalho do exercício já exibe sobrecarga/deload/platô
+                  const hasHeaderProgression = Boolean(
+                    progression &&
+                      (progression.status === 'progress' ||
+                        progression.status === 'deload' ||
+                        progression.status === 'plateau' ||
+                        (progression.status === 'maintain' && progression.lastSessionAllFailure))
+                  );
                   const setAutoProgression = (() => {
                     if (hasHeaderProgression || isWarmupRow || currentWorkingIdx > 0) return null;
                     if (prevSetRecord) {

@@ -10,6 +10,7 @@ import {
   getCachedPhotoBytes,
   isIdbPhotoRef,
   isPhotoVaultIndexedDbSupported,
+  parsePhotoRef,
 } from './photoVaultIdb';
 
 export const LOCAL_PHOTO_SOFT_BUDGET_BYTES = 3_500_000; // Legacy localStorage budget fallback
@@ -59,7 +60,10 @@ export function estimateMeasurementsPhotoBytes(
     for (const { slot, val } of entries) {
       if (typeof val !== 'string' || val.length === 0) continue;
       if (isIdbPhotoRef(val)) {
-        const cachedBytes = getCachedPhotoBytes(userId, m.id, slot, val);
+        const parsed = parsePhotoRef(val);
+        const targetId = parsed?.measurementId || m.id;
+        const targetSlot = parsed?.slot || slot;
+        const cachedBytes = getCachedPhotoBytes(userId, targetId, targetSlot, val);
         if (cachedBytes > 0) {
           totalBytes += cachedBytes;
           photoCount += 1;
@@ -92,10 +96,15 @@ export function compressProgressPhotoCanvas(
   quality = 0.8
 ): { dataUrl: string; format: 'webp' | 'jpeg' } {
   const canvas = document.createElement('canvas');
-  const largestSide = Math.max(img.width, img.height);
+  const srcW = img.naturalWidth || img.width;
+  const srcH = img.naturalHeight || img.height;
+  if (!Number.isFinite(srcW) || !Number.isFinite(srcH) || srcW <= 0 || srcH <= 0) {
+    throw new Error('Invalid image dimensions');
+  }
+  const largestSide = Math.max(srcW, srcH);
   const scaleSize = largestSide > maxDim ? maxDim / largestSide : 1;
-  const width = img.width * scaleSize;
-  const height = img.height * scaleSize;
+  const width = srcW * scaleSize;
+  const height = srcH * scaleSize;
 
   canvas.width = Math.max(1, Math.round(width));
   canvas.height = Math.max(1, Math.round(height));

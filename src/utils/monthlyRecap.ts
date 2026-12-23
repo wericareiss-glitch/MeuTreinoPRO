@@ -236,7 +236,8 @@ export function computeMonthlyRecap(
     if (ts < monthStartMs) {
       priorSessions.push(s);
       if (ts >= prevMonthStartMs) {
-        previousMonthTonnageKg += s.totalVolumeLoadKg || 0;
+        const vol = Number(s.totalVolumeLoadKg);
+        if (Number.isFinite(vol) && vol > 0) previousMonthTonnageKg += vol;
       }
     } else if (ts >= monthStartMs && ts < monthEndMs) {
       monthSessions.push(s);
@@ -259,7 +260,8 @@ export function computeMonthlyRecap(
       let maxW = bestPriorWeightByEx.get(key) || 0;
       for (const set of ex.sets || []) {
         if (set.setType === 'warmup') continue;
-        if ((set.weight || 0) > maxW) maxW = set.weight;
+        const w = Number(set.weight) || 0;
+        if (Number.isFinite(w) && w > maxW) maxW = w;
       }
       if (maxW > 0) bestPriorWeightByEx.set(key, maxW);
     }
@@ -275,12 +277,14 @@ export function computeMonthlyRecap(
   for (const s of monthSessions) {
     const dt = new Date(s.date);
     activeDayKeys.add(`${dt.getFullYear()}-${dt.getMonth() + 1}-${dt.getDate()}`);
-    totalSets += s.totalSets || 0;
-    totalTonnageKg += s.totalVolumeLoadKg || 0;
+    const safeSets = Number.isFinite(s.totalSets) && s.totalSets > 0 ? s.totalSets : 0;
+    const safeVol = Number.isFinite(s.totalVolumeLoadKg) && s.totalVolumeLoadKg > 0 ? s.totalVolumeLoadKg : 0;
+    totalSets += safeSets;
+    totalTonnageKg += safeVol;
     totalMinutes +=
-      typeof s.durationMinutes === 'number' && s.durationMinutes > 0
+      typeof s.durationMinutes === 'number' && Number.isFinite(s.durationMinutes) && s.durationMinutes > 0
         ? s.durationMinutes
-        : Math.max(20, Math.round((s.totalSets || 0) * 2.5));
+        : Math.max(20, Math.round(safeSets * 2.5));
 
     for (const ex of s.completedExercises || []) {
       if (isConditioningExercise(ex)) continue;

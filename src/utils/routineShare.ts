@@ -130,20 +130,25 @@ function getExerciseById(id: string): Exercise | undefined {
  * Exercícios do catálogo padrão armazenam apenas o ID para manter links e QR Codes curtos.
  */
 export function encodeRoutineShareToken(routine: GeneratedWorkoutRoutine): string {
-  const items: CompactItemTuple[] = (routine.items || []).slice(0, 25).map((item) => {
-    const known = getExerciseById(item.exercise.id);
-    const superset = typeof item.supersetGroup === 'string' ? item.supersetGroup.trim().slice(0, 16) : '';
-    const tuple: CompactItemTuple = [
-      item.exercise.id.slice(0, 48),
-      known ? '' : item.exercise.name.trim().slice(0, 80),
-      item.muscleKey,
-      clampInt(item.sets, 1, 20, 3),
-      String(item.reps || '8-12').trim().slice(0, 16),
-      clampInt(item.rest, 15, 600, 90),
-    ];
-    if (superset) tuple.push(superset);
-    return tuple;
-  });
+  const items: CompactItemTuple[] = (routine.items || [])
+    .filter((item) => Boolean(item && item.exercise))
+    .slice(0, 25)
+    .map((item) => {
+      const rawId = typeof item.exercise.id === 'string' ? item.exercise.id : '';
+      const rawName = typeof item.exercise.name === 'string' ? item.exercise.name : '';
+      const known = rawId ? getExerciseById(rawId) : undefined;
+      const superset = typeof item.supersetGroup === 'string' ? item.supersetGroup.trim().slice(0, 16) : '';
+      const tuple: CompactItemTuple = [
+        rawId.slice(0, 48),
+        known ? '' : rawName.trim().slice(0, 80),
+        item.muscleKey,
+        clampInt(item.sets, 1, 20, 3),
+        String(item.reps || '8-12').trim().slice(0, 16),
+        clampInt(item.rest, 15, 600, 90),
+      ];
+      if (superset) tuple.push(superset);
+      return tuple;
+    });
 
   const payload: CompactRoutinePayloadV1 = {
     v: 1,
@@ -305,7 +310,9 @@ export function extractSharedRoutineToken(urlOrText: string): string | null {
     const fromQuery = parsedUrl.searchParams.get(SHARED_ROUTINE_QUERY_PARAM);
     if (fromQuery) return fromQuery.trim();
     if (parsedUrl.hash.includes(`${SHARED_ROUTINE_QUERY_PARAM}=`)) {
-      const hashParams = new URLSearchParams(parsedUrl.hash.replace(/^#/, ''));
+      const rawHash = parsedUrl.hash.replace(/^#/, '');
+      const hashQuery = rawHash.includes('?') ? rawHash.slice(rawHash.indexOf('?') + 1) : rawHash;
+      const hashParams = new URLSearchParams(hashQuery);
       const fromHash = hashParams.get(SHARED_ROUTINE_QUERY_PARAM);
       if (fromHash) return fromHash.trim();
     }
@@ -328,7 +335,12 @@ export function buildShareRoutineUrl(
   const origin =
     baseOrigin ||
     (typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : 'https://meutreino.app/');
-  const urlObj = new URL(origin);
+  let urlObj: URL;
+  try {
+    urlObj = new URL(origin);
+  } catch {
+    urlObj = new URL('https://meutreino.app/');
+  }
   urlObj.searchParams.set(SHARED_ROUTINE_QUERY_PARAM, token);
   return { url: urlObj.toString(), token };
 }

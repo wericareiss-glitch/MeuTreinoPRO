@@ -170,6 +170,7 @@ function AppContent() {
     handleReorderRoutines,
     handleSelectSwapExercise,
     handleAddCustomExercise,
+    handleInjectWarmupSets,
     handleSelectPeriodizationStrategy,
     handleGenerateWeeklyRoutines,
     handleGenerateQuickWorkout,
@@ -635,6 +636,11 @@ function AppContent() {
             onClose={() => setWarmupData((d) => ({ ...d, isOpen: false }))}
             exerciseName={warmupData.name}
             initialWeight={warmupData.weight}
+            onInjectWarmupSets={
+              typeof warmupData.itemIndex === 'number'
+                ? (sets) => handleInjectWarmupSets(warmupData.itemIndex!, sets)
+                : undefined
+            }
           />
         )}
 

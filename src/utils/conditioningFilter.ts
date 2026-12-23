@@ -58,6 +58,8 @@ export function computeWeeklyConditioningStats(
   const diffToMonday = dayOfWeek === 0 ? -6 : 1 - dayOfWeek;
   startOfWeek.setDate(startOfWeek.getDate() + diffToMonday);
   startOfWeek.setHours(0, 0, 0, 0);
+  const endOfWeek = new Date(startOfWeek);
+  endOfWeek.setDate(startOfWeek.getDate() + 7);
 
   let sessionsCount = 0;
   let totalMinutes = 0;
@@ -65,7 +67,7 @@ export function computeWeeklyConditioningStats(
   for (const sess of sessions) {
     if (!isConditioningSession(sess)) continue;
     const d = new Date(sess.date);
-    if (Number.isNaN(d.getTime()) || d.getTime() < startOfWeek.getTime()) continue;
+    if (Number.isNaN(d.getTime()) || d.getTime() < startOfWeek.getTime() || d.getTime() >= endOfWeek.getTime()) continue;
     sessionsCount += 1;
     totalMinutes += Math.max(1, Math.round(sess.durationMinutes || 0));
   }

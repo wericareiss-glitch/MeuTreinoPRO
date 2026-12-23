@@ -37,7 +37,7 @@ export interface WorkoutItemRowProps {
   onToggleSuperset?: (index: number) => void;
   onToggleSet: (key: string, restSec: number) => void;
   onUpdateRest: (index: number, newRest: number) => void;
-  onOpenWarmup: (name: string, weight: string) => void;
+  onOpenWarmup: (name: string, weight: string, itemIndex?: number) => void;
   onOpenSwap: (index: number) => void;
   onAddSet: (index: number) => void;
   onRemoveSet: (index: number) => void;
@@ -126,7 +126,7 @@ export interface ActiveWorkoutViewProps {
   onToggleSuperset?: (index: number) => void;
   onToggleSet: (key: string, restSec: number) => void;
   onUpdateRest: (index: number, newRest: number) => void;
-  onOpenWarmup: (name: string, weight: string) => void;
+  onOpenWarmup: (name: string, weight: string, itemIndex?: number) => void;
   onOpenSwap: (index: number) => void;
   onAddSet: (index: number) => void;
   onRemoveSet: (index: number) => void;

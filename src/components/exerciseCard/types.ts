@@ -22,7 +22,7 @@ export interface ExerciseCardProps {
   onUpdateSetType?: (key: string, setType: SetType) => void;
   onToggleSuperset?: (index: number) => void;
   onToggleSet: (key: string, restSec: number) => void;
-  onOpenWarmup: (name: string, targetWeight: string) => void;
+  onOpenWarmup: (name: string, targetWeight: string, itemIndex?: number) => void;
   onOpenSwap: (index: number) => void;
   onAddSet: (index: number) => void;
   onRemoveSet: (index: number) => void;

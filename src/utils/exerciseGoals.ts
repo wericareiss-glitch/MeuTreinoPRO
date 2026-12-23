@@ -12,6 +12,12 @@ const ACTIVE_USER_STORAGE_KEY = 'alex_active_user_id';
 export const EXERCISE_GOALS_UPDATED_EVENT = 'meutreino:exercise-goals-updated';
 export const ACHIEVED_GOALS_UPDATED_EVENT = 'meutreino:achieved-goals-updated';
 
+function safeTimestamp(value?: string): number {
+  if (!value) return 0;
+  const ts = new Date(value).getTime();
+  return Number.isFinite(ts) ? ts : 0;
+}
+
 export function normalizeExerciseGoalKey(exerciseName: string): string {
   return exerciseName
     .normalize('NFD')
@@ -56,8 +62,8 @@ export function getExerciseGoal(
   const fromLocal = stored[normKey];
 
   if (fromProfile && fromLocal) {
-    const pTs = new Date(fromProfile.updatedAt || 0).getTime();
-    const lTs = new Date(fromLocal.updatedAt || 0).getTime();
+    const pTs = safeTimestamp(fromProfile.updatedAt);
+    const lTs = safeTimestamp(fromLocal.updatedAt);
     return pTs >= lTs ? fromProfile : fromLocal;
   }
   if (fromProfile) return fromProfile;
@@ -130,7 +136,7 @@ export function saveExerciseGoal(
     entries.length > 150
       ? Object.fromEntries(
           entries
-            .sort((a, b) => new Date(b[1].updatedAt || 0).getTime() - new Date(a[1].updatedAt || 0).getTime())
+            .sort((a, b) => safeTimestamp(b[1].updatedAt) - safeTimestamp(a[1].updatedAt))
             .slice(0, 150)
         )
       : updated;
@@ -197,15 +203,15 @@ export function mergeExerciseGoals(
       merged[k] = v;
       continue;
     }
-    const vTs = new Date(v.updatedAt || 0).getTime();
-    const eTs = new Date(existing.updatedAt || 0).getTime();
+    const vTs = safeTimestamp(v.updatedAt);
+    const eTs = safeTimestamp(existing.updatedAt);
     merged[k] = vTs >= eTs ? v : existing;
   }
   const entries = Object.entries(merged);
   if (entries.length <= 150) return merged;
   return Object.fromEntries(
     entries
-      .sort((a, b) => new Date(b[1].updatedAt || 0).getTime() - new Date(a[1].updatedAt || 0).getTime())
+      .sort((a, b) => safeTimestamp(b[1].updatedAt) - safeTimestamp(a[1].updatedAt))
       .slice(0, 150)
   );
 }
@@ -425,7 +431,7 @@ export function recordAchievedGoalMilestone(
   };
 
   const updated = [next, ...existing]
-    .sort((a, b) => new Date(b.achievedAt).getTime() - new Date(a.achievedAt).getTime())
+    .sort((a, b) => safeTimestamp(b.achievedAt) - safeTimestamp(a.achievedAt))
     .slice(0, 200);
 
   safeStorage.set(key, updated);
@@ -465,7 +471,7 @@ export function mergeAchievedGoals(
   for (const m of secondary) pushUnique(m);
 
   return Array.from(byId.values())
-    .sort((a, b) => new Date(b.achievedAt).getTime() - new Date(a.achievedAt).getTime())
+    .sort((a, b) => safeTimestamp(b.achievedAt) - safeTimestamp(a.achievedAt))
     .slice(0, 200);
 }
 

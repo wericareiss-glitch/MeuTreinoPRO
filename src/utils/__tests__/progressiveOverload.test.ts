@@ -253,6 +253,194 @@ describe('progressiveOverload', () => {
       expect(suggestion.actionText).not.toContain('kg');
       expect(suggestion.reason).toContain('lb');
     });
+
+    it('triggers a -10% micro-deload after 2 consecutive 1RM drops across 3 sessions', () => {
+      const makeSess = (id: string, date: string, weight: number, reps: number): WorkoutSessionSummary => ({
+        id,
+        splitName: 'Treino A',
+        date,
+        totalVolumeLoadKg: weight * reps * 2,
+        totalSets: 2,
+        completedExercises: [
+          {
+            name: 'Supino no Smith',
+            muscleGroup: 'Peito',
+            muscleKey: 'chest',
+            sets: [
+              { weight, reps },
+              { weight, reps },
+            ],
+          },
+        ],
+      });
+
+      const sessions = [
+        makeSess('s-3', '2026-03-15T10:00:00Z', 75, 8),  // most recent (lowest 1RM)
+        makeSess('s-2', '2026-03-08T10:00:00Z', 80, 8),  // middle
+        makeSess('s-1', '2026-03-01T10:00:00Z', 82.5, 10), // oldest (highest 1RM)
+      ];
+
+      const suggestion = getOptimalProgressionSuggestion(exercise, '8-10', {}, {}, sessions);
+      expect(suggestion.status).toBe('deload');
+      expect(suggestion.suggestedWeight).toBe(67.5);
+      expect(suggestion.sessionsAnalyzed).toBe(3);
+      expect(suggestion.trendDelta1RMKg).toBeLessThan(0);
+      expect(suggestion.reason).toContain('micro-deload');
+    });
+
+    it('detects a 3-session plateau when max weight and 1RM stagnate below rep ceiling', () => {
+      const makeSess = (id: string, date: string, reps: number): WorkoutSessionSummary => ({
+        id,
+        splitName: 'Treino A',
+        date,
+        totalVolumeLoadKg: 80 * reps * 2,
+        totalSets: 2,
+        completedExercises: [
+          {
+            name: 'Supino no Smith',
+            muscleGroup: 'Peito',
+            muscleKey: 'chest',
+            sets: [
+              { weight: 80, reps },
+              { weight: 80, reps },
+            ],
+          },
+        ],
+      });
+
+      const sessions = [
+        makeSess('s-3', '2026-03-15T10:00:00Z', 8),
+        makeSess('s-2', '2026-03-08T10:00:00Z', 8),
+        makeSess('s-1', '2026-03-01T10:00:00Z', 8),
+      ];
+
+      const suggestion = getOptimalProgressionSuggestion(exercise, '8-12', {}, {}, sessions);
+      expect(suggestion.status).toBe('plateau');
+      expect(suggestion.suggestedWeight).toBe(80);
+      expect(suggestion.sessionsAnalyzed).toBe(3);
+    });
+
+    it('holds weight for clean consolidation when rep ceiling was only hit with all sets to failure', () => {
+      const allFailureSession: WorkoutSessionSummary = {
+        id: 's-fail',
+        splitName: 'Treino A',
+        date: '2026-03-15T10:00:00Z',
+        totalVolumeLoadKg: 1600,
+        totalSets: 2,
+        completedExercises: [
+          {
+            name: 'Supino no Smith',
+            muscleGroup: 'Peito',
+            muscleKey: 'chest',
+            sets: [
+              { weight: 80, reps: 10, setType: 'failure' },
+              { weight: 80, reps: 10, setType: 'failure' },
+            ],
+          },
+        ],
+      };
+
+      const suggestion = getOptimalProgressionSuggestion(exercise, '8-10', {}, {}, [allFailureSession]);
+      expect(suggestion.status).toBe('maintain');
+      expect(suggestion.suggestedWeight).toBe(80);
+      expect(suggestion.lastSessionAllFailure).toBe(true);
+    });
+
+    it('skips warmup-only sessions so they do not falsely trigger micro-deload or plateau', () => {
+      const warmupOnlySession: WorkoutSessionSummary = {
+        id: 's-warmup',
+        splitName: 'Treino A',
+        date: '2026-03-20T10:00:00Z',
+        totalVolumeLoadKg: 200,
+        totalSets: 2,
+        completedExercises: [
+          {
+            name: 'Supino no Smith',
+            muscleGroup: 'Peito',
+            muscleKey: 'chest',
+            sets: [
+              { weight: 40, reps: 5, setType: 'warmup' },
+              { weight: 60, reps: 3, setType: 'warmup' },
+            ],
+          },
+        ],
+      };
+      const workingSession: WorkoutSessionSummary = {
+        id: 's-work',
+        splitName: 'Treino A',
+        date: '2026-03-15T10:00:00Z',
+        totalVolumeLoadKg: 1600,
+        totalSets: 2,
+        completedExercises: [
+          {
+            name: 'Supino no Smith',
+            muscleGroup: 'Peito',
+            muscleKey: 'chest',
+            sets: [
+              { weight: 80, reps: 10 },
+              { weight: 80, reps: 10 },
+            ],
+          },
+        ],
+      };
+
+      const suggestion = getOptimalProgressionSuggestion(
+        exercise,
+        '8-10',
+        {},
+        {},
+        [warmupOnlySession, workingSession]
+      );
+      expect(suggestion.status).toBe('progress');
+      expect(suggestion.currentWeight).toBe(80);
+      expect(suggestion.suggestedWeight).toBe(82.5);
+      expect(suggestion.sessionsAnalyzed).toBe(1);
+    });
+
+    it('guarantees micro-deload strictly reduces light isolation weights (e.g. 2kg steps down to 1kg)', () => {
+      const lightIso: Exercise = {
+        id: 'lateral_raise_dumbbell',
+        name: 'Elevação Lateral',
+        category: 'Ombros',
+        muscleKey: 'shoulders',
+        equip: ['dumbbells_only'],
+        profile: 'curto',
+        stability: 'Livre',
+        target: 'Deltóide Lateral',
+        bio: '',
+        cue: '',
+      };
+      const makeLight = (id: string, date: string, weight: number, reps: number): WorkoutSessionSummary => ({
+        id,
+        splitName: 'Treino B',
+        date,
+        totalVolumeLoadKg: weight * reps * 2,
+        totalSets: 2,
+        completedExercises: [
+          {
+            name: 'Elevação Lateral',
+            muscleGroup: 'Ombros',
+            muscleKey: 'shoulders',
+            sets: [
+              { weight, reps },
+              { weight, reps },
+            ],
+          },
+        ],
+      });
+
+      const sessions = [
+        makeLight('l-3', '2026-03-15T10:00:00Z', 2, 10),
+        makeLight('l-2', '2026-03-08T10:00:00Z', 3, 12),
+        makeLight('l-1', '2026-03-01T10:00:00Z', 4, 15),
+      ];
+
+      const suggestion = getOptimalProgressionSuggestion(lightIso, '12-15', {}, {}, sessions);
+      expect(suggestion.status).toBe('deload');
+      expect(suggestion.suggestedWeight).toBeLessThan(2);
+      expect(suggestion.suggestedWeight).toBe(1);
+    });
   });
 });
+
 

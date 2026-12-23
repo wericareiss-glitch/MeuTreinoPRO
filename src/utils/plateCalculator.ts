@@ -4,6 +4,7 @@
  */
 
 import { WeightUnit } from './weightUnit';
+import { safeStorage } from './storage';
 
 export interface BarbellPreset {
   id: string;
@@ -342,6 +343,179 @@ export function calculatePlatesForWeight(
  * Formata peso removendo zeros decimais desnecessários (ex: 82.5 -> "82.5", 80.0 -> "80").
  */
 export function formatPlateWeight(weightKg: number): string {
+  if (!Number.isFinite(weightKg)) return '0';
   const rounded = Math.round(weightKg * 100) / 100;
-  return Number.isInteger(rounded) ? String(rounded) : String(rounded);
+  return rounded === 0 ? '0' : String(rounded);
+}
+
+const STORAGE_BAR_KEY_KG = 'meutreino_plate_calc_bar_kg';
+const STORAGE_BAR_KEY_LB = 'meutreino_plate_calc_bar_lb';
+const STORAGE_ENABLED_PLATES_KG = 'meutreino_gym_plates_kg';
+const STORAGE_ENABLED_PLATES_LB = 'meutreino_gym_plates_lb';
+const STORAGE_EXERCISE_BARS_KG = 'meutreino_exercise_bars_kg';
+const STORAGE_EXERCISE_BARS_LB = 'meutreino_exercise_bars_lb';
+
+export function normalizeExerciseBarKey(name?: string): string {
+  if (!name) return '';
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function getEnabledPlateWeights(unit: WeightUnit = 'kg'): number[] {
+  const catalog = getStandardPlates(unit);
+  const allWeights = catalog.map((p) => p.weightKg);
+  const key = unit === 'lb' ? STORAGE_ENABLED_PLATES_LB : STORAGE_ENABLED_PLATES_KG;
+  const saved = safeStorage.get<number[] | null>(key, null);
+  if (!Array.isArray(saved) || saved.length === 0) return allWeights;
+  const validSet = new Set(allWeights);
+  const filtered = Array.from(new Set(saved.filter((w) => validSet.has(w))));
+  return filtered.length > 0 ? filtered.sort((a, b) => b - a) : allWeights;
+}
+
+export function setEnabledPlateWeights(unit: WeightUnit, weights: number[]): number[] {
+  const catalog = getStandardPlates(unit);
+  const validSet = new Set(catalog.map((p) => p.weightKg));
+  const filtered = Array.from(new Set(weights.filter((w) => validSet.has(w)))).sort((a, b) => b - a);
+  const safe = filtered.length > 0 ? filtered : [catalog[catalog.length - 1].weightKg];
+  const key = unit === 'lb' ? STORAGE_ENABLED_PLATES_LB : STORAGE_ENABLED_PLATES_KG;
+  safeStorage.set(key, safe);
+  return safe;
+}
+
+export function inferDefaultBarWeight(exerciseName: string | undefined, unit: WeightUnit = 'kg'): number {
+  const normalized = normalizeExerciseBarKey(exerciseName);
+  const presets = getBarbellPresets(unit);
+  const fallbackDefault = unit === 'lb' ? 45 : 20;
+
+  if (normalized) {
+    // Máquinas, halteres, cabos e polias não somam peso de barra livre
+    if (
+      /\b(halter|halteres|dumbbell|kettlebell|maquina|machine|leg press|hack|smith|polia|cabo|cable|pulley|extensora|flexora|peck|voador|crucifixo|adutor|abdutor|panturrilha|calf|puxada|pulldown|remada baixa|remada articulada|crossover)\b/.test(
+        normalized
+      )
+    ) {
+      return 0;
+    }
+    // Barra W / EZ
+    if (/\b(barra w|barra ez|ez|rosca w|scott|frances w|triceps testa)\b/.test(normalized)) {
+      return unit === 'lb' ? 15 : 8;
+    }
+  }
+
+  const globalKey = unit === 'lb' ? STORAGE_BAR_KEY_LB : STORAGE_BAR_KEY_KG;
+  const savedGlobal = safeStorage.get<number>(globalKey, fallbackDefault);
+  return presets.some((p) => p.weightKg === savedGlobal) ? savedGlobal : fallbackDefault;
+}
+
+export function getExerciseBarWeight(exerciseName: string | undefined, unit: WeightUnit = 'kg'): number {
+  const exKey = normalizeExerciseBarKey(exerciseName);
+  const presets = getBarbellPresets(unit);
+  if (exKey) {
+    const mapKey = unit === 'lb' ? STORAGE_EXERCISE_BARS_LB : STORAGE_EXERCISE_BARS_KG;
+    const savedMap = safeStorage.get<Record<string, number>>(mapKey, {});
+    if (savedMap && typeof savedMap[exKey] === 'number' && presets.some((p) => p.weightKg === savedMap[exKey])) {
+      return savedMap[exKey];
+    }
+  }
+  return inferDefaultBarWeight(exerciseName, unit);
+}
+
+export function setExerciseBarWeight(
+  exerciseName: string | undefined,
+  unit: WeightUnit,
+  barWeight: number
+): void {
+  const globalKey = unit === 'lb' ? STORAGE_BAR_KEY_LB : STORAGE_BAR_KEY_KG;
+  safeStorage.set(globalKey, barWeight);
+
+  const exKey = normalizeExerciseBarKey(exerciseName);
+  if (!exKey) return;
+  const mapKey = unit === 'lb' ? STORAGE_EXERCISE_BARS_LB : STORAGE_EXERCISE_BARS_KG;
+  const savedMap = safeStorage.get<Record<string, number>>(mapKey, {});
+  const nextMap: Record<string, number> = { ...(savedMap && typeof savedMap === 'object' ? savedMap : {}) };
+  nextMap[exKey] = barWeight;
+  const keys = Object.keys(nextMap);
+  while (keys.length > 120) {
+    const oldest = keys.shift();
+    if (oldest) delete nextMap[oldest];
+  }
+  safeStorage.set(mapKey, nextMap);
+}
+
+export interface WarmupRampStep {
+  id: 'light' | 'prep' | 'prime';
+  percent: number;
+  reps: number;
+  restSeconds: number;
+  rawWeightDisplay: number;
+  weightDisplay: number;
+  plateCalc: PlateCalculationResult;
+  platesSummary: string;
+}
+
+/**
+ * Gera a rampa de 3 séries preparatórias (50%×5, 70%×3, 85%×1) já ajustada
+ * às anilhas disponíveis da academia e ao peso de barra do exercício.
+ */
+export function buildWarmupRampWithPlates(
+  targetWorkingDisplayWeight: number,
+  barWeightDisplay: number,
+  unit: WeightUnit = 'kg',
+  enabledPlateWeights?: number[]
+): WarmupRampStep[] {
+  const safeTarget =
+    Number.isFinite(targetWorkingDisplayWeight) && targetWorkingDisplayWeight > 0
+      ? targetWorkingDisplayWeight
+      : 0;
+  const safeBar = Number.isFinite(barWeightDisplay) && barWeightDisplay >= 0 ? barWeightDisplay : 0;
+  const activePlates = enabledPlateWeights && enabledPlateWeights.length > 0
+    ? enabledPlateWeights
+    : getEnabledPlateWeights(unit);
+
+  const template: Array<{ id: 'light' | 'prep' | 'prime'; percent: number; reps: number; restSeconds: number }> = [
+    { id: 'light', percent: 50, reps: 5, restSeconds: 45 },
+    { id: 'prep', percent: 70, reps: 3, restSeconds: 60 },
+    { id: 'prime', percent: 85, reps: 1, restSeconds: 90 },
+  ];
+
+  return template.map((step) => {
+    const rawTarget = Math.round(safeTarget * (step.percent / 100) * 10) / 10;
+    const plateCalc = calculatePlatesForWeight(rawTarget, safeBar, activePlates, unit);
+
+    let weightDisplay: number;
+    if (safeTarget === 0) {
+      weightDisplay = 0;
+    } else if (safeBar > 0 && safeTarget <= safeBar) {
+      // Carga de trabalho menor ou igual à barra selecionada (ex.: exercício leve)
+      weightDisplay = Math.round(rawTarget);
+    } else if (safeBar > 0 && rawTarget <= safeBar) {
+      weightDisplay = safeBar;
+    } else if (plateCalc.achievedWeightKg > 0) {
+      weightDisplay = plateCalc.achievedWeightKg;
+    } else {
+      weightDisplay = Math.round(rawTarget * 2) / 2;
+    }
+
+    const platesSummary =
+      plateCalc.platesPerSide.length > 0
+        ? plateCalc.platesPerSide.map(({ plate, count }) => `${count}×${plate.label}`).join(' + ')
+        : safeBar > 0 && weightDisplay >= safeBar
+        ? `${formatPlateWeight(safeBar)} ${unit}`
+        : '';
+
+    return {
+      id: step.id,
+      percent: step.percent,
+      reps: step.reps,
+      restSeconds: step.restSeconds,
+      rawWeightDisplay: rawTarget,
+      weightDisplay,
+      plateCalc,
+      platesSummary,
+    };
+  });
 }

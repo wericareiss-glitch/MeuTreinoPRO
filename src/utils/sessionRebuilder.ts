@@ -69,35 +69,48 @@ function readStoredCustomExercisesLight(userId?: string | null): Exercise[] {
   return [];
 }
 
-/**
- * Resolves the canonical exercise ID from explicit exerciseId, user routines, custom exercises, or loaded catalog.
- */
-function resolveExerciseIdForHistory(
-  ex: { exerciseId?: string; name: string },
+function buildExerciseNameToIdMap(
   routines: GeneratedWorkoutRoutine[] = [],
   userId?: string | null
-): string {
-  if (ex.exerciseId) return ex.exerciseId;
-  const normalizedName = ex.name.trim().toLowerCase();
-
+): Map<string, string> {
+  const map = new Map<string, string>();
   for (const routine of routines) {
     for (const item of routine.items || []) {
-      if (item.exercise?.name?.trim().toLowerCase() === normalizedName && item.exercise?.id) {
-        return item.exercise.id;
+      const name = item?.exercise?.name?.trim().toLowerCase();
+      const id = item?.exercise?.id;
+      if (name && id && !map.has(name)) {
+        map.set(name, id);
       }
     }
   }
-
   for (const customEx of readStoredCustomExercisesLight(userId)) {
-    if (customEx.name.trim().toLowerCase() === normalizedName && customEx.id) {
-      return customEx.id;
+    const name = customEx?.name?.trim().toLowerCase();
+    if (name && customEx.id && !map.has(name)) {
+      map.set(name, customEx.id);
     }
   }
+  return map;
+}
+
+/**
+ * Resolves the canonical exercise ID from explicit exerciseId, pre-indexed routines/custom map, or loaded catalog.
+ */
+function resolveExerciseIdForHistory(
+  ex: { exerciseId?: string; name?: string },
+  nameToIdMap: Map<string, string>
+): string {
+  if (ex.exerciseId) return ex.exerciseId;
+  const rawName = (ex.name || '').trim();
+  if (!rawName) return '';
+  const normalizedName = rawName.toLowerCase();
+
+  const indexed = nameToIdMap.get(normalizedName);
+  if (indexed) return indexed;
 
   const catalogMatch = lookupCatalogExerciseIdByName(normalizedName);
   if (catalogMatch) return catalogMatch;
 
-  return ex.name;
+  return rawName;
 }
 
 /**
@@ -110,26 +123,38 @@ export function rebuildHistoryLogsFromSessions(
   userId?: string | null
 ): WorkoutLogs {
   const history: WorkoutLogs = {};
+  if (!Array.isArray(sessions) || sessions.length === 0) return history;
 
-  const sorted = [...sessions].sort(
-    (a, b) => extractEventDateTimestamp(a) - extractEventDateTimestamp(b)
-  );
+  const nameToIdMap = buildExerciseNameToIdMap(routines, userId);
+  const activeKeysByExerciseId = new Map<string, string[]>();
+
+  const sorted =
+    sessions.length <= 1
+      ? sessions
+      : [...sessions].sort(
+          (a, b) => extractEventDateTimestamp(a) - extractEventDateTimestamp(b)
+        );
 
   for (const session of sorted) {
-    if (!session.completedExercises) continue;
+    if (!session?.completedExercises) continue;
     const sessionEventTs = extractEventDateTimestamp(session);
     for (const ex of session.completedExercises) {
-      if (isConditioningExercise(ex)) continue;
+      if (!ex || isConditioningExercise(ex)) continue;
       if (!ex.sets || !Array.isArray(ex.sets)) continue;
-      const resolvedId = resolveExerciseIdForHistory(ex, routines, userId);
-      const prefix = `${resolvedId}_`;
-      for (const existingKey of Object.keys(history)) {
-        if (existingKey.startsWith(prefix) && /^\d+$/.test(existingKey.slice(prefix.length))) {
-          delete history[existingKey];
+      const resolvedId = resolveExerciseIdForHistory(ex, nameToIdMap);
+      if (!resolvedId) continue;
+
+      const prevKeys = activeKeysByExerciseId.get(resolvedId);
+      if (prevKeys) {
+        for (const oldKey of prevKeys) {
+          delete history[oldKey];
         }
       }
+
+      const nextKeys: string[] = [];
       ex.sets.forEach((set, sIdx) => {
         const key = `${resolvedId}_${sIdx + 1}`;
+        nextKeys.push(key);
         history[key] = {
           weight: set.weight?.toString() || '0',
           reps: set.reps?.toString() || '0',
@@ -138,6 +163,7 @@ export function rebuildHistoryLogsFromSessions(
           ...(set.setType && set.setType !== 'working' ? { setType: set.setType } : {}),
         };
       });
+      activeKeysByExerciseId.set(resolvedId, nextKeys);
     }
   }
 

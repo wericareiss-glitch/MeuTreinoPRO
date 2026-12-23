@@ -34,7 +34,7 @@ interface ExerciseCardMenuProps {
   onAddSet: (index: number) => void;
   onRemoveSet: (index: number) => void;
   onOpenSwap: (index: number) => void;
-  onOpenWarmup: (name: string, targetWeight: string) => void;
+  onOpenWarmup: (name: string, targetWeight: string, itemIndex?: number) => void;
   canMoveUp?: boolean;
   canMoveDown?: boolean;
   onMoveUp?: (index: number) => void;
@@ -139,7 +139,7 @@ export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
       <ActionSheetItem
         onClick={() => {
           onCloseMenu();
-          onOpenWarmup(exercise.name, firstSetWeight);
+          onOpenWarmup(exercise.name, firstSetWeight, index);
         }}
         icon={<Flame className="w-5 h-5 text-amber-400" />}
         title={tr('Aquecimento Inteligente', 'Smart Warm-up', 'Calentamiento Inteligente')}

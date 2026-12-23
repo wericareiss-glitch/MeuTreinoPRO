@@ -152,6 +152,13 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
     }));
   }, [dateLocale]);
 
+  // Pré-ordena sessões válidas em ordem cronológica uma única vez (evita re-sort ao trocar exercício no seletor)
+  const sortedValidSessions = useMemo(() => {
+    return [...sessions]
+      .filter((s) => !Number.isNaN(new Date(s.date).getTime()))
+      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
+  }, [sessions]);
+
   // 1. Processamento dos dados de Progressão de Carga e 1RM
   const progressionData: ProgressionPoint[] = useMemo(() => {
     if (showDemoData) {
@@ -162,15 +169,9 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
     }
 
     const points: ProgressionPoint[] = [];
-
-    // Percorre sessões válidas em ordem cronológica (da mais antiga para a mais recente)
-    const sortedSessions = [...sessions]
-      .filter((s) => !Number.isNaN(new Date(s.date).getTime()))
-      .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-
     const targetNorm = selectedExercise.trim().toLowerCase();
 
-    sortedSessions.forEach((sess) => {
+    sortedValidSessions.forEach((sess) => {
       const matches = (sess.completedExercises || []).filter(
         (ex) => !isConditioningExercise(ex) && (ex.name || '').trim().toLowerCase() === targetNorm && Array.isArray(ex.sets) && ex.sets.length > 0
       );
@@ -187,8 +188,9 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
         if (setsToAnalyze.length === 0) return;
 
         setsToAnalyze.forEach((set) => {
-          const w = set.weight || 0;
-          const r = set.reps || 0;
+          const w = Number(set.weight) || 0;
+          const r = Number(set.reps) || 0;
+          if (!Number.isFinite(w) || !Number.isFinite(r) || w < 0 || r < 0) return;
           volume += w * r;
           totalReps += r;
 
@@ -197,7 +199,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
             bestReps = r;
           }
 
-          const calc1RM = calculate1RM(w.toString(), r.toString());
+          const calc1RM = calculate1RM(w, r);
           if (calc1RM && calc1RM > max1RM) {
             max1RM = calc1RM;
           }
@@ -222,7 +224,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
     });
 
     return points;
-  }, [sessions, selectedExercise, loggedExercises.length, showDemoData, demoProgressionData, dateLocale]);
+  }, [sortedValidSessions, selectedExercise, loggedExercises.length, showDemoData, demoProgressionData, dateLocale]);
 
   // 2. Processamento do Volume Total Mensal (Agrupado por Ano/Mês)
   const monthlyData = useMemo(() => {
@@ -258,8 +260,10 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
         if (setsToCount.length === 0) return;
         exSets += setsToCount.length;
         setsToCount.forEach((set) => {
-          const r = set.reps || 0;
-          exVolume += (set.weight || 0) * r;
+          const w = Number(set.weight) || 0;
+          const r = Number(set.reps) || 0;
+          if (!Number.isFinite(w) || !Number.isFinite(r) || w < 0 || r < 0) return;
+          exVolume += w * r;
           exTotalReps += r;
         });
 

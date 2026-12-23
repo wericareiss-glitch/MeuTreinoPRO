@@ -98,4 +98,10 @@ describe('routineShare', () => {
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
     expect(Object.prototype.hasOwnProperty.call(decoded, '__proto__')).toBe(false);
   });
+
+  it('extracts tokens from hash-router URLs and falls back safely on invalid baseOrigin', () => {
+    const { url, token } = buildShareRoutineUrl(sampleRoutine, 'not a valid url');
+    expect(url).toContain('https://meutreino.app/');
+    expect(extractSharedRoutineToken(`https://meutreino.pro/#/workouts?importRoutine=${token}`)).toBe(token);
+  });
 });

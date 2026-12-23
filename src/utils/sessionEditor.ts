@@ -62,13 +62,19 @@ const MUSCLE_ALIASES: Record<string, MuscleGroup> = {
   pecho: 'chest',
   pectoral: 'chest',
   espalda: 'back',
+  hombro: 'shoulders',
   hombros: 'shoulders',
   'deltoides lateral': 'shoulders',
   'deltoides posterior': 'rear_delts',
   cuadriceps: 'quadriceps',
   isquios: 'hamstrings',
+  isquiotibial: 'hamstrings',
+  pantorrilla: 'calves',
   pantorrillas: 'calves',
+  gemelo: 'calves',
   gemelos: 'calves',
+  bicep: 'biceps',
+  tricep: 'triceps',
   abdominales: 'abs',
   'abdomen y core': 'abs',
 };
@@ -164,13 +170,15 @@ export function recomputeWeeklyVolumeFromSessions(
   const monday = new Date(referenceDate);
   monday.setDate(referenceDate.getDate() + diff);
   monday.setHours(0, 0, 0, 0);
+  const nextMonday = new Date(monday);
+  nextMonday.setDate(monday.getDate() + 7);
 
   const counts = {} as Record<MuscleGroup, number>;
 
   for (const sess of sessions) {
     if (!sess?.date) continue;
     const sessDate = new Date(sess.date);
-    if (Number.isNaN(sessDate.getTime()) || sessDate < monday) continue;
+    if (Number.isNaN(sessDate.getTime()) || sessDate < monday || sessDate >= nextMonday) continue;
 
     for (const ex of sess.completedExercises || []) {
       if (isConditioningExercise(ex)) continue;

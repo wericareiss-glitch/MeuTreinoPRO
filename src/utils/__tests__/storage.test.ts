@@ -122,6 +122,15 @@ describe('storage utility', () => {
       // target 10 reps -> 126.67 / (1 + 10/30) = 95
       const nextWeight = estimateNextSetWeight(100, 8, 10);
       expect(nextWeight).toBe(95);
+      expect(estimateNextSetWeight(100, 8, NaN)).toBe(100);
+      expect(estimateNextSetWeight(100, 8, Infinity)).toBeGreaterThan(0);
+    });
+
+    it('removes key cleanly when safeStorage.set receives undefined instead of persisting literal "undefined"', async () => {
+      safeStorage.set('test_undef', { ok: true });
+      safeStorage.set('test_undef', undefined as unknown as Record<string, unknown>);
+      await safeStorage.flush();
+      expect(safeStorage.get('test_undef', 'fallback')).toBe('fallback');
     });
   });
 });

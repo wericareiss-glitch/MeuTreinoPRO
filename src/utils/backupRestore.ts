@@ -154,6 +154,42 @@ export function sanitizeWeeklyVolumeMap(raw: unknown): Record<MuscleGroup, numbe
   return hasAnyValid || Object.keys(raw).length === 0 ? (clean as Record<MuscleGroup, number>) : null;
 }
 
+function sanitizeExerciseGoalsMap(raw: UnknownRecord, nowIso: string): Record<string, ExerciseGoal> {
+  const cleanGoals: Record<string, ExerciseGoal> = {};
+  let count = 0;
+  for (const [gk, gv] of Object.entries(raw)) {
+    if (count >= 150) break;
+    if (gk === '__proto__' || gk === 'constructor' || gk === 'prototype') continue;
+    if (!isPlainObject(gv) || typeof gv.exerciseName !== 'string' || !gv.exerciseName.trim()) continue;
+
+    const targetWeightKg =
+      typeof gv.targetWeightKg === 'number' && Number.isFinite(gv.targetWeightKg) && gv.targetWeightKg > 0
+        ? Math.round(Math.min(2000, gv.targetWeightKg) * 10) / 10
+        : undefined;
+    const targetReps =
+      typeof gv.targetReps === 'number' && Number.isFinite(gv.targetReps) && gv.targetReps > 0
+        ? Math.round(Math.min(500, gv.targetReps))
+        : undefined;
+    const target1RMKg =
+      typeof gv.target1RMKg === 'number' && Number.isFinite(gv.target1RMKg) && gv.target1RMKg > 0
+        ? Math.round(Math.min(3000, gv.target1RMKg) * 10) / 10
+        : undefined;
+
+    if (targetWeightKg === undefined && targetReps === undefined && target1RMKg === undefined) continue;
+
+    cleanGoals[gk] = {
+      exerciseName: gv.exerciseName.trim().slice(0, 120),
+      ...(targetWeightKg !== undefined ? { targetWeightKg } : {}),
+      ...(targetReps !== undefined ? { targetReps } : {}),
+      ...(target1RMKg !== undefined ? { target1RMKg } : {}),
+      ...(typeof gv.achievedAt === 'string' && gv.achievedAt ? { achievedAt: gv.achievedAt } : {}),
+      updatedAt: typeof gv.updatedAt === 'string' && gv.updatedAt ? gv.updatedAt : nowIso,
+    };
+    count++;
+  }
+  return cleanGoals;
+}
+
 function extractStoredIds(key: string): string[] {
   const list = safeStorage.get<unknown[]>(key, []);
   if (!Array.isArray(list)) return [];
@@ -285,28 +321,7 @@ export async function applyRestoredBackup(
       ? parsed.user.exerciseGoals
       : null;
     const safeExerciseGoals: Record<string, ExerciseGoal> | undefined = rawGoalsSource
-      ? (() => {
-          const cleanGoals: Record<string, ExerciseGoal> = {};
-          for (const [gk, gv] of Object.entries(rawGoalsSource)) {
-            if (gk === '__proto__' || gk === 'constructor' || gk === 'prototype') continue;
-            if (!isPlainObject(gv) || typeof gv.exerciseName !== 'string' || !gv.exerciseName.trim()) continue;
-            cleanGoals[gk] = {
-              exerciseName: gv.exerciseName.trim().slice(0, 120),
-              ...(typeof gv.targetWeightKg === 'number' && Number.isFinite(gv.targetWeightKg) && gv.targetWeightKg > 0
-                ? { targetWeightKg: Math.round(Math.min(2000, gv.targetWeightKg) * 10) / 10 }
-                : {}),
-              ...(typeof gv.targetReps === 'number' && Number.isFinite(gv.targetReps) && gv.targetReps > 0
-                ? { targetReps: Math.round(Math.min(500, gv.targetReps)) }
-                : {}),
-              ...(typeof gv.target1RMKg === 'number' && Number.isFinite(gv.target1RMKg) && gv.target1RMKg > 0
-                ? { target1RMKg: Math.round(Math.min(3000, gv.target1RMKg) * 10) / 10 }
-                : {}),
-              ...(typeof gv.achievedAt === 'string' && gv.achievedAt ? { achievedAt: gv.achievedAt } : {}),
-              updatedAt: typeof gv.updatedAt === 'string' && gv.updatedAt ? gv.updatedAt : nowIso,
-            };
-          }
-          return cleanGoals;
-        })()
+      ? sanitizeExerciseGoalsMap(rawGoalsSource, nowIso)
       : currentUser.exerciseGoals;
 
     const rawAchievedSource = Array.isArray(parsed.achievedGoals)
@@ -315,13 +330,15 @@ export async function applyRestoredBackup(
       ? parsed.user.achievedGoals
       : null;
     const safeAchievedGoals: AchievedGoalMilestone[] | undefined = rawAchievedSource
-      ? (rawAchievedSource.filter(
-          (m): m is AchievedGoalMilestone =>
-            isPlainObject(m) &&
-            typeof m.id === 'string' &&
-            typeof m.exerciseName === 'string' &&
-            typeof m.achievedAt === 'string'
-        ) as AchievedGoalMilestone[])
+      ? (rawAchievedSource
+          .filter(
+            (m): m is AchievedGoalMilestone =>
+              isPlainObject(m) &&
+              typeof m.id === 'string' &&
+              typeof m.exerciseName === 'string' &&
+              typeof m.achievedAt === 'string'
+          )
+          .slice(0, 200) as AchievedGoalMilestone[])
       : currentUser.achievedGoals;
 
     const restoredUser: UserProfile = {
@@ -384,35 +401,18 @@ export async function applyRestoredBackup(
       setWeightUnit(fallbackWeightUnit);
     }
     if (isPlainObject(parsed.exerciseGoals)) {
-      const cleanGoals: Record<string, ExerciseGoal> = {};
-      for (const [gk, gv] of Object.entries(parsed.exerciseGoals)) {
-        if (gk === '__proto__' || gk === 'constructor' || gk === 'prototype') continue;
-        if (!isPlainObject(gv) || typeof gv.exerciseName !== 'string' || !gv.exerciseName.trim()) continue;
-        cleanGoals[gk] = {
-          exerciseName: gv.exerciseName.trim().slice(0, 120),
-          ...(typeof gv.targetWeightKg === 'number' && Number.isFinite(gv.targetWeightKg) && gv.targetWeightKg > 0
-            ? { targetWeightKg: Math.round(Math.min(2000, gv.targetWeightKg) * 10) / 10 }
-            : {}),
-          ...(typeof gv.targetReps === 'number' && Number.isFinite(gv.targetReps) && gv.targetReps > 0
-            ? { targetReps: Math.round(Math.min(500, gv.targetReps)) }
-            : {}),
-          ...(typeof gv.target1RMKg === 'number' && Number.isFinite(gv.target1RMKg) && gv.target1RMKg > 0
-            ? { target1RMKg: Math.round(Math.min(3000, gv.target1RMKg) * 10) / 10 }
-            : {}),
-          ...(typeof gv.achievedAt === 'string' && gv.achievedAt ? { achievedAt: gv.achievedAt } : {}),
-          updatedAt: typeof gv.updatedAt === 'string' && gv.updatedAt ? gv.updatedAt : nowIso,
-        };
-      }
-      safeStorage.set(`alex_u_${uid}_exercise_goals`, cleanGoals);
+      safeStorage.set(`alex_u_${uid}_exercise_goals`, sanitizeExerciseGoalsMap(parsed.exerciseGoals, nowIso));
     }
     if (Array.isArray(parsed.achievedGoals)) {
-      const cleanAchieved = parsed.achievedGoals.filter(
-        (m): m is AchievedGoalMilestone =>
-          isPlainObject(m) &&
-          typeof m.id === 'string' &&
-          typeof m.exerciseName === 'string' &&
-          typeof m.achievedAt === 'string'
-      );
+      const cleanAchieved = parsed.achievedGoals
+        .filter(
+          (m): m is AchievedGoalMilestone =>
+            isPlainObject(m) &&
+            typeof m.id === 'string' &&
+            typeof m.exerciseName === 'string' &&
+            typeof m.achievedAt === 'string'
+        )
+        .slice(0, 200);
       safeStorage.set(`alex_u_${uid}_achieved_goals`, cleanAchieved);
     }
   }
@@ -444,8 +444,13 @@ export async function applyRestoredBackup(
     }
   }
 
-  if (Array.isArray(parsed.customExercises)) {
-    const validCustom = parsed.customExercises.filter(isValidCustomExerciseRecord);
+  const customExercisesSource = Array.isArray(parsed.customExercises)
+    ? parsed.customExercises
+    : isPlainObject(parsed.user) && Array.isArray(parsed.user.customExercises)
+    ? parsed.user.customExercises
+    : null;
+  if (customExercisesSource) {
+    const validCustom = customExercisesSource.filter(isValidCustomExerciseRecord);
     safeStorage.set(`alex_u_${uid}_custom_exercises`, validCustom);
   }
 
