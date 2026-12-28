@@ -39,7 +39,7 @@ export const RoutineCarouselNav: React.FC<RoutineCarouselNavProps> = ({
               key={entry.routine.id}
               type="button"
               onClick={() => onSelectIndex(idx)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-extrabold transition-all shrink-0 flex items-center gap-1.5 cursor-pointer border ${
+              className={`min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-extrabold transition-[background-color,border-color,color,transform,opacity] shrink-0 flex items-center gap-1.5 cursor-pointer border active:scale-95 touch-manipulation ${
                 isCurrent
                   ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-md shadow-emerald-500/20'
                   : isActiveRoutine
@@ -61,7 +61,7 @@ export const RoutineCarouselNav: React.FC<RoutineCarouselNavProps> = ({
           type="button"
           onClick={onPrev}
           disabled={currentVisibleIdx <= 0}
-          className="w-9 h-9 rounded-xl bg-[#101828] hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none text-slate-200 border border-slate-800 flex items-center justify-center transition-colors cursor-pointer"
+          className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-[36px] sm:min-h-[36px] rounded-xl bg-[#101828] hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none text-slate-200 border border-slate-800 flex items-center justify-center transition-colors cursor-pointer active:scale-95 touch-manipulation"
           aria-label={tr('Treino anterior', 'Previous workout', 'Entreno anterior')}
           title={tr('Treino anterior', 'Previous workout', 'Entreno anterior')}
         >
@@ -74,7 +74,7 @@ export const RoutineCarouselNav: React.FC<RoutineCarouselNavProps> = ({
           type="button"
           onClick={onNext}
           disabled={currentVisibleIdx >= entries.length - 1}
-          className="w-9 h-9 rounded-xl bg-[#101828] hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none text-slate-200 border border-slate-800 flex items-center justify-center transition-colors cursor-pointer"
+          className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-[36px] sm:min-h-[36px] rounded-xl bg-[#101828] hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none text-slate-200 border border-slate-800 flex items-center justify-center transition-colors cursor-pointer active:scale-95 touch-manipulation"
           aria-label={tr('Próximo treino', 'Next workout', 'Siguiente entreno')}
           title={tr('Próximo treino', 'Next workout', 'Siguiente entreno')}
         >

@@ -19,8 +19,12 @@ export const WorkoutFooterActions: React.FC<WorkoutFooterActionsProps> = ({
 }) => {
   const { tr } = useI18n();
   const [isConfirmingCancel, setIsConfirmingCancel] = useState(false);
+  const lastFinishTapAtRef = React.useRef<number>(0);
 
   const handleFinishSession = () => {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - lastFinishTapAtRef.current < 450) return;
+    lastFinishTapAtRef.current = now;
     soundManager.vibrate([60, 40, 120]);
     onFinishSession();
   };
@@ -30,7 +34,7 @@ export const WorkoutFooterActions: React.FC<WorkoutFooterActionsProps> = ({
       <button
         type="button"
         onClick={handleFinishSession}
-        className="w-full sm:flex-1 py-3.5 px-5 rounded-xl font-black text-sm bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 active:scale-[0.98] transition-all cursor-pointer"
+        className="w-full sm:flex-1 min-h-[48px] py-3.5 px-5 rounded-xl font-black text-sm bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 active:scale-[0.98] transition-[background-color,border-color,color,transform,opacity] cursor-pointer touch-manipulation"
       >
         <CheckCircle2 className="w-4 h-4 stroke-[2.5]" />
         <span>{tr('Concluir & Salvar Treino', 'Finish & Save Workout', 'Finalizar y Guardar Entreno')}</span>
@@ -46,14 +50,14 @@ export const WorkoutFooterActions: React.FC<WorkoutFooterActionsProps> = ({
                 setIsConfirmingCancel(false);
                 onDiscardSession();
               }}
-              className="py-2 px-3 rounded-lg font-black text-xs bg-rose-600 hover:bg-rose-500 text-white cursor-pointer transition-all shadow-md active:scale-95"
+              className="min-h-[44px] sm:min-h-[36px] py-2 px-3 rounded-lg font-black text-xs bg-rose-600 hover:bg-rose-500 text-white cursor-pointer transition-[background-color,border-color,color,transform,opacity] shadow-md active:scale-95 touch-manipulation"
             >
               {tr('Sim, Cancelar', 'Yes, Discard', 'Sí, Descartar')}
             </button>
             <button
               type="button"
               onClick={() => setIsConfirmingCancel(false)}
-              className="py-2 px-2.5 rounded-lg font-bold text-xs bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+              className="min-h-[44px] sm:min-h-[36px] py-2 px-3 sm:px-2.5 rounded-lg font-bold text-xs bg-slate-800 text-slate-300 hover:text-white cursor-pointer active:scale-95 touch-manipulation"
             >
               {tr('Voltar', 'Back', 'Volver')}
             </button>
@@ -63,7 +67,7 @@ export const WorkoutFooterActions: React.FC<WorkoutFooterActionsProps> = ({
         <button
           type="button"
           onClick={() => setIsConfirmingCancel(true)}
-          className="w-full sm:w-auto py-3.5 px-4 rounded-xl font-bold text-xs bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-rose-400 border border-slate-800 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          className="w-full sm:w-auto min-h-[44px] py-3.5 px-4 rounded-xl font-bold text-xs bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-rose-400 border border-slate-800 flex items-center justify-center gap-1.5 transition-colors cursor-pointer active:scale-[0.98] touch-manipulation"
         >
           <RotateCcw className="w-3.5 h-3.5" />
           <span>{tr('Cancelar Treino', 'Cancel Workout', 'Cancelar Entreno')}</span>

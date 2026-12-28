@@ -7,12 +7,13 @@ import React, { useId, useState, useEffect, useMemo, useDeferredValue } from 're
 import { Check, Plus, Dumbbell, Sparkles, Search, BookOpen } from 'lucide-react';
 import { Exercise, EquipmentRequirement, MuscleGroup } from '../types/workout';
 import { EXERCISE_DATABASE, MUSCLE_NAMES } from '../data/exerciseDatabase';
-import { getStoredCustomExercises } from '../utils/exerciseFilters';
+import { getStoredCustomExercises, normalizeSearchText } from '../utils/exerciseFilters';
 import { useAuth } from '../contexts/AuthContext';
 import { useI18n } from '../utils/i18n';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
 import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 import { ModalHeader } from './common/ModalHeader';
+import { blurOnEnterKey } from '../utils/mobileInput';
 import { ExerciseGuideModal } from './ExerciseGuideModal';
 
 interface SwapExerciseModalProps {
@@ -113,14 +114,14 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
   });
 
   const baseList = filteredExercises.length > 0 ? filteredExercises : muscleList;
-  const cleanSearch = deferredSearchQuery.trim().toLowerCase();
+  const cleanSearch = normalizeSearchText(deferredSearchQuery.trim());
   const displayList = cleanSearch
     ? baseList.filter(
         (ex) =>
-          (ex.name || '').toLowerCase().includes(cleanSearch) ||
-          (ex.category || '').toLowerCase().includes(cleanSearch) ||
-          (ex.target || '').toLowerCase().includes(cleanSearch) ||
-          (ex.profile || '').toLowerCase().includes(cleanSearch)
+          normalizeSearchText(ex.name).includes(cleanSearch) ||
+          normalizeSearchText(ex.category).includes(cleanSearch) ||
+          normalizeSearchText(ex.target).includes(cleanSearch) ||
+          normalizeSearchText(ex.profile).includes(cleanSearch)
       )
     : baseList;
 
@@ -188,8 +189,9 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/88 sm:bg-black/80 sm:backdrop-blur-sm animate-fadeIn"
       onClick={() => {
+        if (isCreatingNew && (customName.trim().length > 0 || customNotes.trim().length > 0)) return;
         setIsCreatingNew(false);
         onClose();
       }}
@@ -217,13 +219,13 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
         />
 
         {/* Content Area */}
-        <div className="p-4 sm:p-5 overflow-y-auto space-y-3 flex-1">
+        <div className="p-4 sm:p-5 overflow-y-auto overscroll-contain space-y-3 flex-1">
           {/* Botão de Criação de Exercício Personalizado */}
           {!isCreatingNew ? (
             <button
               type="button"
               onClick={() => setIsCreatingNew(true)}
-              className="w-full py-2.5 px-3.5 rounded-2xl border border-dashed border-emerald-500/50 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-xs font-bold flex items-center justify-center gap-2 transition-all cursor-pointer shadow-sm active:scale-98"
+              className="w-full min-h-[44px] py-2.5 px-3.5 rounded-2xl border border-dashed border-emerald-500/50 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 text-xs font-bold flex items-center justify-center gap-2 transition-[background-color,border-color,color,transform,opacity] cursor-pointer shadow-sm active:scale-[0.98] touch-manipulation"
             >
               <Plus className="w-4 h-4 text-emerald-400" />
               <span>
@@ -244,7 +246,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsCreatingNew(false)}
-                  className="text-[11px] text-slate-400 hover:text-slate-200 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[32px] px-3 sm:px-2 -mr-2 rounded-xl text-xs sm:text-[11px] font-semibold text-slate-400 hover:text-slate-200 hover:bg-slate-800/60 transition-colors cursor-pointer active:scale-95 touch-manipulation"
                 >
                   {t.common.cancel}
                 </button>
@@ -256,6 +258,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                 </label>
                 <input
                   type="text"
+                  enterKeyHint="next"
                   required
                   placeholder={tr('Ex: Supino Inclinado com Halteres (Banco 30°)', 'E.g. Incline Dumbbell Press (30° Bench)', 'Ej: Press Inclinado con Mancuernas (Banco 30°)')}
                   value={customName}
@@ -263,7 +266,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                     setCustomName(e.target.value);
                     if (customError) setCustomError(null);
                   }}
-                  className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs font-bold text-white focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-[44px] sm:min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs font-bold text-white focus:outline-none focus:border-emerald-500"
                   autoFocus
                 />
                 {customError && (
@@ -281,7 +284,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                   <select
                     value={customCategory}
                     onChange={(e) => setCustomCategory(e.target.value as 'compound' | 'isolation')}
-                    className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full min-h-[44px] sm:min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
                   >
                     <option value="compound">{tr('Composto (Multiarticular)', 'Compound (Multi-joint)', 'Compuesto (Multiarticular)')}</option>
                     <option value="isolation">{tr('Isolador (Monoarticular)', 'Isolation (Single-joint)', 'Aislamiento (Monoarticular)')}</option>
@@ -295,7 +298,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                   <select
                     value={customProfile}
                     onChange={(e) => setCustomProfile(e.target.value as 'Alongamento' | 'Encurtamento' | 'Tensão Contínua')}
-                    className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full min-h-[44px] sm:min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
                   >
                     <option value="Alongamento">{tr('Alongamento (Pico excêntrico)', 'Lengthened (Eccentric peak)', 'Estiramiento (Pico excéntrico)')}</option>
                     <option value="Encurtamento">{tr('Encurtamento (Pico concêntrico)', 'Shortened (Concentric peak)', 'Acortamiento (Pico concéntrico)')}</option>
@@ -310,7 +313,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                   <select
                     value={customEquip}
                     onChange={(e) => setCustomEquip(e.target.value as EquipmentRequirement)}
-                    className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full min-h-[44px] sm:min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-2.5 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
                   >
                     <option value="full_gym">{tr('Academia Completa', 'Full Gym', 'Gimnasio Completo')}</option>
                     <option value="cables_free">{tr('Cabos & Halteres', 'Cables & Free Weights', 'Cables y Mancuernas')}</option>
@@ -325,17 +328,18 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                 </label>
                 <input
                   type="text"
+                  enterKeyHint="done"
                   maxLength={300}
                   value={customNotes}
                   onChange={(e) => setCustomNotes(e.target.value)}
                   placeholder={tr('Ex: Banco furo 3, pegada neutra...', 'E.g. Seat notch 3, neutral grip...', 'Ej: Asiento punto 3, agarre neutro...')}
-                  className="w-full min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                  className="w-full min-h-[44px] sm:min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                 />
               </div>
 
               <button
                 type="submit"
-                className="w-full py-2.5 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all cursor-pointer"
+                className="w-full min-h-[44px] py-2.5 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-[background-color,border-color,color,transform,opacity] cursor-pointer touch-manipulation"
               >
                 <Check className="w-4 h-4 stroke-[3]" />
                 <span>{tr('Salvar e Selecionar no Treino', 'Save & Select for Workout', 'Guardar y Seleccionar')}</span>
@@ -345,17 +349,22 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
 
           {/* Busca Rápida no Catálogo */}
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
-              type="text"
+              type="search"
+              enterKeyHint="search"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={blurOnEnterKey}
               placeholder={tr(
                 `Buscar entre ${baseList.length} exercícios de ${muscleName}...`,
                 `Search ${baseList.length} ${muscleName} exercises...`,
                 `Buscar entre ${baseList.length} ejercicios de ${muscleName}...`
               )}
-              className="w-full bg-[#0a101d] border border-slate-800 rounded-xl pl-9 pr-3 py-2 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+              className="w-full min-h-[44px] sm:min-h-[40px] bg-[#0a101d] border border-slate-800 rounded-xl pl-9 pr-3 py-2 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
             />
           </div>
 
@@ -371,12 +380,12 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                     `No se encontraron ejercicios para "${searchQuery.trim()}".`
                   )}
                 </p>
-                <div className="flex items-center justify-center gap-2">
+                <div className="flex items-center justify-center gap-2 flex-wrap">
                   {searchQuery.trim() && (
                     <button
                       type="button"
                       onClick={() => setSearchQuery('')}
-                      className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold cursor-pointer"
+                      className="min-h-[44px] sm:min-h-[36px] px-3.5 sm:px-3 py-2 sm:py-1.5 rounded-xl sm:rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold cursor-pointer active:scale-95 touch-manipulation"
                     >
                       {tr('Limpar busca', 'Clear search', 'Limpiar búsqueda')}
                     </button>
@@ -388,7 +397,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                       setCustomError(null);
                       setIsCreatingNew(true);
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-bold cursor-pointer"
+                    className="min-h-[44px] sm:min-h-[36px] px-3.5 sm:px-3 py-2 sm:py-1.5 rounded-xl sm:rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-bold cursor-pointer active:scale-95 touch-manipulation"
                   >
                     {tr('Criar exercício', 'Create exercise', 'Crear ejercicio')}
                   </button>
@@ -405,7 +414,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                       onSelectExercise(targetItemIndex, exercise);
                       onClose();
                     }}
-                    className={`p-3 rounded-2xl border transition-all cursor-pointer flex items-center justify-between gap-3 ${
+                    className={`cv-list-item p-3 rounded-2xl border transition-[background-color,border-color,color,transform,opacity] cursor-pointer flex items-center justify-between gap-3 active:scale-[0.99] touch-manipulation ${
                       isSelected
                         ? 'bg-emerald-500/10 border-emerald-500/40 ring-1 ring-emerald-500/30'
                         : 'bg-[#0d1424] border-slate-800/80 hover:border-slate-700 hover:bg-[#111a2f]'
@@ -443,7 +452,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                           e.stopPropagation();
                           setGuideExercise(exercise);
                         }}
-                        className="w-9 h-9 rounded-xl bg-slate-800/70 hover:bg-slate-700 text-slate-400 hover:text-emerald-400 flex items-center justify-center transition-colors cursor-pointer"
+                        className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-[36px] sm:min-h-[36px] rounded-xl bg-slate-800/70 hover:bg-slate-700 text-slate-400 hover:text-emerald-400 flex items-center justify-center transition-colors cursor-pointer active:scale-95 touch-manipulation"
                         title={tr('Ver mapa muscular e execução', 'View muscle map & execution', 'Ver mapa muscular y ejecución')}
                         aria-label={tr(`Ver mapa muscular de ${exercise.name}`, `View muscle map for ${exercise.name}`, `Ver mapa muscular de ${exercise.name}`)}
                       >

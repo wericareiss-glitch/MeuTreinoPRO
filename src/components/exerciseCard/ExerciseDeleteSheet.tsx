@@ -45,14 +45,14 @@ export const ExerciseDeleteSheet: React.FC<ExerciseDeleteSheetProps> = ({
           <button
             type="button"
             onClick={onCancel}
-            className="flex-1 min-h-[44px] py-3 rounded-xl text-xs font-bold bg-theme-surface-secondary hover:bg-black/5 dark:hover:bg-white/10 border border-theme-subtle text-theme-heading transition-colors cursor-pointer active:scale-[0.99]"
+            className="flex-1 min-h-[44px] py-3 rounded-xl text-xs font-bold bg-theme-surface-secondary hover:bg-black/5 dark:hover:bg-white/10 border border-theme-subtle text-theme-heading transition-colors cursor-pointer active:scale-[0.99] touch-manipulation"
           >
             {t.common.cancel}
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            className="flex-1 min-h-[44px] py-3 rounded-xl text-xs font-black bg-rose-600 hover:bg-rose-500 text-white transition-colors cursor-pointer shadow-lg shadow-rose-600/25 flex items-center justify-center gap-1.5 active:scale-[0.99]"
+            className="flex-1 min-h-[44px] py-3 rounded-xl text-xs font-black bg-rose-600 hover:bg-rose-500 text-white transition-colors cursor-pointer shadow-lg shadow-rose-600/25 flex items-center justify-center gap-1.5 active:scale-[0.99] touch-manipulation"
           >
             <Trash2 className="w-4 h-4" />
             <span>{t.active.confirmDeleteExerciseBtn}</span>

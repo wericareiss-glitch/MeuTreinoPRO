@@ -136,7 +136,7 @@ export const CollapsiblePreferences: React.FC<CollapsiblePreferencesProps> = ({
                       type="button"
                       onClick={() => setLanguagePreference(opt.id)}
                       aria-pressed={isSelected}
-                      className={`p-3 rounded-xl border text-left transition-all flex items-center justify-between gap-2 cursor-pointer ${
+                      className={`min-h-[44px] p-3 rounded-xl border text-left transition-[background-color,border-color,color,transform,opacity] flex items-center justify-between gap-2 cursor-pointer active:scale-[0.98] touch-manipulation ${
                         isSelected
                           ? 'bg-emerald-500/15 border-emerald-500/50 text-white shadow-sm'
                           : 'bg-slate-900/70 border-slate-800 text-slate-300 hover:border-slate-700 hover:text-white'
@@ -330,7 +330,7 @@ export const CollapsiblePreferences: React.FC<CollapsiblePreferencesProps> = ({
           <button
             type="button"
             onClick={onSwitchToAdvanced}
-            className="text-xs font-bold text-emerald-400 hover:text-emerald-300 cursor-pointer whitespace-nowrap shrink-0"
+            className="min-h-[44px] sm:min-h-[34px] px-3 sm:px-2 -mr-2 rounded-xl text-xs font-bold text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/10 cursor-pointer whitespace-nowrap shrink-0 transition-colors active:scale-95 touch-manipulation"
           >
             {tr('Ver tudo', 'Show all', 'Ver todo')}
           </button>

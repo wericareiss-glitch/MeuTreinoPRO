@@ -23,6 +23,7 @@ import { useModalBodyLock } from '../hooks/useModalBodyLock';
 import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 import { ModalHeader } from './common/ModalHeader';
 import { soundManager } from '../utils/audio';
+import { copyTextToClipboard } from '../utils/mobileTransfer';
 
 export interface ShareRoutineModalProps {
   isOpen: boolean;
@@ -189,8 +190,8 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
     if (!routineToShare || !shareData) return;
     const content =
       kind === 'link' ? shareData.url : buildPlainText(routineToShare, shareData.url);
-    try {
-      await navigator.clipboard.writeText(content);
+    const copied = await copyTextToClipboard(content);
+    if (copied) {
       setCopiedState(kind);
       soundManager.vibrate(25);
       onShowToast?.(
@@ -213,7 +214,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
         copiedTimerRef.current = null;
         setCopiedState('none');
       }, 2200);
-    } catch {
+    } else {
       onShowToast?.(
         tr(
           'Não foi possível copiar automaticamente.',
@@ -277,7 +278,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4 animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/88 sm:bg-black/75 sm:backdrop-blur-sm p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] animate-fadeIn"
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
@@ -313,7 +314,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
               <button
                 type="button"
                 onClick={() => setMode('share')}
-                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                className={`min-h-[44px] sm:min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation ${
                   mode === 'share'
                     ? 'bg-emerald-500 text-slate-950 font-bold'
                     : 'text-slate-400 hover:text-white'
@@ -325,7 +326,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
               <button
                 type="button"
                 onClick={() => setMode('import')}
-                className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                className={`min-h-[44px] sm:min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation ${
                   mode === 'import'
                     ? 'bg-emerald-500 text-slate-950 font-bold'
                     : 'text-slate-400 hover:text-white'
@@ -339,7 +340,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
         )}
 
         {/* Body */}
-        <div className="p-5 overflow-y-auto space-y-4">
+        <div className="p-5 overflow-y-auto overscroll-contain space-y-4">
           {mode === 'share' && routineToShare && shareData ? (
             <>
               {/* Routine identity */}
@@ -387,7 +388,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
                 <button
                   type="button"
                   onClick={() => handleCopy('link')}
-                  className="min-h-[46px] px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.98]"
+                  className="min-h-[46px] px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.98] touch-manipulation"
                 >
                   {copiedState === 'link' ? <Check className="w-4 h-4" /> : <Link2 className="w-4 h-4" />}
                   <span>
@@ -401,7 +402,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
                   <button
                     type="button"
                     onClick={handleNativeShare}
-                    className="min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs border border-slate-700 flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.98]"
+                    className="min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs border border-slate-700 flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.98] touch-manipulation"
                   >
                     <Share2 className="w-4 h-4 text-emerald-400" />
                     <span>{tr('Enviar via WhatsApp / Apps', 'Share via Apps', 'Enviar por Apps')}</span>
@@ -410,7 +411,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
                   <button
                     type="button"
                     onClick={() => handleCopy('text')}
-                    className="min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs border border-slate-700 flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.98]"
+                    className="min-h-[46px] px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs border border-slate-700 flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.98] touch-manipulation"
                   >
                     {copiedState === 'text' ? <Check className="w-4 h-4 text-emerald-400" /> : <FileText className="w-4 h-4 text-emerald-400" />}
                     <span>
@@ -426,7 +427,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
                 <button
                   type="button"
                   onClick={() => handleCopy('text')}
-                  className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-[#070b14] hover:bg-slate-900 text-slate-300 font-semibold text-xs border border-slate-800 flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  className="w-full min-h-[44px] sm:min-h-[42px] px-4 py-2 rounded-xl bg-[#070b14] hover:bg-slate-900 text-slate-300 font-semibold text-xs border border-slate-800 flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.98] touch-manipulation"
                 >
                   {copiedState === 'text' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                   <span>
@@ -447,6 +448,10 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
                   </label>
                   <textarea
                     rows={3}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    enterKeyHint="done"
                     value={pasteInput}
                     onChange={(e) => handleParsePaste(e.target.value)}
                     placeholder={tr(
@@ -454,7 +459,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
                       'https://...?importRoutine=eyJ2Ijox...',
                       'https://...?importRoutine=eyJ2Ijox...'
                     )}
-                    className="w-full rounded-xl bg-[#070b14] border border-slate-700 px-3.5 py-2.5 text-[16px] sm:text-xs font-mono text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 resize-none"
+                    className="w-full min-h-[76px] rounded-xl bg-[#070b14] border border-slate-700 px-3.5 py-2.5 text-[16px] sm:text-xs font-mono text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 resize-none touch-manipulation"
                   />
                   {importError && (
                     <p className="text-xs text-rose-400 flex items-center gap-1.5">
@@ -484,14 +489,18 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
                         <input
                           type="text"
                           maxLength={3}
+                          autoCapitalize="characters"
+                          autoCorrect="off"
+                          spellCheck={false}
+                          enterKeyHint="done"
                           value={importLetter}
                           onChange={(e) => setImportLetter(e.target.value.toUpperCase())}
-                          className="w-14 text-center rounded-lg bg-[#0f172a] border border-slate-700 px-2 py-1.5 text-[16px] sm:text-xs font-bold font-mono text-emerald-400"
+                          className="w-14 min-h-[44px] sm:min-h-[34px] text-center rounded-lg bg-[#0f172a] border border-slate-700 px-2 py-1.5 text-[16px] sm:text-xs font-bold font-mono text-emerald-400"
                         />
                       </div>
                     </div>
 
-                    <div className="divide-y divide-slate-800/80 max-h-56 overflow-y-auto pr-1">
+                    <div className="divide-y divide-slate-800/80 max-h-56 overflow-y-auto overscroll-contain pr-1">
                       {importedPreview.items.map((item, idx) => (
                         <div key={item.id} className="py-2 flex items-center justify-between gap-2 text-xs">
                           <div className="min-w-0">
@@ -512,7 +521,7 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
                   <button
                     type="button"
                     onClick={handleConfirmImport}
-                    className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.98]"
+                    className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.98] touch-manipulation"
                   >
                     <Download className="w-4 h-4" />
                     <span>{tr('Adicionar às Minhas Fichas', 'Add to My Routines', 'Añadir a Mis Rutinas')}</span>

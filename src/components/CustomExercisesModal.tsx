@@ -8,12 +8,13 @@ import { Dumbbell, Plus, Pencil, Trash2, Search, Check, StickyNote } from 'lucid
 import { EquipmentRequirement, Exercise, MuscleGroup } from '../types/workout';
 import { MUSCLE_NAMES } from '../data/exerciseDatabase';
 import { ALL_MUSCLE_GROUPS } from '../utils/auth';
-import { getStoredCustomExercises } from '../utils/exerciseFilters';
+import { getStoredCustomExercises, normalizeSearchText } from '../utils/exerciseFilters';
 import { useAuth } from '../contexts/AuthContext';
 import { useI18n } from '../utils/i18n';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
 import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 import { ModalHeader } from './common/ModalHeader';
+import { blurOnEnterKey } from '../utils/mobileInput';
 
 interface CustomExercisesModalProps {
   isOpen: boolean;
@@ -84,14 +85,14 @@ export const CustomExercisesModal: React.FC<CustomExercisesModalProps> = ({
   }, [isOpen, onClose]);
 
   const filteredExercises = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizeSearchText(searchQuery.trim());
     if (!q) return exercises;
     return exercises.filter((ex) => {
-      const mLabel = (t.muscles[ex.muscleKey] || MUSCLE_NAMES[ex.muscleKey] || '').toLowerCase();
+      const mLabel = normalizeSearchText(t.muscles[ex.muscleKey] || MUSCLE_NAMES[ex.muscleKey] || '');
       return (
-        ex.name.toLowerCase().includes(q) ||
-        (ex.category || '').toLowerCase().includes(q) ||
-        (ex.notes || '').toLowerCase().includes(q) ||
+        normalizeSearchText(ex.name).includes(q) ||
+        normalizeSearchText(ex.category).includes(q) ||
+        normalizeSearchText(ex.notes).includes(q) ||
         mLabel.includes(q)
       );
     });
@@ -185,8 +186,11 @@ export const CustomExercisesModal: React.FC<CustomExercisesModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/85 backdrop-blur-sm animate-fadeIn"
-      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/90 sm:bg-black/85 sm:backdrop-blur-sm animate-fadeIn"
+      onClick={() => {
+        if (isFormOpen && (name.trim().length > 0 || notes.trim().length > 0)) return;
+        onClose();
+      }}
     >
       <div
         className="bg-[#101828] border border-b-0 sm:border-b border-[#1e2c45] rounded-t-3xl sm:rounded-3xl w-full max-w-xl max-h-[90dvh] flex flex-col shadow-2xl relative overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0"
@@ -211,16 +215,21 @@ export const CustomExercisesModal: React.FC<CustomExercisesModalProps> = ({
           onClose={onClose}
         />
 
-        <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-3.5">
+        <div className="p-4 sm:p-5 overflow-y-auto overscroll-contain flex-1 space-y-3.5">
           {/* Action bar */}
           {!isFormOpen && (
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
               <div className="relative flex-1">
                 <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
-                  type="text"
+                  type="search"
+                  enterKeyHint="search"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={blurOnEnterKey}
                   placeholder={tr('Buscar nos seus exercícios...', 'Search your exercises...', 'Buscar en tus ejercicios...')}
                   className="w-full min-h-[44px] bg-[#0b1220] border border-slate-800 rounded-xl pl-9 pr-3 py-2 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
                 />
@@ -228,7 +237,7 @@ export const CustomExercisesModal: React.FC<CustomExercisesModalProps> = ({
               <button
                 type="button"
                 onClick={openCreateForm}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 active:scale-[0.98]"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 active:scale-[0.98] touch-manipulation"
               >
                 <Plus className="w-4 h-4 stroke-[2.5]" />
                 <span>{tr('Novo Exercício', 'New Exercise', 'Nuevo Ejercicio')}</span>
@@ -255,7 +264,7 @@ export const CustomExercisesModal: React.FC<CustomExercisesModalProps> = ({
                     setEditingId(null);
                     setFormError(null);
                   }}
-                  className="min-h-[36px] px-2.5 text-xs font-semibold text-slate-400 hover:text-white cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[36px] px-3 sm:px-2.5 -mr-1.5 rounded-xl text-xs font-semibold text-slate-400 hover:text-white hover:bg-slate-800/60 transition-colors cursor-pointer active:scale-95 touch-manipulation"
                 >
                   {t.common.cancel}
                 </button>
@@ -267,6 +276,7 @@ export const CustomExercisesModal: React.FC<CustomExercisesModalProps> = ({
                 </label>
                 <input
                   type="text"
+                  enterKeyHint="next"
                   required
                   maxLength={120}
                   value={name}
@@ -334,7 +344,7 @@ export const CustomExercisesModal: React.FC<CustomExercisesModalProps> = ({
                     'E.g. Seat notch 3, neutral grip, 1s pause at the bottom.',
                     'Ej: Asiento en el punto 3, agarre neutro, pausa de 1s abajo.'
                   )}
-                  className="w-full bg-[#070b14] border border-slate-700/80 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 resize-none"
+                  className="w-full min-h-[64px] bg-[#070b14] border border-slate-700/80 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 resize-none touch-manipulation"
                 />
               </div>
 
@@ -344,7 +354,7 @@ export const CustomExercisesModal: React.FC<CustomExercisesModalProps> = ({
 
               <button
                 type="submit"
-                className="w-full min-h-[44px] py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                className="w-full min-h-[44px] py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer active:scale-[0.98] touch-manipulation"
               >
                 <Check className="w-4 h-4 stroke-[2.5]" />
                 <span>
@@ -376,7 +386,7 @@ export const CustomExercisesModal: React.FC<CustomExercisesModalProps> = ({
                 <button
                   type="button"
                   onClick={openCreateForm}
-                  className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[42px] px-4 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 touch-manipulation"
                 >
                   <Plus className="w-4 h-4" />
                   <span>{tr('Cadastrar Primeiro Exercício', 'Add First Exercise', 'Crear Primer Ejercicio')}</span>
@@ -392,7 +402,7 @@ export const CustomExercisesModal: React.FC<CustomExercisesModalProps> = ({
                 return (
                   <div
                     key={ex.id}
-                    className="p-3.5 rounded-2xl bg-[#0b1220] border border-slate-800/90 hover:border-slate-700 transition-colors space-y-2"
+                    className="cv-custom-card p-3.5 rounded-2xl bg-[#0b1220] border border-slate-800/90 hover:border-slate-700 transition-colors space-y-2"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div
@@ -418,11 +428,11 @@ export const CustomExercisesModal: React.FC<CustomExercisesModalProps> = ({
                         )}
                       </div>
 
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center gap-1.5 sm:gap-1 shrink-0">
                         <button
                           type="button"
                           onClick={() => openEditForm(ex)}
-                          className="w-10 h-10 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                          className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-10 sm:h-10 sm:min-w-[40px] sm:min-h-[40px] rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer active:scale-95 touch-manipulation"
                           title={tr('Editar exercício', 'Edit exercise', 'Editar ejercicio')}
                           aria-label={tr(`Editar ${ex.name}`, `Edit ${ex.name}`, `Editar ${ex.name}`)}
                         >
@@ -431,7 +441,7 @@ export const CustomExercisesModal: React.FC<CustomExercisesModalProps> = ({
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(isConfirming ? null : ex.id)}
-                          className="w-10 h-10 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 flex items-center justify-center transition-colors cursor-pointer"
+                          className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-10 sm:h-10 sm:min-w-[40px] sm:min-h-[40px] rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 flex items-center justify-center transition-colors cursor-pointer active:scale-95 touch-manipulation"
                           title={tr('Excluir exercício', 'Delete exercise', 'Eliminar ejercicio')}
                           aria-label={tr(`Excluir ${ex.name}`, `Delete ${ex.name}`, `Eliminar ${ex.name}`)}
                         >
@@ -441,7 +451,7 @@ export const CustomExercisesModal: React.FC<CustomExercisesModalProps> = ({
                     </div>
 
                     {isConfirming && (
-                      <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-2">
+                      <div className="pt-2 border-t border-slate-800 flex items-center justify-between gap-2 flex-wrap">
                         <span className="text-xs text-rose-300 font-medium">
                           {tr('Remover dos seus exercícios?', 'Remove from your exercises?', '¿Eliminar de tus ejercicios?')}
                         </span>
@@ -449,14 +459,14 @@ export const CustomExercisesModal: React.FC<CustomExercisesModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setConfirmDeleteId(null)}
-                            className="min-h-[34px] px-3 py-1 rounded-lg bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer"
+                            className="min-h-[44px] sm:min-h-[34px] px-3.5 sm:px-3 py-2 sm:py-1 rounded-xl sm:rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer active:scale-95 touch-manipulation"
                           >
                             {t.common.cancel}
                           </button>
                           <button
                             type="button"
                             onClick={() => handleDelete(ex.id)}
-                            className="min-h-[34px] px-3 py-1 rounded-lg bg-rose-500 hover:bg-rose-400 text-slate-950 text-xs font-black cursor-pointer"
+                            className="min-h-[44px] sm:min-h-[34px] px-3.5 sm:px-3 py-2 sm:py-1 rounded-xl sm:rounded-lg bg-rose-500 hover:bg-rose-400 text-slate-950 text-xs font-black cursor-pointer active:scale-95 touch-manipulation"
                           >
                             {t.common.confirm}
                           </button>

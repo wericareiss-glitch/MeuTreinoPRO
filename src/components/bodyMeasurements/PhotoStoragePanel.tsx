@@ -65,7 +65,7 @@ export const PhotoStoragePanel: React.FC<PhotoStoragePanelProps> = ({
           </div>
           <div className="h-1.5 w-full bg-slate-800 rounded-full overflow-hidden mt-1.5">
             <div
-              className={`h-full transition-all duration-300 ${
+              className={`h-full transition-colors duration-300 ${
                 storagePercent >= 90
                   ? 'bg-rose-500'
                   : storagePercent >= 70
@@ -88,7 +88,7 @@ export const PhotoStoragePanel: React.FC<PhotoStoragePanelProps> = ({
           'When enabled, weight and measurements sync to the cloud while photos stay only on this device.',
           'Cuando está activado, peso y medidas se sincronizan en la nube, pero las fotos quedan solo en este dispositivo.'
         )}
-        className={`min-h-[34px] px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold flex items-center gap-2 transition-colors cursor-pointer shrink-0 ${
+        className={`min-h-[44px] sm:min-h-[34px] px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-xl border text-xs sm:text-[11px] font-semibold flex items-center gap-2 transition-colors cursor-pointer shrink-0 active:scale-[0.98] touch-manipulation ${
           localOnlyPhotos
             ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
             : 'bg-[#0e1628] border-slate-800 text-slate-400 hover:text-slate-200 hover:border-slate-700'

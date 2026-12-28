@@ -479,7 +479,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   onGoToWorkout();
                 }
               }}
-              className="min-h-[44px] sm:min-h-[46px] flex-1 sm:flex-none px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl font-bold text-sm bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-all cursor-pointer whitespace-nowrap touch-manipulation"
+              className="min-h-[44px] sm:min-h-[46px] flex-1 sm:flex-none px-4 sm:px-5 py-2 sm:py-2.5 rounded-xl font-bold text-sm bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-[background-color,border-color,color,transform,opacity] cursor-pointer whitespace-nowrap touch-manipulation"
             >
               <Dumbbell className="w-4 h-4 stroke-[2.4] shrink-0" />
               <span className="truncate">
@@ -647,7 +647,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
           <div className="w-full bg-[#080d19] h-1.5 rounded-full overflow-hidden">
             <div
-              className="bg-emerald-400 h-full rounded-full transition-all duration-500"
+              className="bg-emerald-400 h-full rounded-full transition-[width] duration-500"
               style={{ width: `${microcycle.percentage}%` }}
             />
           </div>
@@ -699,7 +699,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               role="tab"
               aria-selected={isActive}
               onClick={() => handleChangeSubTab(tab.id)}
-              className={`min-h-[46px] sm:min-h-[40px] px-1 sm:px-3.5 py-1.5 sm:py-0 rounded-xl text-[11px] sm:text-xs font-semibold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition-all cursor-pointer active:scale-[0.98] touch-manipulation min-w-0 ${
+              className={`min-h-[46px] sm:min-h-[40px] px-1 sm:px-3.5 py-1.5 sm:py-0 rounded-xl text-[11px] sm:text-xs font-semibold select-none flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition-[background-color,border-color,color,transform,opacity] cursor-pointer active:scale-[0.98] touch-manipulation min-w-0 ${
                 isActive
                   ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm'
                   : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
@@ -709,7 +709,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
               <span className="truncate max-w-full leading-tight">
                 {tab.label}
                 {tab.count !== null && (
-                  <span className="hidden sm:inline"> ({tab.count})</span>
+                  <span className="hidden sm:inline tabular-nums"> ({tab.count})</span>
                 )}
               </span>
             </button>

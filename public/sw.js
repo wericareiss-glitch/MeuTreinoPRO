@@ -6,7 +6,7 @@
  */
 
 // Identificador único da versão do Service Worker e dos Caches
-const SW_VERSION = 'meutreino-sw-v6.9';
+const SW_VERSION = 'meutreino-sw-v6.10';
 const ASSETS_CACHE_NAME = `${SW_VERSION}-assets`;
 const APP_SHELL_CACHE_NAME = `${SW_VERSION}-shell`;
 const RUNTIME_CACHE_NAME = `${SW_VERSION}-runtime`;
@@ -250,38 +250,65 @@ async function staleWhileRevalidate(request, event) {
   });
 }
 
+const NAVIGATION_TIMEOUT_MS = 3500;
+
 /**
  * Manipula navegações de página (SPA App Shell):
- * Estratégia Network-First com fallback para cache offline — garante que novos deploys
- * carreguem imediatamente o index.html atualizado com hashes válidos de chunks Vite.
+ * Estratégia Network-First com timeout curto para fallback imediato em cache offline —
+ * evita tela em branco prolongada em 4G/Wi-Fi instável de academia enquanto ainda atualiza o cache.
  */
-async function handleNavigation(request) {
+async function handleNavigation(request, event) {
   const shellCache = await caches.open(APP_SHELL_CACHE_NAME);
   const assetsCache = await caches.open(ASSETS_CACHE_NAME);
 
-  try {
-    const networkResponse = await fetch(request);
-    if (networkResponse && networkResponse.status === 200) {
-      await shellCache.put('/index.html', networkResponse.clone());
+  const getCachedShell = async () =>
+    (await shellCache.match('/index.html')) ||
+    (await assetsCache.match('/index.html')) ||
+    (await shellCache.match('/'));
+
+  const cachedShell = await getCachedShell();
+
+  const networkPromise = fetch(request)
+    .then(async (networkResponse) => {
+      if (networkResponse && networkResponse.status === 200) {
+        await shellCache.put('/index.html', networkResponse.clone());
+        return networkResponse;
+      }
+      if (cachedShell) {
+        return cachedShell;
+      }
       return networkResponse;
+    })
+    .catch(() => null);
+
+  if (cachedShell) {
+    if (event && typeof event.waitUntil === 'function') {
+      event.waitUntil(networkPromise);
     }
-    // Se servidor retornar erro inesperado mas houver shell em cache, usa cache
-    const cachedOnError =
-      (await shellCache.match('/index.html')) ||
-      (await assetsCache.match('/index.html')) ||
-      (await shellCache.match('/'));
-    if (cachedOnError) {
-      return cachedOnError;
-    }
+
+    let timeoutId = null;
+    const timeoutPromise = new Promise((resolve) => {
+      timeoutId = setTimeout(() => resolve(null), NAVIGATION_TIMEOUT_MS);
+    });
+
+    const raceResult = await Promise.race([
+      networkPromise.finally(() => {
+        if (timeoutId !== null) clearTimeout(timeoutId);
+      }),
+      timeoutPromise,
+    ]);
+
+    return raceResult || cachedShell;
+  }
+
+  const networkResponse = await networkPromise;
+  if (networkResponse) {
     return networkResponse;
-  } catch {
-    const cachedShell =
-      (await shellCache.match('/index.html')) ||
-      (await assetsCache.match('/index.html')) ||
-      (await shellCache.match('/'));
-    if (cachedShell) {
-      return cachedShell;
-    }
+  }
+
+  const fallbackShell = await getCachedShell();
+  if (fallbackShell) {
+    return fallbackShell;
   }
 
   // Fallback offline estático resiliente caso o precache ainda não tenha concluído
@@ -376,7 +403,7 @@ self.addEventListener('fetch', (event) => {
 
   // A. Navegação de Páginas (SPA App Shell)
   if (request.mode === 'navigate' || request.destination === 'document') {
-    event.respondWith(handleNavigation(request));
+    event.respondWith(handleNavigation(request, event));
     return;
   }
 

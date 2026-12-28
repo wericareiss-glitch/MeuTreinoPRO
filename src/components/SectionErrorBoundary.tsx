@@ -39,7 +39,7 @@ const SectionErrorFallback: React.FC<{
       <button
         type="button"
         onClick={onRetry}
-        className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+        className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer active:scale-95 touch-manipulation"
       >
         <RefreshCw className="w-3.5 h-3.5" />
         <span>{t.common.retry}</span>

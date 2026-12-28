@@ -24,6 +24,7 @@ import {
   getDefaultRecapMonth,
 } from '../utils/monthlyRecap';
 import { generateMonthlyRecapImage } from '../utils/generateMonthlyRecapImage';
+import { copyTextToClipboard } from '../utils/mobileTransfer';
 import { useI18n } from '../utils/i18n';
 import {
   formatTonnage,
@@ -164,9 +165,7 @@ export const MonthlyRecapModal: React.FC<MonthlyRecapModalProps> = ({
         setActionFeedback(tr('Resumo compartilhado!', 'Recap shared!', '¡Resumen compartido!'));
       } else {
         triggerDownload(dataUrl, `resumo-${recap.monthKey}.png`);
-        if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-          await navigator.clipboard.writeText(shareText).catch(() => {});
-        }
+        await copyTextToClipboard(shareText);
         setActionFeedback(
           tr(
             'Card baixado em PNG e texto copiado para compartilhar!',
@@ -186,7 +185,7 @@ export const MonthlyRecapModal: React.FC<MonthlyRecapModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/85 backdrop-blur-sm animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/90 sm:bg-black/85 sm:backdrop-blur-sm animate-fadeIn"
       onClick={onClose}
     >
       <div
@@ -214,7 +213,7 @@ export const MonthlyRecapModal: React.FC<MonthlyRecapModalProps> = ({
             type="button"
             disabled={!canGoOlder}
             onClick={() => setSelectedIndex((idx) => Math.min(availableMonths.length - 1, idx + 1))}
-            className="w-10 h-10 rounded-xl bg-[#0b1220] border border-slate-800 hover:border-slate-700 disabled:opacity-30 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+            className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-10 sm:h-10 sm:min-w-[40px] sm:min-h-[40px] rounded-xl bg-[#0b1220] border border-slate-800 hover:border-slate-700 disabled:opacity-30 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors active:scale-95 touch-manipulation"
             aria-label={tr('Mês anterior', 'Previous month', 'Mes anterior')}
           >
             <ChevronLeft className="w-4 h-4" />
@@ -234,14 +233,14 @@ export const MonthlyRecapModal: React.FC<MonthlyRecapModalProps> = ({
             type="button"
             disabled={!canGoNewer}
             onClick={() => setSelectedIndex((idx) => Math.max(0, idx - 1))}
-            className="w-10 h-10 rounded-xl bg-[#0b1220] border border-slate-800 hover:border-slate-700 disabled:opacity-30 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+            className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-10 sm:h-10 sm:min-w-[40px] sm:min-h-[40px] rounded-xl bg-[#0b1220] border border-slate-800 hover:border-slate-700 disabled:opacity-30 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors active:scale-95 touch-manipulation"
             aria-label={tr('Próximo mês', 'Next month', 'Mes siguiente')}
           >
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
+        <div className="p-4 sm:p-5 overflow-y-auto overscroll-contain flex-1 space-y-4">
           {recap.workoutsCount === 0 ? (
             <div className="py-10 px-4 text-center rounded-2xl bg-[#0b1220] border border-slate-800/80 space-y-2.5">
               <Dumbbell className="w-8 h-8 text-slate-600 mx-auto" />
@@ -396,7 +395,7 @@ export const MonthlyRecapModal: React.FC<MonthlyRecapModalProps> = ({
                   type="button"
                   disabled={isExporting}
                   onClick={handleDownloadCard}
-                  className="min-h-[46px] px-4 py-2.5 rounded-xl bg-[#0b1220] hover:bg-slate-800 border border-slate-700 text-slate-100 font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+                  className="min-h-[46px] px-4 py-2.5 rounded-xl bg-[#0b1220] hover:bg-slate-800 border border-slate-700 text-slate-100 font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 active:scale-[0.98] touch-manipulation"
                 >
                   <Download className="w-4 h-4 text-emerald-400" />
                   <span>{tr('Salvar PNG', 'Save PNG', 'Guardar PNG')}</span>
@@ -405,7 +404,7 @@ export const MonthlyRecapModal: React.FC<MonthlyRecapModalProps> = ({
                   type="button"
                   disabled={isExporting}
                   onClick={handleShareCard}
-                  className="min-h-[46px] px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+                  className="min-h-[46px] px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50 active:scale-[0.98] touch-manipulation"
                 >
                   <Share2 className="w-4 h-4 stroke-[2.5]" />
                   <span>{tr('Compartilhar', 'Share Card', 'Compartir')}</span>

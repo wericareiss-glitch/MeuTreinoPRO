@@ -38,6 +38,7 @@ import {
 import { WorkoutSessionSummary } from '../types/workout';
 import { Brain, Zap } from 'lucide-react';
 import { useI18n } from '../utils/i18n';
+import { subscribeToAppResume } from '../utils/appLifecycle';
 
 interface ProfilePushNotificationManagerProps {
   userId: string;
@@ -51,6 +52,8 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
   sessions,
 }) => {
   const { t, tr, language } = useI18n();
+  const trRef = useRef(tr);
+  trRef.current = tr;
   const presetMessages = useMemo(
     () => [
       {
@@ -182,7 +185,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
         if (ok) {
           showFeedback(
             'success',
-            tr(
+            trRef.current(
               `Notificação "${target.title}" disparada no horário agendado!`,
               `Notification "${target.title}" triggered on schedule!`,
               `¡Notificación "${target.title}" enviada a la hora programada!`
@@ -190,22 +193,45 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
           );
         }
       } else {
-        setQuickTimerSecondsLeft(remaining);
+        setQuickTimerSecondsLeft((prev) => (prev === remaining ? prev : remaining));
       }
     };
 
-    const interval = window.setInterval(() => {
-      tick().catch(() => {});
-    }, 1000);
-    const onVis = () => {
-      if (document.visibilityState === 'visible') {
+    let interval: number | null = null;
+    const startInterval = () => {
+      if (interval !== null) return;
+      interval = window.setInterval(() => {
         tick().catch(() => {});
+      }, 1000);
+    };
+    const stopInterval = () => {
+      if (interval !== null) {
+        window.clearInterval(interval);
+        interval = null;
+      }
+    };
+
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+      startInterval();
+    }
+
+    const unsubscribeResume = subscribeToAppResume(() => {
+      tick().catch(() => {});
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        startInterval();
+      }
+    });
+
+    const onVis = () => {
+      if (document.visibilityState !== 'visible') {
+        stopInterval();
       }
     };
     document.addEventListener('visibilitychange', onVis);
 
     return () => {
-      window.clearInterval(interval);
+      stopInterval();
+      unsubscribeResume();
       document.removeEventListener('visibilitychange', onVis);
     };
   }, [quickTimerSecondsLeft !== null, userId, showFeedback]);
@@ -632,7 +658,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
         <button
           type="button"
           onClick={handleToggleEnabled}
-          className={`min-h-[40px] px-4 py-2 rounded-xl font-bold text-xs transition-colors cursor-pointer flex items-center justify-center gap-2 shrink-0 ${
+          className={`min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl font-bold text-xs transition-colors cursor-pointer flex items-center justify-center gap-2 shrink-0 active:scale-95 touch-manipulation ${
             config.enabled
               ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
               : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
@@ -691,7 +717,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
             <button
               type="button"
               onClick={handleRequestPermission}
-              className="mt-1 w-full min-h-[36px] py-1.5 px-3 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-colors cursor-pointer"
+              className="mt-1 w-full min-h-[44px] sm:min-h-[36px] py-1.5 px-3 rounded-xl text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-colors cursor-pointer active:scale-95 touch-manipulation"
             >
               {tr('Permitir Lembretes', 'Allow Reminders', 'Permitir Recordatorios')}
             </button>
@@ -744,7 +770,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
                 <span className="text-sm font-bold font-mono tabular-nums text-emerald-400 block">
                   {nextReminderInfo.dayLabel} {tr('às', 'at', 'a las')} {nextReminderInfo.nextTime}
                 </span>
-                <span className="text-[11px] text-slate-400 font-mono block mt-0.5">
+                <span className="text-[11px] text-slate-400 font-mono tabular-nums block mt-0.5">
                   {tr('Disparo previsto', 'Scheduled', 'Programado')} {nextReminderInfo.countdownText}
                 </span>
               </>
@@ -779,7 +805,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
                   )}
                 </span>
                 <span aria-hidden="true" className="text-slate-600 text-xs">·</span>
-                <span className="text-xs font-mono font-semibold text-emerald-400">
+                <span className="text-xs font-mono tabular-nums font-semibold text-emerald-400">
                   {habitAnalysis.hasEnoughData
                     ? `${habitAnalysis.confidencePercentage}% ${tr('confiança', 'confidence', 'confianza')}`
                     : tr('Aguardando mais treinos', 'Waiting for more workouts', 'Esperando más entrenos')}
@@ -795,7 +821,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
             <button
               type="button"
               onClick={handleApplyHabitualSchedule}
-              className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-colors shrink-0"
+              className="min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-colors shrink-0 touch-manipulation"
             >
               <Zap className="w-3.5 h-3.5 fill-slate-950" />
               <span>{tr('Sincronizar com Meus Hábitos', 'Sync With My Habits', 'Sincronizar con Mis Hábitos')}</span>
@@ -807,7 +833,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
           <div className="flex items-center gap-3 flex-wrap pt-2 border-t border-emerald-500/20 text-xs">
             <span className="text-slate-400">
               {tr('Horário Habitual Detectado:', 'Detected Usual Time:', 'Horario Habitual Detectado:')}{' '}
-              <strong className="text-amber-300 font-mono">{habitAnalysis.primaryTime}</strong>
+              <strong className="text-amber-300 font-mono tabular-nums">{habitAnalysis.primaryTime}</strong>
             </span>
             <span className="text-slate-600">•</span>
             <span className="text-slate-400">
@@ -821,7 +847,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
             <span className="text-slate-600">•</span>
             <span className="text-slate-400">
               {tr('Amostra:', 'Sample:', 'Muestra:')}{' '}
-              <strong className="text-white">
+              <strong className="text-white tabular-nums">
                 {habitAnalysis.sampleSize} {tr('treinos', 'workouts', 'entrenos')}
               </strong>
             </span>
@@ -851,7 +877,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
                     customMessage: preset.message,
                   });
                 }}
-                className="min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-bold bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 cursor-pointer transition-colors"
+                className="min-h-[44px] sm:min-h-[34px] px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg text-xs sm:text-[11px] font-bold bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-700 cursor-pointer transition-colors active:scale-95 touch-manipulation"
               >
                 {preset.label}
               </button>
@@ -866,6 +892,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
             </label>
             <input
               type="text"
+              enterKeyHint="next"
               value={config.customTitle ?? tr('Hora do treino ⚡', 'Workout time ⚡', 'Hora de entrenar ⚡')}
               onChange={(e) =>
                 updateTextFieldDebounced({
@@ -881,7 +908,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
                 }
               }}
               placeholder={tr('Hora do treino ⚡', 'Workout time ⚡', 'Hora de entrenar ⚡')}
-              className="w-full bg-[#0f172a] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs font-bold text-white focus:outline-none focus:border-amber-400"
+              className="w-full min-h-[44px] sm:min-h-[36px] bg-[#0f172a] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs font-bold text-white focus:outline-none focus:border-amber-400"
             />
           </div>
 
@@ -891,6 +918,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
             </label>
             <input
               type="text"
+              enterKeyHint="done"
               value={config.customMessage ?? ''}
               onChange={(e) =>
                 updateTextFieldDebounced({
@@ -910,7 +938,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
                 'E.g. Workout time! Keep your progressive overload on track 💪',
                 'Ej: ¡Hora de entrenar! Mantén tu sobrecarga progresiva al día 💪'
               )}
-              className="w-full bg-[#0f172a] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-amber-400"
+              className="w-full min-h-[44px] sm:min-h-[36px] bg-[#0f172a] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-amber-400"
             />
           </div>
         </div>
@@ -929,23 +957,25 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
             {draftTimes.map((slot, idx) => (
               <div
                 key={`slot-idx-${idx}`}
-                className="flex items-center gap-1.5 bg-[#0f172a] border border-slate-700 rounded-xl px-2.5 py-1.5"
+                className="flex items-center gap-1 bg-[#0f172a] border border-slate-700 rounded-xl pl-2.5 pr-1 sm:px-2.5 py-0.5 sm:py-1.5 min-h-[44px] sm:min-h-[34px]"
               >
                 <input
                   type="time"
+                  enterKeyHint="done"
                   value={slot}
                   onChange={(e) => handleDraftTimeChange(idx, e.target.value)}
                   onBlur={(e) => handleCommitTimeAt(idx, e.target.value)}
-                  className="bg-transparent text-[16px] sm:text-xs font-mono font-bold text-amber-300 focus:outline-none cursor-pointer"
+                  className="bg-transparent text-[16px] sm:text-xs font-mono font-bold tabular-nums text-amber-300 focus:outline-none cursor-pointer touch-manipulation"
                 />
                 {draftTimes.length > 1 && (
                   <button
                     type="button"
                     onClick={() => handleRemoveTimeAt(idx)}
-                    className="p-1 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                    aria-label={tr('Remover horário', 'Remove time', 'Eliminar horario')}
+                    className="min-h-[44px] min-w-[44px] sm:min-h-[28px] sm:min-w-[28px] flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer active:scale-95 touch-manipulation"
                     title={tr('Remover horário', 'Remove time', 'Eliminar horario')}
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   </button>
                 )}
               </div>
@@ -955,16 +985,17 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
           <div className="flex items-center gap-2 pt-1">
             <input
               type="time"
+              enterKeyHint="done"
               value={newTimeInput}
               onChange={(e) => setNewTimeInput(e.target.value)}
-              className="bg-[#0f172a] border border-slate-700 rounded-xl px-3 py-1.5 text-[16px] sm:text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+              className="min-h-[44px] sm:min-h-[36px] bg-[#0f172a] border border-slate-700 rounded-xl px-3 py-1.5 text-[16px] sm:text-xs font-mono font-bold tabular-nums text-white focus:outline-none focus:border-emerald-500 touch-manipulation"
             />
             <button
               type="button"
               onClick={() => handleAddTime()}
-              className="px-3 py-1.5 rounded-xl text-xs font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 flex items-center gap-1 transition-colors cursor-pointer"
+              className="min-h-[44px] sm:min-h-[36px] px-3.5 sm:px-3 py-2 sm:py-1.5 rounded-xl text-xs font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 flex items-center gap-1.5 transition-colors cursor-pointer active:scale-95 touch-manipulation"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               <span>{tr('Adicionar Horário', 'Add Time', 'Añadir Horario')}</span>
             </button>
           </div>
@@ -979,7 +1010,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
                   type="button"
                   aria-pressed={active}
                   onClick={() => handleTogglePresetTime(preset)}
-                  className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold border transition-colors cursor-pointer ${
+                  className={`min-h-[44px] sm:min-h-[34px] px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg text-xs sm:text-[11px] font-mono font-bold tabular-nums select-none border transition-colors cursor-pointer active:scale-95 touch-manipulation ${
                     active
                       ? 'bg-amber-400 text-slate-950 border-amber-300'
                       : 'bg-[#0f172a] text-slate-400 border-slate-800 hover:text-white'
@@ -1006,8 +1037,10 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
                   <button
                     key={day}
                     type="button"
+                    aria-pressed={isDayActive}
+                    aria-label={shortLabel}
                     onClick={() => handleToggleDay(day)}
-                    className={`h-9 rounded-xl font-bold text-xs transition-all cursor-pointer flex items-center justify-center ${
+                    className={`h-11 sm:h-9 rounded-xl font-bold text-xs transition-[background-color,border-color,color,transform,opacity] cursor-pointer flex items-center justify-center active:scale-95 touch-manipulation ${
                       isDayActive
                         ? 'bg-emerald-500 text-slate-950 font-black shadow-md'
                         : 'bg-[#0f172a] text-slate-500 border border-slate-800 hover:text-slate-300'
@@ -1029,7 +1062,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
                 <span>Timer:</span>
               </span>
               {quickTimerSecondsLeft !== null && (
-                <span className="text-[11px] font-mono font-bold text-amber-400">
+                <span className="text-[11px] font-mono font-bold tabular-nums text-amber-400">
                   {quickTimerSecondsLeft}s...
                 </span>
               )}
@@ -1045,7 +1078,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
                   key={item.sec}
                   type="button"
                   onClick={() => handleScheduleQuickCountdown(item.sec, item.label)}
-                  className="min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold bg-[#0f172a] hover:bg-slate-800 text-emerald-300 border border-emerald-500/30 cursor-pointer transition-all active:scale-95"
+                  className="min-h-[44px] sm:min-h-[34px] px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg text-xs sm:text-[11px] font-mono font-bold tabular-nums select-none bg-[#0f172a] hover:bg-slate-800 text-emerald-300 border border-emerald-500/30 cursor-pointer transition-[background-color,border-color,color,transform,opacity] active:scale-95 touch-manipulation"
                 >
                   +{item.label}
                 </button>
@@ -1057,7 +1090,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
                     clearQuickReminderTarget(userId);
                     setQuickTimerSecondsLeft(null);
                   }}
-                  className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-rose-400 hover:underline cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[34px] px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg text-xs sm:text-[11px] font-bold text-rose-400 hover:underline cursor-pointer active:scale-95 touch-manipulation"
                 >
                   {t.common.cancel}
                 </button>
@@ -1097,12 +1130,12 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
           )}
         </span>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           {permStatus !== 'granted' && (
             <button
               type="button"
               onClick={handleRequestPermission}
-              className="px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-1.5 cursor-pointer transition-colors"
+              className="min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-1.5 cursor-pointer transition-colors active:scale-95 touch-manipulation"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>{tr('Verificar Permissão', 'Check Permission', 'Verificar Permiso')}</span>
@@ -1112,7 +1145,7 @@ export const ProfilePushNotificationManager: React.FC<ProfilePushNotificationMan
           <button
             type="button"
             onClick={handleTestInstantNotification}
-            className="min-h-[40px] px-4 py-2.5 rounded-xl text-xs font-black bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center gap-2 shadow-lg shadow-amber-500/20 cursor-pointer active:scale-95 transition-all"
+            className="min-h-[44px] sm:min-h-[40px] px-4 py-2.5 rounded-xl text-xs font-black bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center gap-2 shadow-lg shadow-amber-500/20 cursor-pointer active:scale-95 transition-[background-color,border-color,color,transform,opacity] touch-manipulation"
           >
             <Send className="w-3.5 h-3.5" />
             <span>{t.notifications.testNotificationBtn}</span>

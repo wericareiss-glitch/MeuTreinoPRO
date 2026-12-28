@@ -250,6 +250,12 @@ export function NativeLineChart<T>({
   const { width, height } = useContainerDimensions(chartBoxRef);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const [pinnedIndex, setPinnedIndex] = useState<number | null>(null);
+  const touchScrubRef = useRef<{
+    pointerId: number | null;
+    startX: number;
+    startY: number;
+    scrubbing: boolean;
+  }>({ pointerId: null, startX: 0, startY: 0, scrubbing: false });
   const baseId = useId().replace(/:/g, '');
 
   const currentIndex = activeIndex ?? pinnedIndex;
@@ -334,17 +340,71 @@ export function NativeLineChart<T>({
     });
   }, [data, series, scale.min, scale.max, innerWidth, innerHeight, margin.left, margin.top]);
 
-  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (e.pointerType === 'touch' || data.length === 0) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const relX = e.clientX - rect.left;
-    if (data.length === 1) {
-      setActiveIndex(0);
-      return;
-    }
+  const resolveIndexFromClientX = (svgEl: SVGSVGElement, clientX: number): number => {
+    if (data.length <= 1) return 0;
+    const rect = svgEl.getBoundingClientRect();
+    const relX = clientX - rect.left;
     const clamped = Math.max(margin.left, Math.min(margin.left + innerWidth, relX));
     const idx = Math.round(((clamped - margin.left) / innerWidth) * (data.length - 1));
-    setActiveIndex(Math.max(0, Math.min(data.length - 1, idx)));
+    return Math.max(0, Math.min(data.length - 1, idx));
+  };
+
+  const handleTouchPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.pointerType !== 'touch' || data.length === 0) return;
+    // Preserva zona morta de 20px nas bordas da tela para o gesto nativo "Voltar" do iOS/Android
+    if (typeof window !== 'undefined' && (e.clientX < 20 || e.clientX > window.innerWidth - 20)) {
+      return;
+    }
+    touchScrubRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      scrubbing: false,
+    };
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (data.length === 0) return;
+    if (e.pointerType === 'touch') {
+      const state = touchScrubRef.current;
+      if (state.pointerId !== e.pointerId) return;
+      const dx = Math.abs(e.clientX - state.startX);
+      const dy = Math.abs(e.clientY - state.startY);
+      if (!state.scrubbing) {
+        if (dy > 10 && dy >= dx) {
+          state.pointerId = null;
+          return;
+        }
+        if (dx < 8) return;
+        state.scrubbing = true;
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore unsupported pointer capture
+        }
+      }
+      e.stopPropagation();
+      const idx = resolveIndexFromClientX(e.currentTarget, e.clientX);
+      setActiveIndex(idx);
+      setPinnedIndex(idx);
+      return;
+    }
+    setActiveIndex(resolveIndexFromClientX(e.currentTarget, e.clientX));
+  };
+
+  const handleTouchPointerEnd = (e: React.PointerEvent<SVGSVGElement>) => {
+    const state = touchScrubRef.current;
+    if (state.pointerId !== e.pointerId) return;
+    if (state.scrubbing) {
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore release errors
+      }
+    }
+    touchScrubRef.current = { pointerId: null, startX: 0, startY: 0, scrubbing: false };
   };
 
   const handlePointerClick = (e: React.MouseEvent<SVGSVGElement>) => {
@@ -401,14 +461,17 @@ export function NativeLineChart<T>({
       </div>
 
       {/* SVG Canvas */}
-      <div ref={chartBoxRef} className="relative flex-1 min-h-[180px] w-full">
+      <div ref={chartBoxRef} className="relative flex-1 min-h-[180px] w-full overscroll-x-contain touch-pan-y">
         <svg
           width={width}
           height={height}
           role="img"
           aria-label={ariaLabel}
-          className="block w-full h-full overflow-visible cursor-crosshair"
+          className="block w-full h-full overflow-visible cursor-crosshair touch-pan-y"
+          onPointerDown={handleTouchPointerDown}
           onPointerMove={handlePointerMove}
+          onPointerUp={handleTouchPointerEnd}
+          onPointerCancel={handleTouchPointerEnd}
           onPointerLeave={(e) => {
             if (e.pointerType !== 'touch') setActiveIndex(null);
           }}
@@ -586,7 +649,7 @@ export function NativeLineChart<T>({
         {/* Floating Tooltip */}
         {activeDatum && currentIndex !== null && (
           <div
-            className="pointer-events-none absolute top-2 z-20 transition-all duration-100"
+            className="pointer-events-none absolute top-2 z-20 transition-colors duration-100"
             style={
               tooltipOnRight
                 ? { left: Math.min(Math.max(8, width - 210), Math.max(margin.left, activeX + 12)) }
@@ -682,13 +745,13 @@ export function NativeBarChart<T>({
       </div>
 
       {/* SVG Canvas */}
-      <div ref={chartBoxRef} className="relative flex-1 min-h-[180px] w-full">
+      <div ref={chartBoxRef} className="relative flex-1 min-h-[180px] w-full overscroll-x-contain touch-pan-y">
         <svg
           width={width}
           height={height}
           role="img"
           aria-label={ariaLabel}
-          className="block w-full h-full overflow-visible"
+          className="block w-full h-full overflow-visible touch-pan-y"
           onPointerLeave={(e) => {
             if (e.pointerType !== 'touch') setActiveIndex(null);
           }}
@@ -798,7 +861,7 @@ export function NativeBarChart<T>({
         {/* Floating Tooltip */}
         {activeDatum && currentIndex !== null && (
           <div
-            className="pointer-events-none absolute top-2 z-20 transition-all duration-100"
+            className="pointer-events-none absolute top-2 z-20 transition-colors duration-100"
             style={
               tooltipOnRight
                 ? { left: Math.min(Math.max(8, width - 210), Math.max(margin.left, activeCenterX + 12)) }

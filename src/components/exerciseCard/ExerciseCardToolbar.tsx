@@ -80,7 +80,7 @@ export const ExerciseCardToolbar: React.FC<ExerciseCardToolbarProps> = ({
           <button
             type="button"
             onClick={onOpenGoalEditor}
-            className={`inline-flex items-center gap-1 ml-1 shrink-0 text-xs sm:text-[11px] font-mono font-semibold cursor-pointer transition-colors hover:underline tabular-nums ${
+            className={`min-h-[44px] sm:min-h-0 px-1.5 sm:px-0 -mx-1 sm:mx-0 rounded-lg inline-flex items-center gap-1 ml-1 shrink-0 text-xs sm:text-[11px] font-mono font-semibold cursor-pointer transition-colors hover:underline tabular-nums active:scale-95 touch-manipulation ${
               goalAchieved ? 'text-emerald-400' : 'text-sky-400/90 hover:text-sky-300'
             }`}
             title={tr('Toque para editar a meta deste exercício', 'Tap to edit goal for this exercise', 'Toca para editar la meta de este ejercicio')}
@@ -97,7 +97,7 @@ export const ExerciseCardToolbar: React.FC<ExerciseCardToolbarProps> = ({
           <button
             type="button"
             onClick={onFillFromLastSession}
-            className="min-h-[38px] sm:min-h-0 inline-flex items-center gap-1 text-xs sm:text-[11px] font-semibold text-emerald-300 hover:text-emerald-200 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 px-2.5 py-1 rounded-lg transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0 touch-manipulation"
+            className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 text-xs sm:text-[11px] font-semibold text-emerald-300 hover:text-emerald-200 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 px-2.5 py-1 rounded-lg transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0 touch-manipulation"
             title={tr(
               'Preenche todas as séries pendentes com as cargas e repetições do último treino',
               'Fill all pending sets using weights and reps from your last workout',
@@ -117,7 +117,7 @@ export const ExerciseCardToolbar: React.FC<ExerciseCardToolbarProps> = ({
             <button
               type="button"
               onClick={onCycleWeightStep}
-              className="sm:hidden min-h-[38px] px-2 py-1 rounded-lg text-theme-muted hover:text-emerald-400 hover:bg-theme-card-subtle font-mono text-xs font-bold inline-flex items-center justify-center cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0 touch-manipulation tabular-nums"
+              className="sm:hidden min-h-[44px] min-w-[44px] px-2 py-1 rounded-lg text-theme-muted hover:text-emerald-400 hover:bg-theme-card-subtle font-mono text-xs font-bold inline-flex items-center justify-center cursor-pointer active:scale-95 transition-colors whitespace-nowrap shrink-0 touch-manipulation tabular-nums"
               title={tr(
                 `Incremento atual: ±${weightStep}${weightUnit}. Toque para alternar (${stepListLabel})`,
                 `Current step: ±${weightStep}${weightUnit}. Tap to cycle (${stepListLabel})`,
@@ -143,7 +143,7 @@ export const ExerciseCardToolbar: React.FC<ExerciseCardToolbarProps> = ({
                   key={step}
                   type="button"
                   onClick={() => onSelectWeightStep(step)}
-                  className={`px-2 py-1 rounded-md font-mono text-[11px] font-bold transition-colors cursor-pointer ${
+                  className={`px-2 py-1 rounded-md font-mono text-[11px] font-bold transition-colors cursor-pointer touch-manipulation ${
                     weightStep === step
                       ? 'bg-emerald-500 text-slate-950'
                       : 'text-theme-muted hover:text-theme-heading'
@@ -160,7 +160,7 @@ export const ExerciseCardToolbar: React.FC<ExerciseCardToolbarProps> = ({
           <button
             type="button"
             onClick={onOpenPlateCalculator}
-            className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold text-sky-300 hover:text-sky-200 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 px-2 py-1 rounded-lg transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0"
+            className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold text-sky-300 hover:text-sky-200 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 px-2 py-1 rounded-lg transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0 touch-manipulation"
             title={tr('Abrir calculadora visual de anilhas', 'Open visual plate calculator', 'Abrir calculadora visual de discos')}
             aria-label={tr('Calculadora de anilhas', 'Plate calculator', 'Calculadora de discos')}
           >
@@ -175,7 +175,7 @@ export const ExerciseCardToolbar: React.FC<ExerciseCardToolbarProps> = ({
             onClick={onReplicateFirstSetToAll}
             className={`${
               canFillFromLastSession ? 'hidden sm:inline-flex' : 'inline-flex'
-            } min-h-[38px] sm:min-h-0 items-center gap-1 text-xs sm:text-[11px] font-semibold text-theme-body hover:text-theme-heading bg-theme-card-subtle hover:bg-slate-700 border border-theme-subtle px-2.5 py-1 rounded-lg transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0 touch-manipulation`}
+            } min-h-[44px] sm:min-h-0 items-center gap-1 text-xs sm:text-[11px] font-semibold text-theme-body hover:text-theme-heading bg-theme-card-subtle hover:bg-slate-700 border border-theme-subtle px-2.5 py-1 rounded-lg transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0 touch-manipulation`}
             title={tr(
               'Preenche todas as séries pendentes com o peso e reps da Série #1',
               'Fills all pending sets with Set #1 weight and reps',

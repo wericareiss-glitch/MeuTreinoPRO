@@ -73,7 +73,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         <button
           type="button"
           onClick={handleInstallClick}
-          className={`flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs sm:text-sm shadow-lg shadow-emerald-500/20 active:scale-95 transition-all cursor-pointer ${className}`}
+          className={`min-h-[44px] flex items-center justify-center gap-2 py-3 px-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs sm:text-sm shadow-lg shadow-emerald-500/20 active:scale-95 transition-[background-color,transform] cursor-pointer touch-manipulation ${className}`}
         >
           <Smartphone className="w-4 h-4" />
           <span>{t.nav.installAppBtn}</span>
@@ -82,7 +82,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         <button
           type="button"
           onClick={handleInstallClick}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 font-bold text-xs transition-all cursor-pointer active:scale-95 ${className}`}
+          className={`min-h-[44px] sm:min-h-[36px] flex items-center gap-1.5 px-3 sm:px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 font-bold text-xs transition-[background-color,transform] cursor-pointer active:scale-95 touch-manipulation ${className}`}
           title={t.nav.installAppTitle}
         >
           <Download className="w-3.5 h-3.5 text-emerald-400" />
@@ -93,11 +93,11 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       {/* iOS Safari Guided Installation Modal */}
       {showIOSGuide && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn"
+          className="fixed inset-0 z-[1100] flex items-center justify-center pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] bg-black/85 sm:bg-black/80 sm:backdrop-blur-sm animate-fadeIn"
           onClick={() => setShowIOSGuide(false)}
         >
           <div
-            className="bg-[#0f172a] border border-slate-700 rounded-3xl w-full max-w-sm p-5 shadow-2xl relative"
+            className="bg-[#0f172a] border border-slate-700 rounded-3xl w-full max-w-sm max-h-[90dvh] overflow-y-auto overscroll-contain p-5 shadow-2xl relative"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
@@ -112,7 +112,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
                 aria-label={t.common.close}
-                className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer touch-manipulation"
+                className="w-11 h-11 sm:w-9 sm:h-9 flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer active:scale-95 touch-manipulation"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -146,7 +146,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             <button
               type="button"
               onClick={() => setShowIOSGuide(false)}
-              className="mt-4 w-full min-h-[42px] py-2.5 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer"
+              className="mt-4 w-full min-h-[44px] sm:min-h-[42px] py-2.5 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer active:scale-95 touch-manipulation"
             >
               {t.common.understood}
             </button>
@@ -158,11 +158,11 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       {/* Android / Browser / Desktop Guided Installation Modal */}
       {showBrowserGuide && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-[1100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn"
+          className="fixed inset-0 z-[1100] flex items-center justify-center pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] bg-black/85 sm:bg-black/80 sm:backdrop-blur-sm animate-fadeIn"
           onClick={() => setShowBrowserGuide(false)}
         >
           <div
-            className="bg-[#0f172a] border border-slate-700 rounded-3xl w-full max-w-sm p-5 shadow-2xl relative"
+            className="bg-[#0f172a] border border-slate-700 rounded-3xl w-full max-w-sm max-h-[90dvh] overflow-y-auto overscroll-contain p-5 shadow-2xl relative"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
@@ -177,7 +177,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                 type="button"
                 onClick={() => setShowBrowserGuide(false)}
                 aria-label={t.common.close}
-                className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer touch-manipulation"
+                className="w-11 h-11 sm:w-9 sm:h-9 flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer active:scale-95 touch-manipulation"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -195,7 +195,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                     href={typeof window !== 'undefined' ? window.location.href : '/'}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="w-full py-2 px-3 rounded-xl font-black text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center gap-1.5 shadow-md transition-all"
+                    className="w-full min-h-[44px] sm:min-h-[38px] py-2 px-3 rounded-xl font-black text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center gap-1.5 shadow-md transition-[background-color,transform] active:scale-95 touch-manipulation"
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                     <span>{t.nav.openNewTab}</span>
@@ -224,7 +224,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             <button
               type="button"
               onClick={() => setShowBrowserGuide(false)}
-              className="mt-4 w-full min-h-[42px] py-2.5 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors cursor-pointer"
+              className="mt-4 w-full min-h-[44px] sm:min-h-[42px] py-2.5 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors cursor-pointer active:scale-95 touch-manipulation"
             >
               {t.common.understood}
             </button>

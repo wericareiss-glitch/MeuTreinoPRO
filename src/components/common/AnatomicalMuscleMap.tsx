@@ -94,7 +94,7 @@ const BodySilhouetteSvg: React.FC<BodySvgProps> = ({
       strokeLinejoin: 'round' as const,
       strokeLinecap: 'round' as const,
       className: interactive
-        ? 'transition-all duration-150 cursor-pointer'
+        ? 'transition-colors duration-150 cursor-pointer'
         : 'transition-colors duration-150',
       onMouseEnter: interactive ? () => onSelectMuscle(muscle) : undefined,
       onMouseLeave: interactive ? () => onSelectMuscle(null) : undefined,

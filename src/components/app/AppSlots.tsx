@@ -101,7 +101,7 @@ export const ActiveWorkoutBannerSlot: React.FC<{
       <button
         type="button"
         onClick={onResume}
-        className="min-h-[40px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap"
+        className="min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs flex items-center gap-1.5 shrink-0 cursor-pointer active:scale-[0.98] transition-[background-color,border-color,color,transform,opacity] whitespace-nowrap touch-manipulation"
       >
         <span>{resumeLabel}</span>
         <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />

@@ -123,7 +123,7 @@ export const RecentSessionsList: React.FC<RecentSessionsListProps> = ({
                   <button
                     type="button"
                     onClick={() => setExpandedSessionId(isExpanded ? null : sess.id)}
-                    className="flex-1 min-w-0 text-left cursor-pointer group"
+                    className="flex-1 min-h-[44px] min-w-0 text-left cursor-pointer group touch-manipulation"
                   >
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-sm font-bold text-white group-hover:text-emerald-300 transition-colors">
@@ -201,7 +201,7 @@ export const RecentSessionsList: React.FC<RecentSessionsListProps> = ({
                       <button
                         type="button"
                         onClick={() => onEditSession(sess)}
-                        className="min-h-[38px] px-3 py-1.5 rounded-xl font-semibold text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 flex items-center justify-center gap-1.5 active:scale-[0.98] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                        className="min-h-[44px] sm:min-h-[38px] px-3.5 sm:px-3 py-1.5 rounded-xl font-semibold text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 flex items-center justify-center gap-1.5 active:scale-[0.98] transition-colors cursor-pointer shrink-0 whitespace-nowrap touch-manipulation"
                         title={t.common.edit}
                       >
                         <Pencil className="w-3.5 h-3.5 text-amber-400" />
@@ -212,7 +212,7 @@ export const RecentSessionsList: React.FC<RecentSessionsListProps> = ({
                     <button
                       type="button"
                       onClick={() => onViewSummary(sess)}
-                      className="min-h-[38px] px-3 py-1.5 rounded-xl font-semibold text-xs bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center justify-center gap-1.5 active:scale-[0.98] transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                      className="min-h-[44px] sm:min-h-[38px] px-3.5 sm:px-3 py-1.5 rounded-xl font-semibold text-xs bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 flex items-center justify-center gap-1.5 active:scale-[0.98] transition-colors cursor-pointer shrink-0 whitespace-nowrap touch-manipulation"
                       title={t.viewSummaryAndShare}
                     >
                       <Share2 className="w-3.5 h-3.5 text-emerald-400" />
@@ -308,7 +308,7 @@ export const RecentSessionsList: React.FC<RecentSessionsListProps> = ({
                 <button
                   type="button"
                   onClick={() => setVisibleCount((prev) => prev + SESSIONS_PAGE_SIZE)}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs font-semibold transition-colors cursor-pointer active:scale-[0.98]"
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs font-semibold transition-colors cursor-pointer active:scale-[0.98] touch-manipulation"
                 >
                   {tr(
                     `Carregar mais ${nextBatchCount} (${visibleSessions.length}/${sessions.length})`,
@@ -321,7 +321,7 @@ export const RecentSessionsList: React.FC<RecentSessionsListProps> = ({
                 <button
                   type="button"
                   onClick={() => setVisibleCount(INITIAL_VISIBLE_SESSIONS)}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-900/70 hover:bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-800 text-xs font-semibold transition-colors cursor-pointer active:scale-[0.98]"
+                  className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-900/70 hover:bg-slate-800 text-slate-400 hover:text-slate-200 border border-slate-800 text-xs font-semibold transition-colors cursor-pointer active:scale-[0.98] touch-manipulation"
                 >
                   {t.home.showOnlyRecent5}
                 </button>

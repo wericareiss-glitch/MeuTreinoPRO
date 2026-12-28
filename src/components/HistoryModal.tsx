@@ -12,8 +12,10 @@ import { formatWeight, kgToDisplay, useWeightUnit } from '../utils/weightUnit';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
 import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 import { EmptyState } from './common/EmptyState';
+import { blurOnEnterKey } from '../utils/mobileInput';
 import { MUSCLE_NAMES } from '../data/muscleNames';
 import { resolveExerciseMuscleKey } from '../utils/sessionEditor';
+import { normalizeSearchText } from '../utils/exerciseFilters';
 import {
   formatConditioningSummaryLine,
   isConditioningExercise,
@@ -90,30 +92,25 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
   const deferredSearchQuery = useDeferredValue(searchQuery);
 
   const filteredSessions = useMemo(() => {
-    const norm = (str: string) =>
-      str
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '')
-        .toLowerCase();
-    const q = norm(deferredSearchQuery.trim());
+    const q = normalizeSearchText(deferredSearchQuery.trim());
     return sessions.filter((sess) => {
       const isCond = isConditioningSession(sess);
       if (typeFilter === 'strength' && isCond) return false;
       if (typeFilter === 'conditioning' && !isCond) return false;
       if (!q) return true;
-      if (norm(sess.splitName || '').includes(q)) return true;
-      if (sess.notes && norm(sess.notes).includes(q)) return true;
+      if (normalizeSearchText(sess.splitName).includes(q)) return true;
+      if (sess.notes && normalizeSearchText(sess.notes).includes(q)) return true;
       return (sess.completedExercises || []).some((ex) => {
-        if (norm(ex.name || '').includes(q) || norm(ex.muscleGroup || '').includes(q)) {
+        if (normalizeSearchText(ex.name).includes(q) || normalizeSearchText(ex.muscleGroup).includes(q)) {
           return true;
         }
         if (isConditioningExercise(ex)) {
-          return norm('cardio hiit').includes(q);
+          return normalizeSearchText('cardio hiit').includes(q);
         }
         const mKey = ex.muscleKey || resolveExerciseMuscleKey(ex);
         if (mKey) {
           const localizedMuscle = t.muscles?.[mKey] || MUSCLE_NAMES[mKey] || '';
-          if (localizedMuscle && norm(localizedMuscle).includes(q)) {
+          if (localizedMuscle && normalizeSearchText(localizedMuscle).includes(q)) {
             return true;
           }
         }
@@ -164,13 +161,13 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/88 sm:bg-black/80 sm:backdrop-blur-sm animate-fadeIn"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
-        className="bg-[#101828] border border-b-0 sm:border-b border-[#1e2c45] rounded-t-3xl sm:rounded-3xl w-full max-w-2xl h-[90dvh] sm:h-[85dvh] flex flex-col shadow-2xl relative overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0"
+        className="bg-[#101828] border border-b-0 sm:border-b border-[#1e2c45] rounded-t-3xl sm:rounded-3xl w-full max-w-2xl h-[90dvh] sm:h-[85dvh] flex flex-col shadow-2xl relative overflow-hidden"
         style={sheetStyle}
         onClick={(e) => e.stopPropagation()}
       >
@@ -195,7 +192,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="w-10 h-10 flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0 touch-manipulation"
+              className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-10 sm:h-10 sm:min-w-[40px] sm:min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0 active:scale-95 touch-manipulation"
               aria-label={t.common.close}
             >
               <X className="w-5 h-5" />
@@ -204,7 +201,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
 
           {sessions.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 {([
                   { id: 'all', label: tr('Todos', 'All', 'Todos'), count: sessionTypeCounts.all },
                   { id: 'strength', label: tr('Força', 'Strength', 'Fuerza'), count: sessionTypeCounts.strength },
@@ -215,7 +212,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                     type="button"
                     onClick={() => setTypeFilter(tab.id)}
                     aria-pressed={typeFilter === tab.id}
-                    className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer ${
+                    className={`min-h-[44px] sm:min-h-[36px] px-3.5 sm:px-3 py-1.5 sm:py-1 rounded-xl text-xs sm:text-[11px] font-bold border transition-colors cursor-pointer active:scale-95 touch-manipulation ${
                       typeFilter === tab.id
                         ? tab.id === 'conditioning'
                           ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
@@ -223,13 +220,13 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                         : 'bg-[#0a101d] text-slate-400 border-slate-800 hover:text-white'
                     }`}
                   >
-                    {tab.label} <span className="font-mono opacity-80">({tab.count})</span>
+                    {tab.label} <span className="font-mono tabular-nums opacity-80">({tab.count})</span>
                   </button>
                 ))}
               </div>
 
               {filteredSessions.length > 0 && (
-                <div className="text-[11px] font-mono text-slate-400">
+                <div className="text-[11px] font-mono tabular-nums text-slate-400">
                   {typeFilter === 'conditioning' ? (
                     <span className="text-orange-300 font-bold">
                       {filteredStats.totalConditioningMinutes} min
@@ -258,17 +255,23 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
             <div className="relative">
               <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
-                type="text"
+                type="search"
+                enterKeyHint="search"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={blurOnEnterKey}
                 placeholder={t.common.search}
-                className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 rounded-xl pl-9 pr-10 py-2 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-[44px] sm:min-h-[42px] bg-[#0a101d] border border-slate-800 rounded-xl pl-9 pr-11 py-2 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
               />
               {searchQuery && (
                 <button
                   type="button"
                   onClick={() => setSearchQuery('')}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-white cursor-pointer touch-manipulation"
+                  aria-label={t.common.clearFilters}
+                  className="absolute right-0.5 sm:right-1.5 top-1/2 -translate-y-1/2 w-11 h-11 min-w-[44px] min-h-[44px] sm:w-8 sm:h-8 sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center rounded-xl sm:rounded-lg text-slate-400 hover:text-white cursor-pointer active:scale-95 touch-manipulation"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -281,10 +284,10 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
               <button
                 type="button"
                 onClick={() => setPdfError(null)}
-                className="text-rose-300 hover:text-white cursor-pointer"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-8 sm:h-8 sm:min-w-[32px] sm:min-h-[32px] -mr-1.5 flex items-center justify-center rounded-xl text-rose-300 hover:text-white hover:bg-rose-500/20 cursor-pointer shrink-0 active:scale-95 touch-manipulation"
                 aria-label={tr('Fechar aviso', 'Dismiss notice', 'Cerrar aviso')}
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               </button>
             </div>
           )}
@@ -392,7 +395,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                               );
                             }
                           }}
-                          className="min-h-[32px] px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                          className="min-h-[44px] sm:min-h-[32px] px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs sm:text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer active:scale-95 touch-manipulation"
                           title={tr('Baixar relatório desta sessão em PDF A4', 'Download this session report as A4 PDF', 'Descargar informe de esta sesión en PDF A4')}
                         >
                           <FileDown className="w-3.5 h-3.5 text-emerald-400" />
@@ -402,10 +405,11 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                           <button
                             type="button"
                             onClick={() => onEditSession(sess)}
-                            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                            className="min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-0 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs sm:text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer active:scale-95 touch-manipulation"
                             title={tr('Editar cargas, séries ou notas', 'Edit loads, sets, or notes', 'Editar cargas, series o notas')}
+                            aria-label={tr('Editar sessão', 'Edit session', 'Editar sesión')}
                           >
-                            <Pencil className="w-3.5 h-3.5 text-amber-400" />
+                            <Pencil className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-amber-400" />
                             <span className="hidden sm:inline">{tr('Editar', 'Edit', 'Editar')}</span>
                           </button>
                         )}
@@ -413,30 +417,31 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                           <button
                             type="button"
                             onClick={() => onViewSummary(sess)}
-                            className="min-h-[32px] px-2.5 py-1 rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-[11px] font-semibold flex items-center gap-1 transition-colors cursor-pointer"
+                            className="min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-0 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs sm:text-[11px] font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer active:scale-95 touch-manipulation"
                             title={tr('Ver Resumo e Compartilhar', 'View Summary & Share', 'Ver Resumen y Compartir')}
+                            aria-label={tr('Ver resumo da sessão', 'View session summary', 'Ver resumen de la sesión')}
                           >
-                            <Share2 className="w-3.5 h-3.5 text-emerald-400" />
+                            <Share2 className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-emerald-400" />
                             <span className="hidden sm:inline">{tr('Resumo', 'Summary', 'Resumen')}</span>
                           </button>
                         )}
                         {onDeleteSession &&
                           (pendingDeleteId === sess.id ? (
-                            <div className="flex items-center gap-1">
+                            <div className="flex items-center gap-1.5 sm:gap-1">
                               <button
                                 type="button"
                                 onClick={() => {
                                   onDeleteSession(sess.id);
                                   setPendingDeleteId(null);
                                 }}
-                                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                                className="min-h-[44px] sm:min-h-[32px] px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs sm:text-[11px] font-bold transition-colors cursor-pointer active:scale-95 touch-manipulation"
                               >
                                 {tr('Excluir?', 'Delete?', '¿Eliminar?')}
                               </button>
                               <button
                                 type="button"
                                 onClick={() => setPendingDeleteId(null)}
-                                className="min-h-[32px] px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-[11px] font-semibold transition-colors cursor-pointer"
+                                className="min-h-[44px] sm:min-h-[32px] px-3 sm:px-2 py-1.5 sm:py-1 rounded-xl sm:rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs sm:text-[11px] font-semibold transition-colors cursor-pointer active:scale-95 touch-manipulation"
                               >
                                 {tr('Não', 'No', 'No')}
                               </button>
@@ -445,7 +450,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                             <button
                               type="button"
                               onClick={() => setPendingDeleteId(sess.id)}
-                              className="min-h-[32px] min-w-[32px] flex items-center justify-center rounded-lg bg-slate-800/60 hover:bg-rose-500/15 text-slate-400 hover:text-rose-400 border border-slate-800 hover:border-rose-500/30 transition-colors cursor-pointer"
+                              className="min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] flex items-center justify-center rounded-xl sm:rounded-lg bg-slate-800/60 hover:bg-rose-500/15 text-slate-400 hover:text-rose-400 border border-slate-800 hover:border-rose-500/30 transition-colors cursor-pointer active:scale-95 touch-manipulation"
                               title={tr('Excluir esta sessão', 'Delete this session', 'Eliminar esta sesión')}
                               aria-label={tr(
                                 `Excluir sessão ${sess.splitName}`,
@@ -453,7 +458,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                                 `Eliminar sesión ${sess.splitName}`
                               )}
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                             </button>
                           ))}
                       </div>
@@ -550,7 +555,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setVisibleCount((prev) => Math.min(filteredSessions.length, prev + 25))}
-                    className="px-4 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700 transition-colors cursor-pointer"
+                    className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700 transition-colors cursor-pointer active:scale-95 touch-manipulation"
                   >
                     {tr(
                       `Carregar mais (${filteredSessions.length - visibleCount} restantes)`,
@@ -566,9 +571,9 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
 
         {/* Footer */}
         {sessions.length > 0 && (
-          <div className="p-4 border-t border-slate-800 flex items-center justify-between gap-2 shrink-0">
+          <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-4 border-t border-slate-800 flex items-center justify-between gap-2 shrink-0 flex-wrap">
             {confirmClear ? (
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs font-bold text-rose-400">{t.modals.historyDeleteConfirm}</span>
                 <button
                   type="button"
@@ -576,14 +581,14 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                     onClearHistory();
                     setConfirmClear(false);
                   }}
-                  className="px-3 py-1.5 rounded-xl text-xs font-extrabold bg-rose-500 hover:bg-rose-400 text-slate-950 transition-colors cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[36px] px-3.5 sm:px-3 py-2 sm:py-1.5 rounded-xl text-xs font-extrabold bg-rose-500 hover:bg-rose-400 text-slate-950 transition-colors cursor-pointer active:scale-95 touch-manipulation"
                 >
                   {t.common.confirm}
                 </button>
                 <button
                   type="button"
                   onClick={() => setConfirmClear(false)}
-                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[36px] px-3.5 sm:px-3 py-2 sm:py-1.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer active:scale-95 touch-manipulation"
                 >
                   {t.common.cancel}
                 </button>
@@ -592,7 +597,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmClear(true)}
-                className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-rose-400 hover:text-rose-300 bg-rose-950/20 border border-rose-900/40 hover:bg-rose-950/40 transition-colors cursor-pointer"
+                className="min-h-[44px] sm:min-h-[38px] flex items-center gap-1.5 px-3.5 sm:px-3 py-2 rounded-xl text-xs font-semibold text-rose-400 hover:text-rose-300 bg-rose-950/20 border border-rose-900/40 hover:bg-rose-950/40 transition-colors cursor-pointer active:scale-95 touch-manipulation"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>{t.clearHistoryBtn}</span>
@@ -602,7 +607,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="px-5 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer"
+              className="min-h-[44px] sm:min-h-[38px] px-5 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer active:scale-95 touch-manipulation"
             >
               {t.common.close}
             </button>

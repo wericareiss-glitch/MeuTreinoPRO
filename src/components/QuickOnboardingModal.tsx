@@ -94,7 +94,7 @@ export const QuickOnboardingModal: React.FC<QuickOnboardingModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/88 sm:bg-black/80 sm:backdrop-blur-sm animate-fadeIn"
       onClick={(e) => {
         if (e.target === e.currentTarget) onDismiss();
       }}
@@ -102,7 +102,7 @@ export const QuickOnboardingModal: React.FC<QuickOnboardingModalProps> = ({
       <div
         style={sheetStyle}
         onClick={(e) => e.stopPropagation()}
-        className="bg-[#101828] border border-b-0 sm:border-b border-[#1e2c45] rounded-t-3xl sm:rounded-3xl w-full max-w-lg flex flex-col shadow-2xl overflow-hidden pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-0"
+        className="bg-[#101828] border border-b-0 sm:border-b border-[#1e2c45] rounded-t-3xl sm:rounded-3xl w-full max-w-lg max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden"
       >
         <ModalDragHandle {...sheetDragProps} />
 
@@ -127,7 +127,7 @@ export const QuickOnboardingModal: React.FC<QuickOnboardingModalProps> = ({
           <button
             type="button"
             onClick={onDismiss}
-            className="w-10 h-10 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer shrink-0 touch-manipulation"
+            className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-10 sm:h-10 sm:min-w-[40px] sm:min-h-[40px] rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 flex items-center justify-center transition-colors cursor-pointer shrink-0 active:scale-95 touch-manipulation"
             aria-label={tr('Fechar configuração inicial', 'Close quick setup', 'Cerrar configuración inicial')}
           >
             <X className="w-5 h-5" />
@@ -141,7 +141,7 @@ export const QuickOnboardingModal: React.FC<QuickOnboardingModalProps> = ({
         </div>
 
         {/* Conteúdo */}
-        <div className="p-5 space-y-4">
+        <div className="p-5 space-y-4 overflow-y-auto overscroll-contain flex-1">
           {step === 1 ? (
             <>
               <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
@@ -157,7 +157,7 @@ export const QuickOnboardingModal: React.FC<QuickOnboardingModalProps> = ({
                   type="button"
                   aria-pressed={selectedMode === 'essential'}
                   onClick={() => setSelectedMode('essential')}
-                  className={`w-full min-h-[72px] p-4 rounded-2xl border text-left flex items-start justify-between gap-3 transition-all cursor-pointer active:scale-[0.99] ${
+                  className={`w-full min-h-[72px] p-4 rounded-2xl border text-left flex items-start justify-between gap-3 transition-[background-color,border-color,color,transform,opacity] cursor-pointer active:scale-[0.99] touch-manipulation ${
                     selectedMode === 'essential'
                       ? 'bg-emerald-500/12 border-emerald-500/50 text-white'
                       : 'bg-[#0b1220] border-slate-800 text-slate-300 hover:border-slate-700'
@@ -193,7 +193,7 @@ export const QuickOnboardingModal: React.FC<QuickOnboardingModalProps> = ({
                   type="button"
                   aria-pressed={selectedMode === 'advanced'}
                   onClick={() => setSelectedMode('advanced')}
-                  className={`w-full min-h-[72px] p-4 rounded-2xl border text-left flex items-start justify-between gap-3 transition-all cursor-pointer active:scale-[0.99] ${
+                  className={`w-full min-h-[72px] p-4 rounded-2xl border text-left flex items-start justify-between gap-3 transition-[background-color,border-color,color,transform,opacity] cursor-pointer active:scale-[0.99] touch-manipulation ${
                     selectedMode === 'advanced'
                       ? 'bg-emerald-500/12 border-emerald-500/50 text-white'
                       : 'bg-[#0b1220] border-slate-800 text-slate-300 hover:border-slate-700'
@@ -285,29 +285,29 @@ export const QuickOnboardingModal: React.FC<QuickOnboardingModalProps> = ({
                 ).map((opt) => {
                   const active = selectedLevel === opt.id;
                   return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => setSelectedLevel(opt.id)}
-                      className={`min-h-[56px] px-4 py-3 rounded-2xl border text-left flex items-center justify-between gap-3 transition-all cursor-pointer active:scale-[0.99] ${
-                        active
-                          ? 'bg-emerald-500/12 border-emerald-500/50 text-white'
-                          : 'bg-[#0b1220] border-slate-800 text-slate-300 hover:border-slate-700'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <span className="text-sm font-bold text-white block">{opt.title}</span>
-                        <span className="text-xs text-slate-400 block mt-0.5">{opt.desc}</span>
-                      </div>
-                      <div
-                        className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 ${
-                          active ? 'bg-emerald-500 border-emerald-400 text-slate-950' : 'border-slate-700'
+                      <button
+                        key={opt.id}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setSelectedLevel(opt.id)}
+                        className={`min-h-[56px] px-4 py-3 rounded-2xl border text-left flex items-center justify-between gap-3 transition-[background-color,border-color,color,transform,opacity] cursor-pointer active:scale-[0.99] touch-manipulation ${
+                          active
+                            ? 'bg-emerald-500/12 border-emerald-500/50 text-white'
+                            : 'bg-[#0b1220] border-slate-800 text-slate-300 hover:border-slate-700'
                         }`}
                       >
-                        {active && <Check className="w-3.5 h-3.5 stroke-[3]" />}
-                      </div>
-                    </button>
+                        <div className="min-w-0">
+                          <span className="text-sm font-bold text-white block">{opt.title}</span>
+                          <span className="text-xs text-slate-400 block mt-0.5">{opt.desc}</span>
+                        </div>
+                        <div
+                          className={`w-6 h-6 rounded-full border flex items-center justify-center shrink-0 ${
+                            active ? 'bg-emerald-500 border-emerald-400 text-slate-950' : 'border-slate-700'
+                          }`}
+                        >
+                          {active && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                        </div>
+                      </button>
                   );
                 })}
               </div>
@@ -316,20 +316,20 @@ export const QuickOnboardingModal: React.FC<QuickOnboardingModalProps> = ({
         </div>
 
         {/* Rodapé */}
-        <div className="px-5 py-4 border-t border-slate-800/80 flex items-center justify-between gap-2.5 bg-[#0b1220]/70">
+        <div className="px-5 py-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-4 border-t border-slate-800/80 flex items-center justify-between gap-2.5 flex-wrap bg-[#0b1220]/70 shrink-0">
           {step === 1 ? (
             <>
               <button
                 type="button"
                 onClick={onDismiss}
-                className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-white transition-colors cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation"
               >
                 {tr('Agora não', 'Not now', 'Ahora no')}
               </button>
               <button
                 type="button"
                 onClick={() => setStep(2)}
-                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 shadow-md shadow-emerald-500/20 cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap"
+                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 shadow-md shadow-emerald-500/20 cursor-pointer active:scale-[0.98] transition-[background-color,border-color,color,transform,opacity] whitespace-nowrap touch-manipulation"
               >
                 <span>{tr('Continuar', 'Continue', 'Continuar')}</span>
                 <ArrowRight className="w-4 h-4" />
@@ -340,24 +340,24 @@ export const QuickOnboardingModal: React.FC<QuickOnboardingModalProps> = ({
               <button
                 type="button"
                 onClick={() => setStep(1)}
-                className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                className="min-h-[44px] px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
                 <span>{tr('Voltar', 'Back', 'Volver')}</span>
               </button>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <button
                   type="button"
                   onClick={() => finish(false)}
-                  className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap"
+                  className="min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation"
                 >
                   {tr('Explorar antes', 'Explore first', 'Explorar antes')}
                 </button>
                 <button
                   type="button"
                   onClick={() => finish(true)}
-                  className="min-h-[44px] px-4 sm:px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 shadow-md shadow-emerald-500/20 cursor-pointer active:scale-[0.98] transition-all whitespace-nowrap"
+                  className="min-h-[44px] px-4 sm:px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm inline-flex items-center gap-1.5 shadow-md shadow-emerald-500/20 cursor-pointer active:scale-[0.98] transition-[background-color,border-color,color,transform,opacity] whitespace-nowrap touch-manipulation"
                 >
                   <Dumbbell className="w-4 h-4" />
                   <span>{tr('Começar treino agora', 'Start first workout', 'Empezar ahora')}</span>

@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { subscribeToAppResume } from './appLifecycle';
+
 class SoundManager {
   private ctx: AudioContext | null = null;
   private isMuted: boolean = false;
@@ -11,18 +13,100 @@ class SoundManager {
   private wantsKeepAlive: boolean = false;
   private keepAliveTokens: Set<string> = new Set();
 
+  private iosHapticLabel: HTMLLabelElement | null = null;
+  private lastIosHapticAt: number = 0;
+
   private getContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (!this.ctx || this.ctx.state === 'closed') {
       const AudioClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioClass) {
-        this.ctx = new AudioClass();
+        const nextCtx = new AudioClass();
+        nextCtx.onstatechange = () => {
+          const st = nextCtx.state as string;
+          if (
+            (st === 'suspended' || st === 'interrupted') &&
+            typeof document !== 'undefined' &&
+            document.visibilityState === 'visible'
+          ) {
+            nextCtx.resume().catch(() => {});
+          }
+        };
+        this.ctx = nextCtx;
       }
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
+    const state = this.ctx ? (this.ctx.state as string) : '';
+    if (this.ctx && (state === 'suspended' || state === 'interrupted')) {
       this.ctx.resume().catch(() => {});
     }
     return this.ctx;
+  }
+
+  /**
+   * Retoma o AudioContext e o keep-alive silencioso caso tenham sido interrompidos
+   * por ligações, Siri, áudios do WhatsApp ou bloqueio de tela no iOS/Android.
+   */
+  public recoverAudioAfterInterruption(): void {
+    if (this.ctx) {
+      const state = this.ctx.state as string;
+      if (state === 'suspended' || state === 'interrupted') {
+        this.ctx.resume().catch(() => {});
+      }
+    }
+
+    if (this.wantsKeepAlive && (!this.isIOSDevice() || this.getIOSKeepAliveEnabled())) {
+      const audio = this.silentAudioEl;
+      if (!audio) {
+        const firstToken = this.keepAliveTokens.values().next().value;
+        if (firstToken) {
+          this.startBackgroundKeepAlive(firstToken);
+        }
+      } else if (audio.paused || !this.isKeepAliveActive) {
+        try {
+          const playPromise = audio.play();
+          if (playPromise !== undefined) {
+            playPromise
+              .then(() => {
+                if (this.wantsKeepAlive) {
+                  this.isKeepAliveActive = true;
+                } else {
+                  audio.pause();
+                  this.isKeepAliveActive = false;
+                }
+              })
+              .catch(() => {
+                this.isKeepAliveActive = false;
+              });
+          } else {
+            this.isKeepAliveActive = this.wantsKeepAlive;
+          }
+        } catch {
+          this.isKeepAliveActive = false;
+        }
+      }
+    }
+  }
+
+  /**
+   * Garante retomada automática do AudioContext e keep-alive após retorno do segundo plano
+   * ou interrupções de áudio (ex.: ligações, Siri, WhatsApp/Spotify e tela bloqueada).
+   */
+  public bindLifecycleUnlock(): () => void {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
+
+    const unlockIfNeeded = () => {
+      this.recoverAudioAfterInterruption();
+    };
+
+    const unsubscribeResume = subscribeToAppResume(unlockIfNeeded);
+    window.addEventListener('pointerdown', unlockIfNeeded, { passive: true, capture: true });
+    window.addEventListener('touchend', unlockIfNeeded, { passive: true, capture: true });
+
+    return () => {
+      unsubscribeResume();
+      window.removeEventListener('pointerdown', unlockIfNeeded, true);
+      window.removeEventListener('touchend', unlockIfNeeded, true);
+    };
   }
 
   public setMuted(muted: boolean) {
@@ -182,21 +266,37 @@ class SoundManager {
     this.isKeepAliveActive = false;
   }
 
-  public playTone(freq: number, duration: number = 0.12, type: OscillatorType = 'sine') {
+  public playTone(
+    freq: number,
+    duration: number = 0.12,
+    type: OscillatorType = 'sine',
+    offsetSeconds: number = 0
+  ) {
     if (this.isMuted) return;
-    if (!Number.isFinite(freq) || freq <= 0 || !Number.isFinite(duration) || duration <= 0) return;
+    if (
+      !Number.isFinite(freq) ||
+      freq <= 0 ||
+      !Number.isFinite(duration) ||
+      duration <= 0 ||
+      !Number.isFinite(offsetSeconds) ||
+      offsetSeconds < 0
+    ) {
+      return;
+    }
     try {
       const ctx = this.getContext();
       if (!ctx) return;
 
+      const startAt = ctx.currentTime + offsetSeconds;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
 
       osc.type = type;
-      osc.frequency.setValueAtTime(freq, ctx.currentTime);
+      osc.frequency.setValueAtTime(freq, startAt);
 
-      gain.gain.setValueAtTime(0.18, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + duration);
+      gain.gain.setValueAtTime(0.0001, startAt);
+      gain.gain.linearRampToValueAtTime(0.18, startAt + Math.min(0.012, duration * 0.25));
+      gain.gain.exponentialRampToValueAtTime(0.0001, startAt + duration);
 
       osc.connect(gain);
       gain.connect(ctx.destination);
@@ -209,8 +309,8 @@ class SoundManager {
           // Ignore disconnect errors on already-closed contexts
         }
       };
-      osc.start();
-      osc.stop(ctx.currentTime + duration);
+      osc.start(startAt);
+      osc.stop(startAt + duration + 0.01);
     } catch {
       // Audio playback fails silently in case of unsupported policy
     }
@@ -218,33 +318,29 @@ class SoundManager {
 
   public playTimerFinish() {
     if (this.isMuted) return;
-    // Tom de alerta potente e nítido mesmo de dentro do bolso
-    this.playTone(880, 0.25);
-    setTimeout(() => {
-      this.playTone(1174.66, 0.45); // D6
-    }, 180);
-    setTimeout(() => {
-      this.playTone(1318.51, 0.5); // E6
-    }, 400);
+    // Tom de alerta agendado no relógio nativo da Web Audio API (sem engasgos de setTimeout no iOS/Android)
+    this.playTone(880, 0.25, 'sine', 0);
+    this.playTone(1174.66, 0.45, 'sine', 0.18); // D6
+    this.playTone(1318.51, 0.5, 'sine', 0.4); // E6
   }
 
   public playCelebration() {
     if (this.isMuted) return;
-    // Fanfarra vitoriosa (C5, E5, G5, C6)
-    this.playTone(523.25, 0.12, 'triangle');
-    setTimeout(() => this.playTone(659.25, 0.12, 'triangle'), 110);
-    setTimeout(() => this.playTone(783.99, 0.15, 'triangle'), 220);
-    setTimeout(() => this.playTone(1046.50, 0.45, 'triangle'), 340);
+    // Fanfarra vitoriosa (C5, E5, G5, C6) no relógio nativo de áudio
+    this.playTone(523.25, 0.12, 'triangle', 0);
+    this.playTone(659.25, 0.12, 'triangle', 0.11);
+    this.playTone(783.99, 0.15, 'triangle', 0.22);
+    this.playTone(1046.5, 0.45, 'triangle', 0.34);
   }
 
   public playPRCelebration() {
     this.vibrate([100, 50, 150, 50, 300]);
     if (this.isMuted) return;
     // Fanfarra triunfal especial para Novo Recorde Pessoal (PR)
-    this.playTone(587.33, 0.12, 'square'); // D5
-    setTimeout(() => this.playTone(739.99, 0.14, 'square'), 120); // F#5
-    setTimeout(() => this.playTone(880.00, 0.16, 'square'), 240); // A5
-    setTimeout(() => this.playTone(1174.66, 0.5, 'square'), 380); // D6
+    this.playTone(587.33, 0.12, 'square', 0); // D5
+    this.playTone(739.99, 0.14, 'square', 0.12); // F#5
+    this.playTone(880.0, 0.16, 'square', 0.24); // A5
+    this.playTone(1174.66, 0.5, 'square', 0.38); // D6
   }
 
   public playWarningBeep() {
@@ -269,14 +365,56 @@ class SoundManager {
     this.vibrate([70, 50, 120]);
   }
 
+  /**
+   * Aciona o Taptic Engine nativo no iOS 17.4+ Safari via controle nativo `<input type="checkbox" switch>`
+   * oculto (fallback silencioso quando `navigator.vibrate` não existe no iPhone).
+   */
+  private triggerIOSTapticFeedback(): void {
+    if (typeof document === 'undefined' || !document.body || !this.isIOSDevice()) return;
+    const now = Date.now();
+    if (now - this.lastIosHapticAt < 40) return;
+    this.lastIosHapticAt = now;
+
+    try {
+      if (!this.iosHapticLabel || !document.body.contains(this.iosHapticLabel)) {
+        const label = document.createElement('label');
+        label.setAttribute('aria-hidden', 'true');
+        label.style.position = 'fixed';
+        label.style.width = '1px';
+        label.style.height = '1px';
+        label.style.opacity = '0';
+        label.style.pointerEvents = 'none';
+        label.style.overflow = 'hidden';
+        label.style.left = '-9999px';
+        label.style.top = '0';
+
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.setAttribute('switch', '');
+        input.tabIndex = -1;
+        input.setAttribute('aria-hidden', 'true');
+
+        label.appendChild(input);
+        document.body.appendChild(label);
+        this.iosHapticLabel = label;
+      }
+
+      this.iosHapticLabel.click();
+    } catch {
+      // Ignore DOM/Taptic fallback errors on unsupported iOS versions
+    }
+  }
+
   public vibrate(pattern: number | number[]) {
-    if (typeof window !== 'undefined' && 'navigator' in window && navigator.vibrate) {
+    if (typeof window !== 'undefined' && 'navigator' in window && typeof navigator.vibrate === 'function') {
       try {
         navigator.vibrate(pattern);
+        return;
       } catch {
         // Safe fallback if vibration permissions rejected
       }
     }
+    this.triggerIOSTapticFeedback();
   }
 }
 

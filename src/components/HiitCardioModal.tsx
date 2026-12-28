@@ -17,6 +17,7 @@ import { useI18n } from '../utils/i18n';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
 import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 import { soundManager } from '../utils/audio';
+import { subscribeToAppResume } from '../utils/appLifecycle';
 import { wakeLockManager } from '../utils/wakeLock';
 import { safeStorage } from '../utils/storage';
 import {
@@ -79,6 +80,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
   // Wall-clock and live-state refs so the tick loop never restarts on phase/round transitions
   const lastTickAtRef = useRef<number>(0);
   const phaseEndAtRef = useRef<number>(0);
+  const elapsedMsRef = useRef<number>(0);
   const pausedRemainingMsRef = useRef<number | null>(null);
   const lastCountdownBeepRef = useRef<number>(-1);
   const stateRef = useRef({
@@ -189,6 +191,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
     setPhase('idle');
     setCurrentRound(1);
     setElapsedTotalSec(0);
+    elapsedMsRef.current = 0;
     setAmrapCompletedRounds(0);
     setPhaseDurationSec(PREP_SECONDS);
     setPhaseRemainingSec(PREP_SECONDS);
@@ -357,6 +360,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
     commitAllConfigDrafts();
     const now = Date.now();
     if (phase === 'idle' || phase === 'finished') {
+      elapsedMsRef.current = 0;
       setElapsedTotalSec(0);
       setAmrapCompletedRounds(0);
       if (protocol === 'cardio') {
@@ -401,18 +405,23 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
       const now = Date.now();
       const prevTickAt = lastTickAtRef.current || now;
       lastTickAtRef.current = now;
+      const isHidden = typeof document !== 'undefined' && document.hidden;
 
       const cur = stateRef.current;
       if (cur.protocol === 'cardio') {
-        const deltaSec = Math.max(0, (now - prevTickAt) / 1000);
-        if (deltaSec > 0) {
-          setElapsedTotalSec((prev) => prev + deltaSec);
+        const deltaMs = Math.max(0, now - prevTickAt);
+        if (deltaMs > 0) {
+          elapsedMsRef.current += deltaMs;
+        }
+        if (!isHidden) {
+          const nextElapsedSec = Math.floor(elapsedMsRef.current / 1000);
+          setElapsedTotalSec((prev) => (prev === nextElapsedSec ? prev : nextElapsedSec));
         }
         return;
       }
 
       let cursorMs = prevTickAt;
-      let elapsedAddedSec = 0;
+      let elapsedAddedMs = 0;
       let lastCue: 'work' | 'rest' | 'finished' | null = null;
       let guard = 0;
 
@@ -424,7 +433,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
         guard += 1;
         const transitionAt = phaseEndAtRef.current;
         if (stateRef.current.phase !== 'prep' && transitionAt > cursorMs) {
-          elapsedAddedSec += (transitionAt - cursorMs) / 1000;
+          elapsedAddedMs += transitionAt - cursorMs;
         }
         cursorMs = Math.max(cursorMs, transitionAt);
         lastCue = advanceToNextInterval(transitionAt, false);
@@ -432,11 +441,13 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
 
       if (stateRef.current.phase !== 'finished') {
         if (stateRef.current.phase !== 'prep' && now > cursorMs) {
-          elapsedAddedSec += (now - cursorMs) / 1000;
+          elapsedAddedMs += now - cursorMs;
         }
         const remMs = phaseEndAtRef.current - now;
         const remSec = Math.max(0, Math.ceil(remMs / 1000));
-        setPhaseRemainingSec(remSec);
+        if (!isHidden) {
+          setPhaseRemainingSec((prev) => (prev === remSec ? prev : remSec));
+        }
 
         if (lastCue) {
           playTransitionCue(lastCue);
@@ -448,20 +459,21 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
         playTransitionCue(lastCue);
       }
 
-      if (elapsedAddedSec > 0) {
-        setElapsedTotalSec((prev) => prev + elapsedAddedSec);
+      if (elapsedAddedMs > 0) {
+        elapsedMsRef.current += elapsedAddedMs;
+      }
+      if (!isHidden || stateRef.current.phase === 'finished') {
+        const nextElapsedSec = Math.floor(elapsedMsRef.current / 1000);
+        setElapsedTotalSec((prev) => (prev === nextElapsedSec ? prev : nextElapsedSec));
       }
     };
 
     const timer = window.setInterval(tick, 200);
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') tick();
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
+    const unsubscribeResume = subscribeToAppResume(tick);
 
     return () => {
       window.clearInterval(timer);
-      document.removeEventListener('visibilitychange', handleVisibility);
+      unsubscribeResume();
     };
   }, [isRunning, isOpen, advanceToNextInterval, playTransitionCue]);
 
@@ -479,7 +491,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
     const session = buildHiitSessionSummary({
       protocol,
       phase,
-      elapsedTotalSec,
+      elapsedTotalSec: Math.max(elapsedTotalSec, Math.floor(elapsedMsRef.current / 1000)),
       currentRound,
       totalRounds,
       workSeconds,
@@ -505,7 +517,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-sm p-0 sm:p-4 animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/88 sm:bg-black/80 sm:backdrop-blur-sm p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] animate-fadeIn"
       role="dialog"
       aria-modal="true"
       aria-label={tr('Cronômetro Cardio & HIIT', 'Cardio & HIIT Timer', 'Cronómetro Cardio y HIIT')}
@@ -539,7 +551,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
               type="button"
               onClick={handleToggleMute}
               aria-label={isMuted ? tr('Ativar som', 'Unmute', 'Activar sonido') : tr('Silenciar', 'Mute', 'Silenciar')}
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer active:scale-95 touch-manipulation"
             >
               {isMuted ? <VolumeX className="w-5 h-5 text-rose-400" /> : <Volume2 className="w-5 h-5" />}
             </button>
@@ -547,7 +559,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
               type="button"
               onClick={requestClose}
               aria-label={t.common.close}
-              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer"
+              className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer active:scale-95 touch-manipulation"
             >
               <X className="w-5 h-5" />
             </button>
@@ -571,7 +583,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
               <button
                 type="button"
                 onClick={() => setConfirmExitOpen(false)}
-                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer"
+                className="min-h-[44px] sm:min-h-[38px] px-3.5 sm:px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold cursor-pointer active:scale-95 touch-manipulation"
               >
                 {tr('Continuar', 'Keep going', 'Continuar')}
               </button>
@@ -579,7 +591,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
                 <button
                   type="button"
                   onClick={handleFinishAndSave}
-                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[38px] px-3.5 sm:px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold cursor-pointer active:scale-95 touch-manipulation"
                 >
                   {tr('Salvar e Sair', 'Save & Exit', 'Guardar y Salir')}
                 </button>
@@ -590,7 +602,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
                   resetTimer();
                   onClose();
                 }}
-                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 text-xs font-bold cursor-pointer"
+                className="min-h-[44px] sm:min-h-[38px] px-3.5 sm:px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/30 text-xs font-bold cursor-pointer active:scale-95 touch-manipulation"
               >
                 {tr('Descartar', 'Discard', 'Descartar')}
               </button>
@@ -613,7 +625,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
                 key={item.id}
                 type="button"
                 onClick={() => handleSelectProtocol(item.id)}
-                className={`min-h-[40px] px-2 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`min-h-[44px] sm:min-h-[40px] px-2 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation ${
                   protocol === item.id
                     ? 'bg-emerald-500 text-slate-950 font-bold'
                     : 'text-slate-400 hover:text-white'
@@ -626,7 +638,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="p-5 overflow-y-auto space-y-5">
+        <div className="p-5 overflow-y-auto overscroll-contain space-y-5">
           <HiitActiveTimerView
             protocol={protocol}
             phase={phase}
@@ -704,7 +716,7 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
             <button
               type="button"
               onClick={handleFinishAndSave}
-              className="w-full min-h-[48px] px-5 py-3 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+              className="w-full min-h-[48px] px-5 py-3 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-[background-color,border-color,color,transform,opacity] cursor-pointer active:scale-[0.98] touch-manipulation"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>

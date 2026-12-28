@@ -175,11 +175,33 @@ export const AuthProvider: React.FC<{
       scheduleExactQuickCheck();
     };
 
-    checkNow();
-    const interval = setInterval(checkNow, 25000);
+    let interval: ReturnType<typeof setInterval> | null = null;
+
+    const startInterval = () => {
+      if (interval !== null) return;
+      interval = setInterval(checkNow, 25000);
+    };
+
+    const stopInterval = () => {
+      if (interval !== null) {
+        clearInterval(interval);
+        interval = null;
+      }
+    };
+
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+      checkNow();
+      startInterval();
+    } else {
+      scheduleExactQuickCheck();
+    }
+
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         checkNow();
+        startInterval();
+      } else {
+        stopInterval();
       }
     };
     const handleQuickUpdated = (e: Event) => {
@@ -191,7 +213,7 @@ export const AuthProvider: React.FC<{
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('meutreino:quick-reminder-updated', handleQuickUpdated);
     return () => {
-      clearInterval(interval);
+      stopInterval();
       if (quickTimeout) clearTimeout(quickTimeout);
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('meutreino:quick-reminder-updated', handleQuickUpdated);

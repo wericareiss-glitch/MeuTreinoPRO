@@ -13,6 +13,7 @@ import {
   getWeightUnit,
   kgToDisplay,
 } from './weightUnit';
+import { blobToDataUrl, releaseCanvasMemory } from './measurementPhotos';
 
 const FONT_STACK = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
 const MONO_STACK = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
@@ -69,13 +70,14 @@ export async function generateMonthlyRecapImage(
   const width = 1080;
   const height = 1350;
   const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
+  try {
+    canvas.width = width;
+    canvas.height = height;
 
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Canvas 2D context not supported');
-  }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Canvas 2D context not supported');
+    }
 
   // 1. Fundo escuro atlético
   const bg = ctx.createLinearGradient(0, 0, width, height);
@@ -291,11 +293,15 @@ export async function generateMonthlyRecapImage(
   ctx.fillText(recap.monthKey, width - padX, height - 74);
   ctx.textAlign = 'left';
 
-  const dataUrl = canvas.toDataURL('image/png');
-  const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Failed to export PNG'))), 'image/png');
-  });
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('Failed to export PNG'))), 'image/png');
+    });
+    releaseCanvasMemory(canvas);
 
-  const file = new File([blob], `resumo-${recap.monthKey}.png`, { type: 'image/png' });
-  return { blob, dataUrl, file };
+    const dataUrl = await blobToDataUrl(blob);
+    const file = new File([blob], `resumo-${recap.monthKey}.png`, { type: 'image/png' });
+    return { blob, dataUrl, file };
+  } finally {
+    releaseCanvasMemory(canvas);
+  }
 }

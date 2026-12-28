@@ -110,7 +110,7 @@ export const MeasurementHistoryTab: React.FC<MeasurementHistoryTabProps> = ({
                     alt={tr('Frente', 'Front', 'Frente')}
                     loading="lazy"
                     decoding="async"
-                    className={`w-full h-full object-cover transition-all ${
+                    className={`w-full h-full object-cover transition-[background-color,border-color,color,transform,opacity] ${
                       isShielded
                         ? 'blur-xl scale-110 select-none pointer-events-none opacity-60'
                         : ''
@@ -125,7 +125,7 @@ export const MeasurementHistoryTab: React.FC<MeasurementHistoryTabProps> = ({
                     alt={tr('Costas', 'Back', 'Espalda')}
                     loading="lazy"
                     decoding="async"
-                    className={`w-full h-full object-cover transition-all ${
+                    className={`w-full h-full object-cover transition-[background-color,border-color,color,transform,opacity] ${
                       isShielded
                         ? 'blur-xl scale-110 select-none pointer-events-none opacity-60'
                         : ''
@@ -140,7 +140,7 @@ export const MeasurementHistoryTab: React.FC<MeasurementHistoryTabProps> = ({
                     alt={tr('Perfil', 'Side', 'Perfil')}
                     loading="lazy"
                     decoding="async"
-                    className={`w-full h-full object-cover transition-all ${
+                    className={`w-full h-full object-cover transition-[background-color,border-color,color,transform,opacity] ${
                       isShielded
                         ? 'blur-xl scale-110 select-none pointer-events-none opacity-60'
                         : ''
@@ -157,14 +157,14 @@ export const MeasurementHistoryTab: React.FC<MeasurementHistoryTabProps> = ({
                       onSetConfirmDeleteId(null);
                       onDeleteMeasurement(m.id);
                     }}
-                    className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-rose-500 hover:bg-rose-400 text-white transition-colors cursor-pointer"
+                    className="min-h-[44px] sm:min-h-[34px] px-3 sm:px-2.5 py-1.5 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-bold bg-rose-500 hover:bg-rose-400 text-white transition-colors cursor-pointer active:scale-95 touch-manipulation"
                   >
                     {t.common.confirm}
                   </button>
                   <button
                     type="button"
                     onClick={() => onSetConfirmDeleteId(null)}
-                    className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer"
+                    className="min-h-[44px] sm:min-h-[34px] px-3 sm:px-2.5 py-1.5 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer active:scale-95 touch-manipulation"
                   >
                     {t.common.cancel}
                   </button>
@@ -173,7 +173,7 @@ export const MeasurementHistoryTab: React.FC<MeasurementHistoryTabProps> = ({
                 <button
                   type="button"
                   onClick={() => onSetConfirmDeleteId(m.id)}
-                  className="p-2 rounded-xl text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                  className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center rounded-xl text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer active:scale-95 touch-manipulation"
                   title={tr('Excluir este check-in', 'Delete this check-in', 'Eliminar este registro')}
                   aria-label={tr('Excluir este check-in', 'Delete this check-in', 'Eliminar este registro')}
                 >
@@ -189,7 +189,7 @@ export const MeasurementHistoryTab: React.FC<MeasurementHistoryTabProps> = ({
           <button
             type="button"
             onClick={onLoadMore}
-            className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs font-semibold transition-colors cursor-pointer"
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 text-xs font-semibold transition-colors cursor-pointer active:scale-95 touch-manipulation"
           >
             {tr(
               `Carregar mais ${Math.min(15, measurements.length - visibleCount)} (${Math.min(visibleCount, measurements.length)}/${measurements.length})`,

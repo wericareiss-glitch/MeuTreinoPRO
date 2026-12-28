@@ -26,6 +26,7 @@ import {
   PERIODIZATION_PHASES,
 } from '../../types/workout';
 import { soundManager } from '../../utils/audio';
+import { subscribeToAppResume } from '../../utils/appLifecycle';
 import { heartRateBleManager, isWebBluetoothSupported } from '../../utils/heartRateBle';
 import { useI18n } from '../../utils/i18n';
 import { ActionSheet, ActionSheetItem } from '../common/ActionSheet';
@@ -52,20 +53,44 @@ const ElapsedWorkoutClock: React.FC<{ startedAt?: number | null; routineId: stri
         setElapsedSecs(Math.max(0, Math.floor((Date.now() - (startedAt || Date.now())) / 1000)));
       };
 
+      let interval: ReturnType<typeof setInterval> | null = null;
+      const startClock = () => {
+        if (interval !== null) return;
+        interval = setInterval(updateElapsed, 1000);
+      };
+      const stopClock = () => {
+        if (interval !== null) {
+          clearInterval(interval);
+          interval = null;
+        }
+      };
+
+      const handleVisibility = () => {
+        if (document.visibilityState === 'visible') {
+          updateElapsed();
+          startClock();
+        } else {
+          stopClock();
+        }
+      };
+
       updateElapsed();
-      const interval = setInterval(() => {
-        if (typeof document !== 'undefined' && document.hidden) return;
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        startClock();
+      }
+
+      document.addEventListener('visibilitychange', handleVisibility);
+      const unsubscribeResume = subscribeToAppResume(() => {
         updateElapsed();
-      }, 1000);
-      document.addEventListener('visibilitychange', updateElapsed);
-      window.addEventListener('focus', updateElapsed);
-      window.addEventListener('pageshow', updateElapsed);
+        if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+          startClock();
+        }
+      });
 
       return () => {
-        clearInterval(interval);
-        document.removeEventListener('visibilitychange', updateElapsed);
-        window.removeEventListener('focus', updateElapsed);
-        window.removeEventListener('pageshow', updateElapsed);
+        stopClock();
+        document.removeEventListener('visibilitychange', handleVisibility);
+        unsubscribeResume();
       };
     }, [startedAt, routineId]);
 
@@ -121,6 +146,7 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
   const [isNotesExpanded, setIsNotesExpanded] = useState(false);
   const [isMobileOptionsOpen, setIsMobileOptionsOpen] = useState(false);
   const [hrState, setHrState] = useState(() => heartRateBleManager.getSnapshot());
+  const lastFinishTapAtRef = React.useRef<number>(0);
   const showNotesBox = localNotes.trim().length > 0 || isNotesExpanded;
 
   useEffect(() => {
@@ -197,7 +223,7 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
               <button
                 type="button"
                 onClick={() => heartRateBleManager.disconnect()}
-                className="flex items-center gap-1 text-sm text-rose-400 hover:text-rose-300 font-bold cursor-pointer transition-colors"
+                className="flex items-center gap-1 min-h-[44px] sm:min-h-[40px] px-2 sm:px-1.5 rounded-xl sm:rounded-lg text-sm text-rose-400 hover:text-rose-300 font-bold cursor-pointer transition-colors active:scale-95 touch-manipulation"
                 title={tr(
                   `${hrState.deviceName || 'Sensor cardíaco Bluetooth'} (clique para desconectar)`,
                   `${hrState.deviceName || 'Bluetooth heart rate sensor'} (click to disconnect)`,
@@ -214,7 +240,7 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
               type="button"
               onClick={() => void heartRateBleManager.connect()}
               disabled={hrState.status === 'connecting'}
-              className="w-9 h-9 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-sky-400 hover:text-sky-300 disabled:opacity-50 flex items-center justify-center cursor-pointer transition-colors active:scale-95"
+              className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-10 sm:h-10 sm:min-w-0 sm:min-h-0 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-sky-400 hover:text-sky-300 disabled:opacity-50 flex items-center justify-center cursor-pointer transition-colors active:scale-95 touch-manipulation"
               title={tr('Conectar Sensor Cardíaco (BLE)', 'Connect Heart Rate Sensor (BLE)', 'Conectar Sensor Cardíaco (BLE)')}
               aria-label={tr('Conectar Sensor Cardíaco (BLE)', 'Connect Heart Rate Sensor (BLE)', 'Conectar Sensor Cardíaco (BLE)')}
             >
@@ -230,7 +256,7 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
             <button
               type="button"
               onClick={() => setIsNotesExpanded(true)}
-              className="w-10 h-10 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors active:scale-95"
+              className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-10 sm:h-10 sm:min-w-0 sm:min-h-0 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer transition-colors active:scale-95 touch-manipulation"
               title={tr('Adicionar anotações do treino', 'Add workout notes', 'Agregar notas del entreno')}
               aria-label={tr('Adicionar anotações do treino', 'Add workout notes', 'Agregar notas del entreno')}
             >
@@ -256,7 +282,7 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
       {/* Barra de Progresso */}
       <div className="w-full h-1 sm:h-1.5 bg-[#080d19] rounded-full overflow-hidden mt-2.5 sm:mt-3.5">
         <div
-          className="h-full bg-emerald-400 rounded-full transition-all duration-300"
+          className="h-full bg-emerald-400 rounded-full transition-[width] duration-300"
           style={{ width: `${progressPercent}%` }}
         />
       </div>
@@ -434,7 +460,7 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsNotesExpanded(false)}
-                  className="inline-flex items-center gap-0.5 text-xs text-slate-400 hover:text-slate-200 px-2 py-1 rounded-lg hover:bg-slate-800/60 cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[32px] inline-flex items-center gap-0.5 text-xs text-slate-400 hover:text-slate-200 px-2.5 sm:px-2 py-1 rounded-lg hover:bg-slate-800/60 cursor-pointer active:scale-95 touch-manipulation"
                 >
                   <ChevronUp className="w-3.5 h-3.5" />
                   <span>{tr('Recolher', 'Collapse', 'Ocultar')}</span>
@@ -448,7 +474,7 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
             onBlur={onNotesBlur}
             placeholder={tr('Observações rápidas: carga subiu fácil, dor articular zero, sensação geral...', 'Quick notes: load felt smooth, zero joint pain, energy level...', 'Notas rápidas: carga fluida, sin dolor articular, sensación general...')}
             rows={2}
-            className="w-full bg-[#080d19] border border-slate-800 rounded-xl p-2.5 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors resize-none font-medium leading-relaxed"
+            className="w-full min-h-[64px] bg-[#080d19] border border-slate-800 rounded-xl p-2.5 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500 transition-colors resize-none font-medium leading-relaxed touch-manipulation"
           />
         </div>
       )}
@@ -487,10 +513,13 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
           <button
             type="button"
             onClick={() => {
+              const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+              if (now - lastFinishTapAtRef.current < 450) return;
+              lastFinishTapAtRef.current = now;
               soundManager.vibrate([60, 40, 120]);
               onFinishSession();
             }}
-            className="min-h-[42px] w-full sm:w-auto landscape:w-auto px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer active:scale-[0.98] shrink-0 whitespace-nowrap"
+            className="min-h-[44px] sm:min-h-[42px] w-full sm:w-auto landscape:w-auto px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-md cursor-pointer active:scale-[0.98] shrink-0 whitespace-nowrap touch-manipulation"
           >
             <Check className="w-4 h-4 stroke-[2.75]" />
             <span>{tr('Concluir e Salvar', 'Finish & Save', 'Finalizar y Guardar')}</span>

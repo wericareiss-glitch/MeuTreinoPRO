@@ -8,6 +8,7 @@ import { Sliders, Layers, Award, Clock, Hash, ChevronDown, ChevronUp } from 'luc
 import { SplitOption, LevelOption, EquipmentRequirement } from '../types/workout';
 import { useI18n } from '../utils/i18n';
 import { useExperienceMode } from '../utils/experienceMode';
+import { selectInputOnFocus, preserveFocusSelectionOnMouseUp, blurOnEnterKey } from '../utils/mobileInput';
 
 interface WorkoutConfigProps {
   split: SplitOption;
@@ -92,7 +93,7 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
           <select
             value={level}
             onChange={(e) => handleLevelChange(e.target.value as LevelOption)}
-            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 text-slate-100 text-[16px] sm:text-sm rounded-xl px-3 py-2 font-semibold focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
+            className="w-full min-h-[44px] sm:min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 text-slate-100 text-[16px] sm:text-sm rounded-xl px-3 py-2 font-semibold focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
           >
             <option value="beginner">{tr('Iniciante', 'Beginner', 'Principiante')}</option>
             <option value="intermediate">{tr('Intermediário', 'Intermediate', 'Intermedio')}</option>
@@ -109,7 +110,7 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
           <select
             value={split}
             onChange={(e) => setSplit(e.target.value as SplitOption)}
-            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 text-slate-200 text-[16px] sm:text-sm rounded-xl px-3 py-2 font-medium focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
+            className="w-full min-h-[44px] sm:min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 text-slate-200 text-[16px] sm:text-sm rounded-xl px-3 py-2 font-medium focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
           >
             <option value="fullbody">{tr('Full Body (Corpo Inteiro)', 'Full Body', 'Full Body (Cuerpo Completo)')}</option>
             <option value="abcde">{tr('ABCDE (5 Dias por Músculo)', 'ABCDE (5-Day Split)', 'ABCDE (5 Días por Músculo)')}</option>
@@ -131,7 +132,7 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
           <select
             value={equip}
             onChange={(e) => setEquip(e.target.value as EquipmentRequirement)}
-            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 text-slate-200 text-[16px] sm:text-sm rounded-xl px-3 py-2 font-medium focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
+            className="w-full min-h-[44px] sm:min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 text-slate-200 text-[16px] sm:text-sm rounded-xl px-3 py-2 font-medium focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
           >
             <option value="full_gym">{tr('Academia Completa', 'Full Gym', 'Gimnasio Completo')}</option>
             <option value="cables_free">{tr('Cabos & Pesos Livres', 'Cables & Free Weights', 'Cables y Pesos Libres')}</option>
@@ -148,7 +149,7 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
           <select
             value={restSeconds}
             onChange={(e) => setRestSeconds(parseInt(e.target.value, 10) || 30)}
-            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 text-emerald-300 font-mono font-semibold text-[16px] sm:text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-400 transition-colors cursor-pointer"
+            className="w-full min-h-[44px] sm:min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 text-emerald-300 font-mono font-semibold text-[16px] sm:text-sm rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-400 transition-colors cursor-pointer"
           >
             <option value="30">{tr('30s (Automático)', '30s (Auto)', '30s (Automático)')}</option>
             <option value="45">45s</option>
@@ -166,7 +167,7 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
         <button
           type="button"
           onClick={() => setShowManualSets(!showManualSets)}
-          className="text-xs text-slate-500 hover:text-slate-300 flex items-center gap-1.5 transition-colors cursor-pointer font-medium"
+          className="min-h-[44px] sm:min-h-[32px] text-xs text-slate-500 hover:text-slate-300 flex items-center gap-1.5 transition-colors cursor-pointer font-medium touch-manipulation"
         >
           {showManualSets ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           <span>{tr('Inserir séries semanais manualmente (opcional)', 'Set weekly sets manually (optional)', 'Ingresar series semanales manualmente (opcional)')}</span>
@@ -180,7 +181,7 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
                 <Hash className="w-3.5 h-3.5 text-amber-400" />
                 <span>{tr('Volume Semanal Manual:', 'Manual Weekly Volume:', 'Volumen Semanal Manual:')}</span>
               </span>
-              <span className="text-xs font-mono font-black text-amber-400">
+              <span className="text-xs font-mono font-black text-amber-400 tabular-nums">
                 {weeklyBudget} {tr('séries', 'sets', 'series')}
               </span>
             </div>
@@ -189,16 +190,21 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
               <button
                 type="button"
                 onClick={() => setWeeklyBudget(Math.max(30, weeklyBudget - 10))}
-                className="w-10 h-9 rounded-xl bg-[#0d1424] border border-[#223352] text-slate-300 hover:text-white font-mono font-bold text-xs flex items-center justify-center hover:bg-slate-800 cursor-pointer"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-10 sm:h-9 sm:min-w-0 sm:min-h-0 rounded-xl bg-[#0d1424] border border-[#223352] text-slate-300 hover:text-white font-mono font-bold text-xs flex items-center justify-center hover:bg-slate-800 cursor-pointer active:scale-95 touch-manipulation"
               >
                 -10
               </button>
               <input
                 type="number"
+                inputMode="numeric"
+                enterKeyHint="done"
                 min={30}
                 max={300}
                 step={1}
                 value={budgetDraft}
+                onFocus={(e) => selectInputOnFocus(e.currentTarget)}
+                onMouseUp={preserveFocusSelectionOnMouseUp}
+                onKeyDown={blurOnEnterKey}
                 onChange={(e) => {
                   const val = e.target.value;
                   setBudgetDraft(val);
@@ -208,12 +214,12 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
                   }
                 }}
                 onBlur={() => commitBudget(budgetDraft)}
-                className="w-full bg-[#0d1424] border border-[#223352] text-amber-300 text-center font-mono font-bold text-sm rounded-xl px-2 py-1.5 focus:outline-none focus:border-amber-400"
+                className="w-full min-h-[44px] sm:min-h-[36px] bg-[#0d1424] border border-[#223352] text-amber-300 text-center font-mono font-bold text-[16px] sm:text-sm rounded-xl px-2 py-1.5 focus:outline-none focus:border-amber-400 tabular-nums"
               />
               <button
                 type="button"
                 onClick={() => setWeeklyBudget(Math.min(300, weeklyBudget + 10))}
-                className="w-10 h-9 rounded-xl bg-[#0d1424] border border-[#223352] text-slate-300 hover:text-white font-mono font-bold text-xs flex items-center justify-center hover:bg-slate-800 cursor-pointer"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-10 sm:h-9 sm:min-w-0 sm:min-h-0 rounded-xl bg-[#0d1424] border border-[#223352] text-slate-300 hover:text-white font-mono font-bold text-xs flex items-center justify-center hover:bg-slate-800 cursor-pointer active:scale-95 touch-manipulation"
               >
                 +10
               </button>
@@ -225,7 +231,7 @@ export const WorkoutConfig: React.FC<WorkoutConfigProps> = ({
                   key={preset}
                   type="button"
                   onClick={() => setWeeklyBudget(preset)}
-                  className={`flex-1 min-h-[34px] py-1 rounded-lg text-[11px] font-mono transition-colors cursor-pointer ${
+                  className={`flex-1 min-h-[44px] sm:min-h-[34px] py-1.5 sm:py-1 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-mono transition-colors cursor-pointer active:scale-95 touch-manipulation ${
                     weeklyBudget === preset
                       ? 'bg-amber-400/20 text-amber-300 font-bold border border-amber-400/40'
                       : 'bg-[#0b1220] hover:bg-slate-800 text-slate-400 border border-slate-800'

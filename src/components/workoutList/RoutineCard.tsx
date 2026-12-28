@@ -83,7 +83,7 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
           : 'transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.2s ease',
         zIndex: isDraggingThis ? 50 : undefined,
       }}
-      className={`p-4 sm:p-5 rounded-2xl sm:rounded-3xl border transition-all relative flex flex-col justify-between ${
+      className={`p-4 sm:p-5 rounded-2xl sm:rounded-3xl border transition-colors relative flex flex-col justify-between ${
         isDraggingThis ? 'card-dragging' : ''
       } ${isDropTargetThis ? 'card-drop-target' : ''} ${
         isActive
@@ -99,7 +99,7 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
               <button
                 type="button"
                 onPointerDown={(e) => onPointerDownGrip(visualIdx, e)}
-                className={`drag-handle-touch touch-none select-none p-2 -ml-1.5 rounded-xl border cursor-grab active:cursor-grabbing shrink-0 transition-all ${
+                className={`drag-handle-touch touch-none select-none min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] p-2 -ml-2 sm:-ml-1.5 rounded-xl border cursor-grab active:cursor-grabbing shrink-0 flex items-center justify-center transition-[background-color,border-color,color,transform,opacity] ${
                   isDraggingThis
                     ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400 ring-2 ring-emerald-500/30 scale-105'
                     : isHoldingThis
@@ -150,7 +150,7 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
             <button
               type="button"
               onClick={() => onToggleMenu(routine.id)}
-              className="w-10 h-10 rounded-xl bg-transparent hover:bg-black/5 dark:hover:bg-white/10 text-theme-muted hover:text-theme-heading flex items-center justify-center transition-colors cursor-pointer active:scale-95"
+              className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-10 sm:h-10 sm:min-w-[40px] sm:min-h-[40px] rounded-xl bg-transparent hover:bg-black/5 dark:hover:bg-white/10 text-theme-muted hover:text-theme-heading flex items-center justify-center transition-colors cursor-pointer active:scale-95 touch-manipulation"
               title={tr('Mais opções da rotina', 'More routine options', 'Más opciones de la rutina')}
               aria-label={tr('Mais opções da rotina', 'More routine options', 'Más opciones de la rutina')}
             >
@@ -219,14 +219,14 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
                         <button
                           type="button"
                           onClick={() => onConfirmDelete(routine.id)}
-                          className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white transition-colors cursor-pointer text-center active:scale-95"
+                          className="flex-1 min-h-[44px] py-2.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white transition-colors cursor-pointer text-center active:scale-95 touch-manipulation"
                         >
                           {t.common.delete}
                         </button>
                         <button
                           type="button"
                           onClick={() => onRequestDeleteConfirm(null)}
-                          className="flex-1 py-2.5 rounded-xl text-xs font-bold menu-item-btn border border-theme-subtle bg-theme-surface transition-colors cursor-pointer text-center active:scale-95 text-theme-heading"
+                          className="flex-1 min-h-[44px] py-2.5 rounded-xl text-xs font-bold menu-item-btn border border-theme-subtle bg-theme-surface transition-colors cursor-pointer text-center active:scale-95 text-theme-heading touch-manipulation"
                         >
                           {t.common.cancel}
                         </button>
@@ -288,7 +288,7 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
                     type="button"
                     onClick={() => setExpandedExIdx(isExOpen ? null : idx)}
                     aria-expanded={isExOpen}
-                    className="w-full text-left py-2.5 px-1.5 flex items-center justify-between gap-2.5 hover:bg-slate-800/35 rounded-lg transition-colors cursor-pointer"
+                    className="w-full min-h-[44px] text-left py-2.5 px-1.5 flex items-center justify-between gap-2.5 hover:bg-slate-800/35 rounded-lg transition-colors cursor-pointer active:scale-[0.99] touch-manipulation"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span className="text-xs font-mono font-semibold text-slate-500 w-5 text-right shrink-0 tabular-nums">
@@ -340,7 +340,7 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
                           <button
                             type="button"
                             onClick={() => setGuideExercise(it.exercise)}
-                            className="inline-flex items-center gap-1.5 pt-1 text-xs font-semibold text-emerald-400 hover:text-emerald-300 transition-colors cursor-pointer"
+                            className="min-h-[44px] sm:min-h-[32px] inline-flex items-center gap-1.5 px-2 -mx-2 rounded-lg text-xs font-semibold text-emerald-400 hover:text-emerald-300 transition-colors cursor-pointer active:scale-95 touch-manipulation"
                           >
                             <BookOpen className="w-3.5 h-3.5 shrink-0" />
                             <span>
@@ -360,7 +360,7 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
             <button
               type="button"
               onClick={() => setIsExpanded((prev) => !prev)}
-              className="w-full text-center py-2 mt-1.5 text-xs font-semibold text-slate-400 hover:text-emerald-400 transition-colors flex items-center justify-center gap-1 cursor-pointer rounded-xl hover:bg-slate-800/35"
+              className="w-full min-h-[44px] sm:min-h-[36px] text-center py-2 mt-1.5 text-xs font-semibold text-slate-400 hover:text-emerald-400 transition-colors flex items-center justify-center gap-1 cursor-pointer rounded-xl hover:bg-slate-800/35 active:scale-[0.98] touch-manipulation"
             >
               <span>
                 {isExpanded
@@ -382,7 +382,7 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
         <button
           type="button"
           onClick={() => onStartWorkout(routine)}
-          className="min-h-[44px] flex-1 py-2.5 px-4 rounded-xl font-bold text-sm bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center gap-2 transition-all cursor-pointer shadow-md shadow-emerald-500/20 active:scale-[0.98] whitespace-nowrap"
+          className="min-h-[44px] flex-1 py-2.5 px-4 rounded-xl font-bold text-sm bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center justify-center gap-2 transition-[background-color,border-color,color,transform,opacity] cursor-pointer shadow-md shadow-emerald-500/20 active:scale-[0.98] whitespace-nowrap touch-manipulation"
         >
           <Play className="w-4 h-4 fill-slate-950 shrink-0" />
           <span>{isActive ? t.continueWorkoutCta : t.workout.startWorkoutBtn}</span>
@@ -392,7 +392,7 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
           <button
             type="button"
             onClick={() => onEditRoutine(routine)}
-            className="min-h-[44px] py-2.5 px-3.5 rounded-xl font-semibold text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 active:scale-[0.98] whitespace-nowrap"
+            className="min-h-[44px] min-w-[44px] py-2.5 px-3.5 rounded-xl font-semibold text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 active:scale-[0.98] whitespace-nowrap touch-manipulation"
             title={t.workout.editBtn}
           >
             <Pencil className="w-3.5 h-3.5 text-slate-400" />

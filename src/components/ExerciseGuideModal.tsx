@@ -58,7 +58,7 @@ export const ExerciseGuideModal: React.FC<ExerciseGuideModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[1000] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-xs animate-fadeIn"
+      className="fixed inset-0 z-[1000] flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/85 sm:bg-black/75 sm:backdrop-blur-xs animate-fadeIn"
       onClick={(e) => {
         e.stopPropagation();
         onClose();
@@ -99,7 +99,7 @@ export const ExerciseGuideModal: React.FC<ExerciseGuideModalProps> = ({
                 role="tab"
                 aria-selected={visualTab === 'motion'}
                 onClick={() => setVisualTab('motion')}
-                className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer touch-manipulation ${
+                className={`min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold select-none inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer active:scale-95 touch-manipulation ${
                   visualTab === 'motion'
                     ? 'bg-emerald-500 text-slate-950 shadow-sm'
                     : 'text-slate-400 hover:text-slate-200'
@@ -113,7 +113,7 @@ export const ExerciseGuideModal: React.FC<ExerciseGuideModalProps> = ({
                 role="tab"
                 aria-selected={visualTab === 'anatomy'}
                 onClick={() => setVisualTab('anatomy')}
-                className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer touch-manipulation ${
+                className={`min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold select-none inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer active:scale-95 touch-manipulation ${
                   visualTab === 'anatomy'
                     ? 'bg-emerald-500 text-slate-950 shadow-sm'
                     : 'text-slate-400 hover:text-slate-200'

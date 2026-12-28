@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useId } from 'react';
 import { X, Dumbbell, Layers, Check, GripVertical } from 'lucide-react';
 import {
   GeneratedWorkoutRoutine,
@@ -43,6 +43,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
   existingLetters = [],
 }) => {
   const { t, tr } = useI18n();
+  const titleId = useId();
   useModalBodyLock(isOpen);
   const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const { currentUser, saveUserCustomExercise } = useAuth();
@@ -66,10 +67,10 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
   const [swappingIdx, setSwappingIdx] = useState<number | null>(null);
   const [holdingIdx, setHoldingIdx] = useState<number | null>(null);
   const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
-  const [dragOffsetY, setDragOffsetY] = useState<number>(0);
   const [dropTargetIdx, setDropTargetIdx] = useState<number | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [numericDrafts, setNumericDrafts] = useState<Record<string, NumericItemDraft>>({});
+  const modalBodyRef = React.useRef<HTMLDivElement | null>(null);
   const activeDragCleanupRef = React.useRef<(() => void) | null>(null);
   const nextLetterRef = React.useRef(nextLetter);
   nextLetterRef.current = nextLetter;
@@ -163,27 +164,88 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
     const startY = e.clientY;
     let dragUnlocked = false;
     let latestTarget = startIdx;
+    let draggedRowEl: HTMLElement | null = null;
+    let pendingMoveCoords: { clientX: number; clientY: number } | null = null;
+    let dragRafId: number | null = null;
 
     setHoldingIdx(startIdx);
 
+    const resetDraggedRowStyle = () => {
+      if (draggedRowEl) {
+        draggedRowEl.style.transform = '';
+        draggedRowEl.style.willChange = '';
+        draggedRowEl = null;
+      }
+    };
+
     const holdTimer = window.setTimeout(() => {
       dragUnlocked = true;
+      draggedRowEl = modalBodyRef.current?.querySelector<HTMLElement>(
+        `[data-manual-ex-index="${startIdx}"]`
+      ) ?? null;
+      if (draggedRowEl) {
+        draggedRowEl.style.willChange = 'transform';
+        draggedRowEl.style.transform = 'translate3d(0, 0px, 0) scale(1.02) rotate(-0.5deg)';
+      }
       setHoldingIdx(null);
       setDraggingIdx(startIdx);
       setDropTargetIdx(startIdx);
-      setDragOffsetY(0);
       soundManager.vibrate([20, 35, 25]);
     }, HOLD_TO_DRAG_DELAY_MS);
 
     const cleanupListeners = () => {
       window.clearTimeout(holdTimer);
+      if (dragRafId !== null && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(dragRafId);
+        dragRafId = null;
+      }
+      pendingMoveCoords = null;
+      resetDraggedRowStyle();
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerCancel);
       if (activeDragCleanupRef.current === cleanupListeners) {
         activeDragCleanupRef.current = null;
       }
-      setDragOffsetY(0);
+    };
+
+    const processDragFrame = () => {
+      dragRafId = null;
+      if (!dragUnlocked || !pendingMoveCoords) return;
+      const { clientX, clientY } = pendingMoveCoords;
+      pendingMoveCoords = null;
+
+      if (!draggedRowEl) {
+        draggedRowEl = modalBodyRef.current?.querySelector<HTMLElement>(
+          `[data-manual-ex-index="${startIdx}"]`
+        ) ?? null;
+      }
+      if (draggedRowEl) {
+        draggedRowEl.style.transform = `translate3d(0, ${clientY - startY}px, 0) scale(1.02) rotate(-0.5deg)`;
+      }
+
+      // Auto-scroll suave do corpo do modal quando o dedo chega próximo às bordas superior/inferior
+      const scrollContainer = modalBodyRef.current;
+      if (scrollContainer) {
+        const containerRect = scrollContainer.getBoundingClientRect();
+        const edgeThreshold = 64;
+        if (clientY < containerRect.top + edgeThreshold) {
+          scrollContainer.scrollTop -= 12;
+        } else if (clientY > containerRect.bottom - edgeThreshold) {
+          scrollContainer.scrollTop += 12;
+        }
+      }
+
+      const elUnder = document.elementFromPoint(clientX, clientY);
+      const rowEl = elUnder?.closest('[data-manual-ex-index]') as HTMLElement | null;
+      if (rowEl) {
+        const overIdx = parseInt(rowEl.getAttribute('data-manual-ex-index') || '', 10);
+        if (!isNaN(overIdx) && overIdx !== latestTarget) {
+          latestTarget = overIdx;
+          setDropTargetIdx(overIdx);
+          soundManager.vibrate(10);
+        }
+      }
     };
 
     const handlePointerMove = (moveEvt: PointerEvent) => {
@@ -201,16 +263,12 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
         moveEvt.preventDefault();
       }
 
-      setDragOffsetY(moveEvt.clientY - startY);
-
-      const elUnder = document.elementFromPoint(moveEvt.clientX, moveEvt.clientY);
-      const rowEl = elUnder?.closest('[data-manual-ex-index]') as HTMLElement | null;
-      if (rowEl) {
-        const overIdx = parseInt(rowEl.getAttribute('data-manual-ex-index') || '', 10);
-        if (!isNaN(overIdx) && overIdx !== latestTarget) {
-          latestTarget = overIdx;
-          setDropTargetIdx(overIdx);
-          soundManager.vibrate(10);
+      pendingMoveCoords = { clientX: moveEvt.clientX, clientY: moveEvt.clientY };
+      if (dragRafId === null) {
+        if (typeof window.requestAnimationFrame === 'function') {
+          dragRafId = window.requestAnimationFrame(processDragFrame);
+        } else {
+          processDragFrame();
         }
       }
     };
@@ -219,7 +277,6 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
       if (upEvt.pointerId !== activePointerId) return;
       cleanupListeners();
       setHoldingIdx(null);
-      setDragOffsetY(0);
       if (dragUnlocked && latestTarget !== startIdx) {
         handleReorderItems(startIdx, latestTarget);
       }
@@ -231,7 +288,6 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
       if (cancelEvt.pointerId !== activePointerId) return;
       cleanupListeners();
       setHoldingIdx(null);
-      setDragOffsetY(0);
       setDraggingIdx(null);
       setDropTargetIdx(null);
     };
@@ -510,8 +566,10 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm animate-fadeIn"
-      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/88 sm:bg-black/80 sm:backdrop-blur-sm animate-fadeIn"
+      onClick={() => {
+        if (items.length === 0) onClose();
+      }}
     >
       <div
         className="bg-[#0f172a] border border-b-0 sm:border-b border-slate-800 rounded-t-3xl sm:rounded-3xl w-full max-w-4xl max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden"
@@ -519,6 +577,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={titleId}
       >
         <ModalDragHandle {...dragHandleProps} className="bg-[#0a101d]" />
 
@@ -529,7 +588,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
               <Dumbbell className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base sm:text-lg font-bold text-white tracking-tight">
+              <h2 id={titleId} className="text-base sm:text-lg font-bold text-white tracking-tight">
                 {editingRoutine
                   ? tr('Editar Treino & Exercícios', 'Edit Workout & Exercises', 'Editar Entreno y Ejercicios')
                   : tr('Criar Treino Manual', 'Create Custom Workout', 'Crear Entreno Manual')}
@@ -547,7 +606,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-10 h-10 flex items-center justify-center rounded-xl bg-slate-800/80 text-slate-400 hover:text-white hover:bg-slate-700 transition-colors cursor-pointer shrink-0 touch-manipulation"
+            className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-10 sm:h-10 sm:min-w-[40px] sm:min-h-[40px] flex items-center justify-center rounded-xl bg-slate-800/80 text-slate-400 hover:text-white hover:bg-slate-700 transition-colors cursor-pointer shrink-0 active:scale-95 touch-manipulation"
             aria-label={t.common.close}
           >
             <X className="w-4 h-4" />
@@ -555,17 +614,17 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
         </div>
 
         {/* Modal Body */}
-        <div className="p-4 sm:p-5 overflow-y-auto space-y-5 flex-1">
+        <div ref={modalBodyRef} className="p-4 sm:p-5 overflow-y-auto overscroll-contain space-y-5 flex-1">
           {validationError && (
-            <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/40 text-rose-300 text-xs font-bold flex items-center justify-between">
+            <div className="p-3 rounded-xl bg-rose-950/40 border border-rose-500/40 text-rose-300 text-xs font-bold flex items-center justify-between gap-2">
               <span>⚠️ {validationError}</span>
               <button
                 type="button"
                 onClick={() => setValidationError(null)}
                 aria-label={t.common.close}
-                className="p-1.5 rounded-lg text-rose-400 hover:text-white hover:bg-rose-500/20 transition-colors cursor-pointer shrink-0"
+                className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-8 sm:h-8 sm:min-w-[32px] sm:min-h-[32px] -mr-1.5 flex items-center justify-center rounded-xl text-rose-400 hover:text-white hover:bg-rose-500/20 transition-colors cursor-pointer shrink-0 active:scale-95 touch-manipulation"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
               </button>
             </div>
           )}
@@ -578,10 +637,11 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
               </label>
               <input
                 type="text"
+                enterKeyHint="next"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder={tr('Ex: Treino Peitoral & Bíceps', 'E.g. Chest & Biceps Workout', 'Ej: Entreno Pecho y Bíceps')}
-                className="w-full min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs font-bold text-white focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-[44px] sm:min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs font-bold text-white focus:outline-none focus:border-emerald-500"
               />
             </div>
 
@@ -591,10 +651,11 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
               </label>
               <input
                 type="text"
+                enterKeyHint="done"
                 value={subtitle}
                 onChange={(e) => setSubtitle(e.target.value)}
                 placeholder={tr('Ex: Foco Peito & Braços', 'E.g. Chest & Arms Focus', 'Ej: Enfoque Pecho y Brazos')}
-                className="w-full min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-[44px] sm:min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
               />
             </div>
           </div>
@@ -637,7 +698,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
                     isHoldingThis={holdingIdx === idx}
                     isDraggingThis={draggingIdx === idx}
                     isDropTargetThis={dropTargetIdx === idx && draggingIdx !== idx}
-                    dragOffsetY={dragOffsetY}
+                    dragOffsetY={0}
                     draggingIdx={draggingIdx}
                     draft={numericDrafts[item.id]}
                     onSetDraggingIdx={setDraggingIdx}
@@ -691,7 +752,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer"
+            className="min-h-[44px] sm:min-h-[40px] px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer active:scale-95 touch-manipulation"
           >
             {t.common.cancel}
           </button>
@@ -699,7 +760,7 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
           <button
             type="button"
             onClick={handleSave}
-            className="px-6 py-2.5 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center gap-2 transition-all shadow-md shadow-emerald-500/15 active:scale-95 cursor-pointer"
+            className="min-h-[44px] sm:min-h-[40px] px-6 py-2.5 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center gap-2 transition-[background-color,border-color,color,transform,opacity] shadow-md shadow-emerald-500/15 active:scale-95 cursor-pointer touch-manipulation"
           >
             <Check className="w-4 h-4 stroke-[3]" />
             <span>{tr('Salvar Treino', 'Save Workout', 'Guardar Entreno')}</span>

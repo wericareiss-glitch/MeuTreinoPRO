@@ -45,7 +45,7 @@ export const WeeklyVolumeCard: React.FC<WeeklyVolumeCardProps> = ({
         <button
           type="button"
           onClick={onOpenVolumeBudget}
-          className="px-4 py-2.5 rounded-xl font-bold text-xs bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 flex items-center gap-2 transition-all cursor-pointer shadow-sm"
+          className="min-h-[44px] sm:min-h-[40px] px-4 py-2.5 rounded-xl font-bold text-xs bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/40 flex items-center justify-center gap-2 transition-[background-color,border-color,color,transform,opacity] cursor-pointer shadow-sm active:scale-95 touch-manipulation"
         >
           <Sliders className="w-4 h-4" />
           <span>{t.budgetAdjustBtn}</span>

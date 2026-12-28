@@ -6,6 +6,8 @@
 // Screen Wake Lock API Helper
 // Mantém a tela do celular ligada durante o treino ativo para não bloquear no bolso ou no banco
 
+import { subscribeToAppResume } from './appLifecycle';
+
 interface WakeLockSentinelLike {
   release: () => Promise<void>;
   addEventListener: (type: 'release', listener: () => void) => void;
@@ -156,7 +158,7 @@ class ScreenWakeLockManager {
     }
   }
 
-  // Readquire automaticamente quando o atleta volta ao navegador (com retry resetado)
+  // Readquire automaticamente quando o atleta volta ao navegador (com retry resetado e fallback no próximo toque)
   bindVisibilityListener(): () => void {
     const handleResume = () => {
       if (document.visibilityState === 'visible' && this.activeTokens.size > 0 && !this.sentinel) {
@@ -165,14 +167,23 @@ class ScreenWakeLockManager {
       }
     };
 
-    document.addEventListener('visibilitychange', handleResume);
-    window.addEventListener('focus', handleResume);
-    window.addEventListener('pageshow', handleResume);
+    let lastTapRetryAt = 0;
+    const handleUserGestureRetry = () => {
+      if (this.activeTokens.size === 0 || this.sentinel) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      const now = Date.now();
+      if (now - lastTapRetryAt < 1200) return;
+      lastTapRetryAt = now;
+      this.retryCount = 0;
+      this.acquireSentinel().catch(() => {});
+    };
+
+    const unsubscribeResume = subscribeToAppResume(handleResume);
+    window.addEventListener('pointerdown', handleUserGestureRetry, { passive: true, capture: true });
 
     return () => {
-      document.removeEventListener('visibilitychange', handleResume);
-      window.removeEventListener('focus', handleResume);
-      window.removeEventListener('pageshow', handleResume);
+      unsubscribeResume();
+      window.removeEventListener('pointerdown', handleUserGestureRetry, true);
     };
   }
 }

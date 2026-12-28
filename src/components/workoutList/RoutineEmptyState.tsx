@@ -49,7 +49,7 @@ export const RoutineEmptyState: React.FC<RoutineEmptyStateProps> = ({
             <button
               type="button"
               onClick={onGenerateQuickWorkout}
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl font-black text-xs bg-amber-500 hover:bg-amber-400 text-slate-950 transition-all shadow-lg shadow-amber-500/25 cursor-pointer"
+              className="min-h-[46px] inline-flex items-center gap-2 px-5 py-3 rounded-2xl font-black text-xs bg-amber-500 hover:bg-amber-400 text-slate-950 transition-[background-color,border-color,color,transform,opacity] shadow-lg shadow-amber-500/25 cursor-pointer active:scale-[0.98] touch-manipulation"
             >
               <Zap className="w-4 h-4 fill-slate-950" />
               <span>{tr('Gerar Treino Rápido (Full Body)', 'Generate Quick Workout (Full Body)', 'Generar Entreno Rápido (Full Body)')}</span>
@@ -59,7 +59,7 @@ export const RoutineEmptyState: React.FC<RoutineEmptyStateProps> = ({
             <button
               type="button"
               onClick={onCreateManualWorkout}
-              className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-all shadow-lg shadow-emerald-500/25 cursor-pointer"
+              className="min-h-[46px] inline-flex items-center gap-2 px-5 py-3 rounded-2xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-[background-color,border-color,color,transform,opacity] shadow-lg shadow-emerald-500/25 cursor-pointer active:scale-[0.98] touch-manipulation"
             >
               <PlusCircle className="w-4 h-4 text-slate-950" />
               <span>{tr('Criar Treino Manual', 'Create Manual Workout', 'Crear Entreno Manual')}</span>
@@ -71,7 +71,7 @@ export const RoutineEmptyState: React.FC<RoutineEmptyStateProps> = ({
               onOpenGenerator();
               soundManager.vibrate(10);
             }}
-            className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl font-black text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-all shadow-lg shadow-emerald-500/25 cursor-pointer"
+            className="min-h-[46px] inline-flex items-center gap-2 px-5 py-3 rounded-2xl font-black text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-[background-color,border-color,color,transform,opacity] shadow-lg shadow-emerald-500/25 cursor-pointer active:scale-[0.98] touch-manipulation"
           >
             <Sparkles className="w-4 h-4 fill-slate-950" />
             <span>{tr('Personalizar & Gerar Treinos', 'Customize & Generate Workouts', 'Personalizar y Generar Entrenos')}</span>
@@ -89,7 +89,7 @@ export const RoutineEmptyState: React.FC<RoutineEmptyStateProps> = ({
           <button
             type="button"
             onClick={onClearFilters}
-            className="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 font-bold text-xs cursor-pointer transition-colors"
+            className="min-h-[44px] sm:min-h-[36px] px-4 sm:px-3.5 py-2 sm:py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-emerald-300 font-bold text-xs cursor-pointer transition-colors active:scale-95 touch-manipulation"
           >
             {tr('Limpar filtros', 'Clear filters', 'Limpiar filtros')}
           </button>

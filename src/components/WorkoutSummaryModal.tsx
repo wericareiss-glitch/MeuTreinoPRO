@@ -31,6 +31,7 @@ import { MUSCLE_NAMES } from '../data/muscleNames';
 import { useI18n } from '../utils/i18n';
 import { displayToKg, formatWeightValue, useWeightUnit } from '../utils/weightUnit';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
+import { copyTextToClipboard } from '../utils/mobileTransfer';
 import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 import { ActionSheet, ActionSheetItem } from './common/ActionSheet';
 import {
@@ -551,32 +552,21 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
 
   const handleCopy = () => {
     const text = getShareText();
-    if (navigator.clipboard) {
-      navigator.clipboard
-        .writeText(text)
-        .then(() => triggerCopied())
-        .catch(() => {
-          showShareFeedback(
-            tr(
-              'Não foi possível copiar automaticamente. Tente compartilhar pelo WhatsApp.',
-              'Could not copy automatically. Try sharing via WhatsApp.',
-              'No se pudo copiar automáticamente. Intenta compartir por WhatsApp.'
-            ),
-            3500,
-            'error'
-          );
-        });
-    } else {
-      showShareFeedback(
-        tr(
-          'Área de transferência indisponível neste navegador.',
-          'Clipboard unavailable in this browser.',
-          'Portapapeles no disponible en este navegador.'
-        ),
-        3500,
-        'error'
-      );
-    }
+    void copyTextToClipboard(text).then((ok) => {
+      if (ok) {
+        triggerCopied();
+      } else {
+        showShareFeedback(
+          tr(
+            'Não foi possível copiar automaticamente. Tente compartilhar pelo WhatsApp.',
+            'Could not copy automatically. Try sharing via WhatsApp.',
+            'No se pudo copiar automáticamente. Intenta compartir por WhatsApp.'
+          ),
+          3500,
+          'error'
+        );
+      }
+    });
   };
 
   const handleShare = async () => {
@@ -623,13 +613,15 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby={summaryTitleId}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/90 sm:bg-black/85 sm:backdrop-blur-md animate-fadeIn"
       onClick={(e) => {
-        if (e.target === e.currentTarget && !isPdfPreviewOpen && !isShareSheetOpen) onClose();
+        if (e.target === e.currentTarget && !isPdfPreviewOpen && !isShareSheetOpen && !isEditing) {
+          onClose();
+        }
       }}
     >
       <div
-        className="bg-[#0e1628] border border-b-0 sm:border-b border-slate-800 rounded-t-3xl sm:rounded-3xl w-full max-w-xl max-h-[94dvh] flex flex-col shadow-2xl relative overflow-hidden"
+        className="bg-[#0e1628] border border-b-0 sm:border-b border-slate-800 rounded-t-3xl sm:rounded-3xl w-full max-w-xl max-h-[94dvh] flex flex-col shadow-2xl relative overflow-hidden overscroll-contain"
         style={sheetStyle}
         onClick={(e) => e.stopPropagation()}
       >
@@ -659,7 +651,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
               type="button"
               onClick={onClose}
               aria-label={t.common.close}
-              className="w-10 h-10 flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0 touch-manipulation"
+              className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-10 sm:h-10 sm:min-w-[40px] sm:min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0 active:scale-95 touch-manipulation"
             >
               <X className="w-5 h-5" />
             </button>
@@ -672,7 +664,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                 if (isEditing) handleCancelEdit();
                 setActiveTab('details');
               }}
-              className={`flex-1 min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
+              className={`flex-1 min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-xl sm:rounded-lg text-xs font-semibold transition-[background-color,border-color,color,transform,opacity] flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation ${
                 !isEditing && activeTab === 'details'
                   ? 'bg-emerald-500 text-slate-950 font-bold'
                   : 'text-slate-400 hover:text-slate-100'
@@ -688,7 +680,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
                 if (isEditing) handleCancelEdit();
                 setActiveTab('image_card');
               }}
-              className={`flex-1 min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
+              className={`flex-1 min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-xl sm:rounded-lg text-xs font-semibold transition-[background-color,border-color,color,transform,opacity] flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation ${
                 !isEditing && activeTab === 'image_card'
                   ? 'bg-emerald-500 text-slate-950 font-bold'
                   : 'text-slate-400 hover:text-slate-100'
@@ -706,7 +698,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
               <button
                 type="button"
                 onClick={isEditing ? handleCancelEdit : handleEnterEditMode}
-                className={`flex-1 min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                className={`flex-1 min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-xl sm:rounded-lg text-xs font-semibold transition-[background-color,border-color,color,transform,opacity] flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation ${
                   isEditing ? 'bg-emerald-500 text-slate-950 font-bold' : 'text-slate-400 hover:text-slate-100'
                 }`}
               >

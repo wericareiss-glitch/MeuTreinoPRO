@@ -117,7 +117,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
             <button
               type="button"
               onClick={handleToggleForce}
-              className={`min-h-[40px] px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer active:scale-95 shadow-sm touch-manipulation ${
+              className={`min-h-[44px] sm:min-h-[40px] px-4 py-2.5 rounded-xl font-bold text-xs flex items-center gap-2 transition-[background-color,border-color,color,transform,opacity] cursor-pointer active:scale-95 shadow-sm touch-manipulation ${
                 isDark
                   ? 'bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-amber-500/20'
                   : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-emerald-500/20'
@@ -145,7 +145,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
             type="button"
             onClick={() => handleForceTheme('dark')}
             aria-pressed={!isSystem && theme === 'dark'}
-            className={`p-3.5 rounded-2xl border text-left transition-all flex items-center justify-between cursor-pointer ${
+            className={`min-h-[56px] p-3.5 rounded-2xl border text-left transition-[background-color,border-color,color,transform,opacity] flex items-center justify-between cursor-pointer active:scale-[0.98] touch-manipulation ${
               !isSystem && theme === 'dark'
                 ? 'bg-emerald-500/15 border-emerald-500/50 text-white shadow-md'
                 : 'bg-[#0a101d] border-slate-800 text-slate-400 hover:text-white hover:border-slate-700'
@@ -171,7 +171,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
             type="button"
             onClick={() => handleForceTheme('oled')}
             aria-pressed={!isSystem && theme === 'oled'}
-            className={`p-3.5 rounded-2xl border text-left transition-colors flex items-center justify-between cursor-pointer ${
+            className={`min-h-[56px] p-3.5 rounded-2xl border text-left transition-[background-color,border-color,color,transform,opacity] flex items-center justify-between cursor-pointer active:scale-[0.98] touch-manipulation ${
               !isSystem && theme === 'oled'
                 ? 'bg-emerald-500/12 border-emerald-500/50 text-white'
                 : 'bg-[#0a101d] border-slate-800 text-slate-400 hover:text-white hover:border-slate-700'
@@ -203,7 +203,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
             type="button"
             onClick={() => handleForceTheme('light')}
             aria-pressed={!isSystem && theme === 'light'}
-            className={`p-3.5 rounded-2xl border text-left transition-colors flex items-center justify-between cursor-pointer ${
+            className={`min-h-[56px] p-3.5 rounded-2xl border text-left transition-[background-color,border-color,color,transform,opacity] flex items-center justify-between cursor-pointer active:scale-[0.98] touch-manipulation ${
               !isSystem && theme === 'light'
                 ? 'bg-amber-500/12 border-amber-500/50 text-white'
                 : 'bg-[#0a101d] border-slate-800 text-slate-400 hover:text-white hover:border-slate-700'
@@ -249,7 +249,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
                   key={pal.id}
                   type="button"
                   onClick={() => handleSelectAccent(pal.id)}
-                  className={`p-2.5 rounded-xl border text-left transition-all flex items-center gap-2.5 cursor-pointer active:scale-95 ${
+                  className={`min-h-[48px] p-2.5 rounded-xl border text-left transition-[background-color,border-color,color,transform,opacity] flex items-center gap-2.5 cursor-pointer active:scale-95 touch-manipulation ${
                     isSelected
                       ? 'bg-slate-900 border-emerald-500/60 ring-1 ring-emerald-500/30 text-white shadow-md'
                       : 'bg-slate-950/70 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700'
@@ -299,7 +299,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
             <button
               type="button"
               onClick={setSystemTheme}
-              className="text-[11px] font-semibold text-slate-400 hover:text-emerald-400 underline underline-offset-2 self-start sm:self-auto cursor-pointer transition-colors"
+              className="min-h-[44px] sm:min-h-[32px] px-2.5 sm:px-0 -mx-2.5 sm:mx-0 rounded-xl text-xs sm:text-[11px] font-semibold text-slate-400 hover:text-emerald-400 underline underline-offset-2 self-start sm:self-auto cursor-pointer transition-colors active:scale-95 touch-manipulation"
             >
               {t.theme.restoreAutoBtn}
             </button>
@@ -319,7 +319,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
         <button
           type="button"
           onClick={() => handleForceTheme('dark')}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+          className={`min-h-[44px] sm:min-h-[34px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-[background-color,border-color,color,transform,opacity] cursor-pointer active:scale-95 touch-manipulation ${
             !isSystem && isDark
               ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm border border-emerald-400'
               : 'text-slate-400 hover:text-slate-200'
@@ -333,7 +333,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
         <button
           type="button"
           onClick={() => handleForceTheme('light')}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+          className={`min-h-[44px] sm:min-h-[34px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-[background-color,border-color,color,transform,opacity] cursor-pointer active:scale-95 touch-manipulation ${
             !isSystem && !isDark
               ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm border border-emerald-400'
               : 'text-slate-400 hover:text-slate-200'
@@ -347,7 +347,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
         <button
           type="button"
           onClick={setSystemTheme}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+          className={`min-h-[44px] sm:min-h-[34px] flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold transition-[background-color,border-color,color,transform,opacity] cursor-pointer active:scale-95 touch-manipulation ${
             isSystem
               ? 'bg-slate-700 text-white font-bold shadow-sm border border-slate-600'
               : 'text-slate-400 hover:text-slate-200'
@@ -368,7 +368,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
         <button
           type="button"
           onClick={handleToggleForce}
-          className="flex items-center gap-2.5 flex-1 text-left cursor-pointer"
+          className="min-h-[44px] sm:min-h-[36px] flex items-center gap-2.5 flex-1 text-left cursor-pointer touch-manipulation"
           aria-label={isDark ? t.theme.switchToLight : t.theme.switchToDark}
           title={isDark ? t.theme.switchToLight : t.theme.switchToDark}
         >
@@ -390,7 +390,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
             <button
               type="button"
               onClick={setSystemTheme}
-              className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-md border bg-slate-800/80 text-slate-400 hover:text-emerald-400 border-slate-700 cursor-pointer transition-colors"
+              className="min-h-[44px] sm:min-h-[28px] text-[11px] font-mono font-bold px-2.5 sm:px-2 py-1 sm:py-0.5 rounded-lg sm:rounded-md border bg-slate-800/80 text-slate-400 hover:text-emerald-400 border-slate-700 cursor-pointer transition-colors active:scale-95 touch-manipulation"
               title={t.theme.restoreAutoBtn}
             >
               {t.theme.segmentedAuto}
@@ -399,7 +399,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
           <button
             type="button"
             onClick={handleToggleForce}
-            className="text-[11px] font-mono font-bold px-2 py-0.5 rounded-md border bg-slate-800 text-slate-300 border-slate-700 cursor-pointer"
+            className="min-h-[44px] sm:min-h-[28px] text-[11px] font-mono font-bold px-2.5 sm:px-2 py-1 sm:py-0.5 rounded-lg sm:rounded-md border bg-slate-800 text-slate-300 border-slate-700 cursor-pointer active:scale-95 touch-manipulation"
           >
             {isSystem
               ? `${t.theme.segmentedAuto} (${isDark ? t.theme.segmentedDark : t.theme.segmentedLight})`
@@ -412,12 +412,12 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
     );
   }
 
-  // Compact variant (icon button for Header and quick bars — 40x40px touch target)
+  // Compact variant (icon button for Header and quick bars — 44x44px mobile touch target)
   return (
     <button
       type="button"
       onClick={handleToggleForce}
-      className={`min-h-[40px] min-w-[40px] p-2 rounded-xl border transition-all cursor-pointer flex items-center justify-center active:scale-95 touch-manipulation shrink-0 ${
+      className={`min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] p-2 rounded-xl border transition-[background-color,border-color,color,transform,opacity] cursor-pointer flex items-center justify-center active:scale-95 touch-manipulation shrink-0 ${
         isDark
           ? 'bg-slate-800/80 hover:bg-slate-700 text-slate-300 hover:text-white border-slate-700 hover:border-slate-600'
           : 'bg-white hover:bg-slate-100 text-slate-700 hover:text-slate-900 border-slate-300 shadow-sm'

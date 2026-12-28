@@ -9,6 +9,8 @@ import { TabType } from '../types/navigation';
 import { useI18n } from '../utils/i18n';
 import { soundManager } from '../utils/audio';
 import { ActionSheet } from './common/ActionSheet';
+import { useVirtualKeyboardOpen } from '../hooks/useVirtualKeyboard';
+import { dismissActiveKeyboard } from '../utils/mobileInput';
 import {
   prefetchActiveWorkoutView,
   prefetchProfileView,
@@ -34,11 +36,14 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
   hasActiveWorkout = false,
 }) => {
   const { t, tr } = useI18n();
+  const isKeyboardOpen = useVirtualKeyboardOpen();
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
   const longPressTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const longPressStartRef = useRef<{ x: number; y: number } | null>(null);
   const isLongPressTriggeredRef = useRef(false);
 
   const cancelLongPress = () => {
+    longPressStartRef.current = null;
     if (longPressTimerRef.current) {
       clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;
@@ -57,16 +62,27 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
     }
   }, [activeTab]);
 
-  const startLongPress = (tabId: TabType) => {
+  const startLongPress = (tabId: TabType, e: React.PointerEvent<HTMLButtonElement>) => {
     if (tabId !== 'perfil') return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     cancelLongPress();
+    longPressStartRef.current = { x: e.clientX, y: e.clientY };
     isLongPressTriggeredRef.current = false;
     longPressTimerRef.current = setTimeout(() => {
       longPressTimerRef.current = null;
+      longPressStartRef.current = null;
       isLongPressTriggeredRef.current = true;
       soundManager.vibrate([40, 30, 40]);
       setShowLogoutConfirm(true);
     }, 600);
+  };
+
+  const handleLongPressMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const start = longPressStartRef.current;
+    if (!start) return;
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) {
+      cancelLongPress();
+    }
   };
 
   const handleTabClick = (tabId: TabType) => {
@@ -74,11 +90,9 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
       isLongPressTriggeredRef.current = false;
       return;
     }
+    dismissActiveKeyboard();
     soundManager.vibrate(10);
     onSelectTab(tabId);
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
   };
 
   // Mobile Tabs (Clean, large thumb targets)
@@ -112,7 +126,10 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
       {/* Mobile Sticky Bottom Navigation Dock (Thumb-Optimized, Compact) */}
       <nav
         aria-label={t.nav.mobileNavAria}
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 max-w-full overflow-x-clip bg-[#090f1d]/[0.97] border-t border-slate-800/80 pb-[max(0.35rem,env(safe-area-inset-bottom))] pt-1 px-2 shadow-[0_-8px_24px_rgba(0,0,0,0.35)] touch-manipulation"
+        aria-hidden={isKeyboardOpen || undefined}
+        className={`md:hidden fixed bottom-0 left-0 right-0 z-40 max-w-full overflow-x-clip bg-[#090f1d]/[0.97] border-t border-slate-800/80 pb-[max(0.35rem,env(safe-area-inset-bottom))] pt-1 pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] shadow-[0_-8px_24px_rgba(0,0,0,0.35)] touch-manipulation transition-transform duration-150 ${
+          isKeyboardOpen ? 'translate-y-full pointer-events-none' : 'translate-y-0'
+        }`}
       >
         <div className={`grid ${hasActiveWorkout ? 'grid-cols-4' : 'grid-cols-3'} gap-1 max-w-md mx-auto`}>
           {mobileTabs.map((tab) => {
@@ -131,13 +148,19 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
                 onMouseEnter={handlePrefetch}
                 onTouchStart={handlePrefetch}
                 type="button"
+                tabIndex={isKeyboardOpen ? -1 : undefined}
+                aria-current={isActive ? 'page' : undefined}
                 aria-label={'ariaLabel' in tab && tab.ariaLabel ? tab.ariaLabel : tab.label}
                 onClick={() => handleTabClick(tab.id)}
-                onPointerDown={() => startLongPress(tab.id)}
+                onPointerDown={(e) => startLongPress(tab.id, e)}
+                onPointerMove={handleLongPressMove}
                 onPointerUp={cancelLongPress}
                 onPointerLeave={cancelLongPress}
                 onPointerCancel={cancelLongPress}
-                className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl transition-colors relative overflow-hidden cursor-pointer touch-manipulation min-h-[48px] ${
+                onContextMenu={(e) => {
+                  if (tab.id === 'perfil') e.preventDefault();
+                }}
+                className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl transition-colors relative overflow-hidden cursor-pointer touch-manipulation select-none min-h-[48px] ${
                   isActive
                     ? 'text-emerald-300'
                     : isHighlight
@@ -203,7 +226,7 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
             <button
               type="button"
               onClick={() => setShowLogoutConfirm(false)}
-              className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer"
+              className="flex-1 min-h-[44px] py-2.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer active:scale-95 touch-manipulation"
             >
               {t.common.cancel}
             </button>
@@ -213,7 +236,7 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
                 setShowLogoutConfirm(false);
                 onLogout?.();
               }}
-              className="flex-1 py-2.5 rounded-xl text-xs font-black bg-rose-600 hover:bg-rose-500 text-white transition-colors cursor-pointer shadow-lg shadow-rose-600/30 flex items-center justify-center gap-1.5"
+              className="flex-1 min-h-[44px] py-2.5 rounded-xl text-xs font-black bg-rose-600 hover:bg-rose-500 text-white transition-colors cursor-pointer shadow-lg shadow-rose-600/30 flex items-center justify-center gap-1.5 active:scale-95 touch-manipulation"
             >
               <LogOut className="w-4 h-4" />
               <span>{t.nav.logoutConfirmBtn}</span>

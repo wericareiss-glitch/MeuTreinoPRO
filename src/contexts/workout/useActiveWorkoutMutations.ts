@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useCallback } from 'react';
+import React, { useCallback, useRef } from 'react';
 import {
   PeriodizationStrategy,
   PERIODIZATION_PHASES,
@@ -218,8 +218,14 @@ export function useActiveWorkoutMutations({
     [restSeconds]
   );
 
+  const lastAddSetAtRef = useRef<number>(0);
+
   const handleAddSet = useCallback(
     (itemIndex: number) => {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (now - lastAddSetAtRef.current < 350) return;
+      lastAddSetAtRef.current = now;
+
       const prev = workoutItemsRef.current;
       if (!prev[itemIndex] || prev[itemIndex].sets >= 20) return;
       const copy = [...prev];

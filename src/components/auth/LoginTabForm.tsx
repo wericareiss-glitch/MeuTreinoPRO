@@ -117,7 +117,7 @@ export const LoginTabForm: React.FC<LoginTabFormProps> = ({
                 type="button"
                 disabled={isBiometricLoading}
                 onClick={() => onBiometricQuickLogin(cred.userId)}
-                className="w-full py-2.5 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold text-xs shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-[0.98]"
+                className="w-full min-h-[44px] py-2.5 px-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-bold text-xs shadow-sm flex items-center justify-center gap-2 transition-[background-color,border-color,color,transform,opacity] cursor-pointer active:scale-[0.98] touch-manipulation"
               >
                 <ScanFace className="w-4 h-4" />
                 <span>
@@ -149,7 +149,7 @@ export const LoginTabForm: React.FC<LoginTabFormProps> = ({
                   key={u.id}
                   type="button"
                   onClick={() => onSelectSavedProfile(item)}
-                  className="p-2.5 rounded-xl bg-[#0b1220] hover:bg-emerald-500/10 border border-slate-800 hover:border-emerald-500/40 text-left flex items-center gap-2.5 transition-all cursor-pointer group"
+                  className="min-h-[44px] p-2.5 rounded-xl bg-[#0b1220] hover:bg-emerald-500/10 border border-slate-800 hover:border-emerald-500/40 text-left flex items-center gap-2.5 transition-[background-color,border-color,color,transform,opacity] cursor-pointer group active:scale-[0.98] touch-manipulation"
                 >
                   <div className="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-400 font-bold flex items-center justify-center text-xs shrink-0 group-hover:scale-105 transition-transform">
                     {u.name.charAt(0).toUpperCase()}
@@ -189,7 +189,7 @@ export const LoginTabForm: React.FC<LoginTabFormProps> = ({
             <button
               type="button"
               onClick={onCancelPin}
-              className="text-[11px] font-semibold text-slate-400 hover:text-white cursor-pointer"
+              className="min-h-[44px] sm:min-h-[32px] px-2.5 rounded-lg text-[11px] font-semibold text-slate-400 hover:text-white cursor-pointer active:scale-95 touch-manipulation"
             >
               {tr('Cancelar', 'Cancel', 'Cancelar')}
             </button>
@@ -199,6 +199,11 @@ export const LoginTabForm: React.FC<LoginTabFormProps> = ({
               type="password"
               inputMode="numeric"
               pattern="[0-9]*"
+              autoComplete="one-time-code"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="done"
               maxLength={6}
               value={pinLoginInput}
               onChange={(e) => onPinInputChange(e.target.value.replace(/\D/g, '').slice(0, 6))}
@@ -209,14 +214,14 @@ export const LoginTabForm: React.FC<LoginTabFormProps> = ({
                 }
               }}
               placeholder={tr('PIN de 4 a 6 dígitos', '4 to 6 digit PIN', 'PIN de 4 a 6 dígitos')}
-              className="flex-1 bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-center font-mono tracking-[0.25em] text-[16px] sm:text-sm font-bold text-white focus:outline-none focus:border-emerald-500"
+              className="flex-1 min-h-[44px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-center font-mono tracking-[0.25em] text-[16px] sm:text-sm font-bold text-white focus:outline-none focus:border-emerald-500"
               autoFocus
             />
             <button
               type="button"
               disabled={isVerifyingPin || pinLoginInput.length < 4}
               onClick={onPinUnlock}
-              className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-bold cursor-pointer shrink-0"
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-bold cursor-pointer shrink-0 active:scale-95 touch-manipulation"
             >
               {isVerifyingPin
                 ? tr('Verificando...', 'Verifying...', 'Verificando...')
@@ -234,10 +239,15 @@ export const LoginTabForm: React.FC<LoginTabFormProps> = ({
           <User className="w-4 h-4 text-slate-500 absolute left-3" />
           <input
             type="text"
+            autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="next"
             value={loginUsername}
             onChange={(e) => onLoginUsernameChange(e.target.value)}
             placeholder="ex: alex"
-            className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl pl-9 pr-3 py-2.5 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+            className="w-full min-h-[44px] sm:min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl pl-9 pr-3 py-2.5 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
           />
         </div>
       </div>
@@ -251,10 +261,15 @@ export const LoginTabForm: React.FC<LoginTabFormProps> = ({
             <Lock className="w-4 h-4 text-slate-500 absolute left-3" />
             <input
               type="password"
+              autoComplete="current-password"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="done"
               value={loginPassword}
               onChange={(e) => onLoginPasswordChange(e.target.value)}
               placeholder={tr('Opcional se perfil sem senha', 'Optional for passwordless profiles', 'Opcional si el perfil no tiene contraseña')}
-              className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl pl-9 pr-3 py-2.5 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+              className="w-full min-h-[44px] sm:min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl pl-9 pr-3 py-2.5 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
             />
           </div>
           {biometricAvailability.isWebAuthnSupported && (
@@ -262,7 +277,7 @@ export const LoginTabForm: React.FC<LoginTabFormProps> = ({
               type="button"
               disabled={isBiometricLoading}
               onClick={() => onBiometricQuickLogin()}
-              className="px-3 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 flex items-center gap-1.5 text-xs font-bold transition-all cursor-pointer shrink-0 active:scale-95"
+              className="min-h-[44px] min-w-[44px] sm:min-h-[42px] px-3 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 flex items-center justify-center gap-1.5 text-xs font-bold transition-[background-color,border-color,color,transform,opacity] cursor-pointer shrink-0 active:scale-95 touch-manipulation"
               title={tr(`Entrar com ${biometricAvailability.biometricLabel}`, `Sign in with ${biometricAvailability.biometricLabel}`, `Entrar con ${biometricAvailability.biometricLabel}`)}
             >
               <Fingerprint className="w-4 h-4 text-emerald-400" />
@@ -273,12 +288,12 @@ export const LoginTabForm: React.FC<LoginTabFormProps> = ({
       </div>
 
       {biometricAvailability.isWebAuthnSupported && savedCredentials.length === 0 && (
-        <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#0b1220] border border-slate-800 cursor-pointer hover:border-emerald-500/40 transition-colors">
+        <label className="min-h-[44px] flex items-center gap-2.5 p-2.5 rounded-xl bg-[#0b1220] border border-slate-800 cursor-pointer hover:border-emerald-500/40 transition-colors touch-manipulation">
           <input
             type="checkbox"
             checked={enableBiometricOnLogin}
             onChange={(e) => onEnableBiometricChange(e.target.checked)}
-            className="rounded accent-emerald-500 w-4 h-4 cursor-pointer"
+            className="rounded accent-emerald-500 w-5 h-5 sm:w-4 sm:h-4 shrink-0 cursor-pointer"
           />
           <div className="flex items-center gap-1.5 text-xs text-slate-300">
             <Fingerprint className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -292,12 +307,12 @@ export const LoginTabForm: React.FC<LoginTabFormProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
         <button
           type="submit"
-          className="w-full py-3 px-3 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/20 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+          className="w-full min-h-[44px] py-3 px-3 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 shadow-lg shadow-emerald-500/20 transition-[background-color,border-color,color,transform,opacity] flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] touch-manipulation"
         >
           <LogIn className="w-4 h-4" />
           <span>{tr('Acessar Meu Perfil', 'Access My Profile', 'Acceder a Mi Perfil')}</span>
         </button>
-        <label className="w-full py-3 px-3 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-all flex items-center justify-center gap-1.5 cursor-pointer text-center">
+        <label className="w-full min-h-[44px] py-3 px-3 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-[background-color,border-color,color,transform,opacity] flex items-center justify-center gap-1.5 cursor-pointer text-center active:scale-[0.98] touch-manipulation">
           <Upload className="w-4 h-4 text-emerald-400" />
           <span>{tr('Restaurar Cópia Salva', 'Restore Saved Backup', 'Restaurar Copia Guardada')}</span>
           <input
@@ -318,6 +333,11 @@ export const LoginTabForm: React.FC<LoginTabFormProps> = ({
           <div className="flex flex-col sm:flex-row gap-2">
             <input
               type="password"
+              autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="done"
               value={backupDecryptPassword}
               onChange={(e) => onBackupPasswordChange(e.target.value)}
               onKeyDown={(e) => {
@@ -329,13 +349,13 @@ export const LoginTabForm: React.FC<LoginTabFormProps> = ({
                 }
               }}
               placeholder={tr('Digite a senha do backup...', 'Enter backup passphrase...', 'Ingresa la contraseña del respaldo...')}
-              className="flex-1 min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
+              className="flex-1 min-h-[44px] sm:min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
             />
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={onCancelBackupDecrypt}
-                className="px-3 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer"
+                className="min-h-[44px] px-3 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer active:scale-95 touch-manipulation"
               >
                 {tr('Cancelar', 'Cancel', 'Cancelar')}
               </button>
@@ -343,7 +363,7 @@ export const LoginTabForm: React.FC<LoginTabFormProps> = ({
                 type="button"
                 disabled={isDecryptingBackup || !backupDecryptPassword.trim()}
                 onClick={(e) => onDecryptBackup(e as unknown as React.FormEvent)}
-                className="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-bold cursor-pointer"
+                className="min-h-[44px] px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-bold cursor-pointer active:scale-95 touch-manipulation"
               >
                 {isDecryptingBackup ? tr('Abrindo...', 'Unlocking...', 'Abriendo...') : tr('Desbloquear', 'Unlock', 'Desbloquear')}
               </button>

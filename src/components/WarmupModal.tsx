@@ -19,6 +19,7 @@ import {
 import { soundManager } from '../utils/audio';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
 import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { selectInputOnFocus, preserveFocusSelectionOnMouseUp, blurOnEnterKey } from '../utils/mobileInput';
 import { ModalHeader } from './common/ModalHeader';
 
 export interface InjectedWarmupSet {
@@ -173,7 +174,7 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-sm animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/88 sm:bg-black/80 sm:backdrop-blur-sm animate-fadeIn"
       onClick={onClose}
     >
       <div
@@ -212,9 +213,12 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
                 <input
                   type="text"
                   inputMode="decimal"
+                  enterKeyHint="done"
                   pattern="[0-9]*[.,]?[0-9]*"
                   value={targetWeightInput}
-                  onFocus={(e) => e.target.select()}
+                  onFocus={(e) => selectInputOnFocus(e.currentTarget)}
+                  onMouseUp={preserveFocusSelectionOnMouseUp}
+                  onKeyDown={blurOnEnterKey}
                   onChange={(e) => {
                     const raw = e.target.value.replace(/,/g, '.').replace(/[^0-9.]/g, '');
                     const parts = raw.split('.');
@@ -228,7 +232,7 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
                     setTargetWeightInput(formatPlateWeight(clamped));
                   }}
                   aria-label={tr(`Carga efetiva em ${weightUnit}`, `Working load in ${weightUnit}`, `Carga efectiva en ${weightUnit}`)}
-                  className="w-20 min-h-[40px] bg-[#131d31] border border-slate-700 rounded-xl px-2.5 py-1.5 text-center font-mono font-bold text-white text-base tabular-nums focus:outline-none focus:border-amber-400"
+                  className="w-20 min-h-[44px] sm:min-h-[40px] bg-[#131d31] border border-slate-700 rounded-xl px-2.5 py-1.5 text-center font-mono font-bold text-white text-base tabular-nums focus:outline-none focus:border-amber-400"
                 />
                 <span className="text-xs font-bold text-slate-400 font-mono">{weightUnit}</span>
               </div>
@@ -240,7 +244,7 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
                 <Disc className="w-3.5 h-3.5 text-sky-400" />
                 {tr('Barra / Máquina:', 'Bar / Machine:', 'Barra / Máquina:')}
               </span>
-              <div className="flex items-center gap-1 flex-wrap">
+              <div className="flex items-center gap-1.5 sm:gap-1 flex-wrap">
                 {barPresets.map((preset) => {
                   const active = barWeight === preset.weightKg;
                   return (
@@ -248,7 +252,7 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
                       key={preset.id}
                       type="button"
                       onClick={() => handleSelectBar(preset.weightKg)}
-                      className={`min-h-[30px] px-2 py-1 rounded-lg text-[11px] font-mono font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                      className={`min-h-[44px] sm:min-h-[32px] px-3 sm:px-2 py-1.5 sm:py-1 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-mono font-bold transition-colors cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation ${
                         active
                           ? 'bg-emerald-500 text-slate-950'
                           : 'bg-slate-800/80 text-slate-300 hover:text-white border border-slate-700/70'
@@ -287,7 +291,7 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
                         }
                       : undefined
                   }
-                  className={`bg-[#0d1424] border rounded-xl p-3.5 transition-all ${
+                  className={`bg-[#0d1424] border rounded-xl p-3.5 transition-[background-color,border-color,color,transform,opacity] ${
                     onInjectWarmupSets ? 'cursor-pointer active:scale-[0.99]' : ''
                   } ${
                     isSelected
@@ -359,11 +363,11 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
         </div>
 
         {/* Footer Actions */}
-        <div className="p-4 border-t border-slate-800/80 bg-[#0b1220] flex items-center gap-2.5">
+        <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-4 border-t border-slate-800/80 bg-[#0b1220] flex items-center gap-2.5 shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className={`${onInjectWarmupSets ? 'px-4' : 'w-full'} min-h-[44px] py-2.5 rounded-xl font-bold text-xs sm:text-sm bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer`}
+            className={`${onInjectWarmupSets ? 'px-4' : 'w-full'} min-h-[44px] py-2.5 rounded-xl font-bold text-xs sm:text-sm bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors cursor-pointer active:scale-95 touch-manipulation`}
           >
             {onInjectWarmupSets
               ? t.common.close
@@ -375,7 +379,7 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
               type="button"
               onClick={handleInject}
               disabled={selectedSteps.length === 0}
-              className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 font-black text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-colors shadow-md whitespace-nowrap"
+              className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 font-black text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-colors shadow-md whitespace-nowrap touch-manipulation"
             >
               <Plus className="w-4 h-4 stroke-[3]" />
               <span>

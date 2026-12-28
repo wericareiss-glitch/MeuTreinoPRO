@@ -112,7 +112,7 @@ export const RoutineGeneratorPanel: React.FC<RoutineGeneratorPanelProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="self-end sm:self-center min-h-[36px] px-3 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700/80 flex items-center gap-1 cursor-pointer transition-colors touch-manipulation shrink-0"
+            className="self-end sm:self-center min-h-[44px] sm:min-h-[36px] px-3.5 sm:px-3 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-300 text-xs font-semibold border border-slate-700/80 flex items-center gap-1 cursor-pointer transition-colors active:scale-95 touch-manipulation shrink-0"
           >
             <span>{tr('Minimizar', 'Minimize', 'Minimizar')}</span>
             <X className="w-3.5 h-3.5" />
@@ -129,7 +129,7 @@ export const RoutineGeneratorPanel: React.FC<RoutineGeneratorPanelProps> = ({
           <select
             value={userFrequency}
             onChange={(e) => setUserFrequency(parseInt(e.target.value, 10))}
-            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-sm font-semibold text-emerald-300 focus:outline-none focus:border-emerald-500 cursor-pointer transition-colors"
+            className="w-full min-h-[44px] sm:min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-sm font-semibold text-emerald-300 focus:outline-none focus:border-emerald-500 cursor-pointer transition-colors"
           >
             {[1, 2, 3, 4, 5, 6].map((freq) => (
               <option key={freq} value={freq}>
@@ -146,7 +146,7 @@ export const RoutineGeneratorPanel: React.FC<RoutineGeneratorPanelProps> = ({
           <select
             value={userFocus}
             onChange={(e) => setUserFocus(e.target.value as FocusOption)}
-            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-sm font-semibold text-emerald-300 focus:outline-none focus:border-emerald-500 cursor-pointer transition-colors"
+            className="w-full min-h-[44px] sm:min-h-[42px] bg-[#0a101d] border border-slate-800 hover:border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-sm font-semibold text-emerald-300 focus:outline-none focus:border-emerald-500 cursor-pointer transition-colors"
           >
             <option value="v_taper">{tr('Shape em V', 'V-Taper', 'Forma en V')}</option>
             <option value="glutes">{tr('Glúteos & Pernas', 'Glutes & Legs', 'Glúteos y Piernas')}</option>
@@ -254,7 +254,7 @@ export const RoutineGeneratorPanel: React.FC<RoutineGeneratorPanelProps> = ({
           <button
             type="button"
             onClick={onOpenVolumeBudget}
-            className="self-start sm:self-center min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 hover:text-white text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-[0.98] touch-manipulation"
+            className="self-start sm:self-center min-h-[44px] sm:min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 hover:text-white text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer shrink-0 active:scale-[0.98] touch-manipulation"
           >
             <Sliders className="w-3.5 h-3.5" />
             <span>{tr('Ajustar Séries & Músculos', 'Adjust Sets & Muscles', 'Ajustar Series y Músculos')}</span>
@@ -282,7 +282,7 @@ export const RoutineGeneratorPanel: React.FC<RoutineGeneratorPanelProps> = ({
         <button
           type="button"
           onClick={() => onExecuteGenerate(userFocus, userFrequency)}
-          className="w-full sm:w-auto min-h-[44px] px-6 py-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-all cursor-pointer touch-manipulation"
+          className="w-full sm:w-auto min-h-[44px] px-6 py-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm rounded-xl flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition-[background-color,border-color,color,transform,opacity] cursor-pointer touch-manipulation"
         >
           <Sparkles className="w-4 h-4 text-slate-950 fill-slate-950" />
           <span>{tr('Gerar / Atualizar Treinos da Semana', 'Generate / Update Weekly Workouts', 'Generar / Actualizar Entrenos de la Semana')}</span>

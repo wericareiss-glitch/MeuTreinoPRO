@@ -19,6 +19,7 @@ import {
 import { FocusOption, GenderOption, LevelOption, SplitOption } from '../../types/workout';
 import { BiometricAvailability } from '../../utils/biometricAuth';
 import { useI18n } from '../../utils/i18n';
+import { selectInputOnFocus, preserveFocusSelectionOnMouseUp } from '../../utils/mobileInput';
 
 interface RegisterTabFormProps {
   regStep: 1 | 2;
@@ -105,11 +106,14 @@ export const RegisterTabForm: React.FC<RegisterTabFormProps> = ({
               </label>
               <input
                 type="text"
+                autoComplete="name"
+                autoCapitalize="words"
+                enterKeyHint="next"
                 required
                 value={regName}
                 onChange={(e) => onNameChange(e.target.value)}
                 placeholder={tr('Ex: Carlos ou Camila', 'e.g. Alex or Sam', 'Ej: Carlos o Camila')}
-                className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-[16px] sm:text-sm text-white focus:outline-none focus:border-emerald-500"
+                className="w-full min-h-[44px] sm:min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-[16px] sm:text-sm text-white focus:outline-none focus:border-emerald-500"
               />
             </div>
 
@@ -119,11 +123,16 @@ export const RegisterTabForm: React.FC<RegisterTabFormProps> = ({
               </label>
               <input
                 type="text"
+                autoComplete="username"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="next"
                 required
                 value={regUsername}
                 onChange={(e) => onUsernameChange(e.target.value.toLowerCase().replace(/\s+/g, ''))}
                 placeholder="ex: carlos_fit"
-                className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-[16px] sm:text-sm text-white focus:outline-none focus:border-emerald-500 font-mono"
+                className="w-full min-h-[44px] sm:min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-[16px] sm:text-sm text-white focus:outline-none focus:border-emerald-500 font-mono"
               />
             </div>
           </div>
@@ -137,7 +146,7 @@ export const RegisterTabForm: React.FC<RegisterTabFormProps> = ({
               <button
                 type="button"
                 onClick={() => onGenderChange('male')}
-                className={`min-h-[42px] py-2 px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                className={`min-h-[44px] sm:min-h-[42px] py-2 px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer active:scale-[0.98] touch-manipulation ${
                   regGender === 'male'
                     ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/50'
                     : 'bg-[#0b1220] text-slate-400 border-slate-800 hover:text-white'
@@ -149,7 +158,7 @@ export const RegisterTabForm: React.FC<RegisterTabFormProps> = ({
               <button
                 type="button"
                 onClick={() => onGenderChange('female')}
-                className={`min-h-[42px] py-2 px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                className={`min-h-[44px] sm:min-h-[42px] py-2 px-3 rounded-xl border text-xs font-bold transition-colors cursor-pointer active:scale-[0.98] touch-manipulation ${
                   regGender === 'female'
                     ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/50'
                     : 'bg-[#0b1220] text-slate-400 border-slate-800 hover:text-white'
@@ -169,13 +178,17 @@ export const RegisterTabForm: React.FC<RegisterTabFormProps> = ({
               </label>
               <input
                 type="number"
+                inputMode="decimal"
+                enterKeyHint="next"
                 step="0.1"
                 min={20}
                 max={300}
                 required
                 value={regWeight}
+                onFocus={(e) => selectInputOnFocus(e.currentTarget)}
+                onMouseUp={preserveFocusSelectionOnMouseUp}
                 onChange={(e) => onWeightChange(e.target.value)}
-                className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-center text-[16px] sm:text-sm font-mono font-bold text-white focus:outline-none focus:border-emerald-500 tabular-nums"
+                className="w-full min-h-[44px] sm:min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-center text-[16px] sm:text-sm font-mono font-bold text-white focus:outline-none focus:border-emerald-500 tabular-nums"
               />
             </div>
 
@@ -186,13 +199,17 @@ export const RegisterTabForm: React.FC<RegisterTabFormProps> = ({
               </label>
               <input
                 type="number"
+                inputMode="numeric"
+                enterKeyHint="done"
                 step="1"
                 min={100}
                 max={250}
                 required
                 value={regHeight}
+                onFocus={(e) => selectInputOnFocus(e.currentTarget)}
+                onMouseUp={preserveFocusSelectionOnMouseUp}
                 onChange={(e) => onHeightChange(e.target.value)}
-                className="w-full min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-center text-[16px] sm:text-sm font-mono font-bold text-white focus:outline-none focus:border-emerald-500 tabular-nums"
+                className="w-full min-h-[44px] sm:min-h-[42px] bg-[#0b1220] border border-slate-700/80 rounded-xl px-3 py-2 text-center text-[16px] sm:text-sm font-mono font-bold text-white focus:outline-none focus:border-emerald-500 tabular-nums"
               />
             </div>
           </div>
@@ -201,7 +218,7 @@ export const RegisterTabForm: React.FC<RegisterTabFormProps> = ({
           <div className="pt-1 space-y-2">
             <button
               type="submit"
-              className="w-full min-h-[44px] py-2.5 px-4 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
+              className="w-full min-h-[44px] py-2.5 px-4 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] touch-manipulation"
             >
               <span>{tr('Próximo: Personalizar treino', 'Next: Customize workout', 'Siguiente: Personalizar entreno')}</span>
               <ArrowRight className="w-4 h-4" />
@@ -210,7 +227,7 @@ export const RegisterTabForm: React.FC<RegisterTabFormProps> = ({
             <button
               type="button"
               onClick={onExecuteQuickRegister}
-              className="w-full min-h-[40px] py-2 px-4 rounded-xl font-semibold text-xs text-slate-300 hover:text-white bg-slate-800/70 hover:bg-slate-800 transition-colors cursor-pointer"
+              className="w-full min-h-[44px] sm:min-h-[40px] py-2 px-4 rounded-xl font-semibold text-xs text-slate-300 hover:text-white bg-slate-800/70 hover:bg-slate-800 transition-colors cursor-pointer active:scale-[0.98] touch-manipulation"
             >
               {tr('Criar agora com treino padrão recomendado', 'Create now with recommended defaults', 'Crear ahora con plan recomendado')}
             </button>
@@ -234,7 +251,7 @@ export const RegisterTabForm: React.FC<RegisterTabFormProps> = ({
                   key={lvl.id}
                   type="button"
                   onClick={() => onLevelChange(lvl.id)}
-                  className={`min-h-[40px] py-2 px-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                  className={`min-h-[44px] sm:min-h-[40px] py-2 px-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer active:scale-95 touch-manipulation ${
                     regLevel === lvl.id
                       ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/50'
                       : 'bg-[#0b1220] text-slate-400 border-slate-800 hover:text-white'
@@ -279,7 +296,7 @@ export const RegisterTabForm: React.FC<RegisterTabFormProps> = ({
                   key={opt.id}
                   type="button"
                   onClick={() => onFocusChange(opt.id)}
-                  className={`p-2.5 rounded-xl border text-left transition-colors cursor-pointer ${
+                  className={`min-h-[44px] p-2.5 rounded-xl border text-left transition-colors cursor-pointer active:scale-[0.98] touch-manipulation ${
                     regFocus === opt.id
                       ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/50'
                       : 'bg-[#0b1220] text-slate-300 border-slate-800 hover:border-slate-700'
@@ -309,7 +326,7 @@ export const RegisterTabForm: React.FC<RegisterTabFormProps> = ({
                   key={freq}
                   type="button"
                   onClick={() => onFrequencyChange(freq)}
-                  className={`min-h-[38px] py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer tabular-nums ${
+                  className={`min-h-[44px] sm:min-h-[38px] py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer tabular-nums active:scale-95 touch-manipulation ${
                     regFrequency === freq
                       ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/50'
                       : 'bg-[#0b1220] text-slate-400 border-slate-800 hover:text-white'
@@ -338,7 +355,7 @@ export const RegisterTabForm: React.FC<RegisterTabFormProps> = ({
                   key={s.id}
                   type="button"
                   onClick={() => onSplitChange(s.id)}
-                  className={`min-h-[38px] px-2 py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer ${
+                  className={`min-h-[44px] sm:min-h-[38px] px-2 py-1.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer active:scale-95 touch-manipulation ${
                     regSplit === s.id
                       ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/50'
                       : 'bg-[#0b1220] text-slate-400 border-slate-800 hover:text-white'
@@ -351,12 +368,12 @@ export const RegisterTabForm: React.FC<RegisterTabFormProps> = ({
           </div>
 
           {biometricAvailability.isWebAuthnSupported && (
-            <label className="flex items-center gap-2.5 p-2.5 rounded-xl bg-[#0b1220] border border-slate-800 cursor-pointer hover:border-slate-700 transition-colors">
+            <label className="min-h-[44px] flex items-center gap-2.5 p-2.5 rounded-xl bg-[#0b1220] border border-slate-800 cursor-pointer hover:border-slate-700 transition-colors touch-manipulation">
               <input
                 type="checkbox"
                 checked={enableBiometricOnRegister}
                 onChange={(e) => onEnableBiometricChange(e.target.checked)}
-                className="rounded accent-emerald-500 w-4 h-4 cursor-pointer"
+                className="rounded accent-emerald-500 w-5 h-5 sm:w-4 sm:h-4 shrink-0 cursor-pointer"
               />
               <div className="flex items-center gap-1.5 text-xs text-slate-300">
                 <Fingerprint className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -372,7 +389,7 @@ export const RegisterTabForm: React.FC<RegisterTabFormProps> = ({
             <button
               type="button"
               onClick={onBackToStep1}
-              className="min-h-[44px] px-3.5 py-2.5 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+              className="min-h-[44px] px-3.5 py-2.5 rounded-xl font-bold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors flex items-center justify-center gap-1.5 cursor-pointer shrink-0 active:scale-95 touch-manipulation"
             >
               <ArrowLeft className="w-4 h-4" />
               <span>{tr('Voltar', 'Back', 'Volver')}</span>
@@ -380,7 +397,7 @@ export const RegisterTabForm: React.FC<RegisterTabFormProps> = ({
 
             <button
               type="submit"
-              className="flex-1 min-h-[44px] py-2.5 px-4 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98]"
+              className="flex-1 min-h-[44px] py-2.5 px-4 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition-colors flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] touch-manipulation"
             >
               <UserPlus className="w-4 h-4" />
               <span>{tr('Criar Perfil & Gerar Treinos', 'Create Profile & Generate', 'Crear Perfil y Generar')}</span>

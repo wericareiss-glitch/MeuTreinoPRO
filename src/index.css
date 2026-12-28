@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, [data-theme="oled"], [data-theme="oled"] *));
+@custom-variant hover (&:where(@media (hover: hover) and (pointer: fine)):hover);
 
 @theme {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -226,6 +227,13 @@ body[data-theme="light"] {
   }
 }
 
+/* Economia de bateria mobile: pausa animações contínuas quando o app vai para segundo plano ou tela bloqueada */
+html[data-app-hidden="true"] *,
+html[data-app-hidden="true"] *::before,
+html[data-app-hidden="true"] *::after {
+  animation-play-state: paused !important;
+}
+
 img, svg, canvas, video, iframe {
   max-width: 100%;
 }
@@ -266,25 +274,30 @@ img, svg, canvas, video, iframe {
   color: var(--text-menu-item) !important;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
-.menu-item-btn:hover {
-  background-color: var(--bg-menu-item-hover) !important;
-  color: var(--text-menu-item-hover) !important;
-}
 
 .menu-item-icon {
   color: var(--text-menu-item-icon);
   transition: color 0.15s ease;
-}
-.menu-item-btn:hover .menu-item-icon {
-  color: var(--text-menu-item-hover);
 }
 
 .menu-danger-btn {
   color: var(--text-menu-danger) !important;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
-.menu-danger-btn:hover {
-  background-color: var(--bg-menu-danger-surface) !important;
+
+@media (hover: hover) and (pointer: fine) {
+  .menu-item-btn:hover {
+    background-color: var(--bg-menu-item-hover) !important;
+    color: var(--text-menu-item-hover) !important;
+  }
+
+  .menu-item-btn:hover .menu-item-icon {
+    color: var(--text-menu-item-hover);
+  }
+
+  .menu-danger-btn:hover {
+    background-color: var(--bg-menu-danger-surface) !important;
+  }
 }
 
 @keyframes slideDown {
@@ -800,6 +813,59 @@ body,
 
 .pt-safe-top {
   padding-top: env(safe-area-inset-top);
+}
+
+.px-safe-x {
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+}
+
+/* Adapta posição e altura de modais/bottom sheets à área visível real acima do teclado no iOS/Android */
+[data-keyboard-open="true"] .fixed.inset-0[role="dialog"][aria-modal="true"],
+[data-keyboard-open="true"] .fixed.inset-0:has(> [role="dialog"][aria-modal="true"]) {
+  top: var(--vv-offset-top, 0px) !important;
+  height: var(--vvh, 100dvh) !important;
+  bottom: auto !important;
+}
+
+[data-keyboard-open="true"] .fixed.inset-0[role="dialog"][aria-modal="true"] > div,
+[data-keyboard-open="true"] .fixed.inset-0 > [role="dialog"][aria-modal="true"] {
+  max-height: calc(var(--vvh, 100dvh) - 0.75rem) !important;
+  padding-bottom: 0 !important;
+}
+
+/* Performance e bateria mobile: remove backdrop-filter pesado em backdrops de tela cheia e cabeçalho no celular (retrato e paisagem) */
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
+  .fixed.inset-0[class*="backdrop-blur"],
+  header[class*="backdrop-blur"] {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+}
+
+/* Rolagem horizontal suave com encaixe no polegar e sinalização visual sutil na borda direita */
+.h-scroll-snap {
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+
+@media (max-width: 767px) {
+  .h-scroll-fade {
+    -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 22px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 22px), transparent 100%);
+  }
+}
+
+/* Renderização progressiva leve para listas longas no mobile (catálogo, histórico e exercícios customizados) */
+.cv-list-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 76px;
+}
+
+.cv-custom-card {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
 }
 
 /* Tactile visual feedback animations (compensates for lack of navigator.vibrate on iOS) */

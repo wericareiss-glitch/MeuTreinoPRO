@@ -122,7 +122,7 @@ export const SessionDetailsView: React.FC<SessionDetailsViewProps> = React.memo(
     const safeCompletedExercises = session.completedExercises || [];
 
     return (
-      <div className="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1">
+      <div className="p-4 sm:p-5 overflow-y-auto overscroll-contain space-y-4 flex-1">
         {isCardioHiitSession ? (
           <div className="grid grid-cols-3 divide-x divide-slate-800/75 bg-[#090f1d] border border-slate-800/80 rounded-2xl py-3 px-1.5 text-center">
             <div className="px-2 min-w-0">
@@ -271,7 +271,7 @@ export const SessionDetailsView: React.FC<SessionDetailsViewProps> = React.memo(
                   key={idx}
                   type="button"
                   onClick={() => onSelectExercise(ex.name)}
-                  className={`w-full text-left px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                  className={`w-full min-h-[44px] text-left px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors cursor-pointer active:scale-[0.99] touch-manipulation ${
                     isSelected ? 'bg-emerald-500/10' : 'hover:bg-slate-800/35'
                   }`}
                 >
@@ -342,7 +342,7 @@ export const SessionDetailsView: React.FC<SessionDetailsViewProps> = React.memo(
 
             <div className="w-full">
               {selectedExerciseHistory.length > 0 ? (
-                <div className="max-h-[280px] overflow-y-auto theme-scrollbar divide-y divide-slate-800/60 pr-0.5">
+                <div className="max-h-[280px] overflow-y-auto overscroll-contain theme-scrollbar divide-y divide-slate-800/60 pr-0.5">
                   {selectedExerciseHistory.slice(0, visibleHistoryCount).map((entry) => (
                     <ExerciseHistoryRow
                       key={`${entry.sessionId}_${entry.dateIso}`}
@@ -355,7 +355,7 @@ export const SessionDetailsView: React.FC<SessionDetailsViewProps> = React.memo(
                       <button
                         type="button"
                         onClick={onLoadMoreHistory}
-                        className="w-full py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-xs font-semibold text-slate-200 transition-colors cursor-pointer"
+                        className="w-full min-h-[44px] py-2 rounded-xl bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700 text-xs font-semibold text-slate-200 transition-colors cursor-pointer active:scale-[0.98] touch-manipulation"
                       >
                         {tr(
                           `Carregar mais (${selectedExerciseHistory.length - visibleHistoryCount} restantes)`,

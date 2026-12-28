@@ -76,7 +76,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
           <button
             type="button"
             onClick={onToggleReminder}
-            className={`min-h-[36px] px-3 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+            className={`min-h-[44px] sm:min-h-[36px] px-3.5 sm:px-3 rounded-xl text-xs font-bold transition-[background-color,border-color,color,transform,opacity] cursor-pointer active:scale-95 touch-manipulation ${
               reminderConfig.enabled
                 ? 'bg-amber-400 text-slate-950 font-black shadow-md'
                 : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700'
@@ -87,7 +87,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[36px] px-2.5 text-xs text-slate-400 hover:text-white cursor-pointer"
+            className="min-h-[44px] sm:min-h-[36px] px-3 sm:px-2.5 text-xs text-slate-400 hover:text-white cursor-pointer active:scale-95 touch-manipulation"
           >
             {t.common.close}
           </button>
@@ -109,18 +109,20 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
               >
                 <input
                   type="time"
+                  enterKeyHint="done"
                   value={slot}
                   onChange={(e) => onUpdatePrimaryTime(idx, e.target.value)}
-                  className="bg-transparent text-[16px] sm:text-sm font-mono font-bold text-amber-300 focus:outline-none cursor-pointer"
+                  className="bg-transparent text-[16px] sm:text-sm font-mono font-bold text-amber-300 focus:outline-none cursor-pointer touch-manipulation"
                 />
                 {configuredTimes.length > 1 && (
                   <button
                     type="button"
                     onClick={() => onRemoveReminderTime(slot)}
-                    className="p-1 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                    className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-7 sm:h-7 sm:min-w-0 sm:min-h-0 flex items-center justify-center rounded-xl sm:rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer active:scale-90 touch-manipulation"
                     title={t.common.delete}
+                    aria-label={t.common.delete}
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   </button>
                 )}
               </div>
@@ -130,14 +132,15 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
           <div className="flex items-center gap-2 pt-1">
             <input
               type="time"
+              enterKeyHint="done"
               value={newTimeInput}
               onChange={(e) => setNewTimeInput(e.target.value)}
-              className="min-h-[40px] bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-[16px] sm:text-xs font-mono font-bold text-white focus:outline-none focus:border-amber-400"
+              className="min-h-[44px] sm:min-h-[40px] bg-slate-900 border border-slate-700 rounded-xl px-3 py-1.5 text-[16px] sm:text-xs font-mono font-bold text-white focus:outline-none focus:border-amber-400 touch-manipulation"
             />
             <button
               type="button"
               onClick={() => onAddReminderTime(newTimeInput)}
-              className="min-h-[38px] px-3 rounded-xl text-xs font-bold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 flex items-center gap-1 transition-colors cursor-pointer"
+              className="min-h-[44px] sm:min-h-[38px] px-3.5 sm:px-3 rounded-xl text-xs font-bold bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 flex items-center gap-1 transition-colors cursor-pointer active:scale-95 touch-manipulation"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>{addTimeLabel}</span>
@@ -161,7 +164,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
                       onAddReminderTime(preset);
                     }
                   }}
-                  className={`min-h-[34px] px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold border transition-colors cursor-pointer ${
+                  className={`min-h-[44px] sm:min-h-[34px] px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-mono font-bold border transition-colors cursor-pointer active:scale-95 touch-manipulation ${
                     isConfigured
                       ? 'bg-amber-400 text-slate-950 border-amber-300'
                       : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
@@ -180,7 +183,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
             <label className="text-xs font-semibold text-slate-300 block mb-2">
               {t.notifications.daysLabel}:
             </label>
-            <div className="grid grid-cols-7 gap-1">
+            <div className="grid grid-cols-7 gap-1.5 sm:gap-1">
               {t.notifications.weekdaysShort.map((label, dayIdx) => {
                 const isDayActive = reminderConfig.days.includes(dayIdx);
                 return (
@@ -188,7 +191,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
                     key={dayIdx}
                     type="button"
                     onClick={() => onToggleDay(dayIdx)}
-                    className={`h-9 rounded-xl font-bold text-xs transition-all cursor-pointer flex items-center justify-center ${
+                    className={`h-11 sm:h-9 rounded-xl font-bold text-xs transition-[background-color,border-color,color,transform,opacity] cursor-pointer flex items-center justify-center active:scale-95 touch-manipulation ${
                       isDayActive
                         ? 'bg-emerald-500 text-slate-950 font-black shadow-md'
                         : 'bg-slate-900 text-slate-500 border border-slate-800 hover:text-slate-300'
@@ -209,10 +212,11 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
             </label>
             <input
               type="text"
+              enterKeyHint="done"
               value={reminderConfig.customMessage || ''}
               onChange={(e) => onUpdateCustomMessage(e.target.value)}
               placeholder={customMessagePlaceholder}
-              className="w-full min-h-[42px] bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
+              className="w-full min-h-[44px] sm:min-h-[42px] bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500"
             />
           </div>
         </div>
@@ -238,7 +242,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
           <button
             type="button"
             onClick={onSendTestNotification}
-            className="min-h-[38px] px-3.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 flex items-center gap-1.5 transition-colors cursor-pointer active:scale-95"
+            className="min-h-[44px] sm:min-h-[38px] px-4 sm:px-3.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 flex items-center gap-1.5 transition-colors cursor-pointer active:scale-95 touch-manipulation"
           >
             <Bell className="w-3.5 h-3.5 text-amber-400" />
             <span>{t.notifications.testNotificationBtn}</span>

@@ -7,6 +7,7 @@ import { MuscleGroup, SetType, WeightUnit, WorkoutSessionSummary } from '../../t
 import { estimate1RM, SessionPR } from '../../utils/prEngine';
 import { isConditioningExercise, isConditioningSession } from '../../utils/conditioningFilter';
 import { formatWeight, getWeightUnit, kgToDisplay } from '../../utils/weightUnit';
+import { triggerBlobDownload } from '../../utils/mobileTransfer';
 
 export interface ExercisePerformanceHistoryEntry {
   sessionId: string;
@@ -342,13 +343,6 @@ export function exportSessionToCsv(
   });
   const csvContent = '\uFEFF' + [headers.map(escapeCsvCell).join(';'), ...rows.map((r) => r.join(';'))].join('\n');
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
   const safeSlug = session.splitName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'sessao';
-  a.download = `treino_${safeSlug}_${localDateKey}.csv`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  triggerBlobDownload(blob, `treino_${safeSlug}_${localDateKey}.csv`);
 }

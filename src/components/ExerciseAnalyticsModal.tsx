@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useId } from 'react';
 import {
   X,
   TrendingUp,
@@ -46,6 +46,7 @@ import {
   extractExerciseProgression,
 } from './analytics/analyticsHelpers';
 import { ExerciseProgressCharts } from './analytics/ExerciseProgressCharts';
+import { selectInputOnFocus, preserveFocusSelectionOnMouseUp } from '../utils/mobileInput';
 
 interface ExerciseAnalyticsModalProps {
   isOpen: boolean;
@@ -63,6 +64,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
   userId,
 }) => {
   const { t, tr, dateLocale } = useI18n();
+  const titleId = useId();
   const { isLight } = useTheme();
   const [weightUnit] = useWeightUnit();
   const { currentUser, saveUserExerciseGoal, removeUserExerciseGoal } = useAuth();
@@ -234,7 +236,8 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-5 bg-black/85 backdrop-blur-md animate-fadeIn"
+      aria-labelledby={titleId}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1.25rem,env(safe-area-inset-top))] sm:pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(1.25rem,env(safe-area-inset-right))] bg-black/90 sm:bg-black/85 sm:backdrop-blur-md animate-fadeIn"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -253,7 +256,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-extrabold text-white truncate">
+                <h2 id={titleId} className="text-base sm:text-lg font-extrabold text-white truncate">
                   {t.modals.exerciseAnalyticsTitle}
                 </h2>
                 {isDemoMode && (
@@ -272,14 +275,14 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label={t.common.close}
-            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+            className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-10 sm:h-10 sm:min-w-[40px] sm:min-h-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0 active:scale-95 touch-manipulation"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Modal Body */}
-        <div className="p-4 sm:p-6 overflow-y-auto space-y-5">
+        <div className="p-4 sm:p-6 overflow-y-auto overscroll-contain space-y-5">
           {/* Exercise Selector & Demo Mode Bar */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div className="flex items-center gap-2 flex-1 min-w-0">
@@ -291,7 +294,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                   setIsDemoMode(false);
                 }}
                 aria-label={t.modals.exerciseAnalyticsSelect}
-                className="w-full bg-[#090f1d] border border-slate-700 hover:border-slate-600 rounded-xl px-3 py-2 text-[16px] sm:text-xs font-semibold text-white focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
+                className="w-full min-h-[44px] sm:min-h-[40px] bg-[#090f1d] border border-slate-700 hover:border-slate-600 rounded-xl px-3 py-2 text-[16px] sm:text-xs font-semibold text-white focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
               >
                 {exercisesWithData.length > 0 && (
                   <optgroup label={tr('Exercícios com Histórico Gravado', 'Exercises with Logged History', 'Ejercicios con Historial Registrado')}>
@@ -317,7 +320,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
             <button
               type="button"
               onClick={() => setIsDemoMode((prev) => !prev)}
-              className={`px-3 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer ${
+              className={`min-h-[44px] sm:min-h-[38px] px-3 py-2 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 shrink-0 cursor-pointer active:scale-95 touch-manipulation ${
                 isDemoMode
                   ? 'bg-amber-500 text-slate-950 font-bold'
                   : 'bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700'
@@ -345,7 +348,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
               <button
                 type="button"
                 onClick={() => setIsDemoMode(true)}
-                className="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold shrink-0 transition-colors cursor-pointer"
+                className="min-h-[44px] sm:min-h-[36px] px-3.5 sm:px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold shrink-0 transition-colors cursor-pointer active:scale-95 touch-manipulation"
               >
                 {tr('Ativar Demonstração', 'Enable Demo', 'Activar Demostración')}
               </button>
@@ -442,7 +445,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsEditingGoal(true)}
-                  className="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-bold transition-colors cursor-pointer shrink-0"
+                  className="min-h-[44px] sm:min-h-[38px] px-3.5 sm:px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-bold transition-colors cursor-pointer shrink-0 active:scale-95 touch-manipulation"
                 >
                   {currentGoal
                     ? tr('Editar Meta', 'Edit Goal', 'Editar Meta')
@@ -464,7 +467,10 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                     <input
                       type="text"
                       inputMode="decimal"
+                      enterKeyHint="next"
                       value={goalWeightInput}
+                      onFocus={(e) => selectInputOnFocus(e.currentTarget)}
+                      onMouseUp={preserveFocusSelectionOnMouseUp}
                       onChange={(e) => setGoalWeightInput(e.target.value)}
                       placeholder={
                         kpis.prWeight > 0
@@ -473,7 +479,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                           ? '175'
                           : '80'
                       }
-                      className="w-full min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+                      className="w-full min-h-[44px] sm:min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs font-mono tabular-nums font-bold text-white focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                 )}
@@ -486,12 +492,16 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                   </label>
                   <input
                     type="number"
+                    inputMode="numeric"
+                    enterKeyHint="done"
                     min="1"
                     max="200"
                     value={goalRepsInput}
+                    onFocus={(e) => selectInputOnFocus(e.currentTarget)}
+                    onMouseUp={preserveFocusSelectionOnMouseUp}
                     onChange={(e) => setGoalRepsInput(e.target.value)}
                     placeholder={kpis.isBodyweightOnly && kpis.prReps > 0 ? String(kpis.prReps + 2) : '8'}
-                    className="w-full min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+                    className="w-full min-h-[44px] sm:min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs font-mono tabular-nums font-bold text-white focus:outline-none focus:border-emerald-500"
                   />
                 </div>
 
@@ -503,7 +513,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                         removeUserExerciseGoal(selectedExerciseName);
                         setIsEditingGoal(false);
                       }}
-                      className="min-h-[42px] px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-300 text-xs font-bold cursor-pointer flex items-center justify-center"
+                      className="min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 text-rose-300 text-xs font-bold cursor-pointer flex items-center justify-center active:scale-95 touch-manipulation"
                       title={tr('Remover meta', 'Remove goal', 'Eliminar meta')}
                       aria-label={tr('Remover meta', 'Remove goal', 'Eliminar meta')}
                     >
@@ -513,13 +523,13 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsEditingGoal(false)}
-                    className="min-h-[42px] px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer"
+                    className="min-h-[44px] sm:min-h-[40px] px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer active:scale-95 touch-manipulation"
                   >
                     {t.common.cancel}
                   </button>
                   <button
                     type="submit"
-                    className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer flex items-center gap-1"
+                    className="min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer flex items-center justify-center gap-1 active:scale-95 touch-manipulation"
                   >
                     <Check className="w-4 h-4 stroke-[2.5]" />
                     <span>{t.common.save}</span>
@@ -558,7 +568,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
               <button
                 type="button"
                 onClick={() => setChartView('load_rpe')}
-                className={`py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                className={`min-h-[44px] sm:min-h-[36px] py-1.5 px-3 rounded-xl sm:rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 active:scale-95 touch-manipulation ${
                   chartView === 'load_rpe'
                     ? 'bg-emerald-500 text-slate-950 font-bold'
                     : 'text-slate-400 hover:text-white'
@@ -571,7 +581,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
               <button
                 type="button"
                 onClick={() => setChartView('estimated_1rm')}
-                className={`py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                className={`min-h-[44px] sm:min-h-[36px] py-1.5 px-3 rounded-xl sm:rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 active:scale-95 touch-manipulation ${
                   chartView === 'estimated_1rm'
                     ? 'bg-emerald-500 text-slate-950 font-bold'
                     : 'text-slate-400 hover:text-white'
@@ -584,7 +594,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
               <button
                 type="button"
                 onClick={() => setChartView('volume')}
-                className={`py-1.5 px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+                className={`min-h-[44px] sm:min-h-[36px] py-1.5 px-3 rounded-xl sm:rounded-lg text-xs font-semibold transition-colors cursor-pointer flex items-center gap-1.5 active:scale-95 touch-manipulation ${
                   chartView === 'volume'
                     ? 'bg-emerald-500 text-slate-950 font-bold'
                     : 'text-slate-400 hover:text-white'

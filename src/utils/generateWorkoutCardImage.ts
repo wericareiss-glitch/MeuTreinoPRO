@@ -14,6 +14,7 @@ import {
   isConditioningSession,
   resolveConditioningRounds,
 } from './conditioningFilter';
+import { blobToDataUrl, releaseCanvasMemory } from './measurementPhotos';
 
 // Helper to draw rounded rectangle with cross-browser fallback
 function drawRoundedRect(
@@ -106,10 +107,11 @@ export async function generateWorkoutCardImage(
       : Math.max(15, Math.round((session.totalSets || 0) * 2.5));
 
   const canvas = document.createElement('canvas');
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Canvas 2D context not supported');
-  }
+  try {
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Canvas 2D context not supported');
+    }
 
   const width = 1080;
 
@@ -571,19 +573,25 @@ export async function generateWorkoutCardImage(
     footerY + 32
   );
 
-  // Return Blob, File and DataURL
-  return new Promise((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (!blob) {
-        reject(new Error('Falha ao gerar imagem do treino no Canvas.'));
-        return;
-      }
-      const dataUrl = canvas.toDataURL('image/png');
-      const safeAthlete = athleteName.toLowerCase().replace(/[^a-z0-9]/g, '_') || 'atleta';
-      const file = new File([blob], `meutreino_pro_${safeAthlete}_${Date.now()}.png`, {
-        type: 'image/png',
-      });
-      resolve({ blob, dataUrl, file });
-    }, 'image/png', 0.95);
-  });
+    // Exporta uma única vez via toBlob e libera imediatamente a memória de GPU do canvas
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((b) => {
+        if (!b) {
+          reject(new Error('Falha ao gerar imagem do treino no Canvas.'));
+          return;
+        }
+        resolve(b);
+      }, 'image/png', 0.95);
+    });
+    releaseCanvasMemory(canvas);
+
+    const dataUrl = await blobToDataUrl(blob);
+    const safeAthlete = athleteName.toLowerCase().replace(/[^a-z0-9]/g, '_') || 'atleta';
+    const file = new File([blob], `meutreino_pro_${safeAthlete}_${Date.now()}.png`, {
+      type: 'image/png',
+    });
+    return { blob, dataUrl, file };
+  } finally {
+    releaseCanvasMemory(canvas);
+  }
 }

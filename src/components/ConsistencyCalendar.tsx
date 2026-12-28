@@ -8,6 +8,7 @@ import { Calendar, Flame, Dumbbell, Activity } from 'lucide-react';
 import { WorkoutSessionSummary, CardioSession } from '../types/workout';
 import { useI18n } from '../utils/i18n';
 import { isConditioningSession } from '../utils/conditioningFilter';
+import { subscribeToAppResume } from '../utils/appLifecycle';
 
 interface ConsistencyCalendarProps {
   sessions: WorkoutSessionSummary[];
@@ -43,19 +44,66 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
   const [selectedDayKey, setSelectedDayKey] = useState<string | null>(null);
   const [todayKey, setTodayKey] = useState<string>(() => toLocalDateKey(new Date()));
 
-  // Atualiza automaticamente a data atual ao virar meia-noite ou retornar ao app (Bug #30)
+  // Atualiza automaticamente a data atual na virada exata da meia-noite ou ao retomar o app (zero polling periódico)
   useEffect(() => {
+    let midnightTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearMidnightTimer = () => {
+      if (midnightTimer !== null) {
+        clearTimeout(midnightTimer);
+        midnightTimer = null;
+      }
+    };
+
     const syncToday = () => {
       const next = toLocalDateKey(new Date());
       setTodayKey((curr) => (curr === next ? curr : next));
     };
-    const interval = setInterval(syncToday, 60_000);
-    document.addEventListener('visibilitychange', syncToday);
-    window.addEventListener('focus', syncToday);
+
+    const scheduleMidnightSync = () => {
+      clearMidnightTimer();
+      const now = new Date();
+      const nextMidnight = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate() + 1,
+        0,
+        0,
+        1,
+        0
+      );
+      const msUntilMidnight = Math.max(1000, nextMidnight.getTime() - now.getTime());
+      midnightTimer = setTimeout(() => {
+        midnightTimer = null;
+        syncToday();
+        if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+          scheduleMidnightSync();
+        }
+      }, msUntilMidnight);
+    };
+
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+      scheduleMidnightSync();
+    }
+
+    const unsubscribeResume = subscribeToAppResume(() => {
+      syncToday();
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        scheduleMidnightSync();
+      }
+    });
+
+    const handleVisibility = () => {
+      if (document.visibilityState !== 'visible') {
+        clearMidnightTimer();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
-      clearInterval(interval);
-      document.removeEventListener('visibilitychange', syncToday);
-      window.removeEventListener('focus', syncToday);
+      clearMidnightTimer();
+      unsubscribeResume();
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, []);
 
@@ -200,7 +248,7 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
           <div>
             <h3 className="text-xs sm:text-sm font-black text-white flex items-center gap-1.5">
               <span>{t.calendar.title}</span>
-              <span className="text-[11px] font-bold text-slate-400 font-mono">{tr('(5 sem.)', '(5 wks)', '(5 sem.)')}</span>
+              <span className="text-[11px] font-bold text-slate-400 font-mono tabular-nums">{tr('(5 sem.)', '(5 wks)', '(5 sem.)')}</span>
             </h3>
             <span className="text-[11px] text-slate-400">
               {t.calendar.subtitle}
@@ -248,14 +296,14 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
                 type="button"
                 disabled={day.isFuture}
                 onClick={() => !day.isFuture && setSelectedDayKey((curr) => (curr === day.dateStr ? null : day.dateStr))}
-                className={`h-9 sm:h-10 rounded-xl flex flex-col items-center justify-center relative border transition-all ${
+                className={`min-h-[44px] h-11 sm:min-h-[40px] sm:h-10 rounded-xl flex flex-col items-center justify-center relative border transition-[background-color,border-color,color,transform,opacity] touch-manipulation ${
                   day.isFuture ? '' : 'cursor-pointer active:scale-95'
                 } ${bgClass} ${
                   isSelected ? 'ring-2 ring-white scale-105 z-10' : ''
                 }`}
                 title={`${day.dateStr}${hasWorkout ? ` · ${t.calendar.legendStrength}` : ''}${hasCardio ? ` · ${t.calendar.legendCardio}` : ''}`}
               >
-                <span className="text-[11px] sm:text-xs font-mono">{day.dayOfMonth}</span>
+                <span className="text-[11px] sm:text-xs font-mono tabular-nums">{day.dayOfMonth}</span>
                 <div className="flex items-center gap-0.5 mt-0.5">
                   {hasWorkout && <span className="w-1.5 h-1.5 rounded-full bg-emerald-200" />}
                   {hasCardio && <span className="w-1.5 h-1.5 rounded-full bg-amber-200" />}
@@ -283,7 +331,7 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
           </div>
         </div>
 
-        <span className="font-mono font-bold text-slate-300">
+        <span className="font-mono tabular-nums font-bold text-slate-300">
           {t.calendar.consistencyLabel}: <strong className="text-emerald-400">{stats.consistencyRate}%</strong>
         </span>
       </div>
@@ -298,7 +346,7 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
             <button
               type="button"
               onClick={() => setSelectedDayKey(null)}
-              className="text-[11px] text-slate-400 hover:text-white cursor-pointer"
+              className="min-h-[44px] sm:min-h-[32px] px-3 sm:px-2 py-1 -mr-2 sm:mr-0 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-semibold text-slate-400 hover:text-white hover:bg-slate-800/70 cursor-pointer active:scale-95 touch-manipulation"
             >
               {t.common.close} ✕
             </button>
@@ -316,7 +364,7 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
                     <Dumbbell className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                     <div>
                       <span className="font-bold text-white">{w.splitName || t.calendar.legendStrength}</span>
-                      <span className="text-[11px] text-slate-400 block font-mono">
+                      <span className="text-[11px] text-slate-400 block font-mono tabular-nums">
                         {w.totalSets || 0} {t.calendar.setsCountLabel} · {(w.totalVolumeLoadKg || 0).toLocaleString(dateLocale)} {t.calendar.kgLifted}
                       </span>
                     </div>
@@ -330,7 +378,7 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
                     <Activity className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                     <div>
                       <span className="font-bold text-white">{cw.splitName || t.calendar.legendCardio}</span>
-                      <span className="text-[11px] text-slate-400 block font-mono">
+                      <span className="text-[11px] text-slate-400 block font-mono tabular-nums">
                         {cw.durationMinutes
                           ? `${cw.durationMinutes} ${t.workout.minutesAbbr}`
                           : `${cw.totalSets || 0} ${tr('blocos', 'rounds', 'rondas')}`}
@@ -346,7 +394,7 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
                     <Activity className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                     <div>
                       <span className="font-bold text-white capitalize">{c.type || t.calendar.legendCardio}</span>
-                      <span className="text-[11px] text-slate-400 block font-mono">
+                      <span className="text-[11px] text-slate-400 block font-mono tabular-nums">
                         {Math.round(c.durationSeconds / 60)} {t.workout.minutesAbbr} · {c.distanceKm ? `${c.distanceKm} km · ` : ''}{c.calories || 0} kcal
                       </span>
                     </div>

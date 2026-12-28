@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef, startTransition } from 'react';
 import { GeneratedWorkoutRoutine, UserProfile } from './types/workout';
-import { safeStorage } from './utils/storage';
+import { safeStorage, bindPersistentStorageGuard } from './utils/storage';
 import { createDefaultBudgets } from './utils/auth';
 import { markBiometricSessionUnlocked } from './utils/biometricSession';
 import { TabType } from './types/navigation';
@@ -35,6 +35,11 @@ import { EncryptedBackupSheet } from './components/app/EncryptedBackupSheet';
 import { useBackupHandlers } from './hooks/useBackupHandlers';
 import { useDeepLinks } from './hooks/useDeepLinks';
 import { useServiceWorkerUpdates } from './hooks/useServiceWorkerUpdates';
+import { installVirtualKeyboardObserver } from './hooks/useVirtualKeyboard';
+import { installBackgroundPauseObserver } from './utils/appLifecycle';
+import { registerModalBackHandler } from './utils/mobileBackStack';
+import { copyTextToClipboard } from './utils/mobileTransfer';
+import { soundManager } from './utils/audio';
 
 const AuthModal = React.lazy(() =>
   import('./components/AuthModal').then((m) => ({ default: m.AuthModal }))
@@ -91,6 +96,19 @@ const CsvWorkoutImportModal = React.lazy(() =>
 function AppContent() {
   const { t, tr } = useI18n();
   useTheme();
+
+  useEffect(() => {
+    const cleanupKeyboard = installVirtualKeyboardObserver();
+    const cleanupAudio = soundManager.bindLifecycleUnlock();
+    const cleanupBackgroundPause = installBackgroundPauseObserver();
+    const cleanupPersistentStorage = bindPersistentStorageGuard();
+    return () => {
+      cleanupKeyboard();
+      cleanupAudio();
+      cleanupBackgroundPause();
+      cleanupPersistentStorage();
+    };
+  }, []);
 
   const {
     currentUser,
@@ -254,8 +272,23 @@ function AppContent() {
     return scheduleIdleViewPrefetch(Boolean(activeRoutineId));
   }, [currentUser, isAuthOpen, isBiometricLocked, activeRoutineId]);
 
+  const activeTabRef = useRef<TabType>(activeTab);
+  activeTabRef.current = activeTab;
+  const tabScrollPositionsRef = useRef<Partial<Record<TabType, number>>>({});
+  const isFirstTabRenderRef = useRef(true);
+
   const setActiveTab = useCallback(
     (nextTab: TabType) => {
+      if (typeof window !== 'undefined') {
+        if (nextTab === activeTabRef.current) {
+          if (window.scrollY > 4) {
+            tabScrollPositionsRef.current[nextTab] = 0;
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }
+          return;
+        }
+        tabScrollPositionsRef.current[activeTabRef.current] = window.scrollY;
+      }
       startTransition(() => {
         setActiveTabState(nextTab);
       });
@@ -263,6 +296,66 @@ function AppContent() {
     },
     [currentUser?.id]
   );
+
+  // Restaura instantaneamente a posição de rolagem salva ao alternar entre abas
+  useEffect(() => {
+    if (isFirstTabRenderRef.current) {
+      isFirstTabRenderRef.current = false;
+      return;
+    }
+    if (typeof window === 'undefined') return;
+
+    const targetY = tabScrollPositionsRef.current[activeTab] ?? 0;
+    let cancelled = false;
+    let rafId: number | null = null;
+    let attempts = 0;
+
+    const cancelOnUserInteraction = () => {
+      cancelled = true;
+    };
+
+    window.addEventListener('touchstart', cancelOnUserInteraction, { passive: true, once: true });
+    window.addEventListener('wheel', cancelOnUserInteraction, { passive: true, once: true });
+
+    const applyScroll = () => {
+      if (cancelled) return;
+      try {
+        window.scrollTo({ top: targetY, left: 0, behavior: 'instant' as ScrollBehavior });
+      } catch {
+        window.scrollTo(0, targetY);
+      }
+      const maxScrollable = Math.max(
+        0,
+        document.documentElement.scrollHeight - window.innerHeight
+      );
+      if (targetY > 0 && maxScrollable < targetY - 12 && attempts < 6) {
+        attempts += 1;
+        rafId = window.requestAnimationFrame(applyScroll);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(applyScroll);
+
+    return () => {
+      cancelled = true;
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+      window.removeEventListener('touchstart', cancelOnUserInteraction);
+      window.removeEventListener('wheel', cancelOnUserInteraction);
+    };
+  }, [activeTab]);
+
+  // Protege o gesto/botão nativo "Voltar" do Android na tela de treino ativo:
+  // retorna com segurança à lista de treinos em vez de minimizar ou fechar o app.
+  useEffect(() => {
+    if (activeTab !== 'treino_ativo' || !activeRoutineId || isAuthOpen || isBiometricLocked) {
+      return;
+    }
+    return registerModalBackHandler(() => {
+      setActiveTab('treino');
+    });
+  }, [activeTab, activeRoutineId, isAuthOpen, isBiometricLocked, setActiveTab]);
 
   useDeepLinks({
     currentUserIdRef,
@@ -287,6 +380,7 @@ function AppContent() {
   useEffect(() => {
     if (prevUidRef.current === currentUser?.id) return;
     prevUidRef.current = currentUser?.id;
+    tabScrollPositionsRef.current = {};
     setTimerResetKey((k) => k + 1);
     setIsHiitTimerOpen(false);
     setIsOnboardingCsvImportOpen(false);
@@ -350,15 +444,10 @@ function AppContent() {
           ...(appUrl ? { url: appUrl } : {}),
         })
         .catch(() => {});
-    } else if (navigator.clipboard) {
-      navigator.clipboard
-        .writeText(clipboardText)
-        .then(() => {
-          showToast(t.copiedToClipboard);
-        })
-        .catch(() => {
-          showToast(t.common.exportError);
-        });
+    } else {
+      void copyTextToClipboard(clipboardText).then((ok) => {
+        showToast(ok ? t.copiedToClipboard : t.common.exportError);
+      });
     }
   }, [t.common.exportError, t.common.shareTitle, t.copiedToClipboard, tr]);
 
@@ -433,8 +522,8 @@ function AppContent() {
       <main
         className={`w-full max-w-6xl mx-auto min-w-0 touch-pan-y ${
           activeTab === 'treino_ativo'
-            ? 'px-3 sm:px-6 pt-[max(0.5rem,env(safe-area-inset-top))] sm:pt-6'
-            : 'px-4 sm:px-6 pt-3 sm:pt-6'
+            ? 'pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] pt-[max(0.5rem,env(safe-area-inset-top))] sm:pt-[max(1.5rem,env(safe-area-inset-top))]'
+            : 'pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] pt-3 sm:pt-6'
         }`}
       >
         {activeRoutine && activeTab !== 'treino_ativo' && activeTab !== 'inicio' && (

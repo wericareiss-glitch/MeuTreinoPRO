@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useId } from 'react';
 import { 
   Heart, 
   Copy, 
@@ -25,8 +25,10 @@ import { getProtectedCreatorKey, getMaskedCreatorKey, getMaskedCreatorName } fro
 import { generatePixPayload } from '../utils/pixPayload';
 import { useI18n } from '../utils/i18n';
 import { soundManager } from '../utils/audio';
+import { copyTextToClipboard } from '../utils/mobileTransfer';
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
 import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { selectInputOnFocus, preserveFocusSelectionOnMouseUp } from '../utils/mobileInput';
 
 export interface DonationModalProps {
   isOpen: boolean;
@@ -48,6 +50,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
   onShowToast 
 }) => {
   const { t, tr } = useI18n();
+  const titleId = useId();
   useModalBodyLock(isOpen);
   const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const presets: DonationPreset[] = [
@@ -224,30 +227,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
     soundManager.vibrate([40, 30, 60]);
   };
 
-  const copyTextSafely = async (text: string): Promise<boolean> => {
-    if (!text) return false;
-    try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-        return true;
-      }
-    } catch {
-      // Fallback below
-    }
-    try {
-      const textarea = document.createElement('textarea');
-      textarea.value = text;
-      textarea.style.position = 'fixed';
-      textarea.style.opacity = '0';
-      document.body.appendChild(textarea);
-      textarea.select();
-      const ok = document.execCommand('copy');
-      document.body.removeChild(textarea);
-      return ok;
-    } catch {
-      return false;
-    }
-  };
+  const copyTextSafely = copyTextToClipboard;
 
   const handleCopyPayload = async () => {
     if (!pixPayload) return;
@@ -304,7 +284,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[999] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/80 backdrop-blur-xs animate-fadeIn"
+      className="fixed inset-0 z-[999] flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/88 sm:bg-black/80 sm:backdrop-blur-xs animate-fadeIn"
       onClick={onClose}
     >
       <div
@@ -313,6 +293,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={titleId}
       >
         <ModalDragHandle {...dragHandleProps} className="relative z-10" />
 
@@ -323,7 +304,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
               <Heart className="w-5 h-5 fill-rose-400/30" />
             </div>
             <div>
-              <h3 className="text-base sm:text-lg font-bold text-theme-heading">
+              <h3 id={titleId} className="text-base sm:text-lg font-bold text-theme-heading">
                 {t.modals.donationTitle}
               </h3>
               <p className="text-xs text-theme-muted">
@@ -335,7 +316,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-10 h-10 rounded-xl bg-transparent hover:bg-black/5 dark:hover:bg-white/10 text-theme-muted hover:text-theme-heading flex items-center justify-center transition-colors cursor-pointer shrink-0 touch-manipulation"
+            className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-10 sm:h-10 sm:min-w-[40px] sm:min-h-[40px] rounded-xl bg-transparent hover:bg-black/5 dark:hover:bg-white/10 text-theme-muted hover:text-theme-heading flex items-center justify-center transition-colors cursor-pointer shrink-0 active:scale-95 touch-manipulation"
             aria-label={t.common.close}
           >
             <X className="w-5 h-5" />
@@ -366,7 +347,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
                     key={preset.value}
                     type="button"
                     onClick={() => handleSelectPreset(preset.value)}
-                    className={`p-2.5 rounded-2xl border text-left transition-all cursor-pointer flex flex-col justify-between min-h-[78px] ${
+                    className={`p-2.5 rounded-2xl border text-left transition-[background-color,border-color,color,transform,opacity] cursor-pointer flex flex-col justify-between min-h-[78px] active:scale-[0.98] touch-manipulation ${
                       isSelected
                         ? 'bg-emerald-500/15 border-emerald-500 text-theme-heading ring-1 ring-emerald-500/30'
                         : 'bg-theme-surface-secondary border-theme-subtle text-theme-muted hover:border-emerald-500/40'
@@ -377,7 +358,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
                         {preset.icon}
                         <span className="text-[11px] font-semibold">{preset.badge}</span>
                       </div>
-                      <span className="text-xs font-mono font-bold text-emerald-400">{preset.label}</span>
+                      <span className="text-xs font-mono tabular-nums font-bold text-emerald-400">{preset.label}</span>
                     </div>
                     <p className="text-[11px] text-theme-muted leading-tight mt-1 line-clamp-1">{preset.desc}</p>
                   </button>
@@ -393,16 +374,19 @@ export const DonationModal: React.FC<DonationModalProps> = ({
             </label>
             <div className="flex items-center gap-2">
               <div className="relative flex-1">
-                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono font-bold text-sm text-emerald-400">
+                <span className="absolute left-3.5 top-1/2 -translate-y-1/2 font-mono font-bold text-sm text-emerald-400 pointer-events-none">
                   R$
                 </span>
                 <input
                   type="text"
                   inputMode="decimal"
+                  enterKeyHint="done"
                   value={customValue}
+                  onFocus={(e) => selectInputOnFocus(e.currentTarget)}
+                  onMouseUp={preserveFocusSelectionOnMouseUp}
                   onChange={handleCustomChange}
                   placeholder="0,00"
-                  className="w-full min-h-[40px] pl-10 pr-3 py-2 rounded-xl bg-theme-surface-secondary border border-theme-subtle text-theme-heading font-mono font-bold text-[16px] sm:text-sm focus:outline-none focus:border-emerald-500 transition-colors"
+                  className="w-full min-h-[44px] sm:min-h-[40px] pl-10 pr-3 py-2 rounded-xl bg-theme-surface-secondary border border-theme-subtle text-theme-heading font-mono tabular-nums font-bold text-[16px] sm:text-sm focus:outline-none focus:border-emerald-500 transition-colors"
                 />
               </div>
               <div className="flex items-center gap-1">
@@ -419,7 +403,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
                       setCustomValue(next.toFixed(2).replace('.', ','));
                       setSelectedPreset(null);
                     }}
-                    className="px-2 py-2 rounded-xl bg-theme-surface-secondary hover:bg-white/5 border border-theme-subtle text-[11px] font-mono font-bold text-theme-muted hover:text-theme-heading transition-colors cursor-pointer"
+                    className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] px-2.5 sm:px-2 py-2 rounded-xl bg-theme-surface-secondary hover:bg-white/5 border border-theme-subtle text-xs sm:text-[11px] font-mono tabular-nums font-bold text-theme-muted hover:text-theme-heading transition-colors cursor-pointer active:scale-95 touch-manipulation"
                   >
                     +{add}
                   </button>
@@ -435,7 +419,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
                 <QrCode className="w-4 h-4 text-emerald-400" />
                 <span>{tr('QR Code Automático', 'Automatic QR Code', 'Código QR Automático')}</span>
               </span>
-              <span className="text-xs font-mono font-bold text-emerald-400">
+              <span className="text-xs font-mono tabular-nums font-bold text-emerald-400">
                 {numericAmount > 0 ? `R$ ${numericAmount.toFixed(2).replace('.', ',')}` : tr('Valor Livre', 'Custom Amount', 'Monto Libre')}
               </span>
             </div>
@@ -467,7 +451,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
             <button
               type="button"
               onClick={handleCopyPayload}
-              className={`w-full py-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm active:scale-98 ${
+              className={`w-full min-h-[46px] py-2.5 rounded-xl text-xs font-bold transition-[background-color,border-color,color,transform,opacity] flex items-center justify-center gap-2 cursor-pointer shadow-sm active:scale-[0.98] touch-manipulation ${
                 copiedPayload
                   ? 'bg-emerald-500 text-slate-950 font-bold'
                   : 'bg-emerald-600 hover:bg-emerald-500 text-white'
@@ -498,16 +482,16 @@ export const DonationModal: React.FC<DonationModalProps> = ({
               <button
                 type="button"
                 onClick={() => setIsKeyRevealed((prev) => !prev)}
-                className="flex items-center gap-1 text-[11px] font-semibold text-theme-muted hover:text-theme-heading transition-colors cursor-pointer"
+                className="min-h-[44px] sm:min-h-[32px] px-2.5 sm:px-2 -mr-2 rounded-xl flex items-center gap-1 text-xs sm:text-[11px] font-semibold text-theme-muted hover:text-theme-heading transition-colors cursor-pointer active:scale-95 touch-manipulation"
               >
                 {isKeyRevealed ? (
                   <>
-                    <EyeOff className="w-3 h-3" />
+                    <EyeOff className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                     <span>{tr('Ocultar', 'Hide', 'Ocultar')}</span>
                   </>
                 ) : (
                   <>
-                    <Eye className="w-3 h-3" />
+                    <Eye className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                     <span>{tr('Revelar', 'Reveal', 'Revelar')}</span>
                   </>
                 )}
@@ -522,16 +506,16 @@ export const DonationModal: React.FC<DonationModalProps> = ({
               <button
                 type="button"
                 onClick={handleCopyKey}
-                className="px-2.5 py-1 rounded-lg text-xs font-bold bg-theme-surface-secondary hover:bg-white/5 border border-theme-subtle text-theme-heading transition-colors cursor-pointer shrink-0 flex items-center gap-1 active:scale-95"
+                className="min-h-[44px] sm:min-h-[34px] px-3 sm:px-2.5 py-2 sm:py-1 rounded-xl sm:rounded-lg text-xs font-bold bg-theme-surface-secondary hover:bg-white/5 border border-theme-subtle text-theme-heading transition-colors cursor-pointer shrink-0 flex items-center gap-1 active:scale-95 touch-manipulation"
               >
                 {copiedKey ? (
                   <>
-                    <Check className="w-3 h-3 text-emerald-400" />
+                    <Check className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-emerald-400" />
                     <span>{tr('Copiada', 'Copied', 'Copiada')}</span>
                   </>
                 ) : (
                   <>
-                    <Copy className="w-3 h-3" />
+                    <Copy className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                     <span>{tr('Copiar Chave', 'Copy Key', 'Copiar Clave')}</span>
                   </>
                 )}
@@ -554,7 +538,7 @@ export const DonationModal: React.FC<DonationModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-5 py-2.5 rounded-xl font-bold text-xs bg-theme-surface-secondary hover:bg-white/5 text-theme-heading transition-colors cursor-pointer border border-theme-subtle"
+            className="min-h-[44px] sm:min-h-[40px] px-5 py-2.5 rounded-xl font-bold text-xs bg-theme-surface-secondary hover:bg-white/5 text-theme-heading transition-colors cursor-pointer border border-theme-subtle active:scale-95 touch-manipulation shrink-0"
           >
             {t.common.close}
           </button>

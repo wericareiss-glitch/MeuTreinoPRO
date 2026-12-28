@@ -374,7 +374,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   setOpenSection(null);
                 }
               }}
-              className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 touch-manipulation ${
+              className={`min-h-[44px] sm:min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 active:scale-95 touch-manipulation ${
                 experienceMode === 'essential'
                   ? 'bg-emerald-500 text-slate-950 shadow-sm'
                   : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
@@ -386,7 +386,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               type="button"
               aria-pressed={experienceMode === 'advanced'}
               onClick={() => setExperienceMode('advanced')}
-              className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 touch-manipulation ${
+              className={`min-h-[44px] sm:min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 active:scale-95 touch-manipulation ${
                 experienceMode === 'advanced'
                   ? 'bg-emerald-500 text-slate-950 shadow-sm'
                   : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
@@ -594,7 +594,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                             <button
                               type="button"
                               onClick={() => onExportBackup()}
-                              className="min-h-[38px] px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-slate-200 border border-slate-700/70 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                              className="min-h-[44px] sm:min-h-[38px] px-3.5 sm:px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-slate-200 border border-slate-700/70 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors active:scale-95 touch-manipulation"
                             >
                               <Download className="w-3.5 h-3.5 text-slate-400" />
                               <span>{t.profile.archiveExportBtn}</span>
@@ -605,7 +605,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                                 setShowEncryptedExportForm((prev) => !prev);
                                 setBackupPasswordError(null);
                               }}
-                              className="min-h-[38px] px-3 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                              className="min-h-[44px] sm:min-h-[38px] px-3.5 sm:px-3 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors active:scale-95 touch-manipulation"
                             >
                               <Lock className="w-3.5 h-3.5" />
                               <span>{tr('Exportar com Senha', 'Encrypted Export', 'Exportar con Contraseña')}</span>
@@ -614,7 +614,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         )}
 
                         {onImportBackup && (
-                          <label className="min-h-[38px] px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-slate-200 border border-slate-700/70 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors">
+                          <label className="min-h-[44px] sm:min-h-[38px] px-3.5 sm:px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-slate-200 border border-slate-700/70 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors active:scale-95 touch-manipulation">
                             <Upload className="w-3.5 h-3.5 text-slate-400" />
                             <span>{t.profile.archiveImportBtn}</span>
                             <input
@@ -629,7 +629,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         <button
                           type="button"
                           onClick={() => setIsCsvImportOpen(true)}
-                          className="min-h-[38px] px-3 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                          className="min-h-[44px] sm:min-h-[38px] px-3.5 sm:px-3 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors active:scale-95 touch-manipulation"
                         >
                           <FileSpreadsheet className="w-3.5 h-3.5" />
                           <span>{tr('Importar Strong / Hevy (.CSV)', 'Import Strong / Hevy (.CSV)', 'Importar Strong / Hevy (.CSV)')}</span>
@@ -639,7 +639,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onViewSummary(sessions[0])}
-                            className="min-h-[38px] px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-slate-200 border border-slate-700/70 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                            className="min-h-[44px] sm:min-h-[38px] px-3.5 sm:px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-slate-200 border border-slate-700/70 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors active:scale-95 touch-manipulation"
                           >
                             <History className="w-3.5 h-3.5 text-slate-400" />
                             <span>{t.viewSummaryAndShare}</span>
@@ -650,7 +650,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           <button
                             type="button"
                             onClick={() => setConfirmClearHistory(true)}
-                            className="min-h-[38px] px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                            className="min-h-[44px] sm:min-h-[38px] px-3.5 sm:px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors active:scale-95 touch-manipulation"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                             <span>{t.profile.archiveClearBtn}</span>
@@ -689,10 +689,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                             <input
                               type="password"
+                              autoComplete="new-password"
+                              autoCapitalize="none"
+                              autoCorrect="off"
+                              enterKeyHint="done"
                               value={backupPassword}
                               onChange={(e) => setBackupPassword(e.target.value)}
                               placeholder={tr('Crie uma senha (mín. 4 caracteres)', 'Create passphrase (min 4 chars)', 'Crea una contraseña (mín. 4 caracteres)')}
-                              className="flex-1 min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
+                              className="flex-1 min-h-[44px] sm:min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
                             />
                             <div className="flex items-center gap-1.5">
                               <button
@@ -702,13 +706,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                                   setBackupPassword('');
                                   setBackupPasswordError(null);
                                 }}
-                                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer"
+                                className="min-h-[44px] sm:min-h-[36px] px-3.5 sm:px-3 py-1.5 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer active:scale-95 touch-manipulation"
                               >
                                 {t.common.cancel}
                               </button>
                               <button
                                 type="submit"
-                                className="min-h-[36px] px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer"
+                                className="min-h-[44px] sm:min-h-[36px] px-4 sm:px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer active:scale-95 touch-manipulation"
                               >
                                 {tr('Baixar Protegido', 'Download Encrypted', 'Descargar Protegido')}
                               </button>
@@ -729,7 +733,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                             <button
                               type="button"
                               onClick={() => setConfirmClearHistory(false)}
-                              className="min-h-[34px] px-3 py-1.5 rounded-lg bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer hover:text-white"
+                              className="min-h-[44px] sm:min-h-[34px] px-3.5 sm:px-3 py-1.5 rounded-xl sm:rounded-lg bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer hover:text-white active:scale-95 touch-manipulation"
                             >
                               {t.common.cancel}
                             </button>
@@ -739,7 +743,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                                 onClearHistory();
                                 setConfirmClearHistory(false);
                               }}
-                              className="min-h-[34px] px-3 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-slate-950 text-xs font-black cursor-pointer"
+                              className="min-h-[44px] sm:min-h-[34px] px-3.5 sm:px-3 py-1.5 rounded-xl sm:rounded-lg bg-rose-500 hover:bg-rose-400 text-slate-950 text-xs font-black cursor-pointer active:scale-95 touch-manipulation"
                             >
                               {t.common.confirm}
                             </button>
@@ -777,7 +781,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                                   );
                                 }
                               }}
-                              className="min-h-[38px] px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                              className="min-h-[44px] sm:min-h-[38px] px-3.5 sm:px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors active:scale-95 touch-manipulation"
                             >
                               <Activity className="w-3.5 h-3.5" />
                               <span>{tr('Exportar Health / Strava (.TCX)', 'Export Health / Strava (.TCX)', 'Exportar Health / Strava (.TCX)')}</span>
@@ -811,7 +815,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                                   );
                                 }
                               }}
-                              className={`min-h-[38px] px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors border disabled:opacity-60 disabled:cursor-wait ${
+                              className={`min-h-[44px] sm:min-h-[38px] px-3.5 sm:px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors border disabled:opacity-60 disabled:cursor-wait active:scale-95 touch-manipulation ${
                                 hrState.status === 'connected'
                                   ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35 cursor-pointer'
                                   : 'bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border-sky-500/30 cursor-pointer'
@@ -875,7 +879,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         <button
           type="button"
           onClick={() => setIsDonationOpen(true)}
-          className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 transition-colors cursor-pointer flex items-center justify-center gap-2 shrink-0 active:scale-95 whitespace-nowrap"
+          className="min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl text-xs font-bold text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 transition-colors cursor-pointer flex items-center justify-center gap-2 shrink-0 active:scale-95 whitespace-nowrap touch-manipulation"
         >
           <Heart className="w-3.5 h-3.5" />
           <span>{t.profile.supportProjectBtn}</span>

@@ -16,6 +16,11 @@ import { GenderOption } from '../../types/workout';
 import { useI18n } from '../../utils/i18n';
 import { parseDecimalNumber } from '../../utils/storage';
 import { displayToKg, kgToDisplay, useWeightUnit } from '../../utils/weightUnit';
+import {
+  selectInputOnFocus,
+  preserveFocusSelectionOnMouseUp,
+  blurOnEnterKey,
+} from '../../utils/mobileInput';
 
 export interface BodyMetricsFormProps {
   name: string;
@@ -105,9 +110,12 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
           <input
             type="text"
             required
+            autoComplete="name"
+            autoCapitalize="words"
+            enterKeyHint="next"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="w-full min-h-[42px] bg-[#0a101d] border border-slate-700/80 rounded-xl px-3 py-2.5 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500 font-medium"
+            className="w-full min-h-[44px] sm:min-h-[40px] bg-[#0a101d] border border-slate-700/80 rounded-xl px-3 py-2.5 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500 font-medium"
           />
         </div>
 
@@ -121,12 +129,14 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
             <input
               type="number"
               inputMode="decimal"
+              enterKeyHint="next"
               step="0.1"
               min={minDisplayWeight}
               max={maxDisplayWeight}
               required
               value={weightDraft}
-              onFocus={(e) => e.target.select()}
+              onFocus={(e) => selectInputOnFocus(e.currentTarget)}
+              onMouseUp={preserveFocusSelectionOnMouseUp}
               onChange={(e) => {
                 const raw = e.target.value;
                 setWeightDraft(raw);
@@ -146,7 +156,7 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
                 setWeightKg(clampedKg);
                 setWeightDraft(String(clampedDisplay));
               }}
-              className="w-full bg-[#0a101d] border border-slate-700/80 rounded-xl pl-3 pr-8 py-2.5 text-[16px] sm:text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+              className="w-full min-h-[44px] sm:min-h-[40px] bg-[#0a101d] border border-slate-700/80 rounded-xl pl-3 pr-8 py-2.5 text-[16px] sm:text-xs font-mono font-bold tabular-nums text-white focus:outline-none focus:border-emerald-500"
             />
             <span className="absolute right-2.5 text-xs text-slate-500 font-mono">{weightUnit}</span>
           </div>
@@ -162,13 +172,15 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
             <input
               type="number"
               inputMode="numeric"
+              enterKeyHint="next"
               step="1"
               min="100"
               max="250"
               required
               placeholder="Ex: 175"
               value={heightDraft}
-              onFocus={(e) => e.target.select()}
+              onFocus={(e) => selectInputOnFocus(e.currentTarget)}
+              onMouseUp={preserveFocusSelectionOnMouseUp}
               onChange={(e) => {
                 const raw = e.target.value;
                 setHeightDraft(raw);
@@ -185,7 +197,7 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
                 setHeightCm(clamped);
                 setHeightDraft(String(clamped));
               }}
-              className="w-full bg-[#0a101d] border border-slate-700/80 rounded-xl pl-3 pr-9 py-2.5 text-[16px] sm:text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+              className="w-full min-h-[44px] sm:min-h-[40px] bg-[#0a101d] border border-slate-700/80 rounded-xl pl-3 pr-9 py-2.5 text-[16px] sm:text-xs font-mono font-bold tabular-nums text-white focus:outline-none focus:border-emerald-500"
             />
             <span className="absolute right-2.5 text-xs text-slate-500 font-mono">cm</span>
           </div>
@@ -201,12 +213,14 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
             <input
               type="number"
               inputMode="numeric"
+              enterKeyHint="next"
               step="1"
               min="12"
               max="100"
               required
               value={ageDraft}
-              onFocus={(e) => e.target.select()}
+              onFocus={(e) => selectInputOnFocus(e.currentTarget)}
+              onMouseUp={preserveFocusSelectionOnMouseUp}
               onChange={(e) => {
                 const raw = e.target.value;
                 setAgeDraft(raw);
@@ -223,7 +237,7 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
                 setAge(clamped);
                 setAgeDraft(String(clamped));
               }}
-              className="w-full bg-[#0a101d] border border-slate-700/80 rounded-xl pl-3 pr-10 py-2.5 text-[16px] sm:text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+              className="w-full min-h-[44px] sm:min-h-[40px] bg-[#0a101d] border border-slate-700/80 rounded-xl pl-3 pr-10 py-2.5 text-[16px] sm:text-xs font-mono font-bold tabular-nums text-white focus:outline-none focus:border-emerald-500"
             />
             <span className="absolute right-2.5 text-xs text-slate-500 font-mono">{tr('anos', 'yrs', 'años')}</span>
           </div>
@@ -242,12 +256,15 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
             <input
               type="number"
               inputMode="decimal"
+              enterKeyHint="done"
               step="0.1"
               min="3"
               max="60"
               placeholder={tr('Ex: 14', 'e.g. 14', 'Ej: 14')}
               value={bodyFatDraft}
-              onFocus={(e) => e.target.select()}
+              onFocus={(e) => selectInputOnFocus(e.currentTarget)}
+              onMouseUp={preserveFocusSelectionOnMouseUp}
+              onKeyDown={blurOnEnterKey}
               onChange={(e) => {
                 const raw = e.target.value;
                 setBodyFatDraft(raw);
@@ -276,7 +293,7 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
                 setBodyFatPercent(clamped);
                 setBodyFatDraft(String(clamped));
               }}
-              className="w-full bg-[#0a101d] border border-slate-700/80 rounded-xl pl-3 pr-8 py-2.5 text-[16px] sm:text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+              className="w-full min-h-[44px] sm:min-h-[40px] bg-[#0a101d] border border-slate-700/80 rounded-xl pl-3 pr-8 py-2.5 text-[16px] sm:text-xs font-mono font-bold tabular-nums text-white focus:outline-none focus:border-emerald-500"
             />
             <span className="absolute right-2.5 text-xs text-slate-500 font-mono">%</span>
           </div>
@@ -292,7 +309,7 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
           id="profile-gender-select"
           value={gender}
           onChange={(e) => setGender(e.target.value as GenderOption)}
-          className="w-full bg-[#0f172a] border border-slate-700 rounded-xl px-3 py-2.5 text-[16px] sm:text-xs font-bold text-white focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
+          className="w-full min-h-[44px] sm:min-h-[40px] bg-[#0f172a] border border-slate-700 rounded-xl px-3 py-2.5 text-[16px] sm:text-xs font-bold text-white focus:outline-none focus:border-emerald-500 transition-colors cursor-pointer"
         >
           <option value="male" className="bg-[#0f172a] text-white">{tr('Masculino', 'Male', 'Masculino')}</option>
           <option value="female" className="bg-[#0f172a] text-white">{tr('Feminino', 'Female', 'Femenino')}</option>
@@ -321,7 +338,7 @@ export const BodyMetricsForm: React.FC<BodyMetricsFormProps> = ({
 
           <button
             type="submit"
-            className="px-5 py-2.5 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center gap-1.5 transition-all shadow-md shadow-emerald-500/20 cursor-pointer"
+            className="min-h-[44px] sm:min-h-[40px] px-5 py-2.5 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center gap-1.5 transition-[background-color,border-color,color,transform,opacity] shadow-md shadow-emerald-500/20 cursor-pointer active:scale-95 touch-manipulation"
           >
             <Save className="w-4 h-4" />
             <span>{t.saveProfileBtn}</span>

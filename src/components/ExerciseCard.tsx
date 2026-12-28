@@ -43,6 +43,7 @@ import {
   getWorkoutSetLog,
 } from '../utils/workoutLogKeys';
 import { isBodyweightExercise } from '../utils/sessionRebuilder';
+import { selectInputOnFocus, preserveFocusSelectionOnMouseUp } from '../utils/mobileInput';
 
 export type { ExerciseCardProps };
 
@@ -253,11 +254,13 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
       language === 'en' ? enText : language === 'es' ? esText : ptText,
     [language]
   );
-  const [cardSwipeOffset, setCardSwipeOffset] = useState<number>(0);
-  const [isCardSwiping, setIsCardSwiping] = useState<boolean>(false);
+  const [isCardSwipeArmed, setIsCardSwipeArmed] = useState<boolean>(false);
   const [isExiting, setIsExiting] = useState<boolean>(false);
   const [confirmDeleteMode, setConfirmDeleteMode] = useState<'card' | 'last_set' | null>(null);
-  const cardPointerStartRef = useRef<{ x: number; y: number } | null>(null);
+  const cardSurfaceRef = useRef<HTMLDivElement | null>(null);
+  const cardSwipeOffsetRef = useRef<number>(0);
+  const isCardSwipingRef = useRef<boolean>(false);
+  const cardPointerStartRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const cardSwipePointerIdRef = useRef<number | null>(null);
   const isDeletedRef = useRef<boolean>(false);
   const itemIdRef = useRef<string>(item.id);
@@ -862,8 +865,28 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
     }, 320);
   }, [index, isExiting, onDeleteExercise]);
 
+  const applyCardSwipe = useCallback((offsetPx: number, swiping: boolean) => {
+    cardSwipeOffsetRef.current = offsetPx;
+    isCardSwipingRef.current = swiping;
+    const armed = offsetPx <= -85;
+    setIsCardSwipeArmed((prev) => (prev === armed ? prev : armed));
+    const el = cardSurfaceRef.current;
+    if (!el) return;
+    el.style.transition = swiping
+      ? 'none'
+      : 'transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.28s ease';
+    el.style.willChange = swiping ? 'transform' : '';
+    el.style.transform = offsetPx !== 0 ? `translate3d(${offsetPx}px, 0, 0)` : '';
+  }, []);
+
   const handleCardPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (disableCardSwipeDelete || !onDeleteExercise) {
+      return;
+    }
+    if (e.pointerType === 'mouse' && e.button !== 0) {
+      return;
+    }
+    if (cardPointerStartRef.current !== null && cardPointerStartRef.current.pointerId !== e.pointerId) {
       return;
     }
     // Evita conflito com gesto nativo "Voltar" nas bordas laterais do Android / iOS
@@ -875,18 +898,18 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
     if (target.closest('input, button, select, a, [data-set-row], .drag-handle-touch, .set-table-container, .set-row')) {
       return;
     }
-    cardPointerStartRef.current = { x: e.clientX, y: e.clientY };
+    cardPointerStartRef.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
     cardSwipePointerIdRef.current = null;
-    setIsCardSwiping(false);
+    isCardSwipingRef.current = false;
   };
 
   const handleCardPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!cardPointerStartRef.current || isExiting) return;
+    if (!cardPointerStartRef.current || cardPointerStartRef.current.pointerId !== e.pointerId || isExiting) return;
     const diffX = e.clientX - cardPointerStartRef.current.x;
     const diffY = e.clientY - cardPointerStartRef.current.y;
 
     // Alta precisão para não ativar acidentalmente ao rolar a página verticalmente
-    if (isCardSwiping || (diffX < -25 && Math.abs(diffX) > Math.abs(diffY) * 1.8)) {
+    if (isCardSwipingRef.current || (diffX < -25 && Math.abs(diffX) > Math.abs(diffY) * 1.8)) {
       if (cardSwipePointerIdRef.current === null) {
         try {
           e.currentTarget.setPointerCapture?.(e.pointerId);
@@ -895,9 +918,8 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
           // Ignore environments without pointer capture
         }
       }
-      setIsCardSwiping(true);
-      setCardSwipeOffset(Math.max(-140, Math.min(0, diffX)));
-    } else if (!isCardSwiping && Math.abs(diffY) > 12) {
+      applyCardSwipe(Math.max(-140, Math.min(0, diffX)), true);
+    } else if (!isCardSwipingRef.current && Math.abs(diffY) > 12) {
       cardPointerStartRef.current = null;
     }
   };
@@ -905,12 +927,11 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
   const requestCardDeleteConfirmation = useCallback(() => {
     cardPointerStartRef.current = null;
     cardSwipePointerIdRef.current = null;
-    setIsCardSwiping(false);
-    setCardSwipeOffset(0);
+    applyCardSwipe(0, false);
     if (!onDeleteExercise || isExiting) return;
     soundManager.vibrate(20);
     setConfirmDeleteMode('card');
-  }, [isExiting, onDeleteExercise]);
+  }, [applyCardSwipe, isExiting, onDeleteExercise]);
 
   const releaseCardPointerCapture = (e: React.PointerEvent<HTMLDivElement>) => {
     if (cardSwipePointerIdRef.current !== null) {
@@ -926,28 +947,32 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
   };
 
   const handleCardPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (cardPointerStartRef.current && cardPointerStartRef.current.pointerId !== e.pointerId) {
+      return;
+    }
     releaseCardPointerCapture(e);
-    if (cardPointerStartRef.current && isCardSwiping && !isExiting) {
-      if (cardSwipeOffset <= -85) {
+    if (cardPointerStartRef.current && isCardSwipingRef.current && !isExiting) {
+      if (cardSwipeOffsetRef.current <= -85) {
         requestCardDeleteConfirmation();
         return;
       }
     }
     cardPointerStartRef.current = null;
-    setIsCardSwiping(false);
-    setCardSwipeOffset(0);
+    applyCardSwipe(0, false);
   };
 
   const handleCardPointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (cardPointerStartRef.current && cardPointerStartRef.current.pointerId !== e.pointerId) {
+      return;
+    }
     releaseCardPointerCapture(e);
     cardPointerStartRef.current = null;
-    setIsCardSwiping(false);
-    setCardSwipeOffset(0);
+    applyCardSwipe(0, false);
   };
 
   return (
     <div
-      className={`relative overflow-hidden rounded-2xl touch-pan-y transition-all duration-300 ${
+      className={`relative overflow-hidden rounded-2xl touch-pan-y transition-[background-color,border-color,color,transform,opacity] duration-300 ${
         isExiting
           ? 'opacity-0 scale-95 -translate-x-full max-h-0 my-0 py-0 overflow-hidden'
           : 'mb-3'
@@ -956,16 +981,16 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
       {/* Camada vermelha revelada suavemente ao arrastar o card para a esquerda */}
       {!disableCardSwipeDelete && onDeleteExercise && (
         <div
-          className="absolute inset-y-0 right-0 w-36 bg-gradient-to-l from-rose-600 via-rose-600 to-rose-700/95 flex items-center justify-center gap-2 text-white btn-solid-white-text font-black text-xs px-3 select-none cursor-pointer z-0 rounded-r-2xl transition-all"
+          className="absolute inset-y-0 right-0 w-36 bg-gradient-to-l from-rose-600 via-rose-600 to-rose-700/95 flex items-center justify-center gap-2 text-white btn-solid-white-text font-black text-xs px-3 select-none cursor-pointer z-0 rounded-r-2xl transition-colors"
           onClick={requestCardDeleteConfirmation}
         >
           <Trash2
             className={`w-5 h-5 stroke-[2.5] transition-transform duration-200 ${
-              cardSwipeOffset <= -85 ? 'scale-125 text-white' : 'scale-100 text-rose-200'
+              isCardSwipeArmed ? 'scale-125 text-white' : 'scale-100 text-rose-200'
             }`}
           />
-          <span className={cardSwipeOffset <= -85 ? 'font-black uppercase tracking-wider text-[11px]' : 'font-bold text-[11px]'}>
-            {cardSwipeOffset <= -85
+          <span className={isCardSwipeArmed ? 'font-black uppercase tracking-wider text-[11px]' : 'font-bold text-[11px]'}>
+            {isCardSwipeArmed
               ? tr('Solte p/ Excluir', 'Release to Delete', 'Suelta p/ Eliminar')
               : t.common.delete}
           </span>
@@ -974,6 +999,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
 
       {/* Card do Exercício com translação de swipe suave */}
       <div
+        ref={cardSurfaceRef}
         id={`exercise-card-${index}`}
         data-exercise-card-index={index}
         draggable={Boolean(isDragging)}
@@ -987,18 +1013,18 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
         onPointerCancel={handleCardPointerCancel}
         onLostPointerCapture={handleCardPointerCancel}
         style={{
-          transform: isExiting
-            ? 'translateX(-120%)'
-            : isDragging
-            ? `translate3d(0, ${dragOffsetY}px, 0) scale(1.025) rotate(-0.5deg)`
-            : `translateX(${cardSwipeOffset}px)`,
-          transition: isCardSwiping || isDragging
-            ? 'none'
-            : 'transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.28s ease',
-          opacity: isExiting ? 0 : 1,
+          ...(isExiting
+            ? { transform: 'translateX(-120%)', opacity: 0 }
+            : isDragging && dragOffsetY !== 0
+              ? { transform: `translate3d(0, ${dragOffsetY}px, 0) scale(1.025) rotate(-0.5deg)` }
+              : undefined),
+          transition:
+            isCardSwipingRef.current || isDragging
+              ? 'none'
+              : 'transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.28s ease',
           zIndex: isDragging ? 50 : undefined,
         }}
-        className={`relative z-10 active-workout-card bg-slate-900 border rounded-2xl overflow-hidden shadow-lg transition-all scroll-mt-20 ${
+        className={`relative z-10 active-workout-card bg-slate-900 border rounded-2xl overflow-hidden shadow-lg transition-colors scroll-mt-[calc(5rem+env(safe-area-inset-top))] ${
           isDragging ? 'card-dragging' : ''
         } ${isDropTarget ? 'card-drop-target' : ''} ${
           isHoldingDrag ? 'card-holding' : ''
@@ -1081,7 +1107,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
             <button
               type="button"
               onClick={() => setIsCardCollapsed(false)}
-              className="min-h-[36px] px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 font-bold text-xs flex items-center gap-1 cursor-pointer active:scale-95 touch-manipulation"
+              className="min-h-[44px] sm:min-h-[36px] px-3.5 sm:px-3 py-1.5 sm:py-1 rounded-xl sm:rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 font-bold text-xs flex items-center gap-1 cursor-pointer active:scale-95 touch-manipulation shrink-0"
             >
               <span>{tr('Expandir Séries', 'Expand Sets', 'Expandir Series')}</span>
               <ChevronDown className="w-3.5 h-3.5" />
@@ -1139,19 +1165,19 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
                   <button
                     type="button"
                     onClick={handleBumpGoal}
-                    className="min-h-[32px] px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 font-bold text-[11px] inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap"
+                    className="min-h-[44px] sm:min-h-[32px] px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 font-bold text-xs sm:text-[11px] inline-flex items-center gap-1 cursor-pointer transition-colors whitespace-nowrap active:scale-95 touch-manipulation"
                     title={tr('Aumentar meta para o próximo objetivo', 'Raise goal for next milestone', 'Subir meta al próximo objetivo')}
                   >
-                    <ArrowUpRight className="w-3 h-3" />
+                    <ArrowUpRight className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                     <span>{tr('Subir meta', 'Raise goal', 'Subir meta')}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setGoalAchievedNotice(null)}
-                    className="w-7 h-7 rounded-lg text-emerald-300/70 hover:text-emerald-200 hover:bg-emerald-500/15 flex items-center justify-center cursor-pointer"
+                    className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-8 sm:h-8 sm:min-w-[32px] sm:min-h-[32px] rounded-xl sm:rounded-lg text-emerald-300/70 hover:text-emerald-200 hover:bg-emerald-500/15 flex items-center justify-center cursor-pointer active:scale-95 touch-manipulation"
                     aria-label={t.common.close}
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   </button>
                 </div>
               </div>
@@ -1171,10 +1197,10 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
                   <button
                     type="button"
                     onClick={() => setIsEditingGoal(false)}
-                    className="text-slate-400 hover:text-white p-1 cursor-pointer"
+                    className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-8 sm:h-8 sm:min-w-[32px] sm:min-h-[32px] -mr-1.5 flex items-center justify-center rounded-xl sm:rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/70 cursor-pointer active:scale-95 touch-manipulation"
                     aria-label={t.common.close}
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                   </button>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -1182,24 +1208,31 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
                     <input
                       type="text"
                       inputMode="decimal"
+                      enterKeyHint="next"
                       value={goalWeightDraft}
+                      onFocus={(e) => selectInputOnFocus(e.currentTarget)}
+                      onMouseUp={preserveFocusSelectionOnMouseUp}
                       onChange={(e) => setGoalWeightDraft(e.target.value)}
                       placeholder={tr(`Carga (${weightUnit})`, `Load (${weightUnit})`, `Carga (${weightUnit})`)}
-                      className="flex-1 min-w-[96px] min-h-[40px] bg-[#070b14] border border-slate-700 rounded-lg px-2.5 py-1.5 text-[16px] sm:text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+                      className="flex-1 min-w-[96px] min-h-[44px] sm:min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl sm:rounded-lg px-2.5 py-1.5 text-[16px] sm:text-xs font-mono tabular-nums font-bold text-white focus:outline-none focus:border-emerald-500"
                     />
                   )}
                   <input
                     type="number"
+                    inputMode="numeric"
+                    enterKeyHint="done"
                     min="1"
                     max="200"
                     value={goalRepsDraft}
+                    onFocus={(e) => selectInputOnFocus(e.currentTarget)}
+                    onMouseUp={preserveFocusSelectionOnMouseUp}
                     onChange={(e) => setGoalRepsDraft(e.target.value)}
                     placeholder={
                       isBodyweight
                         ? tr('Reps alvo', 'Target reps', 'Reps objetivo')
                         : tr('Reps (opc.)', 'Reps (opt.)', 'Reps (opc.)')
                     }
-                    className="flex-1 min-w-[90px] min-h-[40px] bg-[#070b14] border border-slate-700 rounded-lg px-2.5 py-1.5 text-[16px] sm:text-xs font-mono font-bold text-white focus:outline-none focus:border-emerald-500"
+                    className="flex-1 min-w-[90px] min-h-[44px] sm:min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl sm:rounded-lg px-2.5 py-1.5 text-[16px] sm:text-xs font-mono tabular-nums font-bold text-white focus:outline-none focus:border-emerald-500"
                   />
                   <div className="flex items-center gap-1.5 shrink-0">
                     {activeGoal && (
@@ -1210,16 +1243,16 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
                           setGoalAchievedNotice(null);
                           setIsEditingGoal(false);
                         }}
-                        className="min-h-[40px] px-2.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 text-xs font-bold cursor-pointer"
+                        className="min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] px-2.5 rounded-xl sm:rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 text-xs font-bold flex items-center justify-center cursor-pointer active:scale-95 touch-manipulation"
                         title={tr('Remover meta', 'Remove goal', 'Eliminar meta')}
                         aria-label={tr('Remover meta', 'Remove goal', 'Eliminar meta')}
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
+                        <Trash2 className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
                       </button>
                     )}
                     <button
                       type="submit"
-                      className="min-h-[40px] px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black inline-flex items-center gap-1 cursor-pointer"
+                      className="min-h-[44px] sm:min-h-[40px] px-3.5 sm:px-3 rounded-xl sm:rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black inline-flex items-center justify-center gap-1 cursor-pointer active:scale-95 touch-manipulation"
                     >
                       <Check className="w-3.5 h-3.5 stroke-[2.5]" />
                       <span>{t.common.save}</span>
@@ -1233,7 +1266,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
             <div className="set-table-container bg-[#080d19] border border-slate-800/80 rounded-xl overflow-hidden">
               {/* Cabeçalho Único da Tabela de Séries */}
               <div className="flex items-center justify-between gap-2 sm:grid sm:grid-cols-12 sm:gap-1 px-2.5 sm:px-3 py-2 bg-[#0c1426] border-b border-slate-800 text-[11px] font-bold uppercase tracking-wider text-slate-500 text-center select-none w-full max-w-full">
-                <div className="sm:hidden w-7 shrink-0" title={tr('Tipo da série: toque no número p/ W/D/F', 'Set type: tap number for W/D/F', 'Tipo de serie: toca el número p/ W/D/F')}>#</div>
+                <div className="sm:hidden w-8 shrink-0" title={tr('Tipo da série: toque no número p/ W/D/F', 'Set type: tap number for W/D/F', 'Tipo de serie: toca el número p/ W/D/F')}>#</div>
                 <div className="hidden sm:block sm:col-span-3">{t.colPrev}</div>
                 <div className="flex-1 sm:col-span-4">
                   {isBodyweight

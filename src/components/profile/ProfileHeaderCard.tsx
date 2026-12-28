@@ -84,7 +84,7 @@ export const ProfileHeaderCard: React.FC<ProfileHeaderCardProps> = ({
         <button
           type="button"
           onClick={() => setShowProfileMenu(true)}
-          className="w-10 h-10 rounded-xl bg-transparent hover:bg-slate-800/60 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer active:scale-95 touch-manipulation"
+          className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-10 sm:h-10 sm:min-w-0 sm:min-h-0 rounded-xl bg-transparent hover:bg-slate-800/60 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer active:scale-95 touch-manipulation"
           title={tr('Opções do perfil', 'Profile options', 'Opciones de perfil')}
           aria-label={tr('Opções do perfil', 'Profile options', 'Opciones de perfil')}
         >
@@ -191,7 +191,7 @@ export const ProfileHeaderCard: React.FC<ProfileHeaderCardProps> = ({
             type="button"
             disabled={isLinkingGoogle}
             onClick={onConnectGoogle}
-            className="min-h-[40px] px-4 py-2 rounded-xl font-bold text-xs bg-white hover:bg-slate-100 text-slate-900 transition-colors shadow-sm active:scale-95 cursor-pointer shrink-0 flex items-center justify-center gap-2 disabled:opacity-60"
+            className="min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl font-bold text-xs bg-white hover:bg-slate-100 text-slate-900 transition-colors shadow-sm active:scale-95 cursor-pointer shrink-0 flex items-center justify-center gap-2 disabled:opacity-60 touch-manipulation"
           >
             <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
               <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />

@@ -9,6 +9,7 @@ import { MuscleGroup, WeightUnit, WorkoutSessionSummary } from '../../types/work
 import { isConditioningExercise } from '../../utils/conditioningFilter';
 import { getWeightUnit, kgToDisplay } from '../../utils/weightUnit';
 import { EditableExerciseDraft, TrFn } from './summaryShareHelpers';
+import { selectInputOnFocus, preserveFocusSelectionOnMouseUp, blurOnEnterKey } from '../../utils/mobileInput';
 
 interface SessionEditViewProps {
   isCardioHiitSession: boolean;
@@ -52,7 +53,7 @@ export const SessionEditView: React.FC<SessionEditViewProps> = React.memo(
     onRemoveDraftSet,
   }) => {
     return (
-      <div className="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1">
+      <div className="p-4 sm:p-5 overflow-y-auto overscroll-contain space-y-4 flex-1">
         {isCardioHiitSession ? (
           <div className="grid grid-cols-2 divide-x divide-slate-800/75 bg-[#090f1d] border border-slate-800/80 rounded-2xl py-3 px-2 text-center">
             <div className="px-2">
@@ -119,7 +120,7 @@ export const SessionEditView: React.FC<SessionEditViewProps> = React.memo(
               'E.g.: Solid form, controlled load, add 2kg next time...',
               'Ej.: Buena técnica, carga controlada, subir 2kg la próxima...'
             )}
-            className="w-full bg-[#090f1d] border border-slate-800 focus:border-emerald-500 rounded-xl p-2.5 text-base sm:text-xs text-white placeholder-slate-500 focus:outline-none resize-none"
+            className="w-full min-h-[64px] bg-[#090f1d] border border-slate-800 focus:border-emerald-500 rounded-xl p-2.5 text-base sm:text-xs text-white placeholder-slate-500 focus:outline-none resize-none touch-manipulation"
           />
         </div>
 
@@ -146,7 +147,7 @@ export const SessionEditView: React.FC<SessionEditViewProps> = React.memo(
                   <button
                     type="button"
                     onClick={() => onAddDraftSet(exIdx)}
-                    className="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-semibold flex items-center gap-1 shrink-0 cursor-pointer active:scale-95 transition-colors"
+                    className="min-h-[44px] sm:min-h-[34px] px-3 sm:px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-semibold flex items-center gap-1 shrink-0 cursor-pointer active:scale-95 transition-colors touch-manipulation"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>{exIsCond ? tr('Round', 'Round', 'Ronda') : tr('Série', 'Set', 'Serie')}</span>
@@ -195,16 +196,19 @@ export const SessionEditView: React.FC<SessionEditViewProps> = React.memo(
                               <input
                                 type="number"
                                 inputMode="decimal"
+                                enterKeyHint="next"
                                 step="0.1"
                                 min="0"
                                 value={st.weight}
+                                onFocus={(e) => selectInputOnFocus(e.currentTarget)}
+                                onMouseUp={preserveFocusSelectionOnMouseUp}
                                 onChange={(e) => onUpdateDraftSet(exIdx, sIdx, 'weight', e.target.value)}
                                 aria-label={tr(
                                   `Carga da série ${sIdx + 1} de ${ex.name}`,
                                   `Weight for set ${sIdx + 1} of ${ex.name}`,
                                   `Carga de la serie ${sIdx + 1} de ${ex.name}`
                                 )}
-                                className="w-full min-h-[40px] bg-[#0e1628] border border-slate-700 focus:border-emerald-500 rounded-lg px-2.5 py-1.5 text-base sm:text-xs font-mono font-bold text-white focus:outline-none"
+                                className="w-full min-h-[44px] sm:min-h-[40px] bg-[#0e1628] border border-slate-700 focus:border-emerald-500 rounded-xl sm:rounded-lg px-2.5 py-1.5 text-base sm:text-xs font-mono font-bold text-white focus:outline-none tabular-nums"
                               />
                             </div>
                           )}
@@ -216,9 +220,13 @@ export const SessionEditView: React.FC<SessionEditViewProps> = React.memo(
                             <input
                               type="number"
                               inputMode="numeric"
+                              enterKeyHint="done"
                               step="1"
                               min="0"
                               value={st.reps}
+                              onFocus={(e) => selectInputOnFocus(e.currentTarget)}
+                              onMouseUp={preserveFocusSelectionOnMouseUp}
+                              onKeyDown={blurOnEnterKey}
                               onChange={(e) => onUpdateDraftSet(exIdx, sIdx, 'reps', e.target.value)}
                               aria-label={
                                 exIsCond
@@ -233,7 +241,7 @@ export const SessionEditView: React.FC<SessionEditViewProps> = React.memo(
                                       `Repeticiones de la serie ${sIdx + 1} de ${ex.name}`
                                     )
                               }
-                              className="w-full min-h-[40px] bg-[#0e1628] border border-slate-700 focus:border-emerald-500 rounded-lg px-2.5 py-1.5 text-base sm:text-xs font-mono font-bold text-white focus:outline-none"
+                              className="w-full min-h-[44px] sm:min-h-[40px] bg-[#0e1628] border border-slate-700 focus:border-emerald-500 rounded-xl sm:rounded-lg px-2.5 py-1.5 text-base sm:text-xs font-mono font-bold text-white focus:outline-none tabular-nums"
                             />
                           </div>
 
@@ -255,7 +263,7 @@ export const SessionEditView: React.FC<SessionEditViewProps> = React.memo(
                               `Remove set ${sIdx + 1} of ${ex.name}`,
                               `Eliminar serie ${sIdx + 1} de ${ex.name}`
                             )}
-                            className="w-10 h-10 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-rose-400 hover:bg-rose-500/15 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer self-end touch-manipulation"
+                            className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-10 sm:h-10 sm:min-w-[40px] sm:min-h-[40px] flex items-center justify-center rounded-xl sm:rounded-lg text-rose-400 hover:bg-rose-500/15 disabled:opacity-30 disabled:cursor-not-allowed transition-colors cursor-pointer self-end active:scale-95 touch-manipulation"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>

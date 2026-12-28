@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useId } from 'react';
 import {
   LogIn,
   UserPlus,
@@ -44,7 +44,8 @@ interface AuthModalProps {
 
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose }) => {
   const { tr } = useI18n();
-  useModalBodyLock(isOpen);
+  const titleId = useId();
+  useModalBodyLock(isOpen, { onClose });
   const [tab, setTab] = useState<'login' | 'register'>(() => {
     return authStorage.hasRegisteredUsers() ? 'login' : 'register';
   });
@@ -484,15 +485,16 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
     <div
       role="dialog"
       aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn"
+      aria-labelledby={titleId}
+      className="fixed inset-0 z-50 flex items-center justify-center pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/90 sm:bg-black/85 sm:backdrop-blur-md animate-fadeIn"
     >
-      <div className="bg-[#101828] border border-[#1e2c45] rounded-3xl w-full max-w-lg max-h-[92dvh] overflow-y-auto p-5 sm:p-6 shadow-2xl relative">
+      <div className="bg-[#101828] border border-[#1e2c45] rounded-3xl w-full max-w-lg max-h-[92dvh] overflow-y-auto overscroll-contain p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:p-6 shadow-2xl relative">
         {/* Brand Header */}
         <div className="text-center mb-4">
           <div className="w-10 h-10 mx-auto rounded-2xl bg-emerald-500 flex items-center justify-center text-slate-950 mb-2">
             <Dumbbell className="w-5 h-5 stroke-[2.5]" />
           </div>
-          <h2 className="text-lg sm:text-xl font-extrabold text-white tracking-tight">
+          <h2 id={titleId} className="text-lg sm:text-xl font-extrabold text-white tracking-tight">
             MeuTreino Pro
           </h2>
           <p className="text-xs text-slate-400 mt-0.5">
@@ -512,7 +514,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
                 href={typeof window !== 'undefined' ? window.location.href : '#'}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="min-h-[32px] py-1 px-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] shrink-0 inline-flex items-center gap-1"
+                className="min-h-[44px] sm:min-h-[32px] py-1.5 sm:py-1 px-3 sm:px-2.5 rounded-xl sm:rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs sm:text-[11px] shrink-0 inline-flex items-center gap-1 active:scale-95 touch-manipulation"
               >
                 <ExternalLink className="w-3 h-3" />
                 <span>{tr('Abrir Nova Aba', 'Open New Tab', 'Abrir Nueva Pestaña')}</span>
@@ -524,7 +526,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
             type="button"
             onClick={handleGoogleSignIn}
             disabled={isGoogleLoading}
-            className="w-full min-h-[44px] py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-bold text-xs flex items-center justify-center gap-2.5 transition-colors cursor-pointer shadow-sm active:scale-[0.98] disabled:opacity-60"
+            className="w-full min-h-[46px] sm:min-h-[44px] py-2.5 px-4 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-bold text-xs flex items-center justify-center gap-2.5 transition-colors cursor-pointer shadow-sm active:scale-[0.98] disabled:opacity-60 touch-manipulation"
           >
             <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
               <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
@@ -552,7 +554,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
           <button
             type="button"
             onClick={handleQuickGuest}
-            className="w-full min-h-[42px] py-2 px-4 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.98]"
+            className="w-full min-h-[44px] py-2 px-4 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700/80 text-slate-200 text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer active:scale-[0.98] touch-manipulation"
           >
             <Zap className="w-3.5 h-3.5 text-emerald-400" />
             <span>{tr('Testar sem conta (visitante)', 'Try without an account (guest)', 'Probar sin cuenta (invitado)')}</span>
@@ -568,7 +570,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
               setRegStep(1);
               setError(null);
             }}
-            className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`min-h-[44px] sm:min-h-[38px] py-2 text-xs font-bold rounded-lg transition-[background-color,border-color,color,transform,opacity] flex items-center justify-center gap-1.5 select-none cursor-pointer active:scale-95 touch-manipulation ${
               tab === 'login'
                 ? 'bg-emerald-500 text-slate-950 font-extrabold'
                 : 'text-slate-400 hover:text-white'
@@ -584,7 +586,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
               setRegStep(1);
               setError(null);
             }}
-            className={`py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+            className={`min-h-[44px] sm:min-h-[38px] py-2 text-xs font-bold rounded-lg transition-[background-color,border-color,color,transform,opacity] flex items-center justify-center gap-1.5 select-none cursor-pointer active:scale-95 touch-manipulation ${
               tab === 'register'
                 ? 'bg-emerald-500 text-slate-950 font-extrabold'
                 : 'text-slate-400 hover:text-white'
@@ -611,7 +613,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
                   href={typeof window !== 'undefined' ? window.location.href : '#'}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="py-1.5 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-[11px] flex items-center gap-1.5 transition-all cursor-pointer shadow"
+                  className="min-h-[44px] sm:min-h-[36px] py-1.5 px-3 rounded-xl sm:rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs sm:text-[11px] flex items-center gap-1.5 transition-[background-color,border-color,color,transform,opacity] cursor-pointer shadow active:scale-95 touch-manipulation"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
                   <span>{tr('Abrir em Nova Aba', 'Open in New Tab', 'Abrir en Nueva Pestaña')}</span>
@@ -621,7 +623,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
               <button
                 type="button"
                 onClick={handleQuickGuest}
-                className="py-1.5 px-3 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-[11px] flex items-center gap-1.5 transition-all cursor-pointer"
+                className="min-h-[44px] sm:min-h-[36px] py-1.5 px-3 rounded-xl sm:rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-xs sm:text-[11px] flex items-center gap-1.5 transition-[background-color,border-color,color,transform,opacity] cursor-pointer active:scale-95 touch-manipulation"
               >
                 <Zap className="w-3.5 h-3.5 text-emerald-400" />
                 <span>{tr('Continuar como Visitante', 'Continue as Guest', 'Continuar como Invitado')}</span>

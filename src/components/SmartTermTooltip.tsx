@@ -7,6 +7,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { Sparkles, HelpCircle, X, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { useI18n, Language } from '../utils/i18n';
+import { registerModalBackHandler } from '../utils/mobileBackStack';
 
 export type TechnicalTermKey =
   | 'SERIES'
@@ -323,14 +324,22 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
     }
   }, []);
 
+  const supportsHoverPointer = useCallback((): boolean => {
+    if (typeof window === 'undefined') return false;
+    if (typeof window.matchMedia === 'function') {
+      return window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    }
+    return window.innerWidth >= 1024;
+  }, []);
+
   const scheduleDesktopClose = useCallback(() => {
-    if (typeof window === 'undefined' || window.innerWidth < 640) return;
+    if (!supportsHoverPointer()) return;
     cancelScheduledClose();
     closeTimeoutRef.current = window.setTimeout(() => {
       closeTimeoutRef.current = null;
       setIsOpen(false);
     }, 150);
-  }, [cancelScheduledClose]);
+  }, [cancelScheduledClose, supportsHoverPointer]);
 
   useEffect(() => {
     return () => {
@@ -343,11 +352,13 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
   const updatePosition = useCallback(() => {
     if (!containerRef.current || typeof window === 'undefined') return;
     const rect = containerRef.current.getBoundingClientRect();
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    const vv = window.visualViewport;
+    const vw = vv ? vv.width : window.innerWidth;
+    const vh = vv ? vv.height : window.innerHeight;
+    const vvOffsetTop = vv ? Math.max(0, vv.offsetTop) : 0;
     const isMobile = vw < 640;
     const tooltipWidth = isMobile ? Math.min(vw - 24, 384) : 320;
-    const estimatedHeight = 290;
+    const estimatedHeight = Math.min(290, Math.max(160, vh - 24));
 
     // Horizontal alignment clamped strictly inside viewport margins (12px)
     let left = 12;
@@ -364,15 +375,22 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
       left = Math.max(12, Math.min(vw - tooltipWidth - 12, Math.round(left)));
     }
 
-    // Vertical placement: prefer above if there is enough room, otherwise place below, clamped to screen
-    const spaceAbove = rect.top;
-    const spaceBelow = vh - rect.bottom;
+    // Vertical placement clamped to visualViewport (respects open mobile keyboard & Safari toolbar)
+    const spaceAbove = rect.top - vvOffsetTop;
+    const spaceBelow = vvOffsetTop + vh - rect.bottom;
 
     if (spaceAbove >= estimatedHeight + 16 || (spaceAbove > spaceBelow && spaceAbove >= 180)) {
-      const bottomVal = Math.max(12, Math.min(vh - 200, Math.round(vh - rect.top + 8)));
-      setCoords({ left, bottom: bottomVal, top: undefined, isMobile });
+      const preferredTop = rect.top - estimatedHeight - 8;
+      const topVal = Math.max(
+        vvOffsetTop + 12,
+        Math.min(vvOffsetTop + vh - estimatedHeight - 12, Math.round(preferredTop))
+      );
+      setCoords({ left, top: topVal, bottom: undefined, isMobile });
     } else {
-      const topVal = Math.max(12, Math.min(vh - estimatedHeight - 12, Math.round(rect.bottom + 8)));
+      const topVal = Math.max(
+        vvOffsetTop + 12,
+        Math.min(vvOffsetTop + vh - estimatedHeight - 12, Math.round(rect.bottom + 8))
+      );
       setCoords({ left, top: topVal, bottom: undefined, isMobile });
     }
   }, [align]);
@@ -380,6 +398,8 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
   useEffect(() => {
     if (!isOpen) return;
     updatePosition();
+
+    const releaseBack = registerModalBackHandler(() => setIsOpen(false));
 
     const handleOutsideClick = (e: MouseEvent | TouchEvent) => {
       const target = e.target as Node;
@@ -392,8 +412,17 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
       }
     };
 
+    let positionRafId: number | null = null;
     const handleScrollOrResize = () => {
-      updatePosition();
+      if (positionRafId !== null) return;
+      if (typeof window.requestAnimationFrame === 'function') {
+        positionRafId = window.requestAnimationFrame(() => {
+          positionRafId = null;
+          updatePosition();
+        });
+      } else {
+        updatePosition();
+      }
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -402,17 +431,26 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
       }
     };
 
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
     document.addEventListener('mousedown', handleOutsideClick);
     document.addEventListener('touchstart', handleOutsideClick, { passive: true });
     document.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('scroll', handleScrollOrResize, true);
+    window.addEventListener('scroll', handleScrollOrResize, { capture: true, passive: true });
     window.addEventListener('resize', handleScrollOrResize);
+    vv?.addEventListener('resize', handleScrollOrResize);
+    vv?.addEventListener('scroll', handleScrollOrResize);
     return () => {
+      releaseBack();
+      if (positionRafId !== null && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(positionRafId);
+      }
       document.removeEventListener('mousedown', handleOutsideClick);
       document.removeEventListener('touchstart', handleOutsideClick);
       document.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('scroll', handleScrollOrResize, true);
       window.removeEventListener('resize', handleScrollOrResize);
+      vv?.removeEventListener('resize', handleScrollOrResize);
+      vv?.removeEventListener('scroll', handleScrollOrResize);
     };
   }, [isOpen, updatePosition]);
 
@@ -423,7 +461,7 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
       ref={containerRef}
       className={`relative inline-flex items-center group/smartterm ${className}`}
       onMouseEnter={() => {
-        if (typeof window !== 'undefined' && window.innerWidth >= 640) {
+        if (supportsHoverPointer()) {
           cancelScheduledClose();
           setIsOpen(true);
         }
@@ -437,7 +475,7 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
           cancelScheduledClose();
           setIsOpen((prev) => !prev);
         }}
-        className="inline-flex items-center justify-between gap-1 w-full cursor-pointer focus:outline-none decoration-dotted underline-offset-2 hover:underline text-left"
+        className="inline-flex items-center justify-between gap-1 w-full cursor-pointer focus:outline-none decoration-dotted underline-offset-2 hover:underline text-left touch-manipulation"
         aria-label={tr(`Explicação sobre ${meta.title}`, `Explanation for ${meta.title}`, `Explicación sobre ${meta.title}`)}
       >
         {children || <span>{meta.code}</span>}
@@ -446,12 +484,14 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
         )}
       </button>
 
-      {/* Popover Inteligente via Portal (Sempre 100% alinhado com a tela no Mobile e Desktop, sem corte por overflow-hidden) */}
+      {/* Popover Inteligente via Portal (Sempre 100% alinhado com a tela visível no Mobile e Desktop) */}
       {isOpen &&
         typeof document !== 'undefined' &&
         createPortal(
           <div
             ref={popoverRef}
+            role="dialog"
+            aria-label={meta.title}
             onClick={(e) => e.stopPropagation()}
             onMouseEnter={cancelScheduledClose}
             onMouseLeave={scheduleDesktopClose}
@@ -464,9 +504,9 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
             }}
             className={`z-[120] ${
               coords.isMobile ? 'mx-auto max-w-[384px]' : 'w-80'
-            } p-3.5 rounded-2xl bg-[#070c18]/98 backdrop-blur-md border ${
+            } p-3.5 rounded-2xl bg-[#070c18]/[0.98] sm:backdrop-blur-md border ${
               meta.accentColor
-            } shadow-[0_16px_40px_rgba(0,0,0,0.85)] text-left animate-fadeIn space-y-2 max-h-[80dvh] overflow-y-auto`}
+            } shadow-[0_16px_40px_rgba(0,0,0,0.85)] text-left animate-fadeIn space-y-2 max-h-[min(75dvh,calc(var(--vvh,100dvh)-2rem))] overflow-y-auto overscroll-contain`}
           >
             {/* Header */}
             <div className="flex items-start justify-between gap-2 border-b border-slate-800 pb-2">
@@ -484,7 +524,7 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
               <button
                 type="button"
                 onClick={() => setIsOpen(false)}
-                className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0 touch-manipulation"
+                className="min-w-[44px] min-h-[44px] w-11 h-11 sm:w-8 sm:h-8 sm:min-w-0 sm:min-h-0 -mr-2 -mt-2 sm:mr-0 sm:mt-0 flex items-center justify-center rounded-xl sm:rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0 touch-manipulation active:scale-95"
                 aria-label={tr('Fechar explicação', 'Close explanation', 'Cerrar explicación')}
               >
                 <X className="w-4 h-4" />

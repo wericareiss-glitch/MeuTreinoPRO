@@ -253,14 +253,14 @@ export const ExerciseCardMenu: React.FC<ExerciseCardMenuProps> = ({
                     onCloseMenu();
                     onDeleteExercise(index);
                   }}
-                  className="flex-1 py-2.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white transition-colors cursor-pointer text-center active:scale-95"
+                  className="flex-1 min-h-[44px] py-2.5 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-500 text-white transition-colors cursor-pointer text-center active:scale-95 touch-manipulation"
                 >
                   {t.active.confirmDeleteExerciseBtn}
                 </button>
                 <button
                   type="button"
                   onClick={() => setIsDeleting(false)}
-                  className="flex-1 py-2.5 rounded-xl text-xs font-bold menu-item-btn border border-theme-subtle bg-theme-surface transition-colors cursor-pointer text-center active:scale-95 text-theme-heading"
+                  className="flex-1 min-h-[44px] py-2.5 rounded-xl text-xs font-bold menu-item-btn border border-theme-subtle bg-theme-surface transition-colors cursor-pointer text-center active:scale-95 text-theme-heading touch-manipulation"
                 >
                   {t.common.cancel}
                 </button>

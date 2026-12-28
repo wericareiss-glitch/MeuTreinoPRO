@@ -11,7 +11,7 @@ import { displayToKg, formatWeightValue, useWeightUnit } from '../utils/weightUn
 import { useModalBodyLock } from '../hooks/useModalBodyLock';
 import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 import {
-  compressProgressPhotoCanvas,
+  compressProgressPhotoFile,
   estimateMeasurementsPhotoBytes,
   formatPhotoByteSize,
   getEffectivePhotoBudgetBytes,
@@ -275,54 +275,30 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
     if (!file) return;
     setPhotoError(null);
 
-    const reader = new FileReader();
-    reader.onerror = () => {
-      if (!isMountedRef.current) return;
-      setPhotoError(
-        tr(
-          'Não foi possível ler o arquivo de imagem selecionado.',
-          'Could not read the selected image file.',
-          'No se pudo leer el archivo de imagen seleccionado.'
-        )
-      );
-    };
-    reader.onload = (event) => {
-      if (!isMountedRef.current) return;
-      const resultUrl = event.target?.result;
-      if (typeof resultUrl !== 'string') return;
-      const img = new Image();
-      img.onerror = () => {
+    void compressProgressPhotoFile(file, 960, 0.8)
+      .then(({ dataUrl }) => {
         if (!isMountedRef.current) return;
+        if (slot === 'front') setPhotoFront(dataUrl);
+        if (slot === 'back') setPhotoBack(dataUrl);
+        if (slot === 'side') setPhotoSide(dataUrl);
+      })
+      .catch((err) => {
+        if (!isMountedRef.current) return;
+        const isInvalidImage = err instanceof Error && err.message === 'INVALID_IMAGE';
         setPhotoError(
-          tr(
-            'Formato de imagem inválido ou corrompido.',
-            'Invalid or corrupted image format.',
-            'Formato de imagen inválido o dañado.'
-          )
-        );
-      };
-      img.onload = () => {
-        if (!isMountedRef.current) return;
-        try {
-          const { dataUrl } = compressProgressPhotoCanvas(img, 960, 0.8);
-          if (slot === 'front') setPhotoFront(dataUrl);
-          if (slot === 'back') setPhotoBack(dataUrl);
-          if (slot === 'side') setPhotoSide(dataUrl);
-        } catch {
-          if (isMountedRef.current) {
-            setPhotoError(
-              tr(
+          isInvalidImage
+            ? tr(
+                'Formato de imagem inválido ou corrompido.',
+                'Invalid or corrupted image format.',
+                'Formato de imagen inválido o dañado.'
+              )
+            : tr(
                 'Não foi possível processar esta foto.',
                 'Could not process this photo.',
                 'No se pudo procesar esta foto.'
               )
-            );
-          }
-        }
-      };
-      img.src = resultUrl;
-    };
-    reader.readAsDataURL(file);
+        );
+      });
   };
 
   const handleRemovePhoto = (slot: 'front' | 'back' | 'side') => {
@@ -424,9 +400,23 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-5 bg-black/85 backdrop-blur-md animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1.25rem,env(safe-area-inset-top))] sm:pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(1.25rem,env(safe-area-inset-right))] bg-black/90 sm:bg-black/85 sm:backdrop-blur-md animate-fadeIn"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        const hasUnsavedCheckin =
+          activeSubTab === 'new' &&
+          Boolean(
+            waistCm.trim() ||
+              chestCm.trim() ||
+              armsCm.trim() ||
+              thighsCm.trim() ||
+              calvesCm.trim() ||
+              hipsCm.trim() ||
+              notes.trim() ||
+              photoFront ||
+              photoBack ||
+              photoSide
+          );
+        if (e.target === e.currentTarget && !hasUnsavedCheckin) onClose();
       }}
     >
       <div
@@ -457,8 +447,9 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                 type="button"
                 onClick={() => setShowStoragePanel((prev) => !prev)}
                 aria-expanded={showStoragePanel}
+                aria-label={tr('Armazenamento e sincronização de fotos', 'Photo storage & sync settings', 'Almacenamiento y sincronización de fotos')}
                 title={tr('Armazenamento e sincronização de fotos', 'Photo storage & sync settings', 'Almacenamiento y sincronización de fotos')}
-                className={`min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                className={`min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] px-2.5 py-1.5 rounded-xl text-xs font-semibold border inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer active:scale-95 touch-manipulation ${
                   showStoragePanel || photoStoragePercent >= 85
                     ? 'bg-amber-500/15 text-amber-300 border-amber-500/35'
                     : 'text-slate-300 border-slate-800 hover:bg-slate-800'
@@ -474,12 +465,17 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                 type="button"
                 onClick={() => setPrivacyMode((prev) => !prev)}
                 aria-pressed={privacyMode}
+                aria-label={
+                  privacyMode
+                    ? tr('Mostrar fotos e medidas', 'Show photos & measurements', 'Mostrar fotos y medidas')
+                    : tr('Ocultar fotos e medidas (Modo Privacidade)', 'Hide photos & measurements (Privacy Mode)', 'Ocultar fotos y medidas (Modo Privacidad)')
+                }
                 title={
                   privacyMode
                     ? tr('Mostrar fotos e medidas', 'Show photos & measurements', 'Mostrar fotos y medidas')
                     : tr('Ocultar fotos e medidas (Modo Privacidade)', 'Hide photos & measurements (Privacy Mode)', 'Ocultar fotos y medidas (Modo Privacidad)')
                 }
-                className={`min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-semibold border flex items-center gap-1.5 transition-colors cursor-pointer ${
+                className={`min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] px-2.5 py-1.5 rounded-xl text-xs font-semibold border flex items-center justify-center gap-1.5 transition-colors cursor-pointer active:scale-95 touch-manipulation ${
                   privacyMode
                     ? 'bg-amber-500/15 text-amber-300 border-amber-500/35'
                     : 'text-slate-300 border-slate-800 hover:bg-slate-800'
@@ -497,7 +493,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                 type="button"
                 onClick={onClose}
                 aria-label={t.common.close}
-                className="min-h-[38px] min-w-[38px] p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer flex items-center justify-center"
+                className="min-h-[44px] min-w-[44px] sm:min-h-[38px] sm:min-w-[38px] p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer flex items-center justify-center active:scale-95 touch-manipulation"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -509,7 +505,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
             <button
               type="button"
               onClick={() => setActiveSubTab('new')}
-              className={`flex-1 min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`flex-1 min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation ${
                 activeSubTab === 'new'
                   ? 'bg-emerald-500 text-slate-950 font-bold'
                   : 'text-slate-400 hover:text-white'
@@ -520,7 +516,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
             <button
               type="button"
               onClick={() => setActiveSubTab('history')}
-              className={`flex-1 min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`flex-1 min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation ${
                 activeSubTab === 'history'
                   ? 'bg-emerald-500 text-slate-950 font-bold'
                   : 'text-slate-400 hover:text-white'
@@ -531,7 +527,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
             <button
               type="button"
               onClick={() => setActiveSubTab('compare')}
-              className={`flex-1 min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`flex-1 min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation ${
                 activeSubTab === 'compare'
                   ? 'bg-emerald-500 text-slate-950 font-bold'
                   : 'text-slate-400 hover:text-white'
@@ -555,9 +551,9 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
         </div>
 
         {/* Body Content */}
-        <div className="relative flex-1 overflow-y-auto">
+        <div className="relative flex-1 overflow-y-auto overscroll-contain">
           {isShielded && (
-            <div className="sticky top-0 inset-x-0 z-20 p-3 bg-amber-950/90 border-b border-amber-500/30 flex items-center justify-between gap-3 backdrop-blur-md">
+            <div className="sticky top-0 inset-x-0 z-20 p-3 bg-amber-950/95 sm:bg-amber-950/90 border-b border-amber-500/30 flex items-center justify-between gap-3 sm:backdrop-blur-md">
               <div className="flex items-center gap-2 text-xs text-amber-200 font-semibold">
                 <Lock className="w-4 h-4 text-amber-400 shrink-0" />
                 <span>
@@ -572,7 +568,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setPrivacyMode(false)}
-                  className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 text-[11px] font-black cursor-pointer shrink-0"
+                  className="min-h-[44px] sm:min-h-[32px] px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg bg-amber-400 text-slate-950 text-xs sm:text-[11px] font-black cursor-pointer shrink-0 active:scale-95 touch-manipulation"
                 >
                   {tr('Revelar', 'Reveal', 'Mostrar')}
                 </button>
@@ -581,7 +577,7 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
           )}
 
           <div
-            className={`p-4 sm:p-6 space-y-5 relative z-10 transition-all duration-200 ${
+            className={`p-4 sm:p-6 space-y-5 relative z-10 transition-colors duration-200 ${
               isShielded ? 'blur-xl select-none pointer-events-none opacity-60' : ''
             }`}
           >

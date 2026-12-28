@@ -13,6 +13,11 @@ import {
   clampInt,
   formatClock,
 } from './hiitProtocols';
+import {
+  selectInputOnFocus,
+  preserveFocusSelectionOnMouseUp,
+  blurOnEnterKey,
+} from '../../utils/mobileInput';
 
 export interface CardioActivityOption {
   id: CardioActivityId;
@@ -93,7 +98,10 @@ export const HiitConfigPanel: React.FC<HiitConfigPanelProps> = ({
             <input
               type="text"
               inputMode="numeric"
+              enterKeyHint="next"
               value={workSecondsDraft}
+              onFocus={(e) => selectInputOnFocus(e.currentTarget)}
+              onMouseUp={preserveFocusSelectionOnMouseUp}
               onChange={(e) => {
                 const raw = e.target.value.replace(/[^\d]/g, '').slice(0, 3);
                 const num = parseInt(raw, 10);
@@ -107,7 +115,7 @@ export const HiitConfigPanel: React.FC<HiitConfigPanelProps> = ({
                 const clamped = clampInt(workSecondsDraft, 5, 180, 20);
                 onWorkSecondsChange(clamped, String(clamped));
               }}
-              className="w-full rounded-xl bg-[#0f172a] border border-slate-700 px-3 py-2 text-[16px] sm:text-sm font-mono font-bold text-white text-center tabular-nums"
+              className="w-full min-h-[44px] sm:min-h-[38px] rounded-xl bg-[#0f172a] border border-slate-700 px-3 py-2 text-[16px] sm:text-sm font-mono font-bold text-white text-center tabular-nums"
             />
           </div>
           <div>
@@ -117,7 +125,10 @@ export const HiitConfigPanel: React.FC<HiitConfigPanelProps> = ({
             <input
               type="text"
               inputMode="numeric"
+              enterKeyHint="next"
               value={restSecondsDraft}
+              onFocus={(e) => selectInputOnFocus(e.currentTarget)}
+              onMouseUp={preserveFocusSelectionOnMouseUp}
               onChange={(e) => {
                 const raw = e.target.value.replace(/[^\d]/g, '').slice(0, 3);
                 const num = parseInt(raw, 10);
@@ -131,7 +142,7 @@ export const HiitConfigPanel: React.FC<HiitConfigPanelProps> = ({
                 const clamped = clampInt(restSecondsDraft, 0, 180, 0);
                 onRestSecondsChange(clamped, String(clamped));
               }}
-              className="w-full rounded-xl bg-[#0f172a] border border-slate-700 px-3 py-2 text-[16px] sm:text-sm font-mono font-bold text-white text-center tabular-nums"
+              className="w-full min-h-[44px] sm:min-h-[38px] rounded-xl bg-[#0f172a] border border-slate-700 px-3 py-2 text-[16px] sm:text-sm font-mono font-bold text-white text-center tabular-nums"
             />
           </div>
           <div>
@@ -141,7 +152,11 @@ export const HiitConfigPanel: React.FC<HiitConfigPanelProps> = ({
             <input
               type="text"
               inputMode="numeric"
+              enterKeyHint="done"
               value={totalRoundsDraft}
+              onFocus={(e) => selectInputOnFocus(e.currentTarget)}
+              onMouseUp={preserveFocusSelectionOnMouseUp}
+              onKeyDown={blurOnEnterKey}
               onChange={(e) => {
                 const raw = e.target.value.replace(/[^\d]/g, '').slice(0, 2);
                 const num = parseInt(raw, 10);
@@ -155,7 +170,7 @@ export const HiitConfigPanel: React.FC<HiitConfigPanelProps> = ({
                 const clamped = clampInt(totalRoundsDraft, 1, 30, 8);
                 onTotalRoundsChange(clamped, String(clamped));
               }}
-              className="w-full rounded-xl bg-[#0f172a] border border-slate-700 px-3 py-2 text-[16px] sm:text-sm font-mono font-bold text-white text-center tabular-nums"
+              className="w-full min-h-[44px] sm:min-h-[38px] rounded-xl bg-[#0f172a] border border-slate-700 px-3 py-2 text-[16px] sm:text-sm font-mono font-bold text-white text-center tabular-nums"
             />
           </div>
         </div>
@@ -170,7 +185,10 @@ export const HiitConfigPanel: React.FC<HiitConfigPanelProps> = ({
             <input
               type="text"
               inputMode="numeric"
+              enterKeyHint="next"
               value={emomIntervalDraft}
+              onFocus={(e) => selectInputOnFocus(e.currentTarget)}
+              onMouseUp={preserveFocusSelectionOnMouseUp}
               onChange={(e) => {
                 const raw = e.target.value.replace(/[^\d]/g, '').slice(0, 3);
                 const num = parseInt(raw, 10);
@@ -184,7 +202,7 @@ export const HiitConfigPanel: React.FC<HiitConfigPanelProps> = ({
                 const clamped = clampInt(emomIntervalDraft, 20, 180, 60);
                 onEmomIntervalChange(clamped, String(clamped));
               }}
-              className="w-full rounded-xl bg-[#0f172a] border border-slate-700 px-3 py-2 text-[16px] sm:text-sm font-mono font-bold text-white text-center tabular-nums"
+              className="w-full min-h-[44px] sm:min-h-[38px] rounded-xl bg-[#0f172a] border border-slate-700 px-3 py-2 text-[16px] sm:text-sm font-mono font-bold text-white text-center tabular-nums"
             />
           </div>
           <div>
@@ -194,7 +212,11 @@ export const HiitConfigPanel: React.FC<HiitConfigPanelProps> = ({
             <input
               type="text"
               inputMode="numeric"
+              enterKeyHint="done"
               value={totalRoundsDraft}
+              onFocus={(e) => selectInputOnFocus(e.currentTarget)}
+              onMouseUp={preserveFocusSelectionOnMouseUp}
+              onKeyDown={blurOnEnterKey}
               onChange={(e) => {
                 const raw = e.target.value.replace(/[^\d]/g, '').slice(0, 2);
                 const num = parseInt(raw, 10);
@@ -208,7 +230,7 @@ export const HiitConfigPanel: React.FC<HiitConfigPanelProps> = ({
                 const clamped = clampInt(totalRoundsDraft, 1, 40, 10);
                 onTotalRoundsChange(clamped, String(clamped));
               }}
-              className="w-full rounded-xl bg-[#0f172a] border border-slate-700 px-3 py-2 text-[16px] sm:text-sm font-mono font-bold text-white text-center tabular-nums"
+              className="w-full min-h-[44px] sm:min-h-[38px] rounded-xl bg-[#0f172a] border border-slate-700 px-3 py-2 text-[16px] sm:text-sm font-mono font-bold text-white text-center tabular-nums"
             />
           </div>
         </div>
@@ -223,7 +245,11 @@ export const HiitConfigPanel: React.FC<HiitConfigPanelProps> = ({
             <input
               type="text"
               inputMode="numeric"
+              enterKeyHint="done"
               value={amrapMinutesDraft}
+              onFocus={(e) => selectInputOnFocus(e.currentTarget)}
+              onMouseUp={preserveFocusSelectionOnMouseUp}
+              onKeyDown={blurOnEnterKey}
               onChange={(e) => {
                 const raw = e.target.value.replace(/[^\d]/g, '').slice(0, 2);
                 const num = parseInt(raw, 10);
@@ -238,7 +264,7 @@ export const HiitConfigPanel: React.FC<HiitConfigPanelProps> = ({
                 onAmrapMinutesChange(clamped, String(clamped));
               }}
               aria-label={tr('Minutos personalizados', 'Custom minutes', 'Minutos personalizados')}
-              className="w-20 rounded-xl bg-[#0f172a] border border-slate-700 px-2.5 py-1.5 text-[16px] sm:text-xs font-mono font-bold text-white text-center tabular-nums"
+              className="w-20 min-h-[44px] sm:min-h-[36px] rounded-xl bg-[#0f172a] border border-slate-700 px-2.5 py-1.5 text-[16px] sm:text-xs font-mono font-bold text-white text-center tabular-nums"
             />
           </div>
           <div className="grid grid-cols-5 gap-1.5">
@@ -247,7 +273,7 @@ export const HiitConfigPanel: React.FC<HiitConfigPanelProps> = ({
                 key={min}
                 type="button"
                 onClick={() => onAmrapMinutesChange(min, String(min))}
-                className={`min-h-[40px] rounded-xl text-xs font-mono font-bold cursor-pointer border transition-colors whitespace-nowrap ${
+                className={`min-h-[44px] sm:min-h-[40px] rounded-xl text-xs font-mono font-bold cursor-pointer border transition-colors whitespace-nowrap active:scale-95 touch-manipulation ${
                   amrapMinutes === min
                     ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
                     : 'bg-[#0f172a] text-slate-400 border-slate-800 hover:text-white'
@@ -268,7 +294,7 @@ export const HiitConfigPanel: React.FC<HiitConfigPanelProps> = ({
                 key={act.id}
                 type="button"
                 onClick={() => onCardioActivityChange(act.id)}
-                className={`min-h-[40px] px-2 py-1.5 rounded-xl text-xs font-bold cursor-pointer border transition-colors ${
+                className={`min-h-[44px] sm:min-h-[40px] px-2 py-1.5 rounded-xl text-xs font-bold cursor-pointer border transition-colors active:scale-95 touch-manipulation ${
                   cardioActivity === act.id
                     ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
                     : 'bg-[#0f172a] text-slate-400 border-slate-800 hover:text-white'
@@ -286,10 +312,13 @@ export const HiitConfigPanel: React.FC<HiitConfigPanelProps> = ({
               <input
                 type="text"
                 inputMode="decimal"
+                enterKeyHint="next"
                 value={distanceKm}
+                onFocus={(e) => selectInputOnFocus(e.currentTarget)}
+                onMouseUp={preserveFocusSelectionOnMouseUp}
                 onChange={(e) => onDistanceKmChange(e.target.value)}
                 placeholder="ex: 3.5"
-                className="w-full rounded-xl bg-[#0f172a] border border-slate-700 px-3 py-2 text-[16px] sm:text-xs font-mono text-white placeholder-slate-500"
+                className="w-full min-h-[44px] sm:min-h-[38px] rounded-xl bg-[#0f172a] border border-slate-700 px-3 py-2 text-[16px] sm:text-xs font-mono text-white placeholder-slate-500"
               />
             </div>
             <div>
@@ -298,10 +327,12 @@ export const HiitConfigPanel: React.FC<HiitConfigPanelProps> = ({
               </label>
               <input
                 type="text"
+                enterKeyHint="done"
                 value={notes}
+                onKeyDown={blurOnEnterKey}
                 onChange={(e) => onNotesChange(e.target.value)}
                 placeholder={tr('ex: Inclinação 6%', 'e.g. 6% incline', 'ej: Inclinación 6%')}
-                className="w-full rounded-xl bg-[#0f172a] border border-slate-700 px-3 py-2 text-[16px] sm:text-xs text-white placeholder-slate-500"
+                className="w-full min-h-[44px] sm:min-h-[38px] rounded-xl bg-[#0f172a] border border-slate-700 px-3 py-2 text-[16px] sm:text-xs text-white placeholder-slate-500"
               />
             </div>
           </div>

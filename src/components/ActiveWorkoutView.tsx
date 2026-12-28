@@ -20,6 +20,7 @@ import {
   findWorkoutItemIndexByLogKey,
 } from '../utils/workoutLogKeys';
 import { isBodyweightExercise } from '../utils/sessionRebuilder';
+import { getPreferredScrollBehavior } from '../utils/mobileInput';
 import { 
   ActiveWorkoutViewProps,
   MemoizedWorkoutItemRow,
@@ -76,11 +77,16 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   const [isMobilityOpen, setIsMobilityOpen] = useState(false);
   const [holdingIdx, setHoldingIdx] = useState<number | null>(null);
   const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
-  const [dragOffsetY, setDragOffsetY] = useState<number>(0);
   const [dropTargetIdx, setDropTargetIdx] = useState<number | null>(null);
-  const focusSwipeStartRef = useRef<{ x: number; y: number; locked: 'h' | 'v' | null } | null>(null);
-  const [focusSwipeOffset, setFocusSwipeOffset] = useState<number>(0);
-  const [isFocusSwiping, setIsFocusSwiping] = useState<boolean>(false);
+  const focusSwipeContainerRef = useRef<HTMLDivElement | null>(null);
+  const focusSwipeSurfaceRef = useRef<HTMLDivElement | null>(null);
+  const focusSwipeStartRef = useRef<{
+    touchId: number;
+    x: number;
+    y: number;
+    time: number;
+    locked: 'h' | 'v' | null;
+  } | null>(null);
   const [focusSlideDirection, setFocusSlideDirection] = useState<'left' | 'right' | null>(null);
 
   // Modo de visualização (1 por vez vs Lista) + Exercício em foco para reduzir scroll
@@ -151,8 +157,12 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   useEffect(() => {
     setFocusedExerciseIdx(findFirstIncompleteExerciseIndex(latestItemsRef.current, latestLogsRef.current));
     setFocusSlideDirection(null);
-    setFocusSwipeOffset(0);
-    setIsFocusSwiping(false);
+    if (focusSwipeSurfaceRef.current) {
+      focusSwipeSurfaceRef.current.style.transition = '';
+      focusSwipeSurfaceRef.current.style.willChange = '';
+      focusSwipeSurfaceRef.current.style.transform = '';
+      focusSwipeSurfaceRef.current.style.opacity = '';
+    }
     prevItemsLengthRef.current = latestItemsRef.current.length;
     prevItemIdsRef.current = latestItemsRef.current.map((it) => it.id);
   }, [routine.id]);
@@ -189,7 +199,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     requestAnimationFrame(() => {
       const target = document.querySelector(`[data-exercise-card-index="${idx}"]`);
       if (target) {
-        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        target.scrollIntoView({ behavior: getPreferredScrollBehavior(), block: 'start' });
       }
     });
   }, []);
@@ -212,6 +222,155 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     },
     [scrollToExerciseCard]
   );
+
+  // Trava nativa de eixo horizontal no Modo Foco: evita rolagem vertical diagonal no iOS/Android
+  // enquanto o atleta desliza lateralmente entre exercícios.
+  const hasFocusItems = viewMode === 'focus' && workoutItems.length > 0;
+  useEffect(() => {
+    const container = focusSwipeContainerRef.current;
+    if (!container || !hasFocusItems) return;
+
+    const findTouch = (list: TouchList, id: number): Touch | null => {
+      for (let i = 0; i < list.length; i += 1) {
+        if (list[i].identifier === id) return list[i];
+      }
+      return null;
+    };
+
+    const applySwipeVisual = (offsetPx: number, swiping: boolean) => {
+      const surface = focusSwipeSurfaceRef.current;
+      if (!surface) return;
+      surface.style.transition = swiping ? 'none' : '';
+      surface.style.willChange = swiping ? 'transform' : '';
+      surface.style.transform = offsetPx !== 0 ? `translate3d(${offsetPx}px, 0, 0)` : '';
+      surface.style.opacity =
+        offsetPx !== 0 ? String(Math.max(0.82, 1 - Math.abs(offsetPx) / 360)) : '';
+    };
+
+    const resetSwipe = () => {
+      focusSwipeStartRef.current = null;
+      applySwipeVisual(0, false);
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) {
+        resetSwipe();
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        target.closest('input, button, select, textarea, [data-set-row], [data-no-focus-swipe]')
+      ) {
+        focusSwipeStartRef.current = null;
+        return;
+      }
+      const touch = e.touches[0];
+      if (!touch) return;
+
+      // Preserva as bordas laterais para o gesto nativo "Voltar" (iOS / Android)
+      const viewportW = typeof window !== 'undefined' ? window.innerWidth : 0;
+      if (touch.clientX < 24 || (viewportW > 0 && touch.clientX > viewportW - 24)) {
+        focusSwipeStartRef.current = null;
+        return;
+      }
+
+      focusSwipeStartRef.current = {
+        touchId: touch.identifier,
+        x: touch.clientX,
+        y: touch.clientY,
+        time: performance.now(),
+        locked: null,
+      };
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      const start = focusSwipeStartRef.current;
+      if (!start) return;
+      if (e.touches.length !== 1) {
+        resetSwipe();
+        return;
+      }
+      const touch = findTouch(e.touches, start.touchId);
+      if (!touch) return;
+
+      const dx = touch.clientX - start.x;
+      const dy = touch.clientY - start.y;
+
+      if (start.locked === null) {
+        if (Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx)) {
+          start.locked = 'v';
+          return;
+        }
+        if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.35) {
+          start.locked = 'h';
+        } else {
+          return;
+        }
+      }
+
+      if (start.locked !== 'h') return;
+
+      // Impede o desvio vertical simultâneo do navegador enquanto o gesto lateral está engatado
+      if (e.cancelable) {
+        e.preventDefault();
+      }
+
+      const itemsCount = latestItemsRef.current.length;
+      const safeIdx = Math.max(0, Math.min(latestFocusedIdxRef.current, Math.max(0, itemsCount - 1)));
+      const atStartEdge = safeIdx === 0 && dx > 0;
+      const atEndEdge = safeIdx === itemsCount - 1 && dx < 0;
+      const nextOffset =
+        atStartEdge || atEndEdge
+          ? Math.max(-36, Math.min(36, dx * 0.24))
+          : Math.max(-96, Math.min(96, dx * 0.65));
+      applySwipeVisual(nextOffset, true);
+    };
+
+    const onTouchCancel = () => {
+      resetSwipe();
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      const start = focusSwipeStartRef.current;
+      if (!start) return;
+      const touch = findTouch(e.changedTouches, start.touchId);
+      if (!touch) return;
+
+      resetSwipe();
+      if (start.locked !== 'h') return;
+
+      const dx = touch.clientX - start.x;
+      const elapsedMs = Math.max(16, performance.now() - start.time);
+      const velocityPxPerSec = (Math.abs(dx) / elapsedMs) * 1000;
+      const triggered = Math.abs(dx) > 54 || (Math.abs(dx) > 32 && velocityPxPerSec > 420);
+
+      if (!triggered) return;
+
+      const itemsCount = latestItemsRef.current.length;
+      const safeIdx = Math.max(0, Math.min(latestFocusedIdxRef.current, Math.max(0, itemsCount - 1)));
+      if (dx < 0 && safeIdx < itemsCount - 1) {
+        soundManager.vibrate(12);
+        handleSelectExercise(safeIdx + 1);
+      } else if (dx > 0 && safeIdx > 0) {
+        soundManager.vibrate(12);
+        handleSelectExercise(safeIdx - 1);
+      }
+    };
+
+    container.addEventListener('touchstart', onTouchStart, { passive: true });
+    container.addEventListener('touchmove', onTouchMove, { passive: false });
+    container.addEventListener('touchend', onTouchEnd, { passive: true });
+    container.addEventListener('touchcancel', onTouchCancel, { passive: true });
+
+    return () => {
+      container.removeEventListener('touchstart', onTouchStart);
+      container.removeEventListener('touchmove', onTouchMove);
+      container.removeEventListener('touchend', onTouchEnd);
+      container.removeEventListener('touchcancel', onTouchCancel);
+      focusSwipeStartRef.current = null;
+    };
+  }, [hasFocusItems, handleSelectExercise]);
 
   const handleMoveUpWithFocus = useCallback((idx: number) => {
     latestOnMoveUpRef.current(idx);
@@ -285,7 +444,10 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
             if (latestViewModeRef.current === 'list') {
               scrollToExerciseCard(nextIncompleteIdx);
             } else {
-              exerciseNavRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+              exerciseNavRef.current?.scrollIntoView({
+                behavior: getPreferredScrollBehavior(),
+                block: 'nearest',
+              });
             }
           }, 420);
         }
@@ -312,7 +474,6 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   // HTML5 Drag & Drop Handlers
   const handleDragStartCard = useCallback((idx: number, e: React.DragEvent<HTMLDivElement>) => {
     setDraggingIdx(idx);
-    setDragOffsetY(0);
     e.dataTransfer.effectAllowed = 'move';
     e.dataTransfer.setData('text/plain', String(idx));
   }, []);
@@ -332,7 +493,6 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       }
       setHoldingIdx(null);
       setDraggingIdx(null);
-      setDragOffsetY(0);
       setDropTargetIdx(null);
     },
     [draggingIdx, performReorder]
@@ -341,7 +501,6 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   const handleDragEndCard = useCallback(() => {
     setHoldingIdx(null);
     setDraggingIdx(null);
-    setDragOffsetY(0);
     setDropTargetIdx(null);
   }, []);
 
@@ -358,13 +517,28 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       const startY = e.clientY;
       let dragUnlocked = false;
       let latestTarget = startIdx;
+      let draggedCardEl: HTMLElement | null = null;
+      let pendingMoveCoords: { clientX: number; clientY: number } | null = null;
+      let dragRafId: number | null = null;
 
       soundManager.vibrate(15);
       setHoldingIdx(startIdx);
-      setDragOffsetY(0);
+
+      const resetDraggedCardStyle = () => {
+        if (draggedCardEl) {
+          draggedCardEl.style.transform = '';
+          draggedCardEl.style.willChange = '';
+          draggedCardEl = null;
+        }
+      };
 
       const holdTimer = window.setTimeout(() => {
         dragUnlocked = true;
+        draggedCardEl = document.getElementById(`exercise-card-${startIdx}`);
+        if (draggedCardEl) {
+          draggedCardEl.style.willChange = 'transform';
+          draggedCardEl.style.transform = 'translate3d(0, 0px, 0) scale(1.025) rotate(-0.5deg)';
+        }
         setHoldingIdx(null);
         setDraggingIdx(startIdx);
         setDropTargetIdx(startIdx);
@@ -373,6 +547,12 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
 
       const cleanupListeners = () => {
         window.clearTimeout(holdTimer);
+        if (dragRafId !== null && typeof window.cancelAnimationFrame === 'function') {
+          window.cancelAnimationFrame(dragRafId);
+          dragRafId = null;
+        }
+        pendingMoveCoords = null;
+        resetDraggedCardStyle();
         window.removeEventListener('pointermove', handlePointerMove);
         window.removeEventListener('pointerup', handlePointerUp);
         window.removeEventListener('pointercancel', handlePointerCancel);
@@ -387,34 +567,29 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       }
       activeDragCleanupRef.current = cleanupListeners;
 
-      const handlePointerMove = (moveEvt: PointerEvent) => {
-        if (moveEvt.pointerId !== activePointerId) return;
-        if (!dragUnlocked) {
-          const dist = Math.hypot(moveEvt.clientX - startX, moveEvt.clientY - startY);
-          if (dist > HOLD_MOVE_TOLERANCE_PX) {
-            cleanupListeners();
-            setHoldingIdx(null);
-            setDragOffsetY(0);
-          }
-          return;
-        }
+      const processDragFrame = () => {
+        dragRafId = null;
+        if (!dragUnlocked || !pendingMoveCoords) return;
+        const { clientX, clientY } = pendingMoveCoords;
+        pendingMoveCoords = null;
 
-        if (moveEvt.cancelable) {
-          moveEvt.preventDefault();
+        // Move o card diretamente na GPU sem re-renderizar a lista de exercícios a cada quadro
+        if (!draggedCardEl) {
+          draggedCardEl = document.getElementById(`exercise-card-${startIdx}`);
         }
-
-        // Calcula deslocamento Y dinâmico para mover visualmente o card com o ponteiro
-        const deltaY = moveEvt.clientY - startY;
-        setDragOffsetY(deltaY);
+        if (draggedCardEl) {
+          const deltaY = clientY - startY;
+          draggedCardEl.style.transform = `translate3d(0, ${deltaY}px, 0) scale(1.025) rotate(-0.5deg)`;
+        }
 
         const viewportH = window.innerHeight;
-        if (moveEvt.clientY < 90) {
+        if (clientY < 90) {
           window.scrollBy({ top: -14, behavior: 'auto' });
-        } else if (moveEvt.clientY > viewportH - 90) {
+        } else if (clientY > viewportH - 90) {
           window.scrollBy({ top: 14, behavior: 'auto' });
         }
 
-        const elUnder = document.elementFromPoint(moveEvt.clientX, moveEvt.clientY);
+        const elUnder = document.elementFromPoint(clientX, clientY);
         const cardEl = elUnder?.closest('[data-exercise-card-index]') as HTMLElement | null;
         if (cardEl) {
           const overIdx = parseInt(cardEl.getAttribute('data-exercise-card-index') || '', 10);
@@ -426,11 +601,35 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
         }
       };
 
+      const handlePointerMove = (moveEvt: PointerEvent) => {
+        if (moveEvt.pointerId !== activePointerId) return;
+        if (!dragUnlocked) {
+          const dist = Math.hypot(moveEvt.clientX - startX, moveEvt.clientY - startY);
+          if (dist > HOLD_MOVE_TOLERANCE_PX) {
+            cleanupListeners();
+            setHoldingIdx(null);
+          }
+          return;
+        }
+
+        if (moveEvt.cancelable) {
+          moveEvt.preventDefault();
+        }
+
+        pendingMoveCoords = { clientX: moveEvt.clientX, clientY: moveEvt.clientY };
+        if (dragRafId === null) {
+          if (typeof window.requestAnimationFrame === 'function') {
+            dragRafId = window.requestAnimationFrame(processDragFrame);
+          } else {
+            processDragFrame();
+          }
+        }
+      };
+
       const handlePointerUp = (upEvt: PointerEvent) => {
         if (upEvt.pointerId !== activePointerId) return;
         cleanupListeners();
         setHoldingIdx(null);
-        setDragOffsetY(0);
         if (dragUnlocked && latestTarget !== startIdx) {
           performReorder(startIdx, latestTarget);
         }
@@ -442,7 +641,6 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
         if (cancelEvt.pointerId !== activePointerId) return;
         cleanupListeners();
         setHoldingIdx(null);
-        setDragOffsetY(0);
         setDraggingIdx(null);
         setDropTargetIdx(null);
       };
@@ -768,7 +966,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
 
       {/* 2.5 Navegação Horizontal Rápida + Seletor 1 por vez / Lista */}
       {workoutItems.length > 0 && (
-        <div ref={exerciseNavRef} className="scroll-mt-16">
+        <div ref={exerciseNavRef} className="scroll-mt-[calc(4rem+env(safe-area-inset-top))]">
           <ActiveExerciseNav
             workoutItems={workoutItems}
             logs={logs}
@@ -792,95 +990,12 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
               : '';
         return (
           <div
+            ref={focusSwipeContainerRef}
             className="space-y-3 overflow-x-clip"
-            onTouchStart={(e) => {
-              if (e.touches.length !== 1) {
-                focusSwipeStartRef.current = null;
-                return;
-              }
-              const target = e.target as HTMLElement;
-              if (target.closest('input, button, select, textarea, [data-set-row]')) {
-                focusSwipeStartRef.current = null;
-                return;
-              }
-              const touch = e.touches[0];
-              if (touch) {
-                // Evita conflito com gesto nativo "Voltar" nas bordas laterais (Android / iOS)
-                const viewportW = typeof window !== 'undefined' ? window.innerWidth : 0;
-                if (touch.clientX < 24 || (viewportW > 0 && touch.clientX > viewportW - 24)) {
-                  focusSwipeStartRef.current = null;
-                  return;
-                }
-                focusSwipeStartRef.current = { x: touch.clientX, y: touch.clientY, locked: null };
-              }
-            }}
-            onTouchMove={(e) => {
-              const start = focusSwipeStartRef.current;
-              if (!start || e.touches.length !== 1) return;
-              const touch = e.touches[0];
-              if (!touch) return;
-              const dx = touch.clientX - start.x;
-              const dy = touch.clientY - start.y;
-
-              if (start.locked === null) {
-                if (Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx)) {
-                  start.locked = 'v';
-                  return;
-                }
-                if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-                  start.locked = 'h';
-                  setIsFocusSwiping(true);
-                } else {
-                  return;
-                }
-              }
-
-              if (start.locked !== 'h') return;
-
-              const atStartEdge = safeIdx === 0 && dx > 0;
-              const atEndEdge = safeIdx === workoutItems.length - 1 && dx < 0;
-              const nextOffset =
-                atStartEdge || atEndEdge
-                  ? Math.max(-36, Math.min(36, dx * 0.24))
-                  : Math.max(-96, Math.min(96, dx * 0.65));
-              setFocusSwipeOffset(nextOffset);
-            }}
-            onTouchCancel={() => {
-              focusSwipeStartRef.current = null;
-              setIsFocusSwiping(false);
-              setFocusSwipeOffset(0);
-            }}
-            onTouchEnd={(e) => {
-              const start = focusSwipeStartRef.current;
-              focusSwipeStartRef.current = null;
-              setIsFocusSwiping(false);
-              setFocusSwipeOffset(0);
-              if (!start || start.locked === 'v') return;
-              const touch = e.changedTouches[0];
-              if (!touch) return;
-              const dx = touch.clientX - start.x;
-              const dy = touch.clientY - start.y;
-              if (Math.abs(dx) > 58 && Math.abs(dx) > Math.abs(dy) * 1.6) {
-                if (dx < 0 && safeIdx < workoutItems.length - 1) {
-                  soundManager.vibrate(12);
-                  handleSelectExercise(safeIdx + 1);
-                } else if (dx > 0 && safeIdx > 0) {
-                  soundManager.vibrate(12);
-                  handleSelectExercise(safeIdx - 1);
-                }
-              }
-            }}
           >
             <div
-              className={isFocusSwiping ? 'transition-none' : 'transition-[transform,opacity] duration-200 ease-out'}
-              style={
-                focusSwipeOffset !== 0
-                  ? {
-                      transform: `translate3d(${focusSwipeOffset}px, 0, 0)`,
-                      opacity: Math.max(0.82, 1 - Math.abs(focusSwipeOffset) / 360),
-                    }
-                  : undefined
-              }
+              ref={focusSwipeSurfaceRef}
+              className="transition-[transform,opacity] duration-200 ease-out"
             >
               <div
                 key={focusedItem.id}
@@ -896,7 +1011,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                   history={history}
                   sessions={sessions}
                   isDragging={draggingIdx === safeIdx}
-                  dragOffsetY={draggingIdx === safeIdx ? dragOffsetY : 0}
+                  dragOffsetY={0}
                   isHoldingDrag={holdingIdx === safeIdx}
                   isDropTarget={dropTargetIdx === safeIdx && draggingIdx !== safeIdx}
                   hideDragHandle={true}
@@ -983,7 +1098,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
                   history={history}
                   sessions={sessions}
                   isDragging={draggingIdx === index}
-                  dragOffsetY={draggingIdx === index ? dragOffsetY : 0}
+                  dragOffsetY={0}
                   isHoldingDrag={holdingIdx === index}
                   isDropTarget={dropTargetIdx === index && draggingIdx !== index}
                   onMoveUp={handleMoveUpWithFocus}

@@ -136,7 +136,7 @@ export const CsvWorkoutImportModal: React.FC<CsvWorkoutImportModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/85 backdrop-blur-sm animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/90 sm:bg-black/85 sm:backdrop-blur-sm animate-fadeIn"
       onClick={() => {
         if (!isImporting) onClose();
       }}
@@ -166,7 +166,7 @@ export const CsvWorkoutImportModal: React.FC<CsvWorkoutImportModalProps> = ({
           }}
         />
 
-        <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-4">
+        <div className="p-4 sm:p-5 overflow-y-auto overscroll-contain flex-1 space-y-4">
           {importedResult !== null ? (
             <div className="py-8 px-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-center space-y-3 animate-fadeIn">
               <div className="w-12 h-12 rounded-2xl bg-emerald-500 text-slate-950 flex items-center justify-center mx-auto">
@@ -189,7 +189,7 @@ export const CsvWorkoutImportModal: React.FC<CsvWorkoutImportModalProps> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[44px] px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs cursor-pointer"
+                className="min-h-[44px] px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs cursor-pointer transition-[background-color,border-color,color,transform,opacity] active:scale-95 touch-manipulation"
               >
                 {tr('Concluir', 'Done', 'Listo')}
               </button>
@@ -221,7 +221,7 @@ export const CsvWorkoutImportModal: React.FC<CsvWorkoutImportModalProps> = ({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  className="min-h-[44px] sm:min-h-[40px] px-4 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors active:scale-[0.98] touch-manipulation"
                 >
                   <Upload className="w-3.5 h-3.5" />
                   <span>
@@ -279,11 +279,11 @@ export const CsvWorkoutImportModal: React.FC<CsvWorkoutImportModalProps> = ({
                       )}
                     </div>
 
-                    <div className="inline-flex items-center gap-1 p-0.5 rounded-lg bg-[#0b1220] border border-slate-800 text-[11px]">
+                    <div className="inline-flex items-center gap-1 p-1 sm:p-0.5 rounded-xl sm:rounded-lg bg-[#0b1220] border border-slate-800 text-xs sm:text-[11px]">
                       <button
                         type="button"
                         onClick={() => setUnitOverride('kg')}
-                        className={`px-2.5 py-1 rounded-md font-bold cursor-pointer transition-colors ${
+                        className={`min-h-[44px] sm:min-h-[32px] px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-md font-bold cursor-pointer transition-colors active:scale-95 touch-manipulation ${
                           preview.effectiveUnit === 'kg'
                             ? 'bg-emerald-500 text-slate-950'
                             : 'text-slate-400 hover:text-white'
@@ -294,7 +294,7 @@ export const CsvWorkoutImportModal: React.FC<CsvWorkoutImportModalProps> = ({
                       <button
                         type="button"
                         onClick={() => setUnitOverride('lbs')}
-                        className={`px-2.5 py-1 rounded-md font-bold cursor-pointer transition-colors ${
+                        className={`min-h-[44px] sm:min-h-[32px] px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-md font-bold cursor-pointer transition-colors active:scale-95 touch-manipulation ${
                           preview.effectiveUnit === 'lbs'
                             ? 'bg-emerald-500 text-slate-950'
                             : 'text-slate-400 hover:text-white'
@@ -349,7 +349,7 @@ export const CsvWorkoutImportModal: React.FC<CsvWorkoutImportModalProps> = ({
                       <span className="text-[11px] font-semibold text-slate-400 px-1 block">
                         {tr('Prévia dos treinos mais recentes:', 'Preview of most recent workouts:', 'Vista previa de entrenos recientes:')}
                       </span>
-                      <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
+                      <div className="space-y-1.5 max-h-48 overflow-y-auto overscroll-contain pr-0.5">
                         {preview.newSessions.slice(0, 6).map((sess) => (
                           <div
                             key={sess.id}
@@ -390,7 +390,7 @@ export const CsvWorkoutImportModal: React.FC<CsvWorkoutImportModalProps> = ({
                     type="button"
                     disabled={preview.newSessions.length === 0 || isImporting}
                     onClick={handleConfirmImport}
-                    className="w-full min-h-[46px] py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-black text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    className="w-full min-h-[46px] py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-black text-xs flex items-center justify-center gap-2 transition-[background-color,border-color,color,transform,opacity] cursor-pointer active:scale-[0.98] touch-manipulation"
                   >
                     <Check className="w-4 h-4 stroke-[2.5]" />
                     <span>

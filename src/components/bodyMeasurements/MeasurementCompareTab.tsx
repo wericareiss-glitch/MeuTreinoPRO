@@ -71,7 +71,7 @@ export const MeasurementCompareTab: React.FC<MeasurementCompareTabProps> = ({
           <select
             value={compareIdA}
             onChange={(e) => onSelectCompareA(e.target.value)}
-            className="w-full bg-[#090f1d] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs font-semibold text-white cursor-pointer focus:outline-none focus:border-emerald-500"
+            className="w-full min-h-[44px] sm:min-h-[38px] bg-[#090f1d] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs font-semibold text-white cursor-pointer focus:outline-none focus:border-emerald-500"
           >
             {measurements.map((m) => (
               <option key={m.id} value={m.id}>
@@ -88,7 +88,7 @@ export const MeasurementCompareTab: React.FC<MeasurementCompareTabProps> = ({
           <select
             value={compareIdB}
             onChange={(e) => onSelectCompareB(e.target.value)}
-            className="w-full bg-[#090f1d] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs font-semibold text-white cursor-pointer focus:outline-none focus:border-emerald-500"
+            className="w-full min-h-[44px] sm:min-h-[38px] bg-[#090f1d] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs font-semibold text-white cursor-pointer focus:outline-none focus:border-emerald-500"
           >
             {measurements.map((m) => (
               <option key={m.id} value={m.id}>
@@ -144,7 +144,7 @@ export const MeasurementCompareTab: React.FC<MeasurementCompareTabProps> = ({
                   key={angle.id}
                   type="button"
                   onClick={() => onSelectPhotoAngle(angle.id)}
-                  className={`min-h-[32px] px-3 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  className={`min-h-[44px] sm:min-h-[34px] px-3.5 sm:px-3 py-1.5 sm:py-1 rounded-xl sm:rounded-lg text-xs font-semibold transition-colors cursor-pointer active:scale-95 touch-manipulation ${
                     comparePhotoAngle === angle.id
                       ? 'bg-emerald-500 text-slate-950 font-bold'
                       : 'text-slate-400 hover:text-white'
@@ -159,7 +159,7 @@ export const MeasurementCompareTab: React.FC<MeasurementCompareTabProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectPhotoLayout('slider')}
-                className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`min-h-[44px] sm:min-h-[34px] px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation ${
                   comparePhotoLayout === 'slider'
                     ? 'bg-emerald-500 text-slate-950 font-bold'
                     : 'text-slate-400 hover:text-white'
@@ -170,7 +170,7 @@ export const MeasurementCompareTab: React.FC<MeasurementCompareTabProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectPhotoLayout('side_by_side')}
-                className={`min-h-[32px] px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`min-h-[44px] sm:min-h-[34px] px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation ${
                   comparePhotoLayout === 'side_by_side'
                     ? 'bg-emerald-500 text-slate-950 font-bold'
                     : 'text-slate-400 hover:text-white'
@@ -221,6 +221,8 @@ export const MeasurementCompareTab: React.FC<MeasurementCompareTabProps> = ({
                         src={photoA}
                         alt={`${t.modals.measurementsBefore} - ${angleLabel}`}
                         referrerPolicy="no-referrer"
+                        loading="lazy"
+                        decoding="async"
                         className={`w-full max-h-72 object-cover mx-auto transition-[filter] duration-200 ${isShielded ? 'blur-2xl scale-105' : ''}`}
                       />
                     </div>
@@ -241,6 +243,8 @@ export const MeasurementCompareTab: React.FC<MeasurementCompareTabProps> = ({
                         src={photoB}
                         alt={`${t.modals.measurementsAfter} - ${angleLabel}`}
                         referrerPolicy="no-referrer"
+                        loading="lazy"
+                        decoding="async"
                         className={`w-full max-h-72 object-cover mx-auto transition-[filter] duration-200 ${isShielded ? 'blur-2xl scale-105' : ''}`}
                       />
                     </div>

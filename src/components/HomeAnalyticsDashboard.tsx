@@ -510,7 +510,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
             <button
               type="button"
               onClick={() => setShowDemoData(!showDemoData)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors border cursor-pointer ${
+              className={`min-h-[44px] sm:min-h-[36px] px-3.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors border cursor-pointer active:scale-95 touch-manipulation ${
                 showDemoData
                   ? 'bg-amber-500 text-slate-950 border-amber-400 font-bold'
                   : 'bg-slate-800/80 text-slate-300 border-slate-700 hover:bg-slate-700'
@@ -534,7 +534,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
             <button
               type="button"
               onClick={() => onOpenAnalyticsModal(selectedExercise)}
-              className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="min-h-[44px] sm:min-h-[36px] px-3.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800/80 hover:bg-slate-700 text-slate-200 border border-slate-700/80 flex items-center gap-1.5 transition-colors cursor-pointer active:scale-95 touch-manipulation"
               title={t.modals.exerciseAnalyticsTitle}
             >
               <ArrowUpRight className="w-3.5 h-3.5 text-emerald-400" />
@@ -560,7 +560,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
             value={selectedExercise}
             onChange={(e) => setSelectedExercise(e.target.value)}
             disabled={!hasRealData && !showDemoData}
-            className="w-full bg-[#090f1d] border border-slate-700 hover:border-slate-600 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-[16px] sm:text-sm font-semibold text-white focus:outline-none transition-colors cursor-pointer"
+            className="w-full min-h-[44px] sm:min-h-[40px] bg-[#090f1d] border border-slate-700 hover:border-slate-600 focus:border-emerald-500 rounded-xl px-3.5 py-2.5 text-[16px] sm:text-sm font-semibold text-white focus:outline-none transition-colors cursor-pointer"
           >
             {hasRealData ? (
               loggedExercises.map((name) => (
@@ -576,11 +576,11 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
           </select>
         </div>
 
-        <div className="flex items-center gap-1 bg-[#090f1d] p-1 rounded-xl border border-slate-800 self-start sm:self-end">
+        <div className="flex items-center gap-1 bg-[#090f1d] p-1 rounded-xl border border-slate-800 w-full sm:w-auto sm:self-end">
           <button
             type="button"
             onClick={() => setActiveChartType('progression')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
+            className={`flex-1 sm:flex-none min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 touch-manipulation ${
               activeChartType === 'progression'
                 ? 'bg-emerald-500 text-slate-950 font-bold'
                 : 'text-slate-400 hover:text-slate-200'
@@ -601,7 +601,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
           <button
             type="button"
             onClick={() => setActiveChartType('monthly')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 cursor-pointer ${
+            className={`flex-1 sm:flex-none min-h-[44px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer active:scale-95 touch-manipulation ${
               activeChartType === 'monthly'
                 ? 'bg-emerald-500 text-slate-950 font-bold'
                 : 'text-slate-400 hover:text-slate-200'
@@ -714,7 +714,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setShowDemoData(true)}
-                className="px-4 py-2.5 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer transition-colors"
+                className="min-h-[44px] sm:min-h-[40px] px-4 py-2.5 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer active:scale-95 transition-colors touch-manipulation"
               >
                 {tr('Visualizar Exemplo', 'View Sample', 'Ver Ejemplo')}
               </button>
@@ -722,7 +722,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
                 <button
                   type="button"
                   onClick={onGoToWorkout}
-                  className="px-4 py-2.5 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 active:scale-95 transition-colors cursor-pointer"
+                  className="min-h-[44px] sm:min-h-[40px] px-4 py-2.5 rounded-xl font-bold text-xs bg-emerald-500 hover:bg-emerald-400 text-slate-950 active:scale-95 transition-colors cursor-pointer touch-manipulation"
                 >
                   {tr('Iniciar Treino Agora', 'Start Workout Now', 'Iniciar Entreno Ahora')}
                 </button>
@@ -731,7 +731,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
           </div>
         ) : (
           <div>
-            <div className="flex items-center justify-between mb-3 text-xs text-slate-400 font-mono">
+            <div className="flex items-center justify-between mb-3 text-xs text-slate-400 font-mono tabular-nums">
               <span className="font-bold text-white">
                 {activeChartType === 'progression'
                   ? tr(`Curva de Evolução: ${selectedExercise}`, `Progression Curve: ${selectedExercise}`, `Curva de Evolución: ${selectedExercise}`)
@@ -800,7 +800,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
                         ]
                   }
                   renderTooltip={(data) => (
-                    <div className="bg-[#0b1220] border border-slate-700 p-3 rounded-xl shadow-2xl text-xs font-mono min-w-[190px]">
+                    <div className="bg-[#0b1220] border border-slate-700 p-3 rounded-xl shadow-2xl text-xs font-mono tabular-nums min-w-[190px]">
                       <span className="text-slate-400 block mb-1 font-sans">{data.fullDate}</span>
                       {diagnosis.isBodyweightOnly ? (
                         <div className="space-y-1">
@@ -847,7 +847,7 @@ export const HomeAnalyticsDashboard: React.FC<HomeAnalyticsDashboardProps> = ({
                       : tr(`Volume Total Mensal: ${selectedExercise}`, `Monthly Total Volume: ${selectedExercise}`, `Volumen Mensual Total: ${selectedExercise}`)
                   }
                   renderTooltip={(data) => (
-                    <div className="bg-[#0b1220] border border-slate-700 p-3 rounded-xl shadow-2xl text-xs font-mono min-w-[180px]">
+                    <div className="bg-[#0b1220] border border-slate-700 p-3 rounded-xl shadow-2xl text-xs font-mono tabular-nums min-w-[180px]">
                       <span className="text-slate-400 block mb-1 font-sans">{data.month}</span>
                       <div className="space-y-1">
                         <div className="text-emerald-400 font-bold">

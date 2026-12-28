@@ -331,7 +331,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
               type="button"
               onClick={() => setPinnedMuscle(null)}
               aria-label={tr('Fechar detalhes', 'Close details', 'Cerrar detalles')}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer shrink-0"
+              className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-8 sm:h-8 sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center rounded-xl sm:rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer shrink-0 active:scale-95 touch-manipulation"
             >
               <X className="w-4 h-4" />
             </button>
@@ -414,7 +414,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
               </span>
             </div>
 
-            <div className="space-y-1.5 max-h-52 overflow-y-auto pr-0.5 theme-scrollbar">
+            <div className="space-y-1.5 max-h-52 overflow-y-auto overscroll-contain pr-0.5 theme-scrollbar">
               {entry.contributors.map((contrib) => (
                 <div
                   key={`${contrib.routineId}_${contrib.itemId}_${contrib.role}`}
@@ -452,7 +452,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                           `Decrease 1 set for ${contrib.exerciseName}`,
                           `Reducir 1 serie de ${contrib.exerciseName}`
                         )}
-                        className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-200 flex items-center justify-center cursor-pointer active:scale-95 transition-colors touch-manipulation"
+                        className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-[36px] sm:min-h-[36px] rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-200 flex items-center justify-center cursor-pointer active:scale-95 transition-colors touch-manipulation"
                       >
                         <Minus className="w-3.5 h-3.5" />
                       </button>
@@ -468,7 +468,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                           `Add 1 set for ${contrib.exerciseName}`,
                           `Añadir 1 serie de ${contrib.exerciseName}`
                         )}
-                        className="w-9 h-9 min-w-[36px] min-h-[36px] rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-200 flex items-center justify-center cursor-pointer active:scale-95 transition-colors touch-manipulation"
+                        className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-[36px] sm:min-h-[36px] rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-200 flex items-center justify-center cursor-pointer active:scale-95 transition-colors touch-manipulation"
                       >
                         <Plus className="w-3.5 h-3.5" />
                       </button>
@@ -504,7 +504,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                   cx="34"
                   cy="34"
                   r={radius}
-                  className={`transition-all duration-700 ease-out ${
+                  className={`transition-colors duration-700 ease-out ${
                     globalPercentage >= 100 ? 'stroke-amber-400' : 'stroke-emerald-400'
                   }`}
                   strokeWidth="6"
@@ -614,7 +614,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
             <button
               type="button"
               onClick={() => setCountMode('direct')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`min-h-[44px] sm:min-h-[34px] px-3 sm:px-2.5 py-1.5 rounded-xl sm:rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation ${
                 countMode === 'direct'
                   ? 'bg-slate-200 text-slate-950 font-bold'
                   : 'text-slate-400 hover:text-slate-200'
@@ -625,7 +625,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
             <button
               type="button"
               onClick={() => setCountMode('effective')}
-              className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`min-h-[44px] sm:min-h-[34px] px-3 sm:px-2.5 py-1.5 rounded-xl sm:rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation ${
                 countMode === 'effective'
                   ? 'bg-sky-400 text-slate-950 font-bold'
                   : 'text-slate-400 hover:text-slate-200'
@@ -640,7 +640,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
             <button
               type="button"
               onClick={() => setViewMode('chart')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`min-h-[44px] sm:min-h-[34px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl sm:rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation ${
                 viewMode === 'chart'
                   ? 'bg-emerald-500 text-slate-950 font-bold'
                   : 'text-slate-400 hover:text-slate-200'
@@ -652,7 +652,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
             <button
               type="button"
               onClick={() => setViewMode('grid')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`min-h-[44px] sm:min-h-[34px] flex items-center gap-1.5 px-3 py-1.5 rounded-xl sm:rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation ${
                 viewMode === 'grid'
                   ? 'bg-emerald-500 text-slate-950 font-bold'
                   : 'text-slate-400 hover:text-slate-200'
@@ -739,7 +739,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                           }
                           aria-label={`${entry.fullName}: ${formatFractionalSets(entry.sets)} / ${entry.target} ${t.common.setsShort} (${entry.zone.badge})`}
                           aria-pressed={pinnedMuscle === entry.key}
-                          className={`group relative h-full flex flex-col justify-end items-center rounded-t-lg transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 ${
+                          className={`group relative h-full flex flex-col justify-end items-center rounded-t-lg transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-400 touch-manipulation ${
                             isInspected ? 'bg-emerald-500/10' : 'hover:bg-slate-800/40'
                           }`}
                         >
@@ -763,7 +763,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                           )}
 
                           <div
-                            className="w-full max-w-[26px] rounded-t-md overflow-hidden flex flex-col justify-end transition-all duration-500 ease-out"
+                            className="w-full max-w-[26px] rounded-t-md overflow-hidden flex flex-col justify-end transition-colors duration-500 ease-out"
                             style={{
                               height: entry.sets > 0 ? `${Math.max(4, totalHeightPct)}%` : '3px',
                               backgroundColor: entry.sets === 0 ? fillColor : undefined,
@@ -880,7 +880,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
               <button
                 type="button"
                 onClick={onOpenVolumeBudget}
-                className="text-xs font-semibold text-emerald-400 hover:text-emerald-300 underline underline-offset-2 flex items-center gap-1 cursor-pointer"
+                className="min-h-[44px] sm:min-h-[32px] px-2.5 sm:px-0 -mx-2.5 sm:mx-0 rounded-xl text-xs font-semibold text-emerald-400 hover:text-emerald-300 underline underline-offset-2 flex items-center gap-1 cursor-pointer active:scale-95 touch-manipulation"
               >
                 {t.volume.clickToEditTarget}
               </button>
@@ -904,7 +904,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                   type="button"
                   onClick={() => setPinnedMuscle((curr) => (curr === item.key ? null : item.key))}
                   aria-pressed={isSelected}
-                  className={`text-left rounded-2xl p-3 transition-colors border cursor-pointer ${
+                  className={`min-h-[44px] text-left rounded-2xl p-3 transition-colors border cursor-pointer active:scale-[0.99] touch-manipulation ${
                     isSelected
                       ? 'bg-[#090f1d] border-sky-400/70'
                       : item.isActive
@@ -960,7 +960,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
 
                   <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden mb-1.5">
                     <div
-                      className={`h-full transition-all duration-300 rounded-full ${
+                      className={`h-full transition-colors duration-300 rounded-full ${
                         zone.zone === 'over_mrv'
                           ? 'bg-rose-500'
                           : zone.zone === 'mav_mrv'

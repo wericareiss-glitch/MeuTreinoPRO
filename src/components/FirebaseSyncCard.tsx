@@ -555,7 +555,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
           role={feedback.type === 'error' ? 'alert' : 'status'}
           aria-live={feedback.type === 'error' ? 'assertive' : 'polite'}
           aria-atomic="true"
-          className={`mb-4 p-3 rounded-2xl border text-xs flex items-center gap-2.5 transition-all animate-fadeIn ${
+          className={`mb-4 p-3 rounded-2xl border text-xs flex items-center gap-2.5 transition-colors animate-fadeIn ${
             feedback.type === 'success'
               ? 'bg-emerald-950/40 border-emerald-500/40 text-emerald-300'
               : feedback.type === 'info' || feedback.type === 'loading'
@@ -600,7 +600,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
               type="button"
               disabled={isVerifyingIntegrity || !isOnline}
               onClick={() => handleVerifyAndMerge('smart_merge')}
-              className="flex-1 min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              className="flex-1 min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation"
             >
               {tr('Mesclar com segurança', 'Smart Merge', 'Combinar con seguridad')}
             </button>
@@ -608,7 +608,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
               type="button"
               disabled={isVerifyingIntegrity || !isOnline}
               onClick={() => handleVerifyAndMerge('keep_local')}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation"
             >
               {tr('Manter local', 'Keep local', 'Mantener local')}
             </button>
@@ -616,7 +616,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
               type="button"
               disabled={isVerifyingIntegrity || !isOnline}
               onClick={() => handleVerifyAndMerge('use_cloud')}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap"
+              className="min-h-[44px] sm:min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer whitespace-nowrap active:scale-95 touch-manipulation"
             >
               {tr('Usar nuvem', 'Use cloud', 'Usar nube')}
             </button>
@@ -630,7 +630,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
           type="button"
           onClick={() => handleVerifyAndMerge('smart_merge')}
           disabled={isVerifyingIntegrity || !isOnline}
-          className="w-full min-h-[44px] inline-flex items-center justify-center gap-2.5 px-5 py-3.5 rounded-2xl font-bold text-xs sm:text-sm bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 shadow-lg shadow-emerald-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer"
+          className="w-full min-h-[44px] inline-flex items-center justify-center gap-2.5 px-5 py-3.5 rounded-2xl font-bold text-xs sm:text-sm bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 shadow-lg shadow-emerald-500/20 disabled:opacity-50 disabled:cursor-not-allowed transition-[background-color,border-color,color,transform,opacity] cursor-pointer touch-manipulation"
         >
           <ShieldCheck className={`w-5 h-5 ${isVerifyingIntegrity ? 'animate-spin' : ''}`} />
           <span>
@@ -646,7 +646,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
             type="button"
             onClick={handleSyncNow}
             disabled={isSyncing || !isOnline}
-            className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 disabled:opacity-50 transition-all cursor-pointer"
+            className="flex-1 min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 disabled:opacity-50 transition-[background-color,border-color,color,transform,opacity] cursor-pointer active:scale-[0.98] touch-manipulation"
             title={tr('Enviar todos os treinos e registros para a nuvem', 'Upload all workouts and logs to the cloud', 'Subir todos los entrenamientos y registros a la nube')}
           >
             <UploadCloud className={`w-4 h-4 ${isSyncing ? 'animate-spin' : ''}`} />
@@ -663,7 +663,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
               setConfirmRestore(true);
             }}
             disabled={isRestoring || !isOnline}
-            className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 disabled:opacity-50 transition-all cursor-pointer"
+            className="flex-1 min-h-[44px] sm:min-h-[40px] inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl font-semibold text-xs bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 disabled:opacity-50 transition-[background-color,border-color,color,transform,opacity] cursor-pointer active:scale-[0.98] touch-manipulation"
             title={tr('Restaurar dados salvos na nuvem para este aparelho', 'Restore cloud-saved data to this device', 'Restaurar datos guardados en la nube a este dispositivo')}
           >
             <DownloadCloud className={`w-4 h-4 ${isRestoring ? 'animate-spin' : ''}`} />
@@ -684,7 +684,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
               <button
                 type="button"
                 onClick={() => setConfirmRestore(false)}
-                className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer"
+                className="min-h-[44px] sm:min-h-[36px] px-3.5 sm:px-3 py-2 sm:py-1.5 rounded-xl sm:rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer active:scale-95 touch-manipulation"
               >
                 {tr('Cancelar', 'Cancel', 'Cancelar')}
               </button>
@@ -695,7 +695,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
                   handleRestoreFromCloud();
                 }}
                 disabled={isRestoring || !isOnline}
-                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-colors disabled:opacity-50 cursor-pointer"
+                className="min-h-[44px] sm:min-h-[36px] px-3.5 sm:px-3 py-2 sm:py-1.5 rounded-xl sm:rounded-lg text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 transition-colors disabled:opacity-50 cursor-pointer active:scale-95 touch-manipulation"
               >
                 {tr('Confirmar Restauração', 'Confirm Restore', 'Confirmar Restauración')}
               </button>
@@ -708,7 +708,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
       <button
         type="button"
         onClick={() => setShowDetails((prev) => !prev)}
-        className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-slate-900/50 hover:bg-slate-900 border border-slate-800/80 text-xs text-slate-400 hover:text-slate-200 transition-all cursor-pointer"
+        className="w-full min-h-[44px] sm:min-h-[38px] flex items-center justify-between px-3 py-2 rounded-xl bg-slate-900/50 hover:bg-slate-900 border border-slate-800/80 text-xs text-slate-400 hover:text-slate-200 transition-[background-color,border-color,color,transform,opacity] cursor-pointer active:scale-[0.99] touch-manipulation"
       >
         <span className="flex items-center gap-2 min-w-0">
           <Activity className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -717,7 +717,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
             <>
               <span aria-hidden="true" className="text-slate-600">·</span>
               <span
-                className={`text-[11px] font-mono font-semibold ${
+                className={`text-[11px] font-mono tabular-nums font-semibold ${
                   integrityReport.status === 'error'
                     ? 'text-rose-400'
                     : 'text-emerald-400'
@@ -749,7 +749,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
                 <History className="w-3.5 h-3.5 text-emerald-400" />
                 <span className="font-semibold text-[11px]">{tr('Treinos', 'Workouts', 'Entrenos')}</span>
               </div>
-              <div className="text-slate-200 font-mono text-xs">
+              <div className="text-slate-200 font-mono tabular-nums text-xs">
                 {integrityReport?.details.sessions.mergedTotal ?? '—'}
                 <span className="text-[11px] text-slate-400 block">
                   {integrityReport?.details.sessions.localCount ?? 0} loc / {integrityReport?.details.sessions.remoteCount ?? 0} {tr('nuvem', 'cloud', 'nube')}
@@ -763,7 +763,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
                 <Layers className="w-3.5 h-3.5 text-slate-300" />
                 <span className="font-semibold text-[11px]">{tr('Rotinas', 'Routines', 'Rutinas')}</span>
               </div>
-              <div className="text-slate-200 font-mono text-xs">
+              <div className="text-slate-200 font-mono tabular-nums text-xs">
                 {integrityReport?.details.routines.mergedTotal ?? '—'}
                 <span className="text-[11px] text-slate-400 block">
                   {integrityReport?.details.routines.localCount ?? 0} loc / {integrityReport?.details.routines.remoteCount ?? 0} {tr('nuvem', 'cloud', 'nube')}
@@ -777,7 +777,7 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
                 <Activity className="w-3.5 h-3.5 text-amber-400" />
                 <span className="font-semibold text-[11px]">{tr('Medidas', 'Measures', 'Medidas')}</span>
               </div>
-              <div className="text-slate-200 font-mono text-xs">
+              <div className="text-slate-200 font-mono tabular-nums text-xs">
                 {integrityReport?.details.measurements.mergedTotal ?? '—'}
                 <span className="text-[11px] text-slate-400 block">
                   {integrityReport?.details.measurements.localCount ?? 0} loc / {integrityReport?.details.measurements.remoteCount ?? 0} {tr('nuvem', 'cloud', 'nube')}

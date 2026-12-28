@@ -182,7 +182,7 @@ export const ExerciseProgressCharts: React.FC<ExerciseProgressChartsProps> = ({
             <button
               type="button"
               onClick={onEnableDemoMode}
-              className="mt-2 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 font-semibold transition-colors cursor-pointer"
+              className="mt-2 min-h-[44px] sm:min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 font-semibold transition-colors cursor-pointer active:scale-95 touch-manipulation"
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>{tr('Ver Demonstração', 'View Demo', 'Ver Demostración')}</span>
@@ -216,7 +216,7 @@ export const ExerciseProgressCharts: React.FC<ExerciseProgressChartsProps> = ({
             <button
               type="button"
               onClick={() => onSelectFormula1RM('epley')}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              className={`min-h-[44px] sm:min-h-[34px] px-3 sm:px-2.5 py-1 rounded-xl sm:rounded-lg text-xs font-semibold transition-colors cursor-pointer active:scale-95 touch-manipulation ${
                 formula1RM === 'epley'
                   ? 'bg-emerald-500 text-slate-950 font-bold'
                   : 'text-slate-400 hover:text-white'
@@ -227,7 +227,7 @@ export const ExerciseProgressCharts: React.FC<ExerciseProgressChartsProps> = ({
             <button
               type="button"
               onClick={() => onSelectFormula1RM('brzycki')}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              className={`min-h-[44px] sm:min-h-[34px] px-3 sm:px-2.5 py-1 rounded-xl sm:rounded-lg text-xs font-semibold transition-colors cursor-pointer active:scale-95 touch-manipulation ${
                 formula1RM === 'brzycki'
                   ? 'bg-emerald-500 text-slate-950 font-bold'
                   : 'text-slate-400 hover:text-white'
@@ -349,7 +349,7 @@ export const ExerciseProgressCharts: React.FC<ExerciseProgressChartsProps> = ({
                     if (isDemoMode || nextGoalTargetKg <= 0) return;
                     onSaveGoal(nextGoalTargetKg.toString());
                   }}
-                  className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-40 disabled:cursor-not-allowed text-emerald-300 border border-emerald-500/30 font-semibold text-xs cursor-pointer transition-colors"
+                  className="min-h-[44px] sm:min-h-[36px] px-3.5 sm:px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-40 disabled:cursor-not-allowed text-emerald-300 border border-emerald-500/30 font-semibold text-xs cursor-pointer transition-colors active:scale-95 touch-manipulation"
                 >
                   {isDemoMode
                     ? tr('Indisponível em simulação', 'Disabled in demo', 'Desactivado en demo')

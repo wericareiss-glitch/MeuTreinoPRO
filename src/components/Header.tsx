@@ -110,23 +110,20 @@ export const Header: React.FC<HeaderProps> = ({
 
   const handleDesktopNavClick = (tab: TabType) => {
     onSelectTab(tab);
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
   };
 
   return (
     <header
-      className={`sticky top-0 z-50 w-full max-w-full overflow-x-clip bg-[#0d1424]/92 backdrop-blur-xl border-b border-slate-800/80 pt-safe-top ${
+      className={`sticky top-0 z-50 w-full max-w-full overflow-x-clip bg-[#0d1424]/[0.97] sm:bg-[#0d1424]/92 sm:backdrop-blur-xl border-b border-slate-800/80 pt-safe-top ${
         activeTab === 'treino_ativo' ? 'hidden sm:block' : ''
       }`}
     >
-      <div className="max-w-6xl mx-auto w-full min-w-0 px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-6">
+      <div className="max-w-6xl mx-auto w-full min-w-0 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-6">
         {/* Zona 1: Marca (1 linha limpa) */}
         <button
           type="button"
           onClick={() => handleDesktopNavClick('inicio')}
-          className="flex items-center gap-2.5 shrink-0 cursor-pointer group text-left whitespace-nowrap"
+          className="min-h-[44px] flex items-center gap-2.5 shrink-0 cursor-pointer group text-left whitespace-nowrap touch-manipulation"
           title={t.nav.goHomeTitle}
         >
           <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-emerald-500/12 border border-emerald-500/30 group-hover:border-emerald-400/60 flex items-center justify-center text-emerald-400 transition-colors">
@@ -174,7 +171,7 @@ export const Header: React.FC<HeaderProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => handleDesktopNavClick(item.id)}
-                  className={`relative h-full inline-flex items-center gap-2 px-1 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  className={`relative h-full inline-flex items-center gap-2 px-1 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 touch-manipulation ${
                     isActive
                       ? 'text-white'
                       : item.highlight
@@ -220,7 +217,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={onToggleMute}
-                className={`min-h-[40px] min-w-[40px] p-2 rounded-xl border transition-colors cursor-pointer active:scale-95 flex items-center justify-center touch-manipulation ${
+                className={`min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] p-2 rounded-xl border transition-colors cursor-pointer active:scale-95 flex items-center justify-center touch-manipulation ${
                   isMuted
                     ? 'bg-red-500/10 text-red-400 border-red-500/30 hover:bg-red-500/20'
                     : 'bg-slate-800/80 text-emerald-400 border-slate-700/80 hover:border-emerald-500/40'
@@ -238,7 +235,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={() => onSelectTab('treino')}
-                className="min-h-[40px] min-w-[40px] flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-100 border border-slate-700/80 text-xs font-semibold transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0 touch-manipulation"
+                className="min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-100 border border-slate-700/80 text-xs font-semibold transition-colors cursor-pointer active:scale-95 whitespace-nowrap shrink-0 touch-manipulation"
                 title={t.nav.pauseWorkoutTitle}
                 aria-label={t.nav.pauseWorkout}
               >
@@ -254,7 +251,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={() => setMobileToolsOpen(true)}
-                className="md:hidden min-h-[40px] min-w-[40px] p-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 flex items-center justify-center transition-colors cursor-pointer active:scale-95 shrink-0"
+                className="md:hidden min-h-[44px] min-w-[44px] p-2 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-200 border border-slate-700/80 flex items-center justify-center transition-colors cursor-pointer active:scale-95 shrink-0 touch-manipulation"
                 title={t.nav.toolsAndFeatures}
                 aria-label={t.nav.toolsAndFeatures}
               >
@@ -273,7 +270,7 @@ export const Header: React.FC<HeaderProps> = ({
                     setProfileMenuOpen((prev) => !prev);
                     setToolsMenuOpen(false);
                   }}
-                  className={`flex items-center gap-2 py-1.5 px-3 rounded-xl text-xs font-bold border transition-all cursor-pointer shrink-0 ${
+                  className={`min-h-[40px] flex items-center gap-2 py-1.5 px-3 rounded-xl text-xs font-bold border transition-[background-color,border-color,color,transform,opacity] cursor-pointer active:scale-95 shrink-0 touch-manipulation ${
                     profileMenuOpen
                       ? 'bg-slate-700 text-white border-slate-500 shadow-md'
                       : 'bg-slate-800/90 hover:bg-slate-800 text-slate-200 hover:text-white border-slate-750'
@@ -309,7 +306,7 @@ export const Header: React.FC<HeaderProps> = ({
                           type="button"
                           onClick={() => setProfileMenuOpen(false)}
                           aria-label={t.common.close}
-                          className="p-1.5 rounded-lg menu-item-btn shrink-0 cursor-pointer"
+                          className="min-h-[36px] min-w-[36px] flex items-center justify-center p-1.5 rounded-lg menu-item-btn shrink-0 cursor-pointer active:scale-95 touch-manipulation"
                         >
                           <X className="w-3.5 h-3.5" />
                         </button>
@@ -346,7 +343,7 @@ export const Header: React.FC<HeaderProps> = ({
                           setProfileMenuOpen(false);
                           onOpenProfile();
                         }}
-                        className="w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-semibold menu-item-btn text-left cursor-pointer group"
+                        className="w-full min-h-[44px] flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-semibold menu-item-btn text-left cursor-pointer group active:scale-[0.98] touch-manipulation"
                       >
                         <div className="flex items-center gap-2">
                           <User className="w-3.5 h-3.5 menu-item-icon" />
@@ -361,7 +358,7 @@ export const Header: React.FC<HeaderProps> = ({
                           setProfileMenuOpen(false);
                           onOpenVolumeBudget();
                         }}
-                        className="w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-semibold menu-item-btn text-left cursor-pointer group"
+                        className="w-full min-h-[44px] flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-semibold menu-item-btn text-left cursor-pointer group active:scale-[0.98] touch-manipulation"
                       >
                         <div className="flex items-center gap-2">
                           <Sparkles className="w-3.5 h-3.5 menu-item-icon" />
@@ -383,7 +380,7 @@ export const Header: React.FC<HeaderProps> = ({
                   setToolsMenuOpen((prev) => !prev);
                   setProfileMenuOpen(false);
                 }}
-                className={`py-1.5 px-3 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 shadow-sm ${
+                className={`min-h-[40px] py-1.5 px-3 rounded-xl text-xs font-bold border flex items-center gap-1.5 transition-[background-color,border-color,color,transform,opacity] cursor-pointer active:scale-95 shadow-sm touch-manipulation ${
                   toolsMenuOpen
                     ? 'bg-slate-700 text-white border-slate-500 shadow-md'
                     : 'bg-slate-800/90 text-slate-200 hover:text-white border-slate-700 hover:border-slate-600'
@@ -397,8 +394,7 @@ export const Header: React.FC<HeaderProps> = ({
 
               {toolsMenuOpen && (
                 <div
-                  className="absolute top-full mt-2 right-0 w-80 max-w-[calc(100vw-20px)] menu-dropdown-surface border border-theme-menu rounded-2xl shadow-2xl p-2.5 z-50 animate-fadeIn space-y-2 max-h-[82dvh] overflow-y-auto"
-                  style={{ overscrollBehavior: 'contain' }}
+                  className="absolute top-full mt-2 right-0 w-80 max-w-[calc(100vw-20px)] menu-dropdown-surface border border-theme-menu rounded-2xl shadow-2xl p-2.5 z-50 animate-fadeIn space-y-2 max-h-[82dvh] overflow-y-auto overscroll-contain"
                 >
                   <div className="px-2 py-1 border-b border-theme-menu-subtle flex items-center justify-between text-xs font-semibold text-theme-menu-muted">
                     <span>{t.nav.toolsAndFeatures}</span>
@@ -406,7 +402,7 @@ export const Header: React.FC<HeaderProps> = ({
                       type="button"
                       onClick={() => setToolsMenuOpen(false)}
                       aria-label={t.common.close}
-                      className="p-1 rounded-lg menu-item-btn cursor-pointer"
+                      className="min-h-[44px] min-w-[44px] sm:min-h-[32px] sm:min-w-[32px] flex items-center justify-center rounded-lg menu-item-btn cursor-pointer active:scale-95 touch-manipulation"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -425,7 +421,7 @@ export const Header: React.FC<HeaderProps> = ({
                           setToolsMenuOpen(false);
                           onOpenAnalytics();
                         }}
-                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold menu-item-btn text-left cursor-pointer group"
+                        className="w-full min-h-[44px] flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold menu-item-btn text-left cursor-pointer group active:scale-[0.98] touch-manipulation"
                       >
                         <TrendingUp className="w-4 h-4 menu-item-icon shrink-0" />
                         <div className="flex-1 min-w-0">
@@ -443,7 +439,7 @@ export const Header: React.FC<HeaderProps> = ({
                           setToolsMenuOpen(false);
                           onOpenMeasurements();
                         }}
-                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold menu-item-btn text-left cursor-pointer group"
+                        className="w-full min-h-[44px] flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold menu-item-btn text-left cursor-pointer group active:scale-[0.98] touch-manipulation"
                       >
                         <Activity className="w-4 h-4 menu-item-icon shrink-0" />
                         <div className="flex-1 min-w-0">
@@ -468,7 +464,7 @@ export const Header: React.FC<HeaderProps> = ({
                           setToolsMenuOpen(false);
                           onOpenHistory();
                         }}
-                        className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold menu-item-btn text-left cursor-pointer group"
+                        className="w-full min-h-[44px] flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold menu-item-btn text-left cursor-pointer group active:scale-[0.98] touch-manipulation"
                       >
                         <Calendar className="w-4 h-4 menu-item-icon shrink-0" />
                         <div className="flex-1 min-w-0">
@@ -491,7 +487,7 @@ export const Header: React.FC<HeaderProps> = ({
                     <button
                       type="button"
                       onClick={() => onToggleMute()}
-                      className="w-full flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-semibold menu-item-btn text-left cursor-pointer group"
+                      className="w-full min-h-[44px] flex items-center justify-between px-2.5 py-2 rounded-xl text-xs font-semibold menu-item-btn text-left cursor-pointer group active:scale-[0.98] touch-manipulation"
                     >
                       <div className="flex items-center gap-2.5">
                         {isMuted ? <VolumeX className="w-4 h-4 menu-item-icon" /> : <Volume2 className="w-4 h-4 menu-item-icon" />}
@@ -508,7 +504,7 @@ export const Header: React.FC<HeaderProps> = ({
                         setToolsMenuOpen(false);
                         onShare();
                       }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold menu-item-btn text-left cursor-pointer group"
+                      className="w-full min-h-[44px] flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-semibold menu-item-btn text-left cursor-pointer group active:scale-[0.98] touch-manipulation"
                     >
                       <Share2 className="w-4 h-4 menu-item-icon shrink-0" />
                       <span>{t.nav.shareApp}</span>

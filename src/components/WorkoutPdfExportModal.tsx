@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+import React, { useState, useId } from 'react';
 import {
   X,
   FileDown,
@@ -56,6 +56,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
   athleteName: propAthleteName,
 }) => {
   const { t, tr, dateLocale } = useI18n();
+  const titleId = useId();
   const [weightUnit] = useWeightUnit();
   useModalBodyLock(isOpen);
   const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
@@ -145,7 +146,8 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
     <div
       role="dialog"
       aria-modal="true"
-      className="print-modal-backdrop fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/85 backdrop-blur-md animate-fadeIn"
+      aria-labelledby={titleId}
+      className="print-modal-backdrop fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/90 sm:bg-black/85 sm:backdrop-blur-md animate-fadeIn"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -164,7 +166,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
               <FileText className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base sm:text-lg font-bold text-white tracking-tight">
+              <h3 id={titleId} className="text-base sm:text-lg font-bold text-white tracking-tight">
                 {t.modals.pdfExportTitle}
                 {routine ? ` — ${routine.letter}` : ''}
               </h3>
@@ -177,7 +179,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="w-10 h-10 flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0 touch-manipulation"
+            className="min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer shrink-0 active:scale-95 touch-manipulation"
             aria-label={t.common.close}
           >
             <X className="w-5 h-5" />
@@ -186,27 +188,27 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
 
         {/* Customization Controls (for Routine sheet) */}
         {routine && (
-          <div className="print-hidden px-4 sm:px-5 py-3 bg-slate-900/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="print-hidden px-4 sm:px-5 py-2.5 sm:py-3 bg-slate-900/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 sm:gap-3 text-xs">
             <span className="font-semibold text-slate-300 text-xs">
               {tr('Opções da Ficha A4:', 'A4 Sheet Options:', 'Opciones de la Ficha A4:')}
             </span>
-            <div className="flex items-center gap-3 flex-wrap">
-              <label className="inline-flex items-center gap-2 cursor-pointer select-none text-slate-200">
+            <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
+              <label className="min-h-[44px] sm:min-h-[32px] py-1 inline-flex items-center gap-2.5 sm:gap-2 cursor-pointer select-none text-slate-200 touch-manipulation">
                 <input
                   type="checkbox"
                   checked={includeCues}
                   onChange={(e) => setIncludeCues(e.target.checked)}
-                  className="rounded border-slate-600 text-emerald-500 focus:ring-emerald-500"
+                  className="w-5 h-5 sm:w-4 sm:h-4 shrink-0 rounded border-slate-600 text-emerald-500 focus:ring-emerald-500"
                 />
                 <span>{tr('Incluir Dicas Biomecânicas de Execução', 'Include Biomechanical Execution Cues', 'Incluir Consejos Biomecánicos de Ejecución')}</span>
               </label>
 
-              <label className="inline-flex items-center gap-2 cursor-pointer select-none text-slate-200">
+              <label className="min-h-[44px] sm:min-h-[32px] py-1 inline-flex items-center gap-2.5 sm:gap-2 cursor-pointer select-none text-slate-200 touch-manipulation">
                 <input
                   type="checkbox"
                   checked={includeBlankBoxes}
                   onChange={(e) => setIncludeBlankBoxes(e.target.checked)}
-                  className="rounded border-slate-600 text-emerald-500 focus:ring-emerald-500"
+                  className="w-5 h-5 sm:w-4 sm:h-4 shrink-0 rounded border-slate-600 text-emerald-500 focus:ring-emerald-500"
                 />
                 <span>{tr('Incluir Campos para Anotar Carga/Reps na Academia', 'Include Blank Load/Reps Boxes for Gym Logging', 'Incluir Campos para Anotar Carga/Reps en el Gimnasio')}</span>
               </label>
@@ -215,7 +217,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
         )}
 
         {/* Printable A4 Sheet Preview */}
-        <div className="print-modal-scroll p-4 sm:p-6 overflow-y-auto flex-1 bg-slate-950/80">
+        <div className="print-modal-scroll p-4 sm:p-6 overflow-y-auto overscroll-contain flex-1 bg-slate-950/80">
           <div className="print-sheet-target bg-white text-slate-900 rounded-2xl p-5 sm:p-7 shadow-xl max-w-2xl mx-auto space-y-5 border border-slate-200">
             {/* Sheet Header */}
             <div className="theme-preserve-dark-card bg-slate-900 text-white rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -505,13 +507,13 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
         </div>
 
         {/* Footer Action Bar */}
-        <div className="print-hidden p-4 sm:p-5 border-t border-slate-800 bg-[#0a101f] flex flex-wrap items-center justify-between gap-3">
+        <div className="print-hidden p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5 border-t border-slate-800 bg-[#0a101f] flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 flex-wrap">
             <button
               type="button"
               disabled={isDownloading}
               onClick={handleDownloadPdf}
-              className="px-5 py-3 rounded-xl font-bold text-xs sm:text-sm bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center gap-2 shadow-md shadow-emerald-500/15 cursor-pointer transition-all active:scale-95 disabled:opacity-60 disabled:cursor-wait"
+              className="min-h-[44px] px-5 py-3 rounded-xl font-bold text-xs sm:text-sm bg-emerald-500 hover:bg-emerald-400 text-slate-950 flex items-center gap-2 shadow-md shadow-emerald-500/15 cursor-pointer transition-[background-color,border-color,color,transform,opacity] active:scale-95 disabled:opacity-60 disabled:cursor-wait touch-manipulation"
             >
               <FileDown className="w-4 h-4 stroke-[2.5]" />
               <span>{isDownloading ? t.modals.pdfGenerating : t.modals.pdfDownloadBtn}</span>
@@ -520,7 +522,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
             <button
               type="button"
               onClick={handlePrintPage}
-              className="px-4 py-3 rounded-xl font-bold text-xs sm:text-sm bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-2 cursor-pointer transition-colors"
+              className="min-h-[44px] px-4 py-3 rounded-xl font-bold text-xs sm:text-sm bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-2 cursor-pointer transition-colors active:scale-95 touch-manipulation"
             >
               <Printer className="w-4 h-4" />
               <span>A4 Print</span>
@@ -543,7 +545,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2.5 rounded-xl font-bold text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-300 cursor-pointer"
+            className="min-h-[44px] sm:min-h-[38px] px-4 py-2.5 rounded-xl font-bold text-xs bg-slate-800/80 hover:bg-slate-700 text-slate-300 cursor-pointer active:scale-95 touch-manipulation"
           >
             {t.common.close}
           </button>

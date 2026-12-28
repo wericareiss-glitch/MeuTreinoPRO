@@ -121,7 +121,7 @@ export const ActiveExerciseNav: React.FC<ActiveExerciseNavProps> = ({
           <button
             type="button"
             onClick={() => onChangeViewMode('focus')}
-            className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`min-h-[44px] sm:min-h-[36px] px-3 rounded-lg text-xs font-semibold select-none inline-flex items-center gap-1.5 transition-[background-color,border-color,color,transform,opacity] cursor-pointer whitespace-nowrap shrink-0 active:scale-95 touch-manipulation ${
               viewMode === 'focus'
                 ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm'
                 : 'text-slate-400 hover:text-slate-100'
@@ -135,7 +135,7 @@ export const ActiveExerciseNav: React.FC<ActiveExerciseNavProps> = ({
           <button
             type="button"
             onClick={() => onChangeViewMode('list')}
-            className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`min-h-[44px] sm:min-h-[36px] px-3 rounded-lg text-xs font-semibold select-none inline-flex items-center gap-1.5 transition-[background-color,border-color,color,transform,opacity] cursor-pointer whitespace-nowrap shrink-0 active:scale-95 touch-manipulation ${
               viewMode === 'list'
                 ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm'
                 : 'text-slate-400 hover:text-slate-100'
@@ -158,7 +158,7 @@ export const ActiveExerciseNav: React.FC<ActiveExerciseNavProps> = ({
             'Quick exercise navigation',
             'Navegación rápida entre ejercicios'
           )}
-          className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-smooth"
+          className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto overscroll-x-contain no-scrollbar scroll-smooth h-scroll-snap h-scroll-fade pr-5 sm:pr-0 scroll-px-1"
         >
           {workoutItems.map((item, idx) => {
             const { doneSets, totalSets, isComplete } = getExerciseCompletionStats(item, logs, workoutItems);
@@ -175,7 +175,7 @@ export const ActiveExerciseNav: React.FC<ActiveExerciseNavProps> = ({
                 role="tab"
                 aria-selected={isActive}
                 onClick={() => onSelectExercise(idx)}
-                className={`min-h-[40px] sm:min-h-[42px] px-2.5 sm:px-3 py-1.5 rounded-xl border text-left inline-flex items-center gap-1.5 sm:gap-2 transition-colors cursor-pointer shrink-0 active:scale-[0.98] touch-manipulation ${
+                className={`min-h-[44px] sm:min-h-[42px] px-2.5 sm:px-3 py-1.5 rounded-xl border text-left select-none inline-flex items-center gap-1.5 sm:gap-2 transition-colors cursor-pointer shrink-0 snap-start active:scale-[0.98] touch-manipulation ${
                   isActive
                     ? 'bg-emerald-500/15 border-emerald-400/60 text-white'
                     : isComplete
@@ -217,7 +217,7 @@ export const ActiveExerciseNav: React.FC<ActiveExerciseNavProps> = ({
         <button
           type="button"
           onClick={() => onChangeViewMode(viewMode === 'focus' ? 'list' : 'focus')}
-          className="sm:hidden min-h-[44px] min-w-[44px] px-2.5 rounded-xl bg-[#0e1628] border border-slate-800/80 text-slate-200 hover:text-white flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-colors touch-manipulation"
+          className="sm:hidden min-h-[44px] min-w-[44px] px-2.5 rounded-xl bg-[#0e1628] border border-slate-800/80 text-slate-200 hover:text-white select-none flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-colors touch-manipulation"
           title={viewMode === 'focus' ? t.active.viewModeList : t.active.viewModeFocus}
           aria-label={viewMode === 'focus' ? t.active.viewModeList : t.active.viewModeFocus}
         >
@@ -264,7 +264,7 @@ export const FocusExercisePager: React.FC<FocusExercisePagerProps> = ({
         type="button"
         disabled={!hasPrev}
         onClick={() => hasPrev && onSelectExercise(focusedIndex - 1)}
-        className={`min-h-[48px] px-3 py-2 rounded-2xl border flex items-center gap-2 transition-colors text-left ${
+        className={`min-h-[48px] px-3 py-2 rounded-2xl border select-none flex items-center gap-2 transition-colors text-left touch-manipulation ${
           hasPrev
             ? 'bg-[#0e1628] hover:bg-slate-800/80 border-slate-800 text-slate-200 cursor-pointer active:scale-[0.98]'
             : 'bg-slate-950/50 border-slate-900 text-slate-600 cursor-not-allowed opacity-60'
@@ -285,7 +285,7 @@ export const FocusExercisePager: React.FC<FocusExercisePagerProps> = ({
         type="button"
         disabled={!hasNext}
         onClick={() => hasNext && onSelectExercise(focusedIndex + 1)}
-        className={`min-h-[48px] px-3 py-2 rounded-2xl border flex items-center justify-end gap-2 transition-colors text-right ${
+        className={`min-h-[48px] px-3 py-2 rounded-2xl border select-none flex items-center justify-end gap-2 transition-colors text-right touch-manipulation ${
           hasNext
             ? nextDone
               ? 'bg-emerald-500/8 hover:bg-emerald-500/15 border-emerald-500/30 text-emerald-200 cursor-pointer active:scale-[0.98]'

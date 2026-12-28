@@ -45,7 +45,7 @@ export const WorkoutToolbar: React.FC<WorkoutToolbarProps> = ({
               type="button"
               onClick={() => setShowPhasePicker((prev) => !prev)}
               aria-expanded={showPhasePicker}
-              className={`min-h-[40px] px-3 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 active:scale-[0.98] ${
+              className={`min-h-[44px] sm:min-h-[40px] px-3 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 active:scale-[0.98] touch-manipulation ${
                 showPhasePicker
                   ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
                   : 'bg-[#0e1628] text-slate-200 border-slate-800/80 hover:border-slate-700'
@@ -68,7 +68,7 @@ export const WorkoutToolbar: React.FC<WorkoutToolbarProps> = ({
           <button
             type="button"
             onClick={onOpenMobility}
-            className="min-h-[40px] flex px-3 rounded-xl text-xs font-semibold bg-[#0e1628] hover:bg-slate-800/80 text-slate-200 border border-slate-800/80 hover:border-slate-700 items-center gap-1.5 transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap shrink-0"
+            className="min-h-[44px] sm:min-h-[40px] flex px-3 rounded-xl text-xs font-semibold bg-[#0e1628] hover:bg-slate-800/80 text-slate-200 border border-slate-800/80 hover:border-slate-700 items-center gap-1.5 transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap shrink-0 touch-manipulation"
             title={tr('Rotina de Aquecimento Articular Específica (3-5 min)', 'Targeted Joint Warm-Up Routine (3-5 min)', 'Rutina de Calentamiento Articular (3-5 min)')}
           >
             <Sparkles className="w-3.5 h-3.5 text-amber-400" />
@@ -78,7 +78,7 @@ export const WorkoutToolbar: React.FC<WorkoutToolbarProps> = ({
           <button
             type="button"
             onClick={onOpenAddExercise}
-            className="min-h-[40px] flex px-3 rounded-xl text-xs font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 items-center gap-1 transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap shrink-0"
+            className="min-h-[44px] sm:min-h-[40px] flex px-3 rounded-xl text-xs font-bold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/35 items-center gap-1 transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap shrink-0 touch-manipulation"
             title={tr('Adicionar novo exercício ao treino ativo', 'Add a new exercise to active workout', 'Agregar nuevo ejercicio al entreno activo')}
           >
             <Plus className="w-3.5 h-3.5 text-emerald-400" />
@@ -104,7 +104,7 @@ export const WorkoutToolbar: React.FC<WorkoutToolbarProps> = ({
                   onSelectPeriodizationStrategy(phase);
                   setShowPhasePicker(false);
                 }}
-                className={`min-h-[40px] flex-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap ${
+                className={`min-h-[44px] sm:min-h-[40px] flex-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer active:scale-[0.98] whitespace-nowrap touch-manipulation ${
                   isSelected
                     ? 'bg-emerald-500 text-slate-950 font-bold'
                     : 'bg-slate-900/90 text-slate-300 hover:bg-slate-800 hover:text-white border border-slate-800'

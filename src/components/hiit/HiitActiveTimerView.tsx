@@ -160,7 +160,7 @@ export const HiitActiveTimerView: React.FC<HiitActiveTimerViewProps> = ({
           <button
             type="button"
             onClick={onIncrementAmrapRound}
-            className="mt-3 min-h-[48px] px-6 py-2.5 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-bold text-sm flex items-center gap-2 transition-transform active:scale-95 cursor-pointer"
+            className="mt-3 min-h-[48px] px-6 py-2.5 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/40 font-bold text-sm flex items-center gap-2 transition-transform active:scale-95 cursor-pointer touch-manipulation"
           >
             <Plus className="w-4 h-4" />
             <span>{tr('Marcar +1 Round Completo', 'Log +1 Completed Round', 'Sumar +1 Ronda')}</span>
@@ -175,7 +175,7 @@ export const HiitActiveTimerView: React.FC<HiitActiveTimerViewProps> = ({
           onClick={onReset}
           disabled={phase === 'idle'}
           aria-label={tr('Reiniciar', 'Reset', 'Reiniciar')}
-          className="min-h-[48px] min-w-[48px] rounded-2xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 flex items-center justify-center transition-colors cursor-pointer"
+          className="min-h-[48px] min-w-[48px] rounded-2xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 flex items-center justify-center transition-colors cursor-pointer active:scale-95 touch-manipulation"
         >
           <RotateCcw className="w-5 h-5" />
         </button>
@@ -183,7 +183,7 @@ export const HiitActiveTimerView: React.FC<HiitActiveTimerViewProps> = ({
         <button
           type="button"
           onClick={isRunning ? onPause : onStart}
-          className={`min-h-[52px] flex-1 max-w-[220px] px-6 py-3 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 transition-transform active:scale-[0.98] cursor-pointer ${
+          className={`min-h-[52px] flex-1 max-w-[220px] px-6 py-3 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 transition-transform active:scale-[0.98] cursor-pointer touch-manipulation ${
             isRunning
               ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
               : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
@@ -205,7 +205,7 @@ export const HiitActiveTimerView: React.FC<HiitActiveTimerViewProps> = ({
             onClick={onSkipPhase}
             disabled={phase === 'idle' || phase === 'finished'}
             aria-label={tr('Pular fase', 'Skip phase', 'Saltar fase')}
-            className="min-h-[48px] min-w-[48px] rounded-2xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 flex items-center justify-center transition-colors cursor-pointer"
+            className="min-h-[48px] min-w-[48px] rounded-2xl bg-slate-800 hover:bg-slate-700 disabled:opacity-40 text-slate-200 flex items-center justify-center transition-colors cursor-pointer active:scale-95 touch-manipulation"
           >
             <SkipForward className="w-5 h-5" />
           </button>

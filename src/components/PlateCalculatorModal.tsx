@@ -24,6 +24,12 @@ import { useModalBodyLock } from '../hooks/useModalBodyLock';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 import { ModalHeader } from './common/ModalHeader';
+import { HoldRepeatButton } from './common/HoldRepeatButton';
+import {
+  selectInputOnFocus,
+  preserveFocusSelectionOnMouseUp,
+  blurOnEnterKey,
+} from '../utils/mobileInput';
 
 interface PlateCalculatorModalProps {
   isOpen: boolean;
@@ -142,7 +148,7 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[1050] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-xs animate-fadeIn"
+      className="fixed inset-0 z-[1050] flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/85 sm:bg-black/75 sm:backdrop-blur-xs animate-fadeIn"
       onClick={(e) => {
         e.stopPropagation();
         onClose();
@@ -151,7 +157,7 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="bg-[#101828] border border-b-0 sm:border-b border-[#1e2c45] rounded-t-3xl sm:rounded-3xl w-full max-w-md max-h-[88dvh] flex flex-col shadow-2xl relative overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0 focus:outline-none"
+        className="bg-[#101828] border border-b-0 sm:border-b border-[#1e2c45] rounded-t-3xl sm:rounded-3xl w-full max-w-md max-h-[88dvh] flex flex-col shadow-2xl relative overflow-hidden focus:outline-none"
         style={sheetStyle}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
@@ -182,38 +188,39 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
                   setTargetWeightStr(formatPlateWeight(barWeight));
                   soundManager.vibrate(10);
                 }}
-                className="text-xs font-semibold text-slate-400 hover:text-white inline-flex items-center gap-1 px-2 py-1 rounded-lg hover:bg-slate-800/70 cursor-pointer transition-colors"
+                className="min-h-[44px] sm:min-h-[34px] text-xs font-semibold text-slate-400 hover:text-white inline-flex items-center gap-1.5 px-3 sm:px-2 py-1.5 sm:py-1 -mr-2 sm:mr-0 rounded-xl sm:rounded-lg hover:bg-slate-800/70 cursor-pointer transition-colors active:scale-95 touch-manipulation"
               >
-                <RotateCcw className="w-3 h-3" />
+                <RotateCcw className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                 <span>{tr('Zerar anilhas', 'Clear plates', 'Vaciar')}</span>
               </button>
             </div>
 
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => handleAdjustTotal(-largeStep)}
-                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center font-mono text-xs font-bold cursor-pointer active:scale-95 touch-manipulation"
+              <HoldRepeatButton
+                onStep={() => handleAdjustTotal(-largeStep)}
+                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center font-mono text-xs font-bold tabular-nums select-none cursor-pointer active:scale-95 touch-manipulation"
                 aria-label={tr(`Diminuir ${largeStep} ${weightUnit}`, `Decrease ${largeStep} ${weightUnit}`, `Disminuir ${largeStep} ${weightUnit}`)}
               >
                 -{largeStep}
-              </button>
-              <button
-                type="button"
-                onClick={() => handleAdjustTotal(-smallStep)}
-                className="w-10 h-11 min-w-[40px] min-h-[44px] rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 flex items-center justify-center cursor-pointer active:scale-95 touch-manipulation"
+              </HoldRepeatButton>
+              <HoldRepeatButton
+                onStep={() => handleAdjustTotal(-smallStep)}
+                className="w-10 h-11 min-w-[40px] min-h-[44px] rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 flex items-center justify-center select-none cursor-pointer active:scale-95 touch-manipulation"
                 aria-label={tr(`Diminuir ${smallStep} ${weightUnit}`, `Decrease ${smallStep} ${weightUnit}`, `Disminuir ${smallStep} ${weightUnit}`)}
               >
                 <Minus className="w-4 h-4 stroke-[2.5]" />
-              </button>
+              </HoldRepeatButton>
 
               <div className="flex-1 relative">
                 <input
                   type="text"
                   inputMode="decimal"
+                  enterKeyHint="done"
                   pattern="[0-9]*[.,]?[0-9]*"
                   value={targetWeightStr}
-                  onFocus={(e) => e.target.select()}
+                  onFocus={(e) => selectInputOnFocus(e.currentTarget)}
+                  onMouseUp={preserveFocusSelectionOnMouseUp}
+                  onKeyDown={blurOnEnterKey}
                   onChange={(e) => {
                     const raw = e.target.value.replace(/,/g, '.').replace(/[^0-9.]/g, '');
                     const parts = raw.split('.');
@@ -227,22 +234,20 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
                 </span>
               </div>
 
-              <button
-                type="button"
-                onClick={() => handleAdjustTotal(smallStep)}
-                className="w-10 h-11 min-w-[40px] min-h-[44px] rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 flex items-center justify-center cursor-pointer active:scale-95 touch-manipulation"
+              <HoldRepeatButton
+                onStep={() => handleAdjustTotal(smallStep)}
+                className="w-10 h-11 min-w-[40px] min-h-[44px] rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 flex items-center justify-center select-none cursor-pointer active:scale-95 touch-manipulation"
                 aria-label={tr(`Aumentar ${smallStep} ${weightUnit}`, `Increase ${smallStep} ${weightUnit}`, `Aumentar ${smallStep} ${weightUnit}`)}
               >
                 <Plus className="w-4 h-4 stroke-[2.5]" />
-              </button>
-              <button
-                type="button"
-                onClick={() => handleAdjustTotal(largeStep)}
-                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center font-mono text-xs font-bold cursor-pointer active:scale-95 touch-manipulation"
+              </HoldRepeatButton>
+              <HoldRepeatButton
+                onStep={() => handleAdjustTotal(largeStep)}
+                className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 flex items-center justify-center font-mono text-xs font-bold tabular-nums select-none cursor-pointer active:scale-95 touch-manipulation"
                 aria-label={tr(`Aumentar ${largeStep} ${weightUnit}`, `Increase ${largeStep} ${weightUnit}`, `Aumentar ${largeStep} ${weightUnit}`)}
               >
                 +{largeStep}
-              </button>
+              </HoldRepeatButton>
             </div>
           </div>
 
@@ -265,7 +270,7 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
               {/* Lado Esquerdo (espelhado) */}
               <div className="relative z-10 flex items-center justify-end gap-0.5 flex-1 pr-2">
                 {overflowPlatesCount > 0 && (
-                  <span className="text-[10px] font-mono font-bold text-slate-400 mr-1">
+                  <span className="text-[10px] font-mono font-bold tabular-nums text-slate-400 mr-1">
                     +{overflowPlatesCount}
                   </span>
                 )}
@@ -313,7 +318,7 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
                   </div>
                 ))}
                 {overflowPlatesCount > 0 && (
-                  <span className="text-[10px] font-mono font-bold text-slate-400 ml-1">
+                  <span className="text-[10px] font-mono font-bold tabular-nums text-slate-400 ml-1">
                     +{overflowPlatesCount}
                   </span>
                 )}
@@ -382,12 +387,12 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
                 type="button"
                 onClick={() => setShowGymInventory((prev) => !prev)}
                 aria-expanded={showGymInventory}
-                className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-300 hover:text-emerald-400 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                className="min-h-[44px] sm:min-h-[32px] px-2 -mr-2 sm:px-0 sm:mr-0 inline-flex items-center gap-1 text-xs sm:text-[11px] font-bold text-slate-300 hover:text-emerald-400 transition-colors cursor-pointer whitespace-nowrap shrink-0 touch-manipulation"
               >
-                <SlidersHorizontal className="w-3 h-3" />
+                <SlidersHorizontal className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                 <span>{tr('Anilhas da academia', 'Gym plates', 'Discos del gym')}</span>
                 <ChevronDown
-                  className={`w-3 h-3 transition-transform ${showGymInventory ? 'rotate-180' : ''}`}
+                  className={`w-3.5 h-3.5 sm:w-3 sm:h-3 transition-transform ${showGymInventory ? 'rotate-180' : ''}`}
                 />
               </button>
             </div>
@@ -406,13 +411,13 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
                     <button
                       type="button"
                       onClick={handleResetGymPlates}
-                      className="text-[11px] font-bold text-emerald-400 hover:text-emerald-300 cursor-pointer whitespace-nowrap shrink-0"
+                      className="min-h-[44px] sm:min-h-[32px] px-2 -mr-2 sm:px-0 sm:mr-0 text-xs sm:text-[11px] font-bold text-emerald-400 hover:text-emerald-300 cursor-pointer whitespace-nowrap shrink-0 touch-manipulation"
                     >
                       {tr('Todas', 'All', 'Todos')}
                     </button>
                   )}
                 </div>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex flex-wrap gap-2 sm:gap-1.5">
                   {standardPlates.map((plate) => {
                     const isEnabled = enabledPlateWeights.includes(plate.weightKg);
                     return (
@@ -421,7 +426,7 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
                         type="button"
                         onClick={() => handleToggleGymPlate(plate.weightKg)}
                         aria-pressed={isEnabled}
-                        className={`min-h-[36px] px-2.5 py-1 rounded-lg border text-xs font-mono font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer touch-manipulation ${
+                        className={`min-h-[44px] sm:min-h-[36px] px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg border text-xs font-mono font-bold tabular-nums select-none inline-flex items-center gap-1.5 transition-colors cursor-pointer active:scale-95 touch-manipulation ${
                           isEnabled
                             ? 'bg-emerald-500/15 border-emerald-500/40 text-white'
                             : 'bg-slate-900/70 border-slate-800 text-slate-500 line-through'
@@ -447,7 +452,7 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
                   key={plate.weightKg}
                   type="button"
                   onClick={() => handleAddPlatePair(plate.weightKg)}
-                  className="min-h-[42px] px-2 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700/80 flex flex-col items-center justify-center gap-0.5 cursor-pointer active:scale-95 transition-colors touch-manipulation"
+                  className="min-h-[44px] px-2 py-1.5 rounded-xl bg-slate-800/80 hover:bg-slate-700 border border-slate-700/80 flex flex-col items-center justify-center gap-0.5 select-none cursor-pointer active:scale-95 transition-colors touch-manipulation"
                 >
                   <span className={`w-3 h-1.5 rounded-full ${plate.bgClass}`} />
                   <span className="font-mono text-xs font-bold text-white tabular-nums">+{plate.label}</span>
@@ -476,7 +481,7 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
                     key={preset.id}
                     type="button"
                     onClick={() => handleSelectBar(preset.weightKg)}
-                    className={`min-h-[40px] px-2 py-1.5 rounded-xl text-xs font-bold transition-colors cursor-pointer active:scale-95 touch-manipulation ${
+                    className={`min-h-[44px] sm:min-h-[40px] px-2 py-1.5 rounded-xl text-xs font-bold tabular-nums select-none transition-colors cursor-pointer active:scale-95 touch-manipulation ${
                       isSelected
                         ? 'bg-emerald-500 text-slate-950'
                         : 'bg-slate-800/70 text-slate-300 border border-slate-700/70 hover:text-white'
@@ -492,11 +497,11 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
         </div>
 
         {/* Rodapé com Ação Principal */}
-        <div className="p-4 border-t border-slate-800/80 bg-[#0b1220] flex items-center gap-2.5">
+        <div className="p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:pb-4 border-t border-slate-800/80 bg-[#0b1220] flex items-center gap-2.5 shrink-0">
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs sm:text-sm cursor-pointer active:scale-95 transition-colors"
+            className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs sm:text-sm cursor-pointer active:scale-95 transition-colors touch-manipulation"
           >
             {t.common.close}
           </button>
@@ -508,7 +513,7 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
                 onApplyWeight(displayToKg(result.achievedWeightKg, weightUnit));
                 onClose();
               }}
-              className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-colors shadow-md"
+              className="flex-1 min-h-[44px] px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs sm:text-sm tabular-nums select-none inline-flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition-colors shadow-md touch-manipulation"
             >
               <Check className="w-4 h-4 stroke-[3]" />
               <span>

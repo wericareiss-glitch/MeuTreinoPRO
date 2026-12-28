@@ -9,6 +9,12 @@ export type Theme = 'dark' | 'oled' | 'light';
 export type ThemeMode = 'system' | 'dark' | 'oled' | 'light';
 export type AccentColor = 'emerald' | 'gold' | 'cyan' | 'crimson';
 
+export const THEME_STATUS_BAR_COLORS: Record<Theme, string> = {
+  light: '#ffffff',
+  dark: '#0d1424',
+  oled: '#000000',
+};
+
 const THEME_STORAGE_KEY = 'meutreino_theme';
 const THEME_MODE_STORAGE_KEY = 'meutreino_theme_mode';
 const AUTO_DETECT_DISABLED_KEY = 'meutreino_auto_theme_disabled';
@@ -205,10 +211,7 @@ export function applyThemeToDOM(theme: Theme) {
     metaTheme.setAttribute('name', 'theme-color');
     document.head.appendChild(metaTheme);
   }
-  metaTheme.setAttribute(
-    'content',
-    theme === 'light' ? '#f8fafc' : theme === 'oled' ? '#000000' : '#090d16'
-  );
+  metaTheme.setAttribute('content', THEME_STATUS_BAR_COLORS[theme] || THEME_STATUS_BAR_COLORS.dark);
 
   // Mantém ícones da barra de status do iOS PWA legíveis tanto no Tema Claro quanto no Escuro/OLED
   let metaAppleStatus = document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');

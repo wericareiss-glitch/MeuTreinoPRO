@@ -192,7 +192,7 @@ export function matchesEquipmentFilter(
   }
 }
 
-function normalizeSearchText(str?: string | null): string {
+export function normalizeSearchText(str?: string | null): string {
   if (!str) return '';
   return str
     .normalize('NFD')
