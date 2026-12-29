@@ -35,9 +35,18 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ userId = nul
   const { t, tr } = useI18n();
   const syncStatus = useSyncStatus(userId);
   const wasOfflineRef = useRef<boolean>(false);
+  const isMountedRef = useRef<boolean>(true);
+  const resolvingRef = useRef<boolean>(false);
   const [showReconnected, setShowReconnected] = useState(false);
   const [showConflictOptions, setShowConflictOptions] = useState(false);
   const [resolvingMode, setResolvingMode] = useState<SyncConflictResolution | null>(null);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -73,16 +82,22 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ userId = nul
 
   const handleResolveConflict = async (resolution: SyncConflictResolution) => {
     const targetUserId = syncStatus.pendingConflict?.userId || userId;
-    if (!targetUserId || resolvingMode) return;
+    if (!targetUserId || resolvingRef.current) return;
+    resolvingRef.current = true;
     setResolvingMode(resolution);
     try {
       const { verifyAndMergeDatabase } = await import('../services/dataIntegritySync');
       await verifyAndMergeDatabase(targetUserId, { force: true, resolution });
-      setShowConflictOptions(false);
+      if (isMountedRef.current) {
+        setShowConflictOptions(false);
+      }
     } catch {
       // Errors are surfaced via syncStatus
     } finally {
-      setResolvingMode(null);
+      resolvingRef.current = false;
+      if (isMountedRef.current) {
+        setResolvingMode(null);
+      }
     }
   };
 
@@ -120,6 +135,7 @@ export const OfflineIndicator: React.FC<OfflineIndicatorProps> = ({ userId = nul
       : null;
 
   if (activeConflict) {
+    if (isKeyboardOpen) return null;
     const localCount = activeConflict.localPendingCount;
     const remoteCount = activeConflict.remoteNewerCount;
     const metaText = tr(

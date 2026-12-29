@@ -35,8 +35,8 @@ import {
   isConditioningSession,
   resolveConditioningRounds,
 } from '../utils/conditioningFilter';
-import { useModalBodyLock } from '../hooks/useModalBodyLock';
-import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { BottomSheetModal } from './common/BottomSheetModal';
+import { logger } from '../utils/logger';
 
 interface WorkoutPdfExportModalProps {
   isOpen: boolean;
@@ -58,8 +58,6 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
   const { t, tr, dateLocale } = useI18n();
   const titleId = useId();
   const [weightUnit] = useWeightUnit();
-  useModalBodyLock(isOpen);
-  const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const [includeCues, setIncludeCues] = useState(true);
   const [includeBlankBoxes, setIncludeBlankBoxes] = useState(true);
   const [downloadedToast, setDownloadedToast] = useState(false);
@@ -76,17 +74,8 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
       setDownloadedToast(false);
       setDownloadError(null);
       setIsDownloading(false);
-      return;
     }
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   React.useEffect(() => {
     return () => {
@@ -125,7 +114,7 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
         setDownloadedToast(false);
       }, 3000);
     } catch (err) {
-      console.error('Erro ao gerar PDF:', err);
+      logger.error('Erro ao gerar PDF:', err);
       setDownloadError(
         tr(
           'Não foi possível gerar o PDF neste navegador. Tente usar "Imprimir Folha A4".',
@@ -143,21 +132,17 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      className="print-modal-backdrop fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/90 sm:bg-black/85 sm:backdrop-blur-md animate-fadeIn"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <BottomSheetModal
+      isOpen={isOpen}
+      onClose={onClose}
+      labelledBy={titleId}
+      maxWidthClass="max-w-3xl"
+      maxHeightClass="max-h-[min(92dvh,calc(var(--vvh,100dvh)-1rem))]"
+      containerClassName="print-modal-backdrop"
+      overlayClassName="bg-black/90 sm:bg-black/85 sm:backdrop-blur-md"
+      sheetClassName="print-modal-container bg-[#0e1628] border border-b-0 sm:border-b border-slate-700 rounded-t-3xl sm:rounded-3xl flex flex-col shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0"
+      dragHandleClassName="print-hidden bg-[#0a101f]"
     >
-      <div
-        className="print-modal-container bg-[#0e1628] border border-b-0 sm:border-b border-slate-700 rounded-t-3xl sm:rounded-3xl w-full max-w-3xl max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0"
-        style={sheetStyle}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <ModalDragHandle {...dragHandleProps} className="print-hidden bg-[#0a101f]" />
 
         {/* Top Modal Header */}
         <div className="print-hidden p-4 sm:p-5 border-b border-slate-800 flex items-center justify-between gap-3 bg-[#0a101f]">
@@ -550,7 +535,6 @@ export const WorkoutPdfExportModal: React.FC<WorkoutPdfExportModalProps> = ({
             {t.common.close}
           </button>
         </div>
-      </div>
-    </div>
+    </BottomSheetModal>
   );
 };

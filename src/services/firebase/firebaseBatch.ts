@@ -22,6 +22,7 @@ import {
   QueryDocumentSnapshot,
   DocumentData,
 } from 'firebase/firestore';
+import { logger } from '../../utils/logger';
 
 export const FIRESTORE_SESSIONS_LIMIT = 500;
 export const FIRESTORE_ROUTINES_LIMIT = 200;
@@ -96,7 +97,7 @@ export async function fetchIncrementalSubcollectionDocs(
     if (isOfflineError(err)) {
       throw err;
     }
-    console.warn('Consulta incremental por updatedAt indisponível; usando sincronização completa:', err);
+    logger.warn('Consulta incremental por updatedAt indisponível; usando sincronização completa:', err);
     return null;
   }
 }
@@ -160,7 +161,7 @@ export async function commitBatchWritesWithDb(
       if (isOfflineError(err)) {
         return { succeeded, failed: ops.length - succeeded, offline: true };
       }
-      console.warn('Lote writeBatch falhou; executando fallback individual para preservar demais itens:', err);
+      logger.warn('Lote writeBatch falhou; executando fallback individual para preservar demais itens:', err);
       for (const op of chunk) {
         try {
           if (op.type === 'set') {
@@ -178,7 +179,7 @@ export async function commitBatchWritesWithDb(
             return { succeeded, failed: ops.length - succeeded, offline: true };
           }
           failed++;
-          console.warn(`Falha individual ao sincronizar ${op.label || op.ref.path}:`, itemErr);
+          logger.warn(`Falha individual ao sincronizar ${op.label || op.ref.path}:`, itemErr);
         }
       }
     }

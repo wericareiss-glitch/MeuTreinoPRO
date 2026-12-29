@@ -102,15 +102,15 @@ export function useSheetDragToClose(isOpen: boolean, onClose: () => void) {
       return;
     }
 
-    const progress = Math.min(1, deltaY / 320);
+    const progress = deltaY > 0 ? Math.min(1, deltaY / 320) : 0;
     if (dragging) {
       sheet.style.animation = 'none';
     }
     sheet.style.willChange = dragging ? 'transform' : '';
     sheet.style.transition = dragging
       ? 'none'
-      : 'transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 180ms ease';
-    sheet.style.transform = deltaY > 0 ? `translate3d(0, ${deltaY}px, 0)` : '';
+      : 'transform 280ms cubic-bezier(0.32, 0.72, 0, 1), opacity 200ms ease';
+    sheet.style.transform = deltaY !== 0 ? `translate3d(0, ${deltaY}px, 0)` : '';
     sheet.style.opacity = deltaY > 0 ? String(Math.max(0.84, 1 - progress * 0.16)) : '';
 
     const backdrop = backdropElRef.current;
@@ -118,7 +118,7 @@ export function useSheetDragToClose(isOpen: boolean, onClose: () => void) {
       const backdropStyleObj = backdrop.style as CSSStyleDeclaration & {
         webkitBackdropFilter?: string;
       };
-      backdrop.style.transition = dragging ? 'none' : 'opacity 200ms ease';
+      backdrop.style.transition = dragging ? 'none' : 'opacity 240ms cubic-bezier(0.32, 0.72, 0, 1)';
       backdrop.style.opacity = deltaY > 0 ? String(Math.max(0.2, 1 - progress * 0.8)) : '';
       backdrop.style.backdropFilter = dragging ? 'none' : '';
       backdropStyleObj.webkitBackdropFilter = dragging ? 'none' : '';
@@ -169,7 +169,7 @@ export function useSheetDragToClose(isOpen: boolean, onClose: () => void) {
     // Leading-edge rAF coalescing: zero initial latency, max 1 DOM write per frame on 120Hz screens
     if (rafIdRef.current === null) {
       applyDragStyles(deltaY, true);
-      if (deltaY <= 0) {
+      if (deltaY === 0) {
         return;
       }
       rafIdRef.current = window.requestAnimationFrame(() => {
@@ -203,7 +203,9 @@ export function useSheetDragToClose(isOpen: boolean, onClose: () => void) {
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (dragStartYRef.current === null || activePointerIdRef.current !== e.pointerId) return;
-    const deltaY = Math.max(0, e.clientY - dragStartYRef.current);
+    const rawDeltaY = e.clientY - dragStartYRef.current;
+    // Resistência elástica sutil ao puxar para cima (sensação de sheet nativo iOS)
+    const deltaY = rawDeltaY >= 0 ? rawDeltaY : -Math.min(10, Math.pow(Math.abs(rawDeltaY), 0.65));
     updateDragDelta(deltaY);
   };
 

@@ -10,12 +10,7 @@ import {
 import { UserProfile, GenderOption, LevelOption, FocusOption, SplitOption } from '../types/workout';
 import { authStorage, calculateDefaultBudget } from '../utils/auth';
 import { safeJsonParse } from '../utils/storage';
-import {
-  MAX_BACKUP_FILE_BYTES,
-  EncryptedBackupEnvelope,
-  isEncryptedBackupEnvelope,
-  decryptBackupEnvelope,
-} from '../utils/backupCrypto';
+import type { EncryptedBackupEnvelope } from '../utils/backupCrypto';
 import { auth } from '../services/firebaseAuth';
 import {
   checkBiometricAvailability,
@@ -31,10 +26,12 @@ import {
   BiometricAvailability,
 } from '../utils/biometricAuth';
 import { useI18n } from '../utils/i18n';
-import { useModalBodyLock } from '../hooks/useModalBodyLock';
+import { BottomSheetModal } from './common/BottomSheetModal';
 import { executeGoogleSignInFlow } from './auth/googleSignInFlow';
 import { LoginTabForm, SavedDeviceProfileItem } from './auth/LoginTabForm';
 import { RegisterTabForm } from './auth/RegisterTabForm';
+
+const MAX_AUTH_BACKUP_FILE_BYTES = 5 * 1024 * 1024;
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -45,7 +42,6 @@ interface AuthModalProps {
 export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose }) => {
   const { tr } = useI18n();
   const titleId = useId();
-  useModalBodyLock(isOpen, { onClose });
   const [tab, setTab] = useState<'login' | 'register'>(() => {
     return authStorage.hasRegisteredUsers() ? 'login' : 'register';
   });
@@ -111,27 +107,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
     };
   }, [isOpen]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (pendingEncryptedBackup) {
-        setPendingEncryptedBackup(null);
-        setBackupDecryptPassword('');
-        return;
-      }
-      if (pendingPinUser) {
-        setPendingPinUser(null);
-        setPinLoginInput('');
-        return;
-      }
-      if (onClose) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, pendingEncryptedBackup, pendingPinUser, onClose]);
+  const handleDialogEscape = () => {
+    if (pendingEncryptedBackup) {
+      setPendingEncryptedBackup(null);
+      setBackupDecryptPassword('');
+      return;
+    }
+    if (pendingPinUser) {
+      setPendingPinUser(null);
+      setPinLoginInput('');
+      return;
+    }
+    if (onClose) {
+      onClose();
+    }
+  };
 
   const savedDeviceProfiles = useMemo<SavedDeviceProfileItem[]>(() => {
     if (!isOpen) return [];
@@ -167,22 +157,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
     const inputEl = e.target;
     const file = inputEl.files?.[0];
     if (!file) return;
-    if (file.size > MAX_BACKUP_FILE_BYTES) {
+    if (file.size > MAX_AUTH_BACKUP_FILE_BYTES) {
       setError(tr('Arquivo de backup muito grande (máximo 5 MB).', 'Backup file too large (max 5 MB).', 'Archivo de respaldo demasiado grande (máx. 5 MB).'));
       inputEl.value = '';
       return;
     }
     const reader = new FileReader();
-    reader.onload = (event) => {
+    reader.onload = async (event) => {
       try {
         const parsed = safeJsonParse<Record<string, unknown>>(event.target?.result as string);
+        const { isEncryptedBackupEnvelope } = await import('../utils/backupCrypto');
         if (isEncryptedBackupEnvelope(parsed)) {
           setError(null);
           setPendingEncryptedBackup(parsed);
           setBackupDecryptPassword('');
           return;
         }
-        const res = authStorage.importBackupFile(parsed);
+        const res = await authStorage.importBackupFileAsync(parsed);
         if (res.error) {
           setError(res.error);
         } else if (res.user) {
@@ -208,9 +199,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
     setError(null);
     setIsDecryptingBackup(true);
     try {
+      const { decryptBackupEnvelope } = await import('../utils/backupCrypto');
       const plainJson = await decryptBackupEnvelope(pendingEncryptedBackup, backupDecryptPassword);
       const parsed = safeJsonParse<Record<string, unknown>>(plainJson);
-      const res = authStorage.importBackupFile(parsed);
+      const res = await authStorage.importBackupFileAsync(parsed);
       if (res.error) {
         setError(res.error);
       } else if (res.user) {
@@ -482,13 +474,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
       window.matchMedia('(display-mode: standalone)').matches);
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      className="fixed inset-0 z-50 flex items-center justify-center pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/90 sm:bg-black/85 sm:backdrop-blur-md animate-fadeIn"
+    <BottomSheetModal
+      isOpen={isOpen}
+      onClose={handleDialogEscape}
+      labelledBy={titleId}
+      centered
+      showDragHandle={false}
+      closeOnBackdropClick={false}
+      maxWidthClass="max-w-lg"
+      maxHeightClass="max-h-[min(92dvh,calc(var(--vvh,100dvh)-1.5rem))]"
+      overlayClassName="bg-black/90 sm:bg-black/85 sm:backdrop-blur-md"
+      sheetClassName="bg-[#101828] border border-[#1e2c45] rounded-3xl overflow-y-auto overscroll-contain p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:p-6 shadow-2xl relative"
     >
-      <div className="bg-[#101828] border border-[#1e2c45] rounded-3xl w-full max-w-lg max-h-[92dvh] overflow-y-auto overscroll-contain p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:p-6 shadow-2xl relative">
         {/* Brand Header */}
         <div className="text-center mb-4">
           <div className="w-10 h-10 mx-auto rounded-2xl bg-emerald-500 flex items-center justify-center text-slate-950 mb-2">
@@ -700,7 +697,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
             onSubmit={handleRegister}
           />
         )}
-      </div>
-    </div>
+    </BottomSheetModal>
   );
 };

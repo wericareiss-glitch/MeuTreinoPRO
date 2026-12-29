@@ -55,6 +55,36 @@ function isIOSTouchDevice(): boolean {
   );
 }
 
+const MODAL_DIMMED_THEME_COLORS: Record<'light' | 'dark' | 'oled', string> = {
+  light: '#828b99',
+  dark: '#040710',
+  oled: '#000000',
+};
+
+const RESTORED_THEME_COLORS: Record<'light' | 'dark' | 'oled', string> = {
+  light: '#ffffff',
+  dark: '#0d1424',
+  oled: '#000000',
+};
+
+function getCurrentDomTheme(): 'light' | 'dark' | 'oled' {
+  if (typeof document === 'undefined') return 'dark';
+  const attr = document.documentElement?.getAttribute('data-theme');
+  if (attr === 'light' || attr === 'oled' || attr === 'dark') return attr;
+  return 'dark';
+}
+
+function syncStatusBarForModal(dimmed: boolean) {
+  if (typeof document === 'undefined') return;
+  const meta =
+    document.getElementById('meta-theme-color') ||
+    document.querySelector('meta[name="theme-color"]');
+  if (!meta) return;
+  const theme = getCurrentDomTheme();
+  const nextColor = dimmed ? MODAL_DIMMED_THEME_COLORS[theme] : RESTORED_THEME_COLORS[theme];
+  meta.setAttribute('content', nextColor);
+}
+
 function acquireBodyLock() {
   if (typeof document === 'undefined' || !document.body) return;
   clearPendingIosScrollRestore();
@@ -69,6 +99,7 @@ function acquireBodyLock() {
       html.style.overflow = 'hidden';
     }
     body.style.overflow = 'hidden';
+    syncStatusBarForModal(true);
 
     // No iOS Safari / iOS PWA, apenas overflow: hidden não impede o scroll rubber-band de fundo.
     // Fixamos o body preservando o scrollY exato para restaurar sem salto ao fechar.
@@ -116,6 +147,7 @@ function releaseBodyLock(hadEditableFocus: boolean = false) {
     body.style.overflow = savedBodyOverflow ?? '';
     savedBodyOverflow = null;
     savedHtmlOverflow = null;
+    syncStatusBarForModal(false);
 
     if (lockedWithFixedPosition) {
       body.style.position = savedBodyPosition ?? '';

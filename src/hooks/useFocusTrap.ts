@@ -26,11 +26,32 @@ interface FocusTrapEntry {
 let trapIdSeq = 0;
 const activeTrapStack: FocusTrapEntry[] = [];
 
+function isCoarseTouchPointer(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return window.matchMedia('(pointer: coarse)').matches;
+}
+
+function isEditableInputElement(el: HTMLElement | null): boolean {
+  if (!el) return false;
+  if (el.isContentEditable) return true;
+  const tag = el.tagName;
+  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (tag === 'INPUT') {
+    const type = ((el as HTMLInputElement).type || 'text').toLowerCase();
+    return !['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'hidden'].includes(type);
+  }
+  return false;
+}
+
 function isElementFocusable(el: HTMLElement): boolean {
   if (el.hasAttribute('disabled') || el.getAttribute('aria-disabled') === 'true') {
     return false;
   }
-  if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true') {
+  if (
+    el.hasAttribute('hidden') ||
+    el.getAttribute('aria-hidden') === 'true' ||
+    Boolean(el.closest('[hidden], [aria-hidden="true"], [inert]'))
+  ) {
     return false;
   }
   if (el.style.display === 'none' || el.style.visibility === 'hidden') {
@@ -106,7 +127,26 @@ export function registerDialogFocusTrap(
 
     const focusables = getFocusableElements(container);
     if (focusables.length > 0) {
-      focusElementSafely(focusables[0]);
+      const firstFocusable = focusables[0];
+      // Em telas touch, evita focar automaticamente campos de texto ao abrir o modal
+      // (a menos que tenham autofocus explícito) para não abrir o teclado virtual de surpresa.
+      if (
+        isCoarseTouchPointer() &&
+        isEditableInputElement(firstFocusable) &&
+        !firstFocusable.hasAttribute('autofocus')
+      ) {
+        const nonEditableFocusable = focusables.find((el) => !isEditableInputElement(el));
+        if (nonEditableFocusable) {
+          focusElementSafely(nonEditableFocusable);
+          return true;
+        }
+        if (!container.hasAttribute('tabindex')) {
+          container.setAttribute('tabindex', '-1');
+        }
+        focusElementSafely(container);
+        return true;
+      }
+      focusElementSafely(firstFocusable);
       return true;
     }
 
@@ -185,7 +225,11 @@ export function registerDialogFocusTrap(
       activeTrapStack.splice(idx, 1);
     }
 
-    if (previouslyFocused && previouslyFocused.isConnected) {
+    if (
+      previouslyFocused &&
+      previouslyFocused.isConnected &&
+      !(isCoarseTouchPointer() && isEditableInputElement(previouslyFocused))
+    ) {
       focusElementSafely(previouslyFocused);
     }
   };

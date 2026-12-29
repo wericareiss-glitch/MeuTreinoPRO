@@ -81,12 +81,13 @@ class HeartRateBleManager {
   private bpm: number | null = null;
   private deviceName: string | null = null;
   private listeners = new Set<HrListener>();
+  private connectAttemptSeq = 0;
 
   private handleValueChanged = (event: Event) => {
     const target = event.target as unknown as BleCharacteristicLike | null;
     if (!target?.value) return;
     const parsed = parseHeartRateMeasurement(target.value);
-    if (parsed !== null) {
+    if (parsed !== null && parsed !== this.bpm) {
       this.bpm = parsed;
       this.emit();
     }
@@ -121,7 +122,13 @@ class HeartRateBleManager {
 
   private emit() {
     const snapshot = this.getSnapshot();
-    this.listeners.forEach((cb) => cb(snapshot));
+    this.listeners.forEach((cb) => {
+      try {
+        cb(snapshot);
+      } catch {
+        // Ignore subscriber error so other listeners remain synced
+      }
+    });
   }
 
   getSnapshot() {
@@ -160,6 +167,27 @@ class HeartRateBleManager {
     this.deviceName = null;
   }
 
+  private abortStaleDevice(device: BleDeviceLike | null, characteristic?: BleCharacteristicLike | null) {
+    if (characteristic) {
+      try {
+        characteristic.removeEventListener('characteristicvaluechanged', this.handleValueChanged);
+        void Promise.resolve(characteristic.stopNotifications()).catch(() => {});
+      } catch {
+        // ignore
+      }
+    }
+    if (device) {
+      try {
+        device.removeEventListener('gattserverdisconnected', this.handleDisconnected);
+        if (device.gatt?.connected) {
+          device.gatt.disconnect();
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+
   async connect(): Promise<{ ok: boolean; error?: string }> {
     if (!isWebBluetoothSupported()) {
       this.status = 'unsupported';
@@ -170,10 +198,14 @@ class HeartRateBleManager {
       return { ok: false, error: 'already_connecting' };
     }
 
+    const attemptId = ++this.connectAttemptSeq;
+    const isStale = () => this.connectAttemptSeq !== attemptId;
     const nav = navigator as Navigator & { bluetooth?: NavigatorBluetoothLike };
     const prevStatus = this.status;
     const hadConnectedDevice = Boolean(this.device?.gatt?.connected);
     let switchedDevice = false;
+    let pendingDevice: BleDeviceLike | null = null;
+    let pendingCharacteristic: BleCharacteristicLike | null = null;
 
     try {
       this.status = 'connecting';
@@ -182,6 +214,11 @@ class HeartRateBleManager {
       const device = await nav.bluetooth!.requestDevice({
         filters: [{ services: ['heart_rate'] }],
       });
+      pendingDevice = device;
+      if (isStale()) {
+        this.abortStaleDevice(device);
+        return { ok: false, error: 'cancelled' };
+      }
 
       switchedDevice = true;
       this.disconnectPreviousSilently();
@@ -190,16 +227,40 @@ class HeartRateBleManager {
       device.addEventListener('gattserverdisconnected', this.handleDisconnected);
 
       const server = await device.gatt!.connect();
+      if (isStale()) {
+        this.abortStaleDevice(device);
+        return { ok: false, error: 'cancelled' };
+      }
+
       const service = await server.getPrimaryService('heart_rate');
+      if (isStale()) {
+        this.abortStaleDevice(device);
+        return { ok: false, error: 'cancelled' };
+      }
+
       const characteristic = await service.getCharacteristic('heart_rate_measurement');
+      pendingCharacteristic = characteristic;
+      if (isStale()) {
+        this.abortStaleDevice(device, characteristic);
+        return { ok: false, error: 'cancelled' };
+      }
+
       this.characteristic = characteristic;
       characteristic.addEventListener('characteristicvaluechanged', this.handleValueChanged);
       await characteristic.startNotifications();
+      if (isStale()) {
+        this.abortStaleDevice(device, characteristic);
+        return { ok: false, error: 'cancelled' };
+      }
 
       this.status = 'connected';
       this.emit();
       return { ok: true };
     } catch (err) {
+      if (isStale()) {
+        this.abortStaleDevice(pendingDevice, pendingCharacteristic);
+        return { ok: false, error: 'cancelled' };
+      }
       const name = err instanceof Error ? err.name : '';
       if (!switchedDevice && (name === 'NotFoundError' || name === 'AbortError')) {
         this.status = hadConnectedDevice ? 'connected' : prevStatus;
@@ -217,6 +278,7 @@ class HeartRateBleManager {
   }
 
   disconnect() {
+    this.connectAttemptSeq += 1;
     this.disconnectPreviousSilently();
     this.status = isWebBluetoothSupported() ? 'disconnected' : 'unsupported';
     this.emit();

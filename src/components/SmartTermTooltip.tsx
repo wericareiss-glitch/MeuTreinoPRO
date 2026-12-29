@@ -358,7 +358,12 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
     const vvOffsetTop = vv ? Math.max(0, vv.offsetTop) : 0;
     const isMobile = vw < 640;
     const tooltipWidth = isMobile ? Math.min(vw - 24, 384) : 320;
-    const estimatedHeight = Math.min(290, Math.max(160, vh - 24));
+    const measuredHeight = popoverRef.current?.offsetHeight || 0;
+    const maxVisibleHeight = Math.max(160, vh - 24);
+    const tooltipHeight =
+      measuredHeight > 0
+        ? Math.min(measuredHeight, maxVisibleHeight)
+        : Math.min(290, maxVisibleHeight);
 
     // Horizontal alignment clamped strictly inside viewport margins (12px)
     let left = 12;
@@ -379,25 +384,36 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
     const spaceAbove = rect.top - vvOffsetTop;
     const spaceBelow = vvOffsetTop + vh - rect.bottom;
 
-    if (spaceAbove >= estimatedHeight + 16 || (spaceAbove > spaceBelow && spaceAbove >= 180)) {
-      const preferredTop = rect.top - estimatedHeight - 8;
-      const topVal = Math.max(
-        vvOffsetTop + 12,
-        Math.min(vvOffsetTop + vh - estimatedHeight - 12, Math.round(preferredTop))
-      );
-      setCoords({ left, top: topVal, bottom: undefined, isMobile });
-    } else {
-      const topVal = Math.max(
-        vvOffsetTop + 12,
-        Math.min(vvOffsetTop + vh - estimatedHeight - 12, Math.round(rect.bottom + 8))
-      );
-      setCoords({ left, top: topVal, bottom: undefined, isMobile });
-    }
+    const topVal =
+      spaceAbove >= tooltipHeight + 16 || (spaceAbove > spaceBelow && spaceAbove >= 180)
+        ? Math.max(
+            vvOffsetTop + 12,
+            Math.min(vvOffsetTop + vh - tooltipHeight - 12, Math.round(rect.top - tooltipHeight - 8))
+          )
+        : Math.max(
+            vvOffsetTop + 12,
+            Math.min(vvOffsetTop + vh - tooltipHeight - 12, Math.round(rect.bottom + 8))
+          );
+
+    setCoords((prev) =>
+      prev.left === left && prev.top === topVal && prev.bottom === undefined && prev.isMobile === isMobile
+        ? prev
+        : { left, top: topVal, bottom: undefined, isMobile }
+    );
   }, [align]);
 
   useEffect(() => {
     if (!isOpen) return;
     updatePosition();
+
+    // Re-alinha uma vez após o portal pintar para usar a altura real medida do popover
+    let mountMeasureRafId: number | null = null;
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      mountMeasureRafId = window.requestAnimationFrame(() => {
+        mountMeasureRafId = null;
+        updatePosition();
+      });
+    }
 
     const releaseBack = registerModalBackHandler(() => setIsOpen(false));
 
@@ -413,7 +429,15 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
     };
 
     let positionRafId: number | null = null;
-    const handleScrollOrResize = () => {
+    const handleScrollOrResize = (e?: Event) => {
+      if (
+        e &&
+        e.type === 'scroll' &&
+        e.target instanceof Node &&
+        popoverRef.current?.contains(e.target)
+      ) {
+        return;
+      }
       if (positionRafId !== null) return;
       if (typeof window.requestAnimationFrame === 'function') {
         positionRafId = window.requestAnimationFrame(() => {
@@ -441,6 +465,9 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
     vv?.addEventListener('scroll', handleScrollOrResize);
     return () => {
       releaseBack();
+      if (mountMeasureRafId !== null && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(mountMeasureRafId);
+      }
       if (positionRafId !== null && typeof window.cancelAnimationFrame === 'function') {
         window.cancelAnimationFrame(positionRafId);
       }

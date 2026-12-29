@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { soundManager } from '../utils/audio';
 
 interface UseRestTimerMediaSessionParams {
@@ -37,6 +37,17 @@ export function useRestTimerMediaSession({
   onAdjust,
   onStopAndClose,
 }: UseRestTimerMediaSessionParams): void {
+  const isRunningRef = useRef(isRunning);
+  const onToggleRunningRef = useRef(onToggleRunning);
+  const onAdjustRef = useRef(onAdjust);
+  const onStopAndCloseRef = useRef(onStopAndClose);
+  isRunningRef.current = isRunning;
+  onToggleRunningRef.current = onToggleRunning;
+  onAdjustRef.current = onAdjust;
+  onStopAndCloseRef.current = onStopAndClose;
+
+  const isMediaActive = hasStartedEver || isRunning;
+
   // Update lock-screen metadata only on state or active exercise changes
   useEffect(() => {
     if (
@@ -46,9 +57,10 @@ export function useRestTimerMediaSession({
     ) {
       return;
     }
-    if (!hasStartedEver && !isRunning) {
+    if (!isMediaActive) {
       try {
         navigator.mediaSession.playbackState = 'none';
+        navigator.mediaSession.metadata = null;
       } catch {
         // Ignore MediaSession errors
       }
@@ -71,14 +83,27 @@ export function useRestTimerMediaSession({
     } catch {
       // Safe fallback if browser restricts MediaSession metadata updates
     }
-  }, [hasStartedEver, isRunning, activeExerciseName, restLabel, tr]);
+  }, [isMediaActive, isRunning, activeExerciseName, restLabel, tr]);
+
+  // Clear ghost lock-screen card when RestTimerDock unmounts (e.g. exiting active workout)
+  useEffect(() => {
+    return () => {
+      if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+      try {
+        navigator.mediaSession.playbackState = 'none';
+        navigator.mediaSession.metadata = null;
+      } catch {
+        // Ignore MediaSession cleanup errors
+      }
+    };
+  }, []);
 
   // Sync progress bar on start/pause/adjust/duration change
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
       return;
     }
-    if (!hasStartedEver && !isRunning) return;
+    if (!isMediaActive) return;
     if (!('setPositionState' in navigator.mediaSession) || totalTime <= 0) return;
 
     try {
@@ -92,14 +117,14 @@ export function useRestTimerMediaSession({
     } catch {
       // Some browsers reject playbackRate: 0 on older implementations; fallback silently
     }
-  }, [hasStartedEver, isRunning, totalTime, mediaPositionSyncTick, timeLeftRef]);
+  }, [isMediaActive, isRunning, totalTime, mediaPositionSyncTick, timeLeftRef]);
 
-  // Register transport action handlers
+  // Register transport action handlers once while timer is active (no pause/resume flicker)
   useEffect(() => {
     if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) {
       return;
     }
-    if (!hasStartedEver && !isRunning) return;
+    if (!isMediaActive) return;
 
     const safeSetHandler = (
       action: MediaSessionAction,
@@ -113,29 +138,29 @@ export function useRestTimerMediaSession({
     };
 
     safeSetHandler('play', () => {
-      if (!isRunning) onToggleRunning();
+      if (!isRunningRef.current) onToggleRunningRef.current();
     });
     safeSetHandler('pause', () => {
-      if (isRunning) onToggleRunning();
+      if (isRunningRef.current) onToggleRunningRef.current();
     });
     safeSetHandler('previoustrack', () => {
-      onAdjust(-15);
+      onAdjustRef.current(-15);
       soundManager.vibrate(20);
     });
     safeSetHandler('seekbackward', () => {
-      onAdjust(-15);
+      onAdjustRef.current(-15);
       soundManager.vibrate(20);
     });
     safeSetHandler('nexttrack', () => {
-      onAdjust(15);
+      onAdjustRef.current(15);
       soundManager.vibrate(20);
     });
     safeSetHandler('seekforward', () => {
-      onAdjust(15);
+      onAdjustRef.current(15);
       soundManager.vibrate(20);
     });
     safeSetHandler('stop', () => {
-      onStopAndClose();
+      onStopAndCloseRef.current();
     });
 
     return () => {
@@ -147,5 +172,5 @@ export function useRestTimerMediaSession({
       safeSetHandler('seekforward', null);
       safeSetHandler('stop', null);
     };
-  }, [hasStartedEver, isRunning, onToggleRunning, onAdjust, onStopAndClose]);
+  }, [isMediaActive]);
 }

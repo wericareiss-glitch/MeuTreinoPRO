@@ -15,6 +15,8 @@ class SoundManager {
 
   private iosHapticLabel: HTMLLabelElement | null = null;
   private lastIosHapticAt: number = 0;
+  private iosKeepAliveEnabledCache: boolean | null = null;
+  private lastGestureRecoveryAt: number = 0;
 
   private getContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -47,14 +49,22 @@ class SoundManager {
    * por ligações, Siri, áudios do WhatsApp ou bloqueio de tela no iOS/Android.
    */
   public recoverAudioAfterInterruption(): void {
-    if (this.ctx) {
-      const state = this.ctx.state as string;
-      if (state === 'suspended' || state === 'interrupted') {
-        this.ctx.resume().catch(() => {});
-      }
+    const ctxState = this.ctx ? (this.ctx.state as string) : '';
+    const needsCtxResume = ctxState === 'suspended' || ctxState === 'interrupted';
+    const needsKeepAlive =
+      this.wantsKeepAlive &&
+      (!this.isIOSDevice() || this.getIOSKeepAliveEnabled()) &&
+      (!this.silentAudioEl || this.silentAudioEl.paused || !this.isKeepAliveActive);
+
+    if (!needsCtxResume && !needsKeepAlive) {
+      return;
     }
 
-    if (this.wantsKeepAlive && (!this.isIOSDevice() || this.getIOSKeepAliveEnabled())) {
+    if (needsCtxResume && this.ctx) {
+      this.ctx.resume().catch(() => {});
+    }
+
+    if (needsKeepAlive) {
       const audio = this.silentAudioEl;
       if (!audio) {
         const firstToken = this.keepAliveTokens.values().next().value;
@@ -94,18 +104,26 @@ class SoundManager {
   public bindLifecycleUnlock(): () => void {
     if (typeof window === 'undefined' || typeof document === 'undefined') return () => {};
 
-    const unlockIfNeeded = () => {
+    const unlockOnResume = () => {
       this.recoverAudioAfterInterruption();
     };
 
-    const unsubscribeResume = subscribeToAppResume(unlockIfNeeded);
-    window.addEventListener('pointerdown', unlockIfNeeded, { passive: true, capture: true });
-    window.addEventListener('touchend', unlockIfNeeded, { passive: true, capture: true });
+    // Deduplica pointerdown + touchend disparados no mesmo toque no mobile
+    const unlockOnGesture = () => {
+      const now = Date.now();
+      if (now - this.lastGestureRecoveryAt < 250) return;
+      this.lastGestureRecoveryAt = now;
+      this.recoverAudioAfterInterruption();
+    };
+
+    const unsubscribeResume = subscribeToAppResume(unlockOnResume);
+    window.addEventListener('pointerdown', unlockOnGesture, { passive: true, capture: true });
+    window.addEventListener('touchend', unlockOnGesture, { passive: true, capture: true });
 
     return () => {
       unsubscribeResume();
-      window.removeEventListener('pointerdown', unlockIfNeeded, true);
-      window.removeEventListener('touchend', unlockIfNeeded, true);
+      window.removeEventListener('pointerdown', unlockOnGesture, true);
+      window.removeEventListener('touchend', unlockOnGesture, true);
     };
   }
 
@@ -177,15 +195,19 @@ class SoundManager {
   }
 
   public getIOSKeepAliveEnabled(): boolean {
+    if (this.iosKeepAliveEnabledCache !== null) return this.iosKeepAliveEnabledCache;
     if (typeof window === 'undefined') return false;
     try {
-      return window.localStorage.getItem(this.IOS_KEEPALIVE_KEY) === 'true';
+      const enabled = window.localStorage.getItem(this.IOS_KEEPALIVE_KEY) === 'true';
+      this.iosKeepAliveEnabledCache = enabled;
+      return enabled;
     } catch {
       return false;
     }
   }
 
   public setIOSKeepAliveEnabled(enabled: boolean): void {
+    this.iosKeepAliveEnabledCache = enabled;
     if (typeof window !== 'undefined') {
       try {
         window.localStorage.setItem(this.IOS_KEEPALIVE_KEY, enabled ? 'true' : 'false');

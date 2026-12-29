@@ -22,6 +22,7 @@ import {
   BodyMeasurement,
 } from '../types/workout';
 import { safeStorage } from '../utils/storage';
+import { logger } from '../utils/logger';
 import { sanitizeFirestoreDocId } from '../utils/sessionRebuilder';
 import { clearAllDirtySyncQueue, recordDeletedTombstones } from '../utils/syncQueue';
 import { resolveSingleMeasurementPhotosFromIdb } from '../utils/photoVaultIdb';
@@ -109,7 +110,7 @@ export async function testConnection(force = false): Promise<boolean> {
     } catch (error) {
       if (isOfflineError(error)) {
         lastConnectedAt = 0;
-        console.warn('Firebase Firestore: cliente offline ou aguardando conexão.');
+        logger.warn('Firebase Firestore: cliente offline ou aguardando conexão.');
         return false;
       }
       const code = (error as { code?: string } | null)?.code || '';
@@ -159,25 +160,29 @@ export interface FirestoreErrorInfo {
   };
 }
 
+function redactEmailForLog(email?: string | null): string | null {
+  return email ? '[redacted]' : null;
+}
+
 export function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
       userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
+      email: redactEmailForLog(auth.currentUser?.email),
       emailVerified: auth.currentUser?.emailVerified,
       isAnonymous: auth.currentUser?.isAnonymous,
       tenantId: auth.currentUser?.tenantId,
       providerInfo:
         auth.currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
-          email: provider.email,
+          email: redactEmailForLog(provider.email),
         })) || [],
     },
     operationType,
     path,
   };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  logger.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
 }
 
@@ -316,7 +321,7 @@ export async function syncUserProfileToCloud(profile: UserProfile): Promise<bool
     return true;
   } catch (err) {
     if (isOfflineError(err)) {
-      console.warn('Firebase Firestore offline: perfil salvo apenas localmente.');
+      logger.warn('Firebase Firestore offline: perfil salvo apenas localmente.');
       return false;
     }
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -335,7 +340,7 @@ export async function syncRoutineToCloud(userId: string, routine: GeneratedWorko
     return true;
   } catch (err) {
     if (isOfflineError(err)) {
-      console.warn('Firebase Firestore offline: rotina salva apenas localmente.');
+      logger.warn('Firebase Firestore offline: rotina salva apenas localmente.');
       return false;
     }
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -379,7 +384,7 @@ export async function deleteRoutineFromCloud(userId: string, routineId: string):
     return true;
   } catch (err) {
     if (isOfflineError(err)) {
-      console.warn('Firebase Firestore offline: exclusão da rotina será sincronizada mais tarde.');
+      logger.warn('Firebase Firestore offline: exclusão da rotina será sincronizada mais tarde.');
       return false;
     }
     handleFirestoreError(err, OperationType.DELETE, path);
@@ -398,7 +403,7 @@ export async function syncSessionToCloud(userId: string, session: WorkoutSession
     return true;
   } catch (err) {
     if (isOfflineError(err)) {
-      console.warn('Firebase Firestore offline: sessão salva apenas localmente.');
+      logger.warn('Firebase Firestore offline: sessão salva apenas localmente.');
       return false;
     }
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -427,7 +432,7 @@ export async function deleteSessionFromCloud(userId: string, sessionId: string):
     return true;
   } catch (err) {
     if (isOfflineError(err)) {
-      console.warn('Firebase Firestore offline: exclusão da sessão será sincronizada mais tarde.');
+      logger.warn('Firebase Firestore offline: exclusão da sessão será sincronizada mais tarde.');
       return false;
     }
     handleFirestoreError(err, OperationType.DELETE, path);
@@ -462,7 +467,7 @@ export async function clearAllSessionsFromCloud(userId: string): Promise<boolean
     return !res.offline && res.failed === 0;
   } catch (err) {
     if (isOfflineError(err)) {
-      console.warn('Firebase Firestore offline: limpeza de sessões será sincronizada mais tarde.');
+      logger.warn('Firebase Firestore offline: limpeza de sessões será sincronizada mais tarde.');
       return false;
     }
     handleFirestoreError(err, OperationType.DELETE, path);
@@ -499,10 +504,10 @@ export async function deleteAllUserDataFromCloud(userId: string): Promise<boolea
     return !res.offline && res.failed === 0;
   } catch (err) {
     if (isOfflineError(err)) {
-      console.warn('Firebase Firestore offline: exclusão em nuvem não pôde ser concluída agora.');
+      logger.warn('Firebase Firestore offline: exclusão em nuvem não pôde ser concluída agora.');
       return false;
     }
-    console.warn('Erro ao excluir dados do usuário no Firestore:', err);
+    logger.warn('Erro ao excluir dados do usuário no Firestore:', err);
     return false;
   }
 }
@@ -518,7 +523,7 @@ export async function syncMeasurementToCloud(userId: string, measurement: BodyMe
     return true;
   } catch (err) {
     if (isOfflineError(err)) {
-      console.warn('Firebase Firestore offline: medida salva apenas localmente.');
+      logger.warn('Firebase Firestore offline: medida salva apenas localmente.');
       return false;
     }
     handleFirestoreError(err, OperationType.WRITE, path);
@@ -547,7 +552,7 @@ export async function deleteMeasurementFromCloud(userId: string, measurementId: 
     return true;
   } catch (err) {
     if (isOfflineError(err)) {
-      console.warn('Firebase Firestore offline: exclusão da medida será sincronizada mais tarde.');
+      logger.warn('Firebase Firestore offline: exclusão da medida será sincronizada mais tarde.');
       return false;
     }
     handleFirestoreError(err, OperationType.DELETE, path);
@@ -648,7 +653,7 @@ export async function purgeMeasurementPhotosFromCloud(userId: string): Promise<b
     return !res.offline && res.failed === 0;
   } catch (err) {
     if (isOfflineError(err)) return false;
-    console.warn('Erro ao limpar fotos das medições no Firestore:', err);
+    logger.warn('Erro ao limpar fotos das medições no Firestore:', err);
     return false;
   }
 }
@@ -689,7 +694,7 @@ export async function reconcileBackupToFirebase(userId: string, userProfile: Use
     return await syncAllToFirebase(userId, userProfile);
   } catch (err) {
     if (isOfflineError(err)) return false;
-    console.warn('Erro ao reconciliar backup com o Firestore:', err);
+    logger.warn('Erro ao reconciliar backup com o Firestore:', err);
     return false;
   }
 }
@@ -753,10 +758,10 @@ export async function fetchUserDataFromFirebase(userId: string): Promise<{
     return { profile, routines, sessions, measurements };
   } catch (err) {
     if (isOfflineError(err)) {
-      console.warn('Firebase Firestore offline ou sem conexão: mantendo dados locais do dispositivo.');
+      logger.warn('Firebase Firestore offline ou sem conexão: mantendo dados locais do dispositivo.');
       return null;
     }
-    console.error('Erro ao baixar dados do Firestore:', err);
+    logger.error('Erro ao baixar dados do Firestore:', err);
     return null;
   }
 }

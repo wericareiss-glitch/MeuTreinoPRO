@@ -29,8 +29,7 @@ import {
 import {
   deleteUserStorageData,
   migrateUserDataImpl,
-  importBackupFileImpl,
-} from './auth/backupImport';
+} from './auth/userDataMigration';
 
 export {
   ALL_MUSCLE_GROUPS,
@@ -441,7 +440,8 @@ export const authStorage = {
     return { success: true };
   },
 
-  importBackupFile(backupData: unknown): { user?: UserProfile; error?: string } {
+  async importBackupFileAsync(backupData: unknown): Promise<{ user?: UserProfile; error?: string }> {
+    const { importBackupFileImpl } = await import('./auth/backupImport');
     return importBackupFileImpl(this, backupData);
   },
 

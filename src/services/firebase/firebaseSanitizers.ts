@@ -15,6 +15,7 @@ import {
 } from '../../types/workout';
 import { sanitizeFirestoreDocId } from '../../utils/sessionRebuilder';
 import { getLocalOnlyPhotosPref } from '../../utils/measurementPhotos';
+import { FIRESTORE_LIMITS } from './firestoreContract';
 
 function isFirestoreSpecialObject(val: object): boolean {
   if (val instanceof Date) return true;
@@ -205,34 +206,35 @@ export function normalizeRemoteMeasurement(raw: Record<string, unknown>): BodyMe
 }
 
 export function buildAllowedUserProfilePayload(profile: UserProfile, currentUid: string): Record<string, unknown> {
+  const L = FIRESTORE_LIMITS.profile;
   const safeName = (
     typeof profile.name === 'string' && profile.name.trim() ? profile.name.trim() : 'Atleta'
-  ).slice(0, 120);
+  ).slice(0, L.nameMax);
   const rawRest = (profile as UserProfile & { restSeconds?: number }).restSeconds;
   const payload: Record<string, unknown> = {
     id: currentUid,
     userId: currentUid,
     name: safeName,
-    username: trimStringOpt(profile.username, 64),
-    email: trimStringOpt(profile.email, 160),
-    weightKg: clampNumberOpt(profile.weightKg, 0, 500),
-    heightM: clampNumberOpt(profile.heightM, 0, 300),
-    age: clampNumberOpt(profile.age, 0, 150) ?? null,
-    bodyFatPercent: clampNumberOpt(profile.bodyFatPercent, 0, 100) ?? null,
-    gender: trimStringOpt(profile.gender, 16),
-    level: trimStringOpt(profile.level, 32),
-    focus: trimStringOpt(profile.focus, 32),
-    frequency: clampNumberOpt(profile.frequency, 1, 7),
-    preferredSplit: trimStringOpt(profile.preferredSplit, 40),
-    equip: trimStringOpt(profile.equip, 32),
-    exercisesPerMuscle: clampNumberOpt(profile.exercisesPerMuscle, 1, 10),
-    weeklyBudget: clampNumberOpt(profile.weeklyBudget, 0, 500),
-    restSeconds: clampNumberOpt(rawRest, 10, 600),
+    username: trimStringOpt(profile.username, L.usernameMax),
+    email: trimStringOpt(profile.email, L.emailMax),
+    weightKg: clampNumberOpt(profile.weightKg, L.weightKg[0], L.weightKg[1]),
+    heightM: clampNumberOpt(profile.heightM, L.heightM[0], L.heightM[1]),
+    age: clampNumberOpt(profile.age, L.age[0], L.age[1]) ?? null,
+    bodyFatPercent: clampNumberOpt(profile.bodyFatPercent, L.bodyFatPercent[0], L.bodyFatPercent[1]) ?? null,
+    gender: trimStringOpt(profile.gender, L.genderMax),
+    level: trimStringOpt(profile.level, L.levelMax),
+    focus: trimStringOpt(profile.focus, L.focusMax),
+    frequency: clampNumberOpt(profile.frequency, L.frequency[0], L.frequency[1]),
+    preferredSplit: trimStringOpt(profile.preferredSplit, L.preferredSplitMax),
+    equip: trimStringOpt(profile.equip, L.equipMax),
+    exercisesPerMuscle: clampNumberOpt(profile.exercisesPerMuscle, L.exercisesPerMuscle[0], L.exercisesPerMuscle[1]),
+    weeklyBudget: clampNumberOpt(profile.weeklyBudget, L.weeklyBudget[0], L.weeklyBudget[1]),
+    restSeconds: clampNumberOpt(rawRest, L.restSeconds[0], L.restSeconds[1]),
     muscleBudgets:
       profile.muscleBudgets && typeof profile.muscleBudgets === 'object'
-        ? Object.fromEntries(Object.entries(profile.muscleBudgets).slice(0, 20))
+        ? Object.fromEntries(Object.entries(profile.muscleBudgets).slice(0, L.muscleBudgetsMaxEntries))
         : undefined,
-    periodizationStrategy: trimStringOpt(profile.periodizationStrategy, 32),
+    periodizationStrategy: trimStringOpt(profile.periodizationStrategy, L.periodizationStrategyMax),
     nutritionPlan:
       profile.nutritionPlan && typeof profile.nutritionPlan === 'object' ? profile.nutritionPlan : null,
     customExercises: sanitizeCustomExercisesList(profile.customExercises),
@@ -240,8 +242,8 @@ export function buildAllowedUserProfilePayload(profile: UserProfile, currentUid:
     achievedGoals: sanitizeAchievedGoalsList(profile.achievedGoals),
     weightUnit: profile.weightUnit === 'lb' ? 'lb' : profile.weightUnit === 'kg' ? 'kg' : undefined,
     isVisitor: Boolean(profile.isVisitor),
-    createdAt: trimStringOpt(profile.createdAt, 64),
-    updatedAt: trimStringOpt(profile.updatedAt, 64) || new Date().toISOString(),
+    createdAt: trimStringOpt(profile.createdAt, L.timestampMax),
+    updatedAt: trimStringOpt(profile.updatedAt, L.timestampMax) || new Date().toISOString(),
     serverTimestamp: serverTimestamp(),
   };
   return deepCleanForFirestore(payload);
@@ -251,6 +253,7 @@ export function buildAllowedRoutinePayload(
   routine: GeneratedWorkoutRoutine,
   currentUid: string
 ): Record<string, unknown> {
+  const L = FIRESTORE_LIMITS.routine;
   const r = routine as GeneratedWorkoutRoutine & {
     order?: number;
     splitFocus?: string;
@@ -259,28 +262,28 @@ export function buildAllowedRoutinePayload(
     isQuickWorkout?: boolean;
   };
   const safeId = sanitizeFirestoreDocId(r.id, 'routine', r.letter || 'A');
-  const safeName = (typeof r.name === 'string' && r.name.trim() ? r.name.trim() : 'Treino').slice(0, 160);
+  const safeName = (typeof r.name === 'string' && r.name.trim() ? r.name.trim() : 'Treino').slice(0, L.nameMax);
   const payload: Record<string, unknown> = {
     id: safeId,
     userId: currentUid,
-    letter: trimStringOpt(r.letter, 12),
+    letter: trimStringOpt(r.letter, L.letterMax),
     name: safeName,
-    subtitle: trimStringOpt(r.subtitle, 240),
-    split: trimStringOpt(r.split, 40),
-    strategy: trimStringOpt(r.strategy, 40),
-    periodizationStrategy: trimStringOpt(r.periodizationStrategy, 40),
-    volumeDistribution: trimStringOpt(r.volumeDistribution, 40),
-    splitFocus: trimStringOpt(r.splitFocus, 40),
-    muscleGroups: Array.isArray(r.muscleGroups) ? r.muscleGroups.slice(0, 20) : undefined,
-    items: Array.isArray(r.items) ? r.items.slice(0, 60) : undefined,
-    totalSets: clampNumberOpt(r.totalSets, 0, 300),
-    estimatedMinutes: clampNumberOpt(r.estimatedMinutes, 0, 600),
+    subtitle: trimStringOpt(r.subtitle, L.subtitleMax),
+    split: trimStringOpt(r.split, L.shortTagMax),
+    strategy: trimStringOpt(r.strategy, L.shortTagMax),
+    periodizationStrategy: trimStringOpt(r.periodizationStrategy, L.shortTagMax),
+    volumeDistribution: trimStringOpt(r.volumeDistribution, L.shortTagMax),
+    splitFocus: trimStringOpt(r.splitFocus, L.shortTagMax),
+    muscleGroups: Array.isArray(r.muscleGroups) ? r.muscleGroups.slice(0, L.muscleGroupsMaxItems) : undefined,
+    items: Array.isArray(r.items) ? r.items.slice(0, L.itemsMaxCount) : undefined,
+    totalSets: clampNumberOpt(r.totalSets, L.totalSets[0], L.totalSets[1]),
+    estimatedMinutes: clampNumberOpt(r.estimatedMinutes, L.estimatedMinutes[0], L.estimatedMinutes[1]),
     isCustom: typeof r.isCustom === 'boolean' ? r.isCustom : undefined,
     isQuickWorkout: typeof r.isQuickWorkout === 'boolean' ? r.isQuickWorkout : undefined,
-    version: clampNumberOpt(r.version, 0, 1000000),
-    order: clampNumberOpt(r.order, 0, 10000),
-    createdAt: trimStringOpt(r.createdAt, 64),
-    updatedAt: trimStringOpt(r.updatedAt, 64) || new Date().toISOString(),
+    version: clampNumberOpt(r.version, L.version[0], L.version[1]),
+    order: clampNumberOpt(r.order, L.order[0], L.order[1]),
+    createdAt: trimStringOpt(r.createdAt, L.timestampMax),
+    updatedAt: trimStringOpt(r.updatedAt, L.timestampMax) || new Date().toISOString(),
     deleted: false,
     deletedAt: null,
   };
@@ -291,6 +294,7 @@ export function buildAllowedSessionPayload(
   session: WorkoutSessionSummary,
   currentUid: string
 ): Record<string, unknown> {
+  const L = FIRESTORE_LIMITS.session;
   const s = session as WorkoutSessionSummary & {
     routineId?: string;
     createdAt?: string;
@@ -300,16 +304,18 @@ export function buildAllowedSessionPayload(
   const payload: Record<string, unknown> = {
     id: safeId,
     userId: currentUid,
-    date: trimStringOpt(s.date, 64) || new Date().toISOString(),
-    splitName: trimStringOpt(s.splitName, 160),
-    totalSets: clampNumberOpt(s.totalSets, 0, 500),
-    totalVolumeLoadKg: clampNumberOpt(s.totalVolumeLoadKg, 0, 5000000),
-    completedExercises: Array.isArray(s.completedExercises) ? s.completedExercises.slice(0, 60) : undefined,
-    notes: trimStringOpt(s.notes ?? '', 4000),
-    durationMinutes: clampNumberOpt(s.durationMinutes, 0, 1440),
-    routineId: trimStringOpt(s.routineId, 128),
-    createdAt: trimStringOpt(s.createdAt, 64),
-    updatedAt: trimStringOpt(s.updatedAt, 64) || new Date().toISOString(),
+    date: trimStringOpt(s.date, L.timestampMax) || new Date().toISOString(),
+    splitName: trimStringOpt(s.splitName, L.splitNameMax),
+    totalSets: clampNumberOpt(s.totalSets, L.totalSets[0], L.totalSets[1]),
+    totalVolumeLoadKg: clampNumberOpt(s.totalVolumeLoadKg, L.totalVolumeLoadKg[0], L.totalVolumeLoadKg[1]),
+    completedExercises: Array.isArray(s.completedExercises)
+      ? s.completedExercises.slice(0, L.completedExercisesMaxCount)
+      : undefined,
+    notes: trimStringOpt(s.notes ?? '', L.notesMax),
+    durationMinutes: clampNumberOpt(s.durationMinutes, L.durationMinutes[0], L.durationMinutes[1]),
+    routineId: trimStringOpt(s.routineId, L.routineIdMax),
+    createdAt: trimStringOpt(s.createdAt, L.timestampMax),
+    updatedAt: trimStringOpt(s.updatedAt, L.timestampMax) || new Date().toISOString(),
     deleted: false,
     deletedAt: null,
   };
@@ -320,27 +326,28 @@ export function buildAllowedMeasurementPayload(
   measurement: BodyMeasurement,
   currentUid: string
 ): Record<string, unknown> {
+  const L = FIRESTORE_LIMITS.measurement;
   const m = measurement as BodyMeasurement & { createdAt?: string };
   const safeId = sanitizeFirestoreDocId(m.id, 'm', m.date);
   const localOnlyPhotos = getLocalOnlyPhotosPref(currentUid);
   const payload: Record<string, unknown> = {
     id: safeId,
     userId: currentUid,
-    date: trimStringOpt(m.date, 64) || new Date().toISOString(),
-    weightKg: clampNumberOpt(m.weightKg, 0, 500),
-    waistCm: clampNumberOpt(m.waistCm, 0, 300) ?? null,
-    chestCm: clampNumberOpt(m.chestCm, 0, 300) ?? null,
-    armsCm: clampNumberOpt(m.armsCm, 0, 150) ?? null,
-    thighsCm: clampNumberOpt(m.thighsCm, 0, 200) ?? null,
-    calvesCm: clampNumberOpt(m.calvesCm, 0, 150) ?? null,
-    hipsCm: clampNumberOpt(m.hipsCm, 0, 300) ?? null,
-    bodyFatPercent: clampNumberOpt(m.bodyFatPercent, 0, 100) ?? null,
-    photoFront: localOnlyPhotos ? null : safeBase64PhotoOpt(m.photoFront, 250000),
-    photoBack: localOnlyPhotos ? null : safeBase64PhotoOpt(m.photoBack, 250000),
-    photoSide: localOnlyPhotos ? null : safeBase64PhotoOpt(m.photoSide, 250000),
-    notes: trimStringOpt(m.notes, 2000) ?? null,
-    createdAt: trimStringOpt(m.createdAt, 64),
-    updatedAt: trimStringOpt(m.updatedAt, 64) || new Date().toISOString(),
+    date: trimStringOpt(m.date, L.timestampMax) || new Date().toISOString(),
+    weightKg: clampNumberOpt(m.weightKg, L.weightKg[0], L.weightKg[1]),
+    waistCm: clampNumberOpt(m.waistCm, L.waistCm[0], L.waistCm[1]) ?? null,
+    chestCm: clampNumberOpt(m.chestCm, L.chestCm[0], L.chestCm[1]) ?? null,
+    armsCm: clampNumberOpt(m.armsCm, L.armsCm[0], L.armsCm[1]) ?? null,
+    thighsCm: clampNumberOpt(m.thighsCm, L.thighsCm[0], L.thighsCm[1]) ?? null,
+    calvesCm: clampNumberOpt(m.calvesCm, L.calvesCm[0], L.calvesCm[1]) ?? null,
+    hipsCm: clampNumberOpt(m.hipsCm, L.hipsCm[0], L.hipsCm[1]) ?? null,
+    bodyFatPercent: clampNumberOpt(m.bodyFatPercent, L.bodyFatPercent[0], L.bodyFatPercent[1]) ?? null,
+    photoFront: localOnlyPhotos ? null : safeBase64PhotoOpt(m.photoFront, L.photoBase64Max),
+    photoBack: localOnlyPhotos ? null : safeBase64PhotoOpt(m.photoBack, L.photoBase64Max),
+    photoSide: localOnlyPhotos ? null : safeBase64PhotoOpt(m.photoSide, L.photoBase64Max),
+    notes: trimStringOpt(m.notes, L.notesMax) ?? null,
+    createdAt: trimStringOpt(m.createdAt, L.timestampMax),
+    updatedAt: trimStringOpt(m.updatedAt, L.timestampMax) || new Date().toISOString(),
     deleted: false,
     deletedAt: null,
   };

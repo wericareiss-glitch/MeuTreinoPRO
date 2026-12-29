@@ -15,6 +15,7 @@ interface WakeLockSentinelLike {
 
 class ScreenWakeLockManager {
   private sentinel: WakeLockSentinelLike | null = null;
+  private acquirePromise: Promise<boolean> | null = null;
   private activeTokens: Set<string> = new Set();
   private listeners: Set<(active: boolean) => void> = new Set();
   private retryCount = 0;
@@ -67,55 +68,69 @@ class ScreenWakeLockManager {
     if (this.sentinel) {
       return true;
     }
+    if (this.acquirePromise) {
+      return this.acquirePromise;
+    }
 
-    try {
-      const wakeLockApi = navigator.wakeLock as
-        | { request: (type: 'screen') => Promise<WakeLockSentinelLike> }
-        | undefined;
-      if (!wakeLockApi) return false;
-      const sentinel = await wakeLockApi.request('screen');
-      // Caso todos os tokens tenham sido liberados enquanto a Promise resolvia
-      if (this.activeTokens.size === 0) {
-        try {
-          await sentinel.release();
-        } catch {
-          // Ignore
+    const requestPromise = (async (): Promise<boolean> => {
+      try {
+        const wakeLockApi = navigator.wakeLock as
+          | { request: (type: 'screen') => Promise<WakeLockSentinelLike> }
+          | undefined;
+        if (!wakeLockApi) return false;
+        const sentinel = await wakeLockApi.request('screen');
+        // Caso todos os tokens tenham sido liberados ou outro sentinel já esteja ativo enquanto a Promise resolvia
+        if (this.activeTokens.size === 0 || this.sentinel) {
+          try {
+            await sentinel.release();
+          } catch {
+            // Ignore
+          }
+          return Boolean(this.sentinel);
         }
+
+        this.sentinel = sentinel;
+        this.retryCount = 0;
+        this.clearRetryTimer();
+        this.notify();
+
+        sentinel.addEventListener('release', () => {
+          if (this.sentinel === sentinel) {
+            this.sentinel = null;
+            this.notify();
+          }
+          // Só tenta readquirir com backoff limitado se ainda houver tokens ativos e a aba estiver visível
+          if (
+            this.activeTokens.size > 0 &&
+            typeof document !== 'undefined' &&
+            document.visibilityState === 'visible' &&
+            this.retryCount < ScreenWakeLockManager.MAX_AUTO_RETRIES
+          ) {
+            this.retryCount += 1;
+            const delayMs = this.retryCount * 1500;
+            this.clearRetryTimer();
+            this.retryTimer = setTimeout(() => {
+              this.retryTimer = null;
+              if (this.activeTokens.size > 0 && document.visibilityState === 'visible' && !this.sentinel) {
+                this.acquireSentinel().catch(() => {});
+              }
+            }, delayMs);
+          }
+        });
+
+        return true;
+      } catch {
         return false;
       }
+    })();
 
-      this.sentinel = sentinel;
-      this.retryCount = 0;
-      this.clearRetryTimer();
-      this.notify();
-
-      sentinel.addEventListener('release', () => {
-        if (this.sentinel === sentinel) {
-          this.sentinel = null;
-          this.notify();
-        }
-        // Só tenta readquirir com backoff limitado se ainda houver tokens ativos e a aba estiver visível
-        if (
-          this.activeTokens.size > 0 &&
-          typeof document !== 'undefined' &&
-          document.visibilityState === 'visible' &&
-          this.retryCount < ScreenWakeLockManager.MAX_AUTO_RETRIES
-        ) {
-          this.retryCount += 1;
-          const delayMs = this.retryCount * 1500;
-          this.clearRetryTimer();
-          this.retryTimer = setTimeout(() => {
-            this.retryTimer = null;
-            if (this.activeTokens.size > 0 && document.visibilityState === 'visible' && !this.sentinel) {
-              this.acquireSentinel().catch(() => {});
-            }
-          }, delayMs);
-        }
-      });
-
-      return true;
-    } catch {
-      return false;
+    this.acquirePromise = requestPromise;
+    try {
+      return await requestPromise;
+    } finally {
+      if (this.acquirePromise === requestPromise) {
+        this.acquirePromise = null;
+      }
     }
   }
 

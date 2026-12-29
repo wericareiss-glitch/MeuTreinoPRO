@@ -3,15 +3,15 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useId, useState, useEffect, useMemo, useDeferredValue } from 'react';
+import React, { useId, useState, useEffect, useMemo, useDeferredValue, useCallback } from 'react';
 import { Check, Plus, Dumbbell, Sparkles, Search, BookOpen } from 'lucide-react';
 import { Exercise, EquipmentRequirement, MuscleGroup } from '../types/workout';
 import { EXERCISE_DATABASE, MUSCLE_NAMES } from '../data/exerciseDatabase';
 import { getStoredCustomExercises, normalizeSearchText } from '../utils/exerciseFilters';
 import { useAuth } from '../contexts/AuthContext';
 import { useI18n } from '../utils/i18n';
-import { useModalBodyLock } from '../hooks/useModalBodyLock';
-import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { localizeExerciseName } from '../utils/exerciseLocalization';
+import { BottomSheetModal } from './common/BottomSheetModal';
 import { ModalHeader } from './common/ModalHeader';
 import { blurOnEnterKey } from '../utils/mobileInput';
 import { ExerciseGuideModal } from './ExerciseGuideModal';
@@ -35,16 +35,11 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
   equipmentFilter,
   onSelectExercise,
 }) => {
-  const { t, tr } = useI18n();
+  const { t, tr, language } = useI18n();
   const titleId = useId();
-  useModalBodyLock(isOpen);
   const { currentUser, saveUserCustomExercise } = useAuth();
   const activeUserId = currentUser?.id || null;
   const [isCreatingNew, setIsCreatingNew] = useState(false);
-  const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, () => {
-    setIsCreatingNew(false);
-    onClose();
-  });
   const [searchQuery, setSearchQuery] = useState('');
   const [customName, setCustomName] = useState('');
   const [customNotes, setCustomNotes] = useState('');
@@ -53,6 +48,11 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
   const [customEquip, setCustomEquip] = useState<'full_gym' | 'cables_free' | 'dumbbells_only'>('full_gym');
   const [customCategory, setCustomCategory] = useState<'compound' | 'isolation'>('compound');
   const [guideExercise, setGuideExercise] = useState<Exercise | null>(null);
+
+  const handleClose = useCallback(() => {
+    setIsCreatingNew(false);
+    onClose();
+  }, [onClose]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -64,19 +64,6 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
     setCustomCategory('compound');
     setGuideExercise(null);
   }, [isOpen, targetItemIndex, muscleKey]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (guideExercise) return;
-        setIsCreatingNew(false);
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose, guideExercise]);
 
   const muscleList = useMemo(() => {
     const dbList = EXERCISE_DATABASE[muscleKey as keyof typeof EXERCISE_DATABASE] || [];
@@ -96,34 +83,38 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
 
   const deferredSearchQuery = useDeferredValue(searchQuery);
 
+  // Filter options by equipment (guards custom/imported exercises missing equip array)
+  const baseList = useMemo(() => {
+    const filteredExercises = muscleList.filter((ex) => {
+      const equipList = Array.isArray(ex.equip) ? ex.equip : [];
+      if (equipmentFilter === 'dumbbells_only') return equipList.includes('dumbbells_only');
+      if (equipmentFilter === 'cables_free') {
+        return equipList.includes('dumbbells_only') || equipList.includes('cables_free');
+      }
+      return true;
+    });
+    return filteredExercises.length > 0 ? filteredExercises : muscleList;
+  }, [muscleList, equipmentFilter]);
+
+  const displayList = useMemo(() => {
+    const cleanSearch = normalizeSearchText(deferredSearchQuery.trim());
+    if (!cleanSearch) return baseList;
+    return baseList.filter(
+      (ex) =>
+        normalizeSearchText(ex.name).includes(cleanSearch) ||
+        normalizeSearchText(localizeExerciseName(ex.name, language)).includes(cleanSearch) ||
+        normalizeSearchText(ex.category).includes(cleanSearch) ||
+        normalizeSearchText(ex.target).includes(cleanSearch) ||
+        normalizeSearchText(ex.profile).includes(cleanSearch)
+    );
+  }, [baseList, deferredSearchQuery, language]);
+
   if (!isOpen || targetItemIndex === null) return null;
 
   const muscleName =
     t.muscles[muscleKey as MuscleGroup] ||
     MUSCLE_NAMES[muscleKey as keyof typeof MUSCLE_NAMES] ||
     muscleKey;
-
-  // Filter options by equipment (guards custom/imported exercises missing equip array)
-  const filteredExercises = muscleList.filter((ex) => {
-    const equipList = Array.isArray(ex.equip) ? ex.equip : [];
-    if (equipmentFilter === 'dumbbells_only') return equipList.includes('dumbbells_only');
-    if (equipmentFilter === 'cables_free') {
-      return equipList.includes('dumbbells_only') || equipList.includes('cables_free');
-    }
-    return true;
-  });
-
-  const baseList = filteredExercises.length > 0 ? filteredExercises : muscleList;
-  const cleanSearch = normalizeSearchText(deferredSearchQuery.trim());
-  const displayList = cleanSearch
-    ? baseList.filter(
-        (ex) =>
-          normalizeSearchText(ex.name).includes(cleanSearch) ||
-          normalizeSearchText(ex.category).includes(cleanSearch) ||
-          normalizeSearchText(ex.target).includes(cleanSearch) ||
-          normalizeSearchText(ex.profile).includes(cleanSearch)
-      )
-    : baseList;
 
   const handleCreateAndSelectCustomExercise = (e: React.FormEvent) => {
     e.preventDefault();
@@ -187,25 +178,20 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
     onClose();
   };
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/88 sm:bg-black/80 sm:backdrop-blur-sm animate-fadeIn"
-      onClick={() => {
-        if (isCreatingNew && (customName.trim().length > 0 || customNotes.trim().length > 0)) return;
-        setIsCreatingNew(false);
-        onClose();
-      }}
-    >
-      <div
-        className="bg-[#101828] border border-b-0 sm:border-b border-[#1e2c45] rounded-t-3xl sm:rounded-3xl w-full max-w-lg max-h-[90dvh] flex flex-col shadow-2xl relative overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0"
-        style={sheetStyle}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-      >
-        <ModalDragHandle {...dragHandleProps} className="bg-[#0b1220]" />
+  const hasUnsavedCustomDraft =
+    isCreatingNew && (customName.trim().length > 0 || customNotes.trim().length > 0);
 
+  return (
+    <>
+      <BottomSheetModal
+        isOpen={isOpen && targetItemIndex !== null}
+        onClose={handleClose}
+        labelledBy={titleId}
+        overlayClassName="bg-black/88 sm:bg-black/80 sm:backdrop-blur-sm"
+        dragHandleClassName="bg-[#0b1220]"
+        trapFocusActive={!guideExercise}
+        closeOnBackdropClick={!hasUnsavedCustomDraft}
+      >
         <ModalHeader
           titleId={titleId}
           title={tr('Trocar Exercício', 'Swap Exercise', 'Cambiar Ejercicio')}
@@ -406,6 +392,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
             ) : (
               displayList.map((exercise) => {
                 const isSelected = exercise.id === currentExerciseId;
+                const displayName = localizeExerciseName(exercise.name, language);
 
                 return (
                   <div
@@ -422,7 +409,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                   >
                     <div className="flex-1 min-w-0">
                       <h4 className="text-xs sm:text-sm font-bold text-white truncate">
-                        {exercise.name}
+                        {displayName}
                       </h4>
                       <div className="flex items-center gap-1.5 flex-wrap mt-0.5 text-[11px] text-slate-400">
                         <span className="font-semibold text-emerald-400">
@@ -454,7 +441,7 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                         }}
                         className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-[36px] sm:min-h-[36px] rounded-xl bg-slate-800/70 hover:bg-slate-700 text-slate-400 hover:text-emerald-400 flex items-center justify-center transition-colors cursor-pointer active:scale-95 touch-manipulation"
                         title={tr('Ver mapa muscular e execução', 'View muscle map & execution', 'Ver mapa muscular y ejecución')}
-                        aria-label={tr(`Ver mapa muscular de ${exercise.name}`, `View muscle map for ${exercise.name}`, `Ver mapa muscular de ${exercise.name}`)}
+                        aria-label={tr(`Ver mapa muscular de ${displayName}`, `View muscle map for ${displayName}`, `Ver mapa muscular de ${displayName}`)}
                       >
                         <BookOpen className="w-4 h-4" />
                       </button>
@@ -471,13 +458,13 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
             )}
           </div>
         </div>
-      </div>
+      </BottomSheetModal>
 
       <ExerciseGuideModal
         exercise={guideExercise}
         isOpen={Boolean(guideExercise)}
         onClose={() => setGuideExercise(null)}
       />
-    </div>
+    </>
   );
 };

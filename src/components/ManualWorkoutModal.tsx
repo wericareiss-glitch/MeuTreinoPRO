@@ -12,13 +12,12 @@ import {
   Exercise,
   EquipmentRequirement,
 } from '../types/workout';
-import { MUSCLE_NAMES } from '../data/exerciseDatabase';
+import { MUSCLE_NAMES } from '../data/muscleNames';
 import { soundManager } from '../utils/audio';
-import { EquipmentFilterOption } from '../utils/exerciseFilters';
+import { EquipmentFilterOption } from '../utils/customExercisesStorage';
 import { useI18n } from '../utils/i18n';
 import { useAuth } from '../contexts/AuthContext';
-import { useModalBodyLock } from '../hooks/useModalBodyLock';
-import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { BottomSheetModal } from './common/BottomSheetModal';
 import { NumericItemDraft, RoutineExerciseItemCard } from './manualWorkout/RoutineExerciseItemCard';
 import { ExercisePickerPanel } from './manualWorkout/ExercisePickerPanel';
 
@@ -44,8 +43,6 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
 }) => {
   const { t, tr } = useI18n();
   const titleId = useId();
-  useModalBodyLock(isOpen);
-  const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const { currentUser, saveUserCustomExercise } = useAuth();
   const activeUserId = currentUser?.id;
   const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
@@ -94,15 +91,6 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
       activeDragCleanupRef.current = null;
     };
   }, []);
-
-  React.useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   React.useEffect(() => {
     if (!isOpen) {
@@ -565,21 +553,17 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
   const totalSetsCount = items.reduce((acc, curr) => acc + curr.sets, 0);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/88 sm:bg-black/80 sm:backdrop-blur-sm animate-fadeIn"
-      onClick={() => {
-        if (items.length === 0) onClose();
-      }}
+    <BottomSheetModal
+      isOpen={isOpen}
+      onClose={onClose}
+      labelledBy={titleId}
+      maxWidthClass="max-w-4xl"
+      maxHeightClass="max-h-[min(92dvh,calc(var(--vvh,100dvh)-1rem))]"
+      overlayClassName="bg-black/88 sm:bg-black/80 sm:backdrop-blur-sm"
+      sheetClassName="bg-[#0f172a] border border-b-0 sm:border-b border-slate-800 rounded-t-3xl sm:rounded-3xl flex flex-col shadow-2xl overflow-hidden"
+      dragHandleClassName="bg-[#0a101d]"
+      closeOnBackdropClick={items.length === 0}
     >
-      <div
-        className="bg-[#0f172a] border border-b-0 sm:border-b border-slate-800 rounded-t-3xl sm:rounded-3xl w-full max-w-4xl max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden"
-        style={sheetStyle}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-      >
-        <ModalDragHandle {...dragHandleProps} className="bg-[#0a101d]" />
 
         {/* Modal Header */}
         <div className="p-4 sm:p-5 bg-[#0a101d] border-b border-slate-800 flex items-center justify-between gap-3 shrink-0">
@@ -766,7 +750,6 @@ export const ManualWorkoutModal: React.FC<ManualWorkoutModalProps> = ({
             <span>{tr('Salvar Treino', 'Save Workout', 'Guardar Entreno')}</span>
           </button>
         </div>
-      </div>
-    </div>
+    </BottomSheetModal>
   );
 };

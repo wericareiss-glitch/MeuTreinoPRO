@@ -7,10 +7,6 @@ import React, { useState, useMemo } from 'react';
 import {
   LayoutGrid,
   Activity,
-  X,
-  Minus,
-  Plus,
-  SlidersHorizontal,
 } from 'lucide-react';
 import {
   MuscleGroup,
@@ -30,6 +26,9 @@ import {
 import { useI18n, Language } from '../utils/i18n';
 import { useTheme } from '../utils/theme';
 import { soundManager } from '../utils/audio';
+import { VolumeChartEntry } from './volumeDashboard/types';
+import { VolumeMuscleInspector } from './volumeDashboard/VolumeMuscleInspector';
+import { VolumeGridView } from './volumeDashboard/VolumeGridView';
 
 interface VolumeDashboardProps {
   completedSetsByMuscle: Record<MuscleGroup, number>;
@@ -274,7 +273,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
     [chartData, inspectedMuscleKey]
   );
 
-  const getBarColor = (entry: (typeof chartData)[number]): string => {
+  const getBarColor = (entry: VolumeChartEntry): string => {
     if (entry.zone.zone === 'over_mrv') return '#f43f5e';
     if (entry.zone.zone === 'mav_mrv') return '#f59e0b';
     if (entry.zone.zone === 'mev_mav') return '#10b981';
@@ -292,195 +291,6 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
     setPinnedMuscle(muscleKey);
     soundManager.vibrate(12);
     onAdjustRoutineItemSets(routineId, itemId, delta);
-  };
-
-  const renderMuscleInspector = (entry: (typeof chartData)[number], allowClose: boolean) => {
-    const hasContributors = entry.contributors.length > 0;
-    const canAdjustRoutines = Boolean(onAdjustRoutineItemSets && hasContributors);
-    const missingForMev = Math.max(0, Math.round((entry.landmarks.mev - entry.sets) * 2) / 2);
-
-    return (
-      <div className="mt-3 rounded-2xl bg-[#090f1d] border border-slate-700/80 p-3.5 sm:p-4 space-y-3 animate-fadeIn">
-        {/* Top Row: Muscle Name + Zone + Close */}
-        <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-800/80">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-sm font-bold text-white">{entry.fullName}</h3>
-              {entry.isActive && (
-                <span className="text-[11px] font-semibold text-emerald-400">
-                  · {tr('Treino de hoje', "Today's workout", 'Entreno de hoy')}
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-1.5 flex-wrap mt-0.5 text-xs">
-              <span className={`font-semibold ${entry.zone.color}`}>{entry.zone.badge}</span>
-              <span className="text-slate-600" aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums text-slate-300">
-                {formatFractionalSets(entry.directSets)} {tr('dir', 'dir', 'dir')}
-                {entry.indirectSets > 0 && (
-                  <span className="text-sky-400">
-                    {' '}+ {formatFractionalSets(entry.indirectSets)} {tr('sin.', 'syn.', 'sin.')}
-                  </span>
-                )}
-              </span>
-            </div>
-          </div>
-
-          {allowClose && (
-            <button
-              type="button"
-              onClick={() => setPinnedMuscle(null)}
-              aria-label={tr('Fechar detalhes', 'Close details', 'Cerrar detalles')}
-              className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-8 sm:h-8 sm:min-w-[32px] sm:min-h-[32px] flex items-center justify-center rounded-xl sm:rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 cursor-pointer shrink-0 active:scale-95 touch-manipulation"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-
-        {/* Metrics Strip: Realizado vs Planejado + MEV/MAV/MRV */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center font-mono tabular-nums">
-          <div className="rounded-xl bg-[#060b16] border border-slate-800/80 p-2">
-            <span className="text-[10px] font-sans font-semibold text-slate-400 block">
-              {tr('Realizado (sem.)', 'Done (wk)', 'Realizado (sem.)')}
-            </span>
-            <strong className="text-sm font-extrabold text-white mt-0.5 block">
-              {formatFractionalSets(entry.sets)}s
-            </strong>
-          </div>
-
-          <div className="rounded-xl bg-[#060b16] border border-slate-800/80 p-2">
-            <span className="text-[10px] font-sans font-semibold text-slate-400 block">
-              {tr('Planejado (rotinas)', 'Planned (routines)', 'Planeado (rutinas)')}
-            </span>
-            <strong className={`text-sm font-extrabold mt-0.5 block ${entry.plannedZone.color}`}>
-              {formatFractionalSets(entry.plannedDisplay)}s
-            </strong>
-          </div>
-
-          <div className="rounded-xl bg-[#060b16] border border-slate-800/80 p-2">
-            <span className="text-[10px] font-sans font-semibold text-slate-400 block">
-              MEV · MAV
-            </span>
-            <strong className="text-sm font-extrabold text-emerald-400 mt-0.5 block">
-              {entry.landmarks.mev} · {entry.landmarks.mavMin}-{entry.landmarks.mavMax}
-            </strong>
-          </div>
-
-          <div className="rounded-xl bg-[#060b16] border border-slate-800/80 p-2">
-            <span className="text-[10px] font-sans font-semibold text-slate-400 block">
-              MRV ({tr('teto', 'cap', 'techo')})
-            </span>
-            <strong className="text-sm font-extrabold text-rose-400 mt-0.5 block">
-              {entry.landmarks.mrv}s
-            </strong>
-          </div>
-        </div>
-
-        <p className="text-xs text-slate-400 leading-relaxed">
-          {entry.zone.recommendation}
-          {entry.plannedDisplay > 0 && missingForMev > 0 && entry.plannedDisplay >= entry.landmarks.mev && (
-            <span className="text-slate-300">
-              {' '}
-              {tr(
-                `Suas rotinas já planejam ${formatFractionalSets(entry.plannedDisplay)}s/semana para este grupo.`,
-                `Your routines already plan ${formatFractionalSets(entry.plannedDisplay)}s/week for this group.`,
-                `Tus rutinas ya planean ${formatFractionalSets(entry.plannedDisplay)}s/semana para este grupo.`
-              )}
-            </span>
-          )}
-        </p>
-
-        {/* Guided Routine Adjustment Drawer */}
-        {hasContributors && (
-          <div className="pt-2.5 border-t border-slate-800/80 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-slate-200 inline-flex items-center gap-1.5">
-                <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-400" />
-                <span>
-                  {tr(
-                    'Ajustar séries nas suas rotinas',
-                    'Adjust sets in your routines',
-                    'Ajustar series en tus rutinas'
-                  )}
-                </span>
-              </span>
-              <span className="text-[11px] font-mono tabular-nums text-slate-400">
-                {tr(
-                  `Plano: ${formatFractionalSets(entry.plannedDirect)} dir + ${formatFractionalSets(entry.plannedIndirect)} sin.`,
-                  `Plan: ${formatFractionalSets(entry.plannedDirect)} dir + ${formatFractionalSets(entry.plannedIndirect)} syn.`,
-                  `Plan: ${formatFractionalSets(entry.plannedDirect)} dir + ${formatFractionalSets(entry.plannedIndirect)} sin.`
-                )}
-              </span>
-            </div>
-
-            <div className="space-y-1.5 max-h-52 overflow-y-auto overscroll-contain pr-0.5 theme-scrollbar">
-              {entry.contributors.map((contrib) => (
-                <div
-                  key={`${contrib.routineId}_${contrib.itemId}_${contrib.role}`}
-                  className="flex items-center justify-between gap-2 rounded-xl bg-[#060b16] border border-slate-800/80 px-3 py-2"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-semibold text-white truncate">
-                      {contrib.exerciseName}
-                    </div>
-                    <div className="text-[11px] text-slate-400 flex items-center gap-1.5 flex-wrap">
-                      <span className="font-mono text-slate-300">
-                        {tr(`Treino ${contrib.routineLetter}`, `Workout ${contrib.routineLetter}`, `Rutina ${contrib.routineLetter}`)}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span className={contrib.role === 'primary' ? 'text-emerald-400 font-medium' : 'text-sky-400 font-medium'}>
-                        {contrib.role === 'primary'
-                          ? tr('Direto (1×)', 'Direct (1×)', 'Directo (1×)')
-                          : tr('Sinergista (+0,5×)', 'Synergist (+0.5×)', 'Sinergista (+0,5×)')}
-                      </span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-mono tabular-nums text-slate-300">
-                        +{formatFractionalSets(contrib.contribution)}s
-                      </span>
-                    </div>
-                  </div>
-
-                  {canAdjustRoutines && (
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        disabled={contrib.sets <= 1}
-                        onClick={() => handleAdjustRoutineSet(entry.key, contrib.routineId, contrib.itemId, -1)}
-                        aria-label={tr(
-                          `Reduzir 1 série de ${contrib.exerciseName}`,
-                          `Decrease 1 set for ${contrib.exerciseName}`,
-                          `Reducir 1 serie de ${contrib.exerciseName}`
-                        )}
-                        className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-[36px] sm:min-h-[36px] rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-200 flex items-center justify-center cursor-pointer active:scale-95 transition-colors touch-manipulation"
-                      >
-                        <Minus className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="w-8 text-center font-mono font-bold text-xs text-white tabular-nums">
-                        {contrib.sets}s
-                      </span>
-                      <button
-                        type="button"
-                        disabled={contrib.sets >= 10}
-                        onClick={() => handleAdjustRoutineSet(entry.key, contrib.routineId, contrib.itemId, 1)}
-                        aria-label={tr(
-                          `Adicionar 1 série de ${contrib.exerciseName}`,
-                          `Add 1 set for ${contrib.exerciseName}`,
-                          `Añadir 1 serie de ${contrib.exerciseName}`
-                        )}
-                        className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-[36px] sm:min-h-[36px] rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-35 text-slate-200 flex items-center justify-center cursor-pointer active:scale-95 transition-colors touch-manipulation"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-    );
   };
 
   return (
@@ -712,7 +522,7 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
 
                   {/* Interactive Columns */}
                   <div
-                    role="list"
+                    role="group"
                     aria-label={t.volume.dashboardTitle}
                     className="relative z-10 h-full grid grid-cols-11 gap-1 sm:gap-2 items-end px-0.5"
                   >
@@ -730,7 +540,6 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
                         <button
                           key={entry.key}
                           type="button"
-                          role="listitem"
                           onMouseEnter={() => setHoveredMuscle(entry.key)}
                           onFocus={() => setHoveredMuscle(entry.key)}
                           onBlur={() => setHoveredMuscle((curr) => (curr === entry.key ? null : curr))}
@@ -828,7 +637,13 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
 
             {/* Inline Diagnosis & Guided Routine Adjustment Panel */}
             {inspectedEntry ? (
-              renderMuscleInspector(inspectedEntry, Boolean(pinnedMuscle))
+              <VolumeMuscleInspector
+                entry={inspectedEntry}
+                allowClose={Boolean(pinnedMuscle)}
+                canAdjustRoutines={Boolean(onAdjustRoutineItemSets && inspectedEntry.contributors.length > 0)}
+                onClose={() => setPinnedMuscle(null)}
+                onAdjustRoutineSet={handleAdjustRoutineSet}
+              />
             ) : (
               <p className="text-[11px] text-slate-500 text-center mt-2">
                 {tr(
@@ -889,103 +704,18 @@ export const VolumeDashboard: React.FC<VolumeDashboardProps> = ({
         </div>
       ) : (
         /* Detailed Grid View with MEV/MRV, Synergist breakdown & Tap-to-Adjust */
-        <div className="space-y-3">
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
-            {chartData.map((item) => {
-              const target = item.target ?? 8;
-              const landmarks = item.landmarks;
-              const zone = item.zone;
-              const pct = Math.min(100, Math.round((item.sets / landmarks.mrv) * 100));
-              const isSelected = pinnedMuscle === item.key;
-
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  onClick={() => setPinnedMuscle((curr) => (curr === item.key ? null : item.key))}
-                  aria-pressed={isSelected}
-                  className={`min-h-[44px] text-left rounded-2xl p-3 transition-colors border cursor-pointer active:scale-[0.99] touch-manipulation ${
-                    isSelected
-                      ? 'bg-[#090f1d] border-sky-400/70'
-                      : item.isActive
-                      ? 'bg-[#090f1d] border-emerald-500/40'
-                      : target === 0
-                      ? 'bg-[#090f1d]/50 border-slate-800/50 opacity-65'
-                      : 'bg-[#090f1d] border-slate-800/80 hover:border-slate-700'
-                  }`}
-                >
-                  <div className="flex items-center justify-between text-xs font-semibold text-slate-200 mb-1">
-                    <span className="truncate pr-1">{item.fullName}</span>
-                    {item.isActive && (
-                      <span
-                        className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0"
-                        title={tr('No treino de hoje', "In today's workout", 'En el entreno de hoy')}
-                      />
-                    )}
-                  </div>
-
-                  <div className="flex items-baseline justify-between mb-1">
-                    <div className="flex items-baseline gap-1">
-                      <span className="text-lg font-extrabold font-mono tabular-nums text-white">
-                        {formatFractionalSets(item.sets)}
-                      </span>
-                      <span className="text-[11px] font-medium text-slate-500 font-mono tabular-nums">
-                        {target === 0
-                          ? language === 'en'
-                            ? '· Off'
-                            : language === 'es'
-                            ? '· Excluido'
-                            : '· Excluído'
-                          : `/ ${target}s`}
-                      </span>
-                    </div>
-                    <span className={`text-[11px] font-semibold font-mono ${zone.color}`}>
-                      {target === 0
-                        ? 'Off'
-                        : zone.zone === 'over_mrv'
-                        ? tr('Alto', 'High', 'Alto')
-                        : zone.zone === 'mev_mav'
-                        ? tr('Ótimo', 'Optimal', 'Óptimo')
-                        : zone.zone === 'mav_mrv'
-                        ? tr('Pico', 'Peak', 'Pico')
-                        : 'Sub'}
-                    </span>
-                  </div>
-
-                  {countMode === 'effective' && item.indirectSets > 0 && (
-                    <div className="text-[10px] font-mono text-sky-400 tabular-nums mb-1">
-                      {formatFractionalSets(item.directSets)} + {formatFractionalSets(item.indirectSets)} {tr('sin.', 'syn.', 'sin.')}
-                    </div>
-                  )}
-
-                  <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden mb-1.5">
-                    <div
-                      className={`h-full transition-colors duration-300 rounded-full ${
-                        zone.zone === 'over_mrv'
-                          ? 'bg-rose-500'
-                          : zone.zone === 'mav_mrv'
-                          ? 'bg-amber-400'
-                          : zone.zone === 'mev_mav'
-                          ? 'bg-emerald-400'
-                          : 'bg-slate-400'
-                      }`}
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-
-                  <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono tabular-nums">
-                    <span>{tr('Plan', 'Plan', 'Plan')} {formatFractionalSets(item.plannedDisplay)}</span>
-                    <span>MEV {landmarks.mev}</span>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          {pinnedMuscle &&
-            inspectedEntry &&
-            renderMuscleInspector(inspectedEntry, true)}
-        </div>
+        <VolumeGridView
+          chartData={chartData}
+          countMode={countMode}
+          pinnedMuscle={pinnedMuscle}
+          inspectedEntry={inspectedEntry}
+          canAdjustRoutines={Boolean(onAdjustRoutineItemSets)}
+          onTogglePinned={(muscle) =>
+            setPinnedMuscle((curr) => (curr === muscle ? null : muscle))
+          }
+          onCloseInspector={() => setPinnedMuscle(null)}
+          onAdjustRoutineSet={handleAdjustRoutineSet}
+        />
       )}
     </div>
   );

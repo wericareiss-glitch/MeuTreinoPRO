@@ -24,6 +24,7 @@ import { Exercise } from '../../types/workout';
 import { MUSCLE_NAMES } from '../../data/muscleNames';
 import { getExerciseAnatomy } from '../../utils/exerciseAnatomy';
 import { useI18n } from '../../utils/i18n';
+import { soundManager } from '../../utils/audio';
 import { ActionSheet, ActionSheetItem } from '../common/ActionSheet';
 import { AnatomicalMuscleMap } from '../common/AnatomicalMuscleMap';
 import { ExerciseGuideModal } from '../ExerciseGuideModal';
@@ -75,9 +76,11 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
       onDrop={(e) => onCardDrop(visualIdx, e)}
       onDragEnd={onCardDragEnd}
       style={{
-        transform: isDraggingThis && dragOffset
-          ? `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0) scale(1.025) rotate(-0.5deg)`
-          : undefined,
+        ...(isDraggingThis && dragOffset && (dragOffset.x !== 0 || dragOffset.y !== 0)
+          ? {
+              transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0) scale(1.025) rotate(-0.5deg)`,
+            }
+          : {}),
         transition: isDraggingThis
           ? 'none'
           : 'transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.2s ease',
@@ -277,18 +280,21 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
           </div>
         </div>
 
-        {/* Lista de Exercícios limpa com divisores sutis (sem scroll duplo no mobile) */}
+        {/* Lista de Exercícios limpa com divisores hairline (sem scroll duplo no mobile) */}
         <div className="mb-3">
-          <div className="divide-y divide-slate-800/60">
+          <div className="native-list-group divide-y divide-slate-800/60">
             {(isExpanded ? routine.items : routine.items.slice(0, 4)).map((it, idx) => {
               const isExOpen = expandedExIdx === idx;
               return (
                 <div key={idx} className="transition-colors">
                   <button
                     type="button"
-                    onClick={() => setExpandedExIdx(isExOpen ? null : idx)}
+                    onClick={() => {
+                      soundManager.vibrate(8);
+                      setExpandedExIdx(isExOpen ? null : idx);
+                    }}
                     aria-expanded={isExOpen}
-                    className="w-full min-h-[44px] text-left py-2.5 px-1.5 flex items-center justify-between gap-2.5 hover:bg-slate-800/35 rounded-lg transition-colors cursor-pointer active:scale-[0.99] touch-manipulation"
+                    className="w-full min-h-[44px] text-left py-2.5 px-1.5 flex items-center justify-between gap-2.5 hover:bg-slate-800/35 active:bg-slate-800/55 rounded-lg transition-colors cursor-pointer active:scale-[0.99] touch-manipulation"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       <span className="text-xs font-mono font-semibold text-slate-500 w-5 text-right shrink-0 tabular-nums">
@@ -305,18 +311,18 @@ export const RoutineCard = React.memo<RoutineCardProps>(({
                       <span className="text-xs text-emerald-400 font-mono font-semibold tabular-nums whitespace-nowrap">
                         {it.sets}×{it.reps}
                       </span>
-                      {isExOpen ? (
-                        <ChevronUp className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      ) : (
-                        <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                      )}
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 shrink-0 transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                          isExOpen ? 'rotate-180 text-emerald-400' : 'text-slate-500'
+                        }`}
+                      />
                     </div>
                   </button>
 
                   {isExOpen && (() => {
                     const anatomy = getExerciseAnatomy(it.exercise);
                     return (
-                      <div className="ml-5 sm:ml-7 mr-1 mb-2.5 p-3 rounded-xl bg-[#090f1d]/90 border border-slate-800/70 text-xs text-slate-300 flex items-start gap-3">
+                      <div className="ml-5 sm:ml-7 mr-1 mb-2.5 p-3 rounded-xl bg-[#090f1d]/90 border border-slate-800/70 text-xs text-slate-300 flex items-start gap-3 animate-accordionOpen">
                         <div className="shrink-0 pt-0.5">
                           <AnatomicalMuscleMap
                             primaryMuscle={anatomy.primary}

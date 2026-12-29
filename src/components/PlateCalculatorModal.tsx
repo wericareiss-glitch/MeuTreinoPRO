@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useMemo, useId, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useId, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Disc, Minus, Plus, RotateCcw, Check, SlidersHorizontal, ChevronDown } from 'lucide-react';
 import {
@@ -20,9 +20,7 @@ import { parseDecimalNumber } from '../utils/storage';
 import { soundManager } from '../utils/audio';
 import { useI18n } from '../utils/i18n';
 import { displayToKg, kgToDisplay, useWeightUnit } from '../utils/weightUnit';
-import { useModalBodyLock } from '../hooks/useModalBodyLock';
-import { useFocusTrap } from '../hooks/useFocusTrap';
-import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { BottomSheetModal } from './common/BottomSheetModal';
 import { ModalHeader } from './common/ModalHeader';
 import { HoldRepeatButton } from './common/HoldRepeatButton';
 import {
@@ -49,7 +47,6 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
   const { t, tr } = useI18n();
   const [weightUnit] = useWeightUnit();
   const titleId = useId();
-  const dialogRef = useRef<HTMLDivElement | null>(null);
 
   const presets = useMemo(() => getBarbellPresets(weightUnit), [weightUnit]);
   const standardPlates = useMemo(() => getStandardPlates(weightUnit), [weightUnit]);
@@ -74,14 +71,11 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
     if (!isOpen) return;
     setBarWeight(getExerciseBarWeight(exerciseName, weightUnit));
     setEnabledPlateWeightsState(getEnabledPlateWeights(weightUnit));
+    setShowGymInventory(false);
     setTargetWeightStr(
       initialWeightKg > 0 ? formatPlateWeight(kgToDisplay(initialWeightKg, weightUnit)) : defaultTargetWeight
     );
   }, [isOpen, initialWeightKg, exerciseName, weightUnit, defaultTargetWeight]);
-
-  useModalBodyLock(isOpen, { trapFocus: false });
-  useFocusTrap(dialogRef, isOpen, { onClose });
-  const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
 
   const activePlates = useMemo(() => {
     const enabledSet = new Set(enabledPlateWeights);
@@ -127,8 +121,12 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
   };
 
   const handleAdjustTotal = (delta: number) => {
-    const next = Math.max(barWeight, Math.min(maxLoad, Math.round((parsedTarget + delta) * 100) / 100));
-    setTargetWeightStr(formatPlateWeight(next));
+    setTargetWeightStr((prevStr) => {
+      const prevVal = parseDecimalNumber(prevStr);
+      const current = Number.isFinite(prevVal) && prevVal >= 0 ? Math.min(maxLoad, prevVal) : 0;
+      const next = Math.max(barWeight, Math.min(maxLoad, Math.round((current + delta) * 100) / 100));
+      return formatPlateWeight(next);
+    });
     soundManager.vibrate(12);
   };
 
@@ -147,26 +145,17 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
   const overflowPlatesCount = Math.max(0, result.flatPlatesPerSide.length - visiblePlates.length);
 
   return createPortal(
-    <div
-      className="fixed inset-0 z-[1050] flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/85 sm:bg-black/75 sm:backdrop-blur-xs animate-fadeIn"
-      onClick={(e) => {
-        e.stopPropagation();
-        onClose();
-      }}
+    <BottomSheetModal
+      isOpen={isOpen}
+      onClose={onClose}
+      labelledBy={titleId}
+      zIndexClass="z-[1050]"
+      maxWidthClass="max-w-md"
+      maxHeightClass="max-h-[min(88dvh,calc(var(--vvh,100dvh)-1rem))]"
+      overlayClassName="bg-black/85 sm:bg-black/75 sm:backdrop-blur-xs"
+      dragHandleClassName="bg-[#0b1220]"
     >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        className="bg-[#101828] border border-b-0 sm:border-b border-[#1e2c45] rounded-t-3xl sm:rounded-3xl w-full max-w-md max-h-[88dvh] flex flex-col shadow-2xl relative overflow-hidden focus:outline-none"
-        style={sheetStyle}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-      >
-        <ModalDragHandle {...dragHandleProps} className="bg-[#0b1220]" />
-
-        <ModalHeader
+      <ModalHeader
           titleId={titleId}
           title={tr('Calculadora de Anilhas', 'Plate Calculator', 'Calculadora de Discos')}
           subtitle={exerciseName || tr('Montagem exata por lado da barra', 'Exact loading per side', 'Carga exacta por lado de la barra')}
@@ -526,8 +515,7 @@ export const PlateCalculatorModal: React.FC<PlateCalculatorModalProps> = ({
             </button>
           )}
         </div>
-      </div>
-    </div>,
+    </BottomSheetModal>,
     document.body
   );
 };

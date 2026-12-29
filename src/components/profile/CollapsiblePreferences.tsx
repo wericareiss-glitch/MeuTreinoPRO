@@ -18,6 +18,7 @@ import {
 import { UserProfile, WorkoutSessionSummary } from '../../types/workout';
 import { ThemeToggle } from '../ThemeToggle';
 import { useI18n, LanguagePreference } from '../../utils/i18n';
+import { soundManager } from '../../utils/audio';
 
 const BiometricSettingsCard = React.lazy(() =>
   import('../BiometricSettingsCard').then((m) => ({ default: m.BiometricSettingsCard }))
@@ -78,6 +79,7 @@ export const CollapsiblePreferences: React.FC<CollapsiblePreferencesProps> = ({
   }, [user.id]);
 
   const togglePref = (key: PrefSection) => {
+    soundManager.vibrate(8);
     const next = openPref === key ? null : key;
     setOpenPref(next);
     onOpenPrefChange?.(next !== null);
@@ -94,14 +96,14 @@ export const CollapsiblePreferences: React.FC<CollapsiblePreferencesProps> = ({
     language === 'en' ? t.english : language === 'es' ? t.spanish : t.portuguese;
 
   return (
-    <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl divide-y divide-slate-800/75 overflow-hidden shadow-sm">
+    <div className="native-list-group bg-[#0e1628] border border-slate-800/80 rounded-2xl divide-y divide-slate-800/75 overflow-hidden shadow-sm">
       {/* 0. Idioma do Aplicativo */}
       <div>
         <button
           type="button"
           aria-expanded={openPref === 'language'}
           onClick={() => togglePref('language')}
-          className="w-full min-h-[56px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 transition-colors cursor-pointer touch-manipulation"
+          className="w-full min-h-[56px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 active:bg-slate-800/55 transition-colors cursor-pointer touch-manipulation"
         >
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-slate-800/80 text-emerald-400 border border-slate-700/75 flex items-center justify-center shrink-0">
@@ -117,12 +119,16 @@ export const CollapsiblePreferences: React.FC<CollapsiblePreferencesProps> = ({
             </div>
           </div>
           <div className="text-slate-400 shrink-0 p-1">
-            {openPref === 'language' ? <ChevronUp className="w-4 h-4 text-slate-200" /> : <ChevronDown className="w-4 h-4" />}
+            <ChevronDown
+              className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                openPref === 'language' ? 'rotate-180 text-slate-200' : ''
+              }`}
+            />
           </div>
         </button>
 
         {openPref === 'language' && (
-          <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-slate-800/70 bg-[#0a101d]/60 animate-fadeIn">
+          <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-slate-800/70 bg-[#0a101d]/60 animate-accordionOpen">
             <div className="space-y-2">
               <p className="text-[11px] text-slate-400">
                 {t.languageSectionSubtitle}
@@ -176,7 +182,7 @@ export const CollapsiblePreferences: React.FC<CollapsiblePreferencesProps> = ({
           type="button"
           aria-expanded={openPref === 'theme'}
           onClick={() => togglePref('theme')}
-          className="w-full min-h-[56px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 transition-colors cursor-pointer touch-manipulation"
+          className="w-full min-h-[56px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 active:bg-slate-800/55 transition-colors cursor-pointer touch-manipulation"
         >
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-slate-800/80 text-amber-400 border border-slate-700/75 flex items-center justify-center shrink-0">
@@ -192,12 +198,16 @@ export const CollapsiblePreferences: React.FC<CollapsiblePreferencesProps> = ({
             </div>
           </div>
           <div className="text-slate-400 shrink-0 p-1">
-            {openPref === 'theme' ? <ChevronUp className="w-4 h-4 text-slate-200" /> : <ChevronDown className="w-4 h-4" />}
+            <ChevronDown
+              className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                openPref === 'theme' ? 'rotate-180 text-slate-200' : ''
+              }`}
+            />
           </div>
         </button>
 
         {openPref === 'theme' && (
-          <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-slate-800/70 bg-[#0a101d]/60 animate-fadeIn">
+          <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-slate-800/70 bg-[#0a101d]/60 animate-accordionOpen">
             <ThemeToggle variant="profile-card" />
           </div>
         )}
@@ -210,7 +220,7 @@ export const CollapsiblePreferences: React.FC<CollapsiblePreferencesProps> = ({
             type="button"
             aria-expanded={openPref === 'biometric'}
             onClick={() => togglePref('biometric')}
-            className="w-full min-h-[56px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 transition-colors cursor-pointer touch-manipulation"
+            className="w-full min-h-[56px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 active:bg-slate-800/55 transition-colors cursor-pointer touch-manipulation"
           >
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-slate-800/80 text-emerald-400 border border-slate-700/75 flex items-center justify-center shrink-0">
@@ -226,12 +236,16 @@ export const CollapsiblePreferences: React.FC<CollapsiblePreferencesProps> = ({
               </div>
             </div>
             <div className="text-slate-400 shrink-0 p-1">
-              {openPref === 'biometric' ? <ChevronUp className="w-4 h-4 text-slate-200" /> : <ChevronDown className="w-4 h-4" />}
+              <ChevronDown
+                className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                  openPref === 'biometric' ? 'rotate-180 text-slate-200' : ''
+                }`}
+              />
             </div>
           </button>
 
           {openPref === 'biometric' && (
-            <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-slate-800/70 bg-[#0a101d]/60 animate-fadeIn">
+            <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-slate-800/70 bg-[#0a101d]/60 animate-accordionOpen">
               <Suspense fallback={<PrefPanelSkeleton />}>
                 <BiometricSettingsCard user={user} variant="full" onLockAppNow={onLockAppNow} />
               </Suspense>
@@ -246,7 +260,7 @@ export const CollapsiblePreferences: React.FC<CollapsiblePreferencesProps> = ({
           type="button"
           aria-expanded={openPref === 'cloud'}
           onClick={() => togglePref('cloud')}
-          className="w-full min-h-[56px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 transition-colors cursor-pointer touch-manipulation"
+          className="w-full min-h-[56px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 active:bg-slate-800/55 transition-colors cursor-pointer touch-manipulation"
         >
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-9 h-9 rounded-xl bg-slate-800/80 text-emerald-400 border border-slate-700/75 flex items-center justify-center shrink-0">
@@ -262,12 +276,16 @@ export const CollapsiblePreferences: React.FC<CollapsiblePreferencesProps> = ({
             </div>
           </div>
           <div className="text-slate-400 shrink-0 p-1">
-            {openPref === 'cloud' ? <ChevronUp className="w-4 h-4 text-slate-200" /> : <ChevronDown className="w-4 h-4" />}
+            <ChevronDown
+              className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                openPref === 'cloud' ? 'rotate-180 text-slate-200' : ''
+              }`}
+            />
           </div>
         </button>
 
         {openPref === 'cloud' && (
-          <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-slate-800/70 bg-[#0a101d]/60 animate-fadeIn">
+          <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-slate-800/70 bg-[#0a101d]/60 animate-accordionOpen">
             <Suspense fallback={<PrefPanelSkeleton />}>
               <FirebaseSyncCard user={user} />
             </Suspense>
@@ -282,7 +300,7 @@ export const CollapsiblePreferences: React.FC<CollapsiblePreferencesProps> = ({
             type="button"
             aria-expanded={openPref === 'notifications'}
             onClick={() => togglePref('notifications')}
-            className="w-full min-h-[56px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 transition-colors cursor-pointer touch-manipulation"
+            className="w-full min-h-[56px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 active:bg-slate-800/55 transition-colors cursor-pointer touch-manipulation"
           >
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-slate-800/80 text-amber-400 border border-slate-700/75 flex items-center justify-center shrink-0">
@@ -298,12 +316,16 @@ export const CollapsiblePreferences: React.FC<CollapsiblePreferencesProps> = ({
               </div>
             </div>
             <div className="text-slate-400 shrink-0 p-1">
-              {openPref === 'notifications' ? <ChevronUp className="w-4 h-4 text-slate-200" /> : <ChevronDown className="w-4 h-4" />}
+              <ChevronDown
+                className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                  openPref === 'notifications' ? 'rotate-180 text-slate-200' : ''
+                }`}
+              />
             </div>
           </button>
 
           {openPref === 'notifications' && (
-            <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-slate-800/70 bg-[#0a101d]/60 animate-fadeIn">
+            <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-slate-800/70 bg-[#0a101d]/60 animate-accordionOpen">
               <Suspense fallback={<PrefPanelSkeleton />}>
                 <ProfilePushNotificationManager
                   userId={user.id}

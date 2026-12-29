@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, Smartphone, X, Check, Share2, ExternalLink, Info } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { useFocusTrap } from '../hooks/useFocusTrap';
+import { useModalBodyLock } from '../hooks/useModalBodyLock';
 import { useI18n } from '../utils/i18n';
 
 interface PWAInstallButtonProps {
@@ -19,6 +21,12 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   const [showBrowserGuide, setShowBrowserGuide] = useState(false);
   const [installSuccess, setInstallSuccess] = useState(false);
   const installTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const iosDialogRef = useRef<HTMLDivElement | null>(null);
+  const browserDialogRef = useRef<HTMLDivElement | null>(null);
+
+  useModalBodyLock(showIOSGuide || showBrowserGuide);
+  useFocusTrap(iosDialogRef, showIOSGuide, { onClose: () => setShowIOSGuide(false) });
+  useFocusTrap(browserDialogRef, showBrowserGuide, { onClose: () => setShowBrowserGuide(false) });
 
   useEffect(() => {
     return () => {
@@ -27,18 +35,6 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       }
     };
   }, []);
-
-  useEffect(() => {
-    if (!showIOSGuide && !showBrowserGuide) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setShowIOSGuide(false);
-        setShowBrowserGuide(false);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showIOSGuide, showBrowserGuide]);
 
   // If already running as an installed standalone app, hide
   if (isInstalled) {
@@ -97,7 +93,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           onClick={() => setShowIOSGuide(false)}
         >
           <div
-            className="bg-[#0f172a] border border-slate-700 rounded-3xl w-full max-w-sm max-h-[90dvh] overflow-y-auto overscroll-contain p-5 shadow-2xl relative"
+            ref={iosDialogRef}
+            tabIndex={-1}
+            className="bg-[#0f172a] border border-slate-700 rounded-3xl w-full max-w-sm max-h-[90dvh] overflow-y-auto overscroll-contain p-5 shadow-2xl relative outline-none"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"
@@ -162,7 +160,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           onClick={() => setShowBrowserGuide(false)}
         >
           <div
-            className="bg-[#0f172a] border border-slate-700 rounded-3xl w-full max-w-sm max-h-[90dvh] overflow-y-auto overscroll-contain p-5 shadow-2xl relative"
+            ref={browserDialogRef}
+            tabIndex={-1}
+            className="bg-[#0f172a] border border-slate-700 rounded-3xl w-full max-w-sm max-h-[90dvh] overflow-y-auto overscroll-contain p-5 shadow-2xl relative outline-none"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"

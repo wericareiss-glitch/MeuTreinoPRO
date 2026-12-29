@@ -14,8 +14,7 @@ import {
 } from 'lucide-react';
 import { WorkoutSessionSummary } from '../types/workout';
 import { useI18n } from '../utils/i18n';
-import { useModalBodyLock } from '../hooks/useModalBodyLock';
-import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { BottomSheetModal } from './common/BottomSheetModal';
 import { soundManager } from '../utils/audio';
 import { subscribeToAppResume } from '../utils/appLifecycle';
 import { wakeLockManager } from '../utils/wakeLock';
@@ -45,7 +44,6 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
   onSaveSession,
 }) => {
   const { t, tr } = useI18n();
-  useModalBodyLock(isOpen);
 
   const [protocol, setProtocol] = useState<HiitProtocol>('tabata');
 
@@ -131,8 +129,6 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
     onClose();
   }, [hasUnsavedProgress, isRunning, onClose]);
 
-  const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, requestClose);
-
   useEffect(() => {
     if (isOpen) {
       setIsMuted(soundManager.getMuted());
@@ -157,19 +153,6 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
       setConfirmExitOpen(false);
     }
   }, [isOpen]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        requestClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isOpen, requestClose]);
 
   useEffect(() => {
     if (isOpen && isRunning) {
@@ -516,19 +499,15 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
   const canSave = phase !== 'idle' && (elapsedTotalSec >= 5 || phase === 'finished' || amrapCompletedRounds > 0);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/88 sm:bg-black/80 sm:backdrop-blur-sm p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] animate-fadeIn"
-      role="dialog"
-      aria-modal="true"
-      aria-label={tr('Cronômetro Cardio & HIIT', 'Cardio & HIIT Timer', 'Cronómetro Cardio y HIIT')}
-      onClick={requestClose}
+    <BottomSheetModal
+      isOpen={isOpen}
+      onClose={requestClose}
+      ariaLabel={tr('Cronômetro Cardio & HIIT', 'Cardio & HIIT Timer', 'Cronómetro Cardio y HIIT')}
+      maxWidthClass="sm:max-w-lg"
+      maxHeightClass="max-h-[min(94dvh,calc(var(--vvh,100dvh)-0.75rem))]"
+      overlayClassName="bg-black/88 sm:bg-black/80 sm:backdrop-blur-sm"
+      sheetClassName="flex flex-col bg-[#0c1322] border border-b-0 sm:border-b border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0"
     >
-      <div
-        className="w-full sm:max-w-lg max-h-[94dvh] flex flex-col bg-[#0c1322] border border-b-0 sm:border-b border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0"
-        style={sheetStyle}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <ModalDragHandle {...dragHandleProps} />
 
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-slate-800 shrink-0">
@@ -729,7 +708,6 @@ export const HiitCardioModal: React.FC<HiitCardioModalProps> = ({
             </button>
           )}
         </div>
-      </div>
-    </div>
+    </BottomSheetModal>
   );
 };

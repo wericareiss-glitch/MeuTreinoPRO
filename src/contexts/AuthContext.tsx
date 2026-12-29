@@ -10,7 +10,7 @@ import {
   saveCustomExercise as saveCustomExerciseLocal,
   deleteCustomExercise as deleteCustomExerciseLocal,
   syncCustomExercisesFromProfile,
-} from '../utils/exerciseFilters';
+} from '../utils/customExercisesStorage';
 import {
   saveExerciseGoal as saveExerciseGoalLocal,
   deleteExerciseGoal as deleteExerciseGoalLocal,
@@ -21,14 +21,6 @@ import {
 } from '../utils/exerciseGoals';
 import { setWeightUnit as setWeightUnitLocal, syncWeightUnitFromProfile } from '../utils/weightUnit';
 import { getCurrentLanguage, pickLang } from '../utils/i18n';
-import {
-  checkAndTriggerScheduledNotification,
-  checkAndTriggerQuickReminder,
-  getQuickReminderTarget,
-  getReminderConfig,
-  syncHabitsToServiceWorker,
-  clearServiceWorkerHabitSchedule,
-} from '../utils/notifications';
 import {
   isBiometricAppLockEnabled,
   isBiometricSessionUnlocked,
@@ -148,75 +140,113 @@ export const AuthProvider: React.FC<{
     return () => document.removeEventListener('visibilitychange', handleVisibilityAutoLock);
   }, [currentUser?.id]);
 
-  // Push notifications check (lembretes diários + timer rápido persistido em qualquer aba)
+  // Push notifications check (carregado sob demanda para não pesar no boot inicial)
   useEffect(() => {
     if (!currentUser?.id) return;
     const uid = currentUser.id;
     const athleteName = currentUser.name || 'Atleta';
+    let cancelled = false;
     let quickTimeout: ReturnType<typeof setTimeout> | null = null;
-
-    const scheduleExactQuickCheck = () => {
-      if (quickTimeout) {
-        clearTimeout(quickTimeout);
-        quickTimeout = null;
-      }
-      const target = getQuickReminderTarget(uid);
-      if (!target) return;
-      const delay = Math.max(0, target.targetAt - Date.now());
-      quickTimeout = setTimeout(() => {
-        quickTimeout = null;
-        checkAndTriggerQuickReminder(uid).catch(() => {});
-      }, Math.min(delay, 2147483647));
-    };
-
-    const checkNow = () => {
-      checkAndTriggerScheduledNotification(uid, athleteName).catch(() => {});
-      checkAndTriggerQuickReminder(uid).catch(() => {});
-      scheduleExactQuickCheck();
-    };
-
     let interval: ReturnType<typeof setInterval> | null = null;
+    let cleanupListeners: (() => void) | null = null;
+    let idleHandle: number | null = null;
+    let bootTimeout: ReturnType<typeof setTimeout> | null = null;
 
-    const startInterval = () => {
-      if (interval !== null) return;
-      interval = setInterval(checkNow, 25000);
+    const startNotificationsWatcher = () => {
+      if (cancelled) return;
+      void import('../utils/notifications')
+        .then(({ checkAndTriggerScheduledNotification, checkAndTriggerQuickReminder, getQuickReminderTarget }) => {
+          if (cancelled) return;
+
+          const scheduleExactQuickCheck = () => {
+            if (quickTimeout) {
+              clearTimeout(quickTimeout);
+              quickTimeout = null;
+            }
+            const target = getQuickReminderTarget(uid);
+            if (!target) return;
+            const delay = Math.max(0, target.targetAt - Date.now());
+            quickTimeout = setTimeout(() => {
+              quickTimeout = null;
+              checkAndTriggerQuickReminder(uid).catch(() => {});
+            }, Math.min(delay, 2147483647));
+          };
+
+          const checkNow = () => {
+            checkAndTriggerScheduledNotification(uid, athleteName).catch(() => {});
+            checkAndTriggerQuickReminder(uid).catch(() => {});
+            scheduleExactQuickCheck();
+          };
+
+          const startInterval = () => {
+            if (interval !== null) return;
+            interval = setInterval(checkNow, 25000);
+          };
+
+          const stopInterval = () => {
+            if (interval !== null) {
+              clearInterval(interval);
+              interval = null;
+            }
+          };
+
+          if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+            checkNow();
+            startInterval();
+          } else {
+            scheduleExactQuickCheck();
+          }
+
+          const handleVisibility = () => {
+            if (document.visibilityState === 'visible') {
+              checkNow();
+              startInterval();
+            } else {
+              stopInterval();
+            }
+          };
+          const handleQuickUpdated = (e: Event) => {
+            const detail = (e as CustomEvent<{ userId?: string }>)?.detail;
+            if (!detail || detail.userId === uid) {
+              scheduleExactQuickCheck();
+            }
+          };
+
+          document.addEventListener('visibilitychange', handleVisibility);
+          window.addEventListener('meutreino:quick-reminder-updated', handleQuickUpdated);
+          cleanupListeners = () => {
+            stopInterval();
+            if (quickTimeout) clearTimeout(quickTimeout);
+            document.removeEventListener('visibilitychange', handleVisibility);
+            window.removeEventListener('meutreino:quick-reminder-updated', handleQuickUpdated);
+          };
+        })
+        .catch(() => {});
     };
 
-    const stopInterval = () => {
-      if (interval !== null) {
-        clearInterval(interval);
-        interval = null;
-      }
-    };
+    const win =
+      typeof window !== 'undefined'
+        ? (window as Window & {
+            requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+            cancelIdleCallback?: (id: number) => void;
+          })
+        : null;
 
-    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
-      checkNow();
-      startInterval();
+    if (win && typeof win.requestIdleCallback === 'function') {
+      idleHandle = win.requestIdleCallback(startNotificationsWatcher, { timeout: 1500 });
     } else {
-      scheduleExactQuickCheck();
+      bootTimeout = setTimeout(startNotificationsWatcher, 300);
     }
 
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        checkNow();
-        startInterval();
-      } else {
-        stopInterval();
-      }
-    };
-    const handleQuickUpdated = (e: Event) => {
-      const detail = (e as CustomEvent<{ userId?: string }>)?.detail;
-      if (!detail || detail.userId === uid) {
-        scheduleExactQuickCheck();
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibility);
-    window.addEventListener('meutreino:quick-reminder-updated', handleQuickUpdated);
     return () => {
-      stopInterval();
+      cancelled = true;
+      if (idleHandle !== null && win && typeof win.cancelIdleCallback === 'function') {
+        win.cancelIdleCallback(idleHandle);
+      }
+      if (bootTimeout !== null) clearTimeout(bootTimeout);
       if (quickTimeout) clearTimeout(quickTimeout);
-      document.removeEventListener('visibilitychange', handleVisibility);
-      window.removeEventListener('meutreino:quick-reminder-updated', handleQuickUpdated);
+      if (interval) clearInterval(interval);
+      cleanupListeners?.();
     };
   }, [currentUser?.id, currentUser?.name]);
 
@@ -359,12 +389,16 @@ export const AuthProvider: React.FC<{
     setCurrentUser(user);
     setIsAuthOpen(false);
     authStorage.setActiveUserId(user.id);
-    const userReminderCfg = getReminderConfig(user.id);
-    if (userReminderCfg.enabled) {
-      syncHabitsToServiceWorker(userReminderCfg, user.id);
-    } else {
-      clearServiceWorkerHabitSchedule();
-    }
+    void import('../utils/notifications')
+      .then(({ getReminderConfig, syncHabitsToServiceWorker, clearServiceWorkerHabitSchedule }) => {
+        const userReminderCfg = getReminderConfig(user.id);
+        if (userReminderCfg.enabled) {
+          syncHabitsToServiceWorker(userReminderCfg, user.id);
+        } else {
+          clearServiceWorkerHabitSchedule();
+        }
+      })
+      .catch(() => {});
     const lang = getCurrentLanguage();
     onShowToast(
       pickLang(
@@ -381,7 +415,9 @@ export const AuthProvider: React.FC<{
     if (prevUid) {
       markBiometricSessionUnlocked(prevUid, false);
     }
-    clearServiceWorkerHabitSchedule();
+    void import('../utils/notifications')
+      .then(({ clearServiceWorkerHabitSchedule }) => clearServiceWorkerHabitSchedule())
+      .catch(() => {});
     lastSyncedUidRef.current = null;
     authStorage.logout();
     if (firebaseAuthUidRef.current || (prevUid && !prevUid.startsWith('user_guest_'))) {
@@ -453,7 +489,9 @@ export const AuthProvider: React.FC<{
       markBiometricSessionUnlocked(prevUid, false);
     }
     markBiometricSessionUnlocked(userId, false);
-    clearServiceWorkerHabitSchedule();
+    void import('../utils/notifications')
+      .then(({ clearServiceWorkerHabitSchedule }) => clearServiceWorkerHabitSchedule())
+      .catch(() => {});
     lastSyncedUidRef.current = null;
 
     authStorage.deleteUser(userId);
@@ -486,7 +524,9 @@ export const AuthProvider: React.FC<{
     if (prevUid) {
       markBiometricSessionUnlocked(prevUid, false);
     }
-    clearServiceWorkerHabitSchedule();
+    void import('../utils/notifications')
+      .then(({ clearServiceWorkerHabitSchedule }) => clearServiceWorkerHabitSchedule())
+      .catch(() => {});
     lastSyncedUidRef.current = null;
     authStorage.logout();
     if (firebaseAuthUidRef.current || (prevUid && !prevUid.startsWith('user_guest_'))) {

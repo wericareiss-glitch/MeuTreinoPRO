@@ -19,8 +19,7 @@ import { MuscleGroup, FocusOption } from '../types/workout';
 import { MUSCLE_NAMES } from '../data/muscleNames';
 import { BUDGET_PRESETS, ALL_MUSCLE_GROUPS, scaleWeightsToBudget, distributeLeftoverSetsByFocus } from '../utils/auth';
 import { useI18n } from '../utils/i18n';
-import { useModalBodyLock } from '../hooks/useModalBodyLock';
-import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { BottomSheetModal } from './common/BottomSheetModal';
 import { ModalHeader } from './common/ModalHeader';
 import { HoldRepeatButton } from './common/HoldRepeatButton';
 import { selectInputOnFocus, preserveFocusSelectionOnMouseUp } from '../utils/mobileInput';
@@ -44,8 +43,6 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
 }) => {
   const { t, tr } = useI18n();
   const titleId = useId();
-  useModalBodyLock(isOpen);
-  const { handleProps: sheetDragProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const [targetBudget, setTargetBudget] = useState(initialBudget || 88);
   const [budgetInput, setBudgetInput] = useState(String(initialBudget || 88));
   const [budgets, setBudgets] = useState<Record<MuscleGroup, number>>(() => ({
@@ -70,15 +67,6 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
     };
   }, []);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   const showNotice = (msg: string) => {
     if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
@@ -311,19 +299,15 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
   const percentAllocated = Math.min(100, Math.round((totalAllocated / targetBudget) * 100));
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/90 sm:bg-black/85 sm:backdrop-blur-sm animate-fadeIn"
-      onClick={onClose}
+    <BottomSheetModal
+      isOpen={isOpen}
+      onClose={onClose}
+      labelledBy={titleId}
+      maxWidthClass="max-w-2xl"
+      maxHeightClass="max-h-[min(92dvh,calc(var(--vvh,100dvh)-1rem))]"
+      overlayClassName="bg-black/90 sm:bg-black/85 sm:backdrop-blur-sm"
+      dragHandleClassName="bg-[#0b1220]"
     >
-      <div
-        className="bg-[#101828] border border-b-0 sm:border-b border-[#1e2c45] rounded-t-3xl sm:rounded-3xl w-full max-w-2xl max-h-[92dvh] flex flex-col shadow-2xl relative overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0"
-        style={sheetStyle}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-      >
-        <ModalDragHandle {...sheetDragProps} className="bg-[#0b1220]" />
         <ModalHeader
           titleId={titleId}
           title={tr('Gestão de Séries Semanais', 'Weekly Volume Budget', 'Gestión de Series Semanales')}
@@ -664,7 +648,6 @@ export const VolumeBudgetModal: React.FC<VolumeBudgetModalProps> = ({
             <span>{tr('Salvar Séries', 'Save Sets', 'Guardar Series')}</span>
           </button>
         </div>
-      </div>
-    </div>
+    </BottomSheetModal>
   );
 };

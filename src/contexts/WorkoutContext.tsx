@@ -23,7 +23,7 @@ import { resolveExerciseMuscleKey } from '../utils/sessionEditor';
 import { isConditioningExercise } from '../utils/conditioningFilter';
 import { getWorkoutSetLog } from '../utils/workoutLogKeys';
 import { useAuth } from './AuthContext';
-import { useHistory } from './HistoryContext';
+import { useHistoryData, useHistoryActions } from './HistoryContext';
 import { useI18n } from '../utils/i18n';
 import { ToastOptions } from '../types/toast';
 import { useWorkoutPersistence } from './workout/useWorkoutPersistence';
@@ -149,7 +149,8 @@ export const WorkoutProvider: React.FC<{
   onShowToast: (msg: string, options?: ToastOptions) => void;
 }> = ({ children, onShowToast }) => {
   const { currentUser, updateUser } = useAuth();
-  const { sessions, history, addCompletedSession } = useHistory();
+  const { sessions, history } = useHistoryData();
+  const { addCompletedSession } = useHistoryActions();
   const uid = currentUser?.id;
   const [hydratedUid, setHydratedUid] = useState<string | null>(null);
   const currentUserRef = useRef(currentUser);
@@ -173,7 +174,7 @@ export const WorkoutProvider: React.FC<{
         )
       : 'hypertrophy'
   );
-  const exercisesPerMuscle: 1 = 1;
+  const exercisesPerMuscle = 1 as const;
   const [weeklyBudget, setWeeklyBudget] = useState<number>(() =>
     uid ? safeStorage.get(`alex_u_${uid}_weekly_budget`, currentUser?.weeklyBudget || 90) : 90
   );

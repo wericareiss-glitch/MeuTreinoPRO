@@ -9,13 +9,13 @@ import { WorkoutSessionSummary } from '../types/workout';
 import { authStorage } from '../utils/auth';
 import { useI18n } from '../utils/i18n';
 import { formatWeight, kgToDisplay, useWeightUnit } from '../utils/weightUnit';
-import { useModalBodyLock } from '../hooks/useModalBodyLock';
-import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { BottomSheetModal } from './common/BottomSheetModal';
 import { EmptyState } from './common/EmptyState';
+import { logger } from '../utils/logger';
 import { blurOnEnterKey } from '../utils/mobileInput';
 import { MUSCLE_NAMES } from '../data/muscleNames';
 import { resolveExerciseMuscleKey } from '../utils/sessionEditor';
-import { normalizeSearchText } from '../utils/exerciseFilters';
+import { normalizeSearchText } from '../utils/customExercisesStorage';
 import {
   formatConditioningSummaryLine,
   isConditioningExercise,
@@ -45,8 +45,6 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
   const { t, tr, dateLocale } = useI18n();
   const [weightUnit] = useWeightUnit();
   const titleId = useId();
-  useModalBodyLock(isOpen);
-  const { handleProps: sheetDragProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const [confirmClear, setConfirmClear] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -63,14 +61,8 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
       setTypeFilter('all');
       setPdfError(null);
       setVisibleCount(25);
-      return;
     }
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   useEffect(() => {
     setVisibleCount(25);
@@ -157,21 +149,15 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/88 sm:bg-black/80 sm:backdrop-blur-sm animate-fadeIn"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <BottomSheetModal
+      isOpen={isOpen}
+      onClose={onClose}
+      labelledBy={titleId}
+      maxWidthClass="max-w-2xl"
+      maxHeightClass="h-[min(90dvh,calc(var(--vvh,100dvh)-1rem))] sm:h-[min(85dvh,calc(var(--vvh,100dvh)-2rem))]"
+      overlayClassName="bg-black/88 sm:bg-black/80 sm:backdrop-blur-sm"
+      sheetClassName="bg-[#101828] border border-b-0 sm:border-b border-[#1e2c45] rounded-t-3xl sm:rounded-3xl flex flex-col shadow-2xl relative overflow-hidden"
     >
-      <div
-        className="bg-[#101828] border border-b-0 sm:border-b border-[#1e2c45] rounded-t-3xl sm:rounded-3xl w-full max-w-2xl h-[90dvh] sm:h-[85dvh] flex flex-col shadow-2xl relative overflow-hidden"
-        style={sheetStyle}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <ModalDragHandle {...sheetDragProps} />
         {/* Header */}
         <div className="p-5 border-b border-slate-800 flex flex-col gap-3 shrink-0">
           <div className="flex items-center justify-between">
@@ -385,7 +371,7 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
                               const { exportCompletedSessionToPDF } = await import('../utils/pdfExport');
                               await Promise.resolve(exportCompletedSessionToPDF(sess, user?.name || tr('Atleta', 'Athlete', 'Atleta')));
                             } catch (err) {
-                              console.error('Erro ao exportar PDF no histórico:', err);
+                              logger.error('Erro ao exportar PDF no histórico:', err);
                               setPdfError(
                                 tr(
                                   'Não foi possível gerar o PDF agora. Tente novamente.',
@@ -613,7 +599,6 @@ export const HistoryModal: React.FC<HistoryModalProps> = ({
             </button>
           </div>
         )}
-      </div>
-    </div>
+    </BottomSheetModal>
   );
 };

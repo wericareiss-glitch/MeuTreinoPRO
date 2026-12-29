@@ -36,7 +36,7 @@ import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useI18n } from '../utils/i18n';
 import { useSyncStatus } from '../utils/syncStatus';
 import type { SyncConflictResolution } from '../utils/syncConflict';
-import { CUSTOM_EXERCISES_UPDATED_EVENT } from '../utils/exerciseFilters';
+import { CUSTOM_EXERCISES_UPDATED_EVENT } from '../utils/customExercisesStorage';
 import {
   ACHIEVED_GOALS_UPDATED_EVENT,
   EXERCISE_GOALS_UPDATED_EVENT,

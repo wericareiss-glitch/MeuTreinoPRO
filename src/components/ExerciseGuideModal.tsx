@@ -3,15 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useId, useMemo, useRef, useState } from 'react';
+import React, { useId, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { BookOpen, Wind, Sparkles, Image as ImageIcon, User } from 'lucide-react';
 import { Exercise } from '../types/workout';
 import { getExerciseAnatomy } from '../utils/exerciseAnatomy';
 import { useI18n } from '../utils/i18n';
-import { useModalBodyLock } from '../hooks/useModalBodyLock';
-import { useFocusTrap } from '../hooks/useFocusTrap';
-import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { BottomSheetModal } from './common/BottomSheetModal';
 import { ModalHeader } from './common/ModalHeader';
 import { AnatomicalMuscleMap } from './common/AnatomicalMuscleMap';
 import { ExerciseMotionVisualizer } from './common/ExerciseMotionVisualizer';
@@ -29,13 +27,8 @@ export const ExerciseGuideModal: React.FC<ExerciseGuideModalProps> = ({
 }) => {
   const { t, tr } = useI18n();
   const titleId = useId();
-  const dialogRef = useRef<HTMLDivElement | null>(null);
   const [visualTab, setVisualTab] = useState<'motion' | 'anatomy'>('motion');
   const active = Boolean(isOpen && exercise);
-
-  useModalBodyLock(active, { trapFocus: false });
-  useFocusTrap(dialogRef, active, { onClose });
-  const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(active, onClose);
 
   const anatomy = useMemo(
     () => (exercise ? getExerciseAnatomy(exercise) : null),
@@ -57,24 +50,16 @@ export const ExerciseGuideModal: React.FC<ExerciseGuideModalProps> = ({
   const subtitleParts = [primaryLabel, exercise.category].filter(Boolean);
 
   return createPortal(
-    <div
-      className="fixed inset-0 z-[1000] flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/85 sm:bg-black/75 sm:backdrop-blur-xs animate-fadeIn"
-      onClick={(e) => {
-        e.stopPropagation();
-        onClose();
-      }}
+    <BottomSheetModal
+      isOpen={active}
+      onClose={onClose}
+      labelledBy={titleId}
+      zIndexClass="z-[1000]"
+      maxWidthClass="max-w-lg"
+      maxHeightClass="max-h-[min(88dvh,calc(var(--vvh,100dvh)-1rem))]"
+      overlayClassName="bg-black/85 sm:bg-black/75 sm:backdrop-blur-xs"
+      dragHandleClassName="bg-[#0b1220]"
     >
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        className="bg-[#101828] border border-b-0 sm:border-b border-[#1e2c45] rounded-t-3xl sm:rounded-3xl w-full max-w-lg max-h-[88dvh] flex flex-col shadow-2xl relative overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0 focus:outline-none"
-        style={sheetStyle}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-      >
-        <ModalDragHandle {...dragHandleProps} className="bg-[#0b1220]" />
 
         <ModalHeader
           titleId={titleId}
@@ -238,8 +223,7 @@ export const ExerciseGuideModal: React.FC<ExerciseGuideModalProps> = ({
             </div>
           </div>
         </div>
-      </div>
-    </div>,
+    </BottomSheetModal>,
     document.body
   );
 };

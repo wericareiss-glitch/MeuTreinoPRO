@@ -8,6 +8,8 @@ import { Check, ChevronLeft, ChevronRight, Focus, List } from 'lucide-react';
 import { WorkoutItem, WorkoutLogs } from '../../types/workout';
 import { getWorkoutSetLog } from '../../utils/workoutLogKeys';
 import { useI18n } from '../../utils/i18n';
+import { getPreferredScrollBehavior } from '../../utils/mobileInput';
+import { soundManager } from '../../utils/audio';
 
 export type ActiveWorkoutViewMode = 'focus' | 'list';
 
@@ -89,7 +91,7 @@ export const ActiveExerciseNav: React.FC<ActiveExerciseNavProps> = ({
       activeChip.offsetLeft - container.clientWidth / 2 + activeChip.clientWidth / 2;
     container.scrollTo({
       left: Math.max(0, targetLeft),
-      behavior: 'smooth',
+      behavior: getPreferredScrollBehavior(),
     });
   }, [focusedIndex, workoutItems.length]);
 
@@ -114,16 +116,26 @@ export const ActiveExerciseNav: React.FC<ActiveExerciseNavProps> = ({
         </div>
 
         <div
-          className="inline-flex items-center p-0.5 rounded-xl bg-[#090f1d] border border-slate-800 shrink-0"
+          className="relative grid grid-cols-2 items-center p-0.5 rounded-xl bg-[#090f1d] border border-slate-800 shrink-0"
           role="group"
           aria-label={t.active.viewModeFocus}
         >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-lg bg-emerald-500 shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] will-change-transform"
+            style={{
+              transform: viewMode === 'list' ? 'translate3d(100%, 0, 0)' : 'translate3d(0, 0, 0)',
+            }}
+          />
           <button
             type="button"
-            onClick={() => onChangeViewMode('focus')}
-            className={`min-h-[44px] sm:min-h-[36px] px-3 rounded-lg text-xs font-semibold select-none inline-flex items-center gap-1.5 transition-[background-color,border-color,color,transform,opacity] cursor-pointer whitespace-nowrap shrink-0 active:scale-95 touch-manipulation ${
+            onClick={() => {
+              if (viewMode !== 'focus') soundManager.vibrate(8);
+              onChangeViewMode('focus');
+            }}
+            className={`relative z-10 min-h-[44px] sm:min-h-[36px] px-3 rounded-lg text-xs font-semibold select-none inline-flex items-center justify-center gap-1.5 transition-colors duration-200 cursor-pointer whitespace-nowrap shrink-0 active:scale-[0.97] touch-manipulation ${
               viewMode === 'focus'
-                ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm'
+                ? 'text-slate-950 font-bold'
                 : 'text-slate-400 hover:text-slate-100'
             }`}
             title={t.active.viewModeFocus}
@@ -134,10 +146,13 @@ export const ActiveExerciseNav: React.FC<ActiveExerciseNavProps> = ({
 
           <button
             type="button"
-            onClick={() => onChangeViewMode('list')}
-            className={`min-h-[44px] sm:min-h-[36px] px-3 rounded-lg text-xs font-semibold select-none inline-flex items-center gap-1.5 transition-[background-color,border-color,color,transform,opacity] cursor-pointer whitespace-nowrap shrink-0 active:scale-95 touch-manipulation ${
+            onClick={() => {
+              if (viewMode !== 'list') soundManager.vibrate(8);
+              onChangeViewMode('list');
+            }}
+            className={`relative z-10 min-h-[44px] sm:min-h-[36px] px-3 rounded-lg text-xs font-semibold select-none inline-flex items-center justify-center gap-1.5 transition-colors duration-200 cursor-pointer whitespace-nowrap shrink-0 active:scale-[0.97] touch-manipulation ${
               viewMode === 'list'
-                ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm'
+                ? 'text-slate-950 font-bold'
                 : 'text-slate-400 hover:text-slate-100'
             }`}
             title={t.active.viewModeList}
@@ -216,7 +231,10 @@ export const ActiveExerciseNav: React.FC<ActiveExerciseNavProps> = ({
         {/* Toggle compacto de modo no Mobile (1 toque alterna Foco ↔ Lista sem gastar linha extra) */}
         <button
           type="button"
-          onClick={() => onChangeViewMode(viewMode === 'focus' ? 'list' : 'focus')}
+          onClick={() => {
+            soundManager.vibrate(8);
+            onChangeViewMode(viewMode === 'focus' ? 'list' : 'focus');
+          }}
           className="sm:hidden min-h-[44px] min-w-[44px] px-2.5 rounded-xl bg-[#0e1628] border border-slate-800/80 text-slate-200 hover:text-white select-none flex items-center justify-center shrink-0 cursor-pointer active:scale-95 transition-colors touch-manipulation"
           title={viewMode === 'focus' ? t.active.viewModeList : t.active.viewModeFocus}
           aria-label={viewMode === 'focus' ? t.active.viewModeList : t.active.viewModeFocus}

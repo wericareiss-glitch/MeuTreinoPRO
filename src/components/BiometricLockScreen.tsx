@@ -26,6 +26,8 @@ import {
 } from '../utils/biometricAuth';
 import { authStorage } from '../utils/auth';
 import { useI18n } from '../utils/i18n';
+import { useModalBodyLock } from '../hooks/useModalBodyLock';
+import { useFocusTrap } from '../hooks/useFocusTrap';
 
 interface BiometricLockScreenProps {
   user: UserProfile;
@@ -41,6 +43,8 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
   onSwitchAccount,
 }) => {
   const { tr } = useI18n();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(dialogRef, true);
   const hasBiometrics = hasUserBiometricEnabled(user.id);
   const hasPin = hasUserPinConfigured(user.id);
   const hasPassword = !user.isVisitor && authStorage.userHasPassword(user.id);
@@ -58,7 +62,12 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
   const biometricLabel = getDeviceBiometricLabel();
   const isMountedRef = useRef(true);
   const activeUserIdRef = useRef(user.id);
+  const scanningRef = useRef(false);
+  const verifyingPinRef = useRef(false);
   activeUserIdRef.current = user.id;
+
+  // Trava scroll de fundo e aplica focus trap sem registrar botão Voltar (impede bypass da tela de bloqueio)
+  useModalBodyLock(true, { trapFocus: true });
 
   useEffect(() => {
     isMountedRef.current = true;
@@ -70,6 +79,8 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
   useEffect(() => {
     const nextHasBiometrics = hasUserBiometricEnabled(user.id);
     const nextHasPin = hasUserPinConfigured(user.id);
+    scanningRef.current = false;
+    verifyingPinRef.current = false;
     setUnlockMode(nextHasBiometrics ? 'biometric' : nextHasPin ? 'pin' : 'password');
     setIsScanning(false);
     setPinInput('');
@@ -79,26 +90,36 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
   }, [user.id]);
 
   const handleBiometricUnlock = useCallback(async () => {
+    if (scanningRef.current) return;
+    scanningRef.current = true;
     const targetUserId = user.id;
     setIsScanning(true);
     setErrorMsg(null);
-    const res = await authenticateWithBiometrics({ userId: targetUserId });
-    if (!isMountedRef.current || activeUserIdRef.current !== targetUserId) return;
-    setIsScanning(false);
+    try {
+      const res = await authenticateWithBiometrics({ userId: targetUserId });
+      if (!isMountedRef.current || activeUserIdRef.current !== targetUserId) return;
+      setIsScanning(false);
 
-    if (res.success) {
-      markBiometricSessionUnlocked(targetUserId, true);
-      onUnlocked();
-      return;
-    }
+      if (res.success) {
+        markBiometricSessionUnlocked(targetUserId, true);
+        onUnlocked();
+        return;
+      }
 
-    if (res.error) {
-      setErrorMsg(res.error);
+      if (res.error) {
+        setErrorMsg(res.error);
+      }
+    } finally {
+      scanningRef.current = false;
+      if (isMountedRef.current && activeUserIdRef.current === targetUserId) {
+        setIsScanning(false);
+      }
     }
   }, [user.id, onUnlocked]);
 
   const handlePinUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (verifyingPinRef.current) return;
     setErrorMsg(null);
     const cleanPin = pinInput.replace(/\D/g, '');
     if (cleanPin.length < 4 || cleanPin.length > 6) {
@@ -112,34 +133,42 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
       return;
     }
     const targetUserId = user.id;
+    verifyingPinRef.current = true;
     setIsVerifyingPin(true);
-    const res = await verifyUserPin(targetUserId, cleanPin);
-    if (!isMountedRef.current || activeUserIdRef.current !== targetUserId) return;
-    setIsVerifyingPin(false);
+    try {
+      const res = await verifyUserPin(targetUserId, cleanPin);
+      if (!isMountedRef.current || activeUserIdRef.current !== targetUserId) return;
+      setIsVerifyingPin(false);
 
-    if (res.blocked) {
-      setErrorMsg(
-        tr(
-          `Muitas tentativas incorretas. Aguarde ${res.remainingSec || 30}s para tentar novamente.`,
-          `Too many failed attempts. Wait ${res.remainingSec || 30}s to try again.`,
-          `Demasiados intentos fallidos. Espera ${res.remainingSec || 30}s para intentar de nuevo.`
-        )
-      );
-      return;
+      if (res.blocked) {
+        setErrorMsg(
+          tr(
+            `Muitas tentativas incorretas. Aguarde ${res.remainingSec || 30}s para tentar novamente.`,
+            `Too many failed attempts. Wait ${res.remainingSec || 30}s to try again.`,
+            `Demasiados intentos fallidos. Espera ${res.remainingSec || 30}s para intentar de nuevo.`
+          )
+        );
+        return;
+      }
+      if (!res.valid) {
+        setPinInput('');
+        setErrorMsg(
+          tr(
+            'PIN incorreto. Tente novamente.',
+            'Incorrect PIN. Try again.',
+            'PIN incorrecto. Inténtalo de nuevo.'
+          )
+        );
+        return;
+      }
+      markBiometricSessionUnlocked(targetUserId, true);
+      onUnlocked();
+    } finally {
+      verifyingPinRef.current = false;
+      if (isMountedRef.current && activeUserIdRef.current === targetUserId) {
+        setIsVerifyingPin(false);
+      }
     }
-    if (!res.valid) {
-      setPinInput('');
-      setErrorMsg(
-        tr(
-          'PIN incorreto. Tente novamente.',
-          'Incorrect PIN. Try again.',
-          'PIN incorrecto. Inténtalo de nuevo.'
-        )
-      );
-      return;
-    }
-    markBiometricSessionUnlocked(targetUserId, true);
-    onUnlocked();
   };
 
   const handlePasswordUnlock = (e: React.FormEvent) => {
@@ -187,7 +216,11 @@ export const BiometricLockScreen: React.FC<BiometricLockScreenProps> = ({
       aria-label={tr('Sessão Protegida', 'Protected Session', 'Sesión Protegida')}
       className="fixed inset-0 z-[90] min-h-dvh flex items-center justify-center pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] bg-[#070b14]/96 sm:backdrop-blur-xl overflow-y-auto overscroll-contain animate-fadeIn"
     >
-      <div className="w-full max-w-sm max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain bg-[#101828] border border-slate-800 rounded-3xl p-6 sm:p-7 shadow-xl text-center relative">
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className="w-full max-w-sm max-h-[min(calc(100dvh-2rem),calc(var(--vvh,100dvh)-2rem))] overflow-y-auto overscroll-contain bg-[#101828] border border-slate-800 rounded-3xl p-6 sm:p-7 shadow-xl text-center relative outline-none"
+      >
         {/* Brand & Athlete Header */}
         <div className="relative z-10 flex flex-col items-center">
           <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 mb-3">

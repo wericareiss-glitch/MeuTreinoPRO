@@ -10,12 +10,11 @@ import {
   CsvWeightUnit,
   parseWorkoutHistoryCsv,
 } from '../utils/csvWorkoutImporter';
-import { useHistory } from '../contexts/HistoryContext';
+import { useHistoryActions } from '../contexts/HistoryContext';
 import { useAuth } from '../contexts/AuthContext';
 import { useI18n } from '../utils/i18n';
 import { formatTonnage, kgToDisplay, useWeightUnit } from '../utils/weightUnit';
-import { useModalBodyLock } from '../hooks/useModalBodyLock';
-import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { BottomSheetModal } from './common/BottomSheetModal';
 import { ModalHeader } from './common/ModalHeader';
 
 interface CsvWorkoutImportModalProps {
@@ -34,10 +33,8 @@ export const CsvWorkoutImportModal: React.FC<CsvWorkoutImportModalProps> = ({
   const { t, tr, dateLocale } = useI18n();
   const [weightUnit] = useWeightUnit();
   const titleId = useId();
-  useModalBodyLock(isOpen);
-  const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const { currentUser } = useAuth();
-  const { importWorkoutSessions } = useHistory();
+  const { importWorkoutSessions } = useHistoryActions();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [fileName, setFileName] = useState<string | null>(null);
@@ -56,15 +53,6 @@ export const CsvWorkoutImportModal: React.FC<CsvWorkoutImportModalProps> = ({
     setImportedResult(null);
     setReadError(null);
   }, [isOpen]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isImporting) onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isImporting, onClose]);
 
   const preview = useMemo(() => {
     if (!rawCsv) return null;
@@ -134,22 +122,21 @@ export const CsvWorkoutImportModal: React.FC<CsvWorkoutImportModalProps> = ({
     return dt.toLocaleDateString(dateLocale, { day: '2-digit', month: 'short', year: 'numeric' });
   };
 
+  const handleSafeClose = () => {
+    if (!isImporting) onClose();
+  };
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/90 sm:bg-black/85 sm:backdrop-blur-sm animate-fadeIn"
-      onClick={() => {
-        if (!isImporting) onClose();
-      }}
+    <BottomSheetModal
+      isOpen={isOpen}
+      onClose={handleSafeClose}
+      labelledBy={titleId}
+      maxWidthClass="max-w-xl"
+      overlayClassName="bg-black/90 sm:bg-black/85 sm:backdrop-blur-sm"
+      dragHandleClassName="bg-[#0b1220]"
+      closeOnBackdropClick={!isImporting}
+      closeOnEscape={!isImporting}
     >
-      <div
-        className="bg-[#101828] border border-b-0 sm:border-b border-[#1e2c45] rounded-t-3xl sm:rounded-3xl w-full max-w-xl max-h-[90dvh] flex flex-col shadow-2xl relative overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0"
-        style={sheetStyle}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-      >
-        <ModalDragHandle {...dragHandleProps} className="bg-[#0b1220]" />
 
         <ModalHeader
           titleId={titleId}
@@ -408,7 +395,6 @@ export const CsvWorkoutImportModal: React.FC<CsvWorkoutImportModalProps> = ({
             </>
           )}
         </div>
-      </div>
-    </div>
+    </BottomSheetModal>
   );
 };

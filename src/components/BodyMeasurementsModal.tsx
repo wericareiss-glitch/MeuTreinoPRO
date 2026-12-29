@@ -8,8 +8,7 @@ import { X, Camera, Lock, Eye, EyeOff, HardDrive } from 'lucide-react';
 import { BodyMeasurement, UserProfile } from '../types/workout';
 import { useI18n } from '../utils/i18n';
 import { displayToKg, formatWeightValue, useWeightUnit } from '../utils/weightUnit';
-import { useModalBodyLock } from '../hooks/useModalBodyLock';
-import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { BottomSheetModal } from './common/BottomSheetModal';
 import {
   compressProgressPhotoFile,
   estimateMeasurementsPhotoBytes,
@@ -45,8 +44,6 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
   const { t, tr } = useI18n();
   const [weightUnit] = useWeightUnit();
   const titleId = React.useId();
-  useModalBodyLock(isOpen);
-  const { handleProps: sheetDragProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const [activeSubTab, setActiveSubTab] = useState<'new' | 'history' | 'compare'>('new');
   const [historyVisibleCount, setHistoryVisibleCount] = useState(15);
 
@@ -193,27 +190,22 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
 
   React.useEffect(() => {
     if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
     const handleVisibilityChange = () => {
       setIsBackgroundShieldActive(document.visibilityState === 'hidden');
     };
     const handleWindowBlur = () => setIsBackgroundShieldActive(true);
     const handleWindowFocus = () => setIsBackgroundShieldActive(false);
 
-    window.addEventListener('keydown', handleKeyDown);
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('blur', handleWindowBlur);
     window.addEventListener('focus', handleWindowFocus);
     return () => {
-      window.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('blur', handleWindowBlur);
       window.removeEventListener('focus', handleWindowFocus);
       setIsBackgroundShieldActive(false);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   React.useEffect(() => {
     isMountedRef.current = true;
@@ -395,36 +387,33 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
 
   if (!isOpen) return null;
 
+  const hasUnsavedCheckin =
+    activeSubTab === 'new' &&
+    Boolean(
+      waistCm.trim() ||
+        chestCm.trim() ||
+        armsCm.trim() ||
+        thighsCm.trim() ||
+        calvesCm.trim() ||
+        hipsCm.trim() ||
+        notes.trim() ||
+        photoFront ||
+        photoBack ||
+        photoSide
+    );
+
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1.25rem,env(safe-area-inset-top))] sm:pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(1.25rem,env(safe-area-inset-right))] bg-black/90 sm:bg-black/85 sm:backdrop-blur-md animate-fadeIn"
-      onClick={(e) => {
-        const hasUnsavedCheckin =
-          activeSubTab === 'new' &&
-          Boolean(
-            waistCm.trim() ||
-              chestCm.trim() ||
-              armsCm.trim() ||
-              thighsCm.trim() ||
-              calvesCm.trim() ||
-              hipsCm.trim() ||
-              notes.trim() ||
-              photoFront ||
-              photoBack ||
-              photoSide
-          );
-        if (e.target === e.currentTarget && !hasUnsavedCheckin) onClose();
-      }}
+    <BottomSheetModal
+      isOpen={isOpen}
+      onClose={onClose}
+      labelledBy={titleId}
+      maxWidthClass="max-w-2xl"
+      maxHeightClass="max-h-[min(92dvh,calc(var(--vvh,100dvh)-1rem))]"
+      overlayClassName="bg-black/90 sm:bg-black/85 sm:backdrop-blur-md"
+      sheetClassName="bg-[#0e1628] border border-b-0 sm:border-b border-slate-800 rounded-t-3xl sm:rounded-3xl flex flex-col shadow-2xl overflow-hidden relative pb-[env(safe-area-inset-bottom)] sm:pb-0"
+      dragHandleClassName="bg-[#0b1220]"
+      closeOnBackdropClick={!hasUnsavedCheckin}
     >
-      <div
-        className="bg-[#0e1628] border border-b-0 sm:border-b border-slate-800 rounded-t-3xl sm:rounded-3xl w-full max-w-2xl max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden relative pb-[env(safe-area-inset-bottom)] sm:pb-0"
-        style={sheetStyle}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <ModalDragHandle {...sheetDragProps} className="bg-[#0b1220]" />
         {/* Modal Header */}
         <div className="p-4 sm:p-5 bg-[#0b1220] border-b border-slate-800/80 space-y-3">
           <div className="flex items-center justify-between gap-3">
@@ -644,7 +633,6 @@ export const BodyMeasurementsModal: React.FC<BodyMeasurementsModalProps> = ({
             )}
           </div>
         </div>
-      </div>
-    </div>
+    </BottomSheetModal>
   );
 };

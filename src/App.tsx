@@ -4,9 +4,8 @@
  */
 
 import React, { useState, useEffect, useCallback, useMemo, useRef, startTransition } from 'react';
-import { GeneratedWorkoutRoutine, UserProfile } from './types/workout';
+import { GeneratedWorkoutRoutine } from './types/workout';
 import { safeStorage, bindPersistentStorageGuard } from './utils/storage';
-import { createDefaultBudgets } from './utils/auth';
 import { markBiometricSessionUnlocked } from './utils/biometricSession';
 import { TabType } from './types/navigation';
 import { getPersistedTab, persistActiveTab } from './utils/navigationState';
@@ -31,7 +30,6 @@ import {
   ActiveWorkoutTabSlot,
   RestTimerSlot,
 } from './components/app/AppSlots';
-import { EncryptedBackupSheet } from './components/app/EncryptedBackupSheet';
 import { useBackupHandlers } from './hooks/useBackupHandlers';
 import { useDeepLinks } from './hooks/useDeepLinks';
 import { useServiceWorkerUpdates } from './hooks/useServiceWorkerUpdates';
@@ -41,56 +39,13 @@ import { registerModalBackHandler } from './utils/mobileBackStack';
 import { copyTextToClipboard } from './utils/mobileTransfer';
 import { soundManager } from './utils/audio';
 
-const AuthModal = React.lazy(() =>
-  import('./components/AuthModal').then((m) => ({ default: m.AuthModal }))
-);
-const BiometricLockScreen = React.lazy(() =>
-  import('./components/BiometricLockScreen').then((m) => ({ default: m.BiometricLockScreen }))
-);
+import { AppModalRegistry, ShareModalState } from './components/app/AppModalRegistry';
+
 const WorkoutListView = React.lazy(() =>
   import('./components/WorkoutListView').then((m) => ({ default: m.WorkoutListView }))
 );
 const ProfileView = React.lazy(() =>
   import('./components/ProfileView').then((m) => ({ default: m.ProfileView }))
-);
-const WarmupModal = React.lazy(() =>
-  import('./components/WarmupModal').then((m) => ({ default: m.WarmupModal }))
-);
-const HistoryModal = React.lazy(() =>
-  import('./components/HistoryModal').then((m) => ({ default: m.HistoryModal }))
-);
-const SwapExerciseModal = React.lazy(() =>
-  import('./components/SwapExerciseModal').then((m) => ({ default: m.SwapExerciseModal }))
-);
-const VolumeBudgetModal = React.lazy(() =>
-  import('./components/VolumeBudgetModal').then((m) => ({ default: m.VolumeBudgetModal }))
-);
-const AddExerciseModal = React.lazy(() =>
-  import('./components/AddExerciseModal').then((m) => ({ default: m.AddExerciseModal }))
-);
-const WorkoutSummaryModal = React.lazy(() =>
-  import('./components/WorkoutSummaryModal').then((m) => ({ default: m.WorkoutSummaryModal }))
-);
-const ExerciseAnalyticsModal = React.lazy(() =>
-  import('./components/ExerciseAnalyticsModal').then((m) => ({ default: m.ExerciseAnalyticsModal }))
-);
-const BodyMeasurementsModal = React.lazy(() =>
-  import('./components/BodyMeasurementsModal').then((m) => ({ default: m.BodyMeasurementsModal }))
-);
-const ManualWorkoutModal = React.lazy(() =>
-  import('./components/ManualWorkoutModal').then((m) => ({ default: m.ManualWorkoutModal }))
-);
-const ShareRoutineModal = React.lazy(() =>
-  import('./components/ShareRoutineModal').then((m) => ({ default: m.ShareRoutineModal }))
-);
-const HiitCardioModal = React.lazy(() =>
-  import('./components/HiitCardioModal').then((m) => ({ default: m.HiitCardioModal }))
-);
-const QuickOnboardingModal = React.lazy(() =>
-  import('./components/QuickOnboardingModal').then((m) => ({ default: m.QuickOnboardingModal }))
-);
-const CsvWorkoutImportModal = React.lazy(() =>
-  import('./components/CsvWorkoutImportModal').then((m) => ({ default: m.CsvWorkoutImportModal }))
 );
 
 function AppContent() {
@@ -206,12 +161,7 @@ function AppContent() {
   const [isHiitTimerOpen, setIsHiitTimerOpen] = useState(false);
   const [isOnboardingOpen, setIsOnboardingOpen] = useState(false);
   const [isOnboardingCsvImportOpen, setIsOnboardingCsvImportOpen] = useState(false);
-  const [shareModalState, setShareModalState] = useState<{
-    isOpen: boolean;
-    routine: GeneratedWorkoutRoutine | null;
-    importedRoutine: GeneratedWorkoutRoutine | null;
-    mode: 'share' | 'import';
-  }>({
+  const [shareModalState, setShareModalState] = useState<ShareModalState>({
     isOpen: false,
     routine: null,
     importedRoutine: null,
@@ -277,6 +227,14 @@ function AppContent() {
   const tabScrollPositionsRef = useRef<Partial<Record<TabType, number>>>({});
   const isFirstTabRenderRef = useRef(true);
 
+  const TAB_ORDER: Record<TabType, number> = {
+    inicio: 0,
+    treino: 1,
+    treino_ativo: 2,
+    perfil: 3,
+  };
+  const [tabDirection, setTabDirection] = useState<'forward' | 'back' | 'neutral'>('neutral');
+
   const setActiveTab = useCallback(
     (nextTab: TabType) => {
       if (typeof window !== 'undefined') {
@@ -289,6 +247,9 @@ function AppContent() {
         }
         tabScrollPositionsRef.current[activeTabRef.current] = window.scrollY;
       }
+      const prevOrder = TAB_ORDER[activeTabRef.current] ?? 0;
+      const nextOrder = TAB_ORDER[nextTab] ?? 0;
+      setTabDirection(nextOrder > prevOrder ? 'forward' : nextOrder < prevOrder ? 'back' : 'neutral');
       startTransition(() => {
         setActiveTabState(nextTab);
       });
@@ -537,7 +498,16 @@ function AppContent() {
           />
         )}
 
-        <div key={activeTab} className="w-full min-w-0 touch-pan-y animate-tabEnter">
+        <div
+          key={activeTab}
+          className={`w-full min-w-0 touch-pan-y ${
+            tabDirection === 'forward'
+              ? 'animate-tabEnterRight'
+              : tabDirection === 'back'
+              ? 'animate-tabEnterLeft'
+              : 'animate-tabEnter'
+          }`}
+        >
           {activeTab === 'inicio' && (
             <SectionErrorBoundary sectionName={t.tabHome}>
               <HomeViewSlot
@@ -671,250 +641,26 @@ function AppContent() {
         hasActiveWorkout={!!activeRoutineId}
       />
 
-      {isAuthOpen && (
-        <React.Suspense fallback={null}>
-          <AuthModal isOpen={isAuthOpen} onSuccess={handleAuthSuccess} />
-        </React.Suspense>
-      )}
-
-      {currentUser && isBiometricLocked && !isAuthOpen && (
-        <React.Suspense fallback={null}>
-          <BiometricLockScreen
-            user={currentUser}
-            onUnlocked={() => setIsBiometricLocked(false)}
-            onSwitchAccount={handleLogout}
-          />
-        </React.Suspense>
-      )}
-
-      <EncryptedBackupSheet
-        isOpen={pendingEncryptedBackup !== null}
-        password={backupDecryptPassword}
-        onPasswordChange={setBackupDecryptPassword}
-        error={backupDecryptError}
-        isDecrypting={isDecryptingBackup}
-        onClose={resetDecryptState}
-        onSubmit={handleConfirmDecryptBackup}
+      <AppModalRegistry
+        pendingEncryptedBackup={pendingEncryptedBackup}
+        backupDecryptPassword={backupDecryptPassword}
+        setBackupDecryptPassword={setBackupDecryptPassword}
+        backupDecryptError={backupDecryptError}
+        isDecryptingBackup={isDecryptingBackup}
+        resetDecryptState={resetDecryptState}
+        handleConfirmDecryptBackup={handleConfirmDecryptBackup}
+        shareModalState={shareModalState}
+        setShareModalState={setShareModalState}
+        existingRoutineLetters={existingRoutineLetters}
+        isHiitTimerOpen={isHiitTimerOpen}
+        setIsHiitTimerOpen={setIsHiitTimerOpen}
+        isOnboardingOpen={isOnboardingOpen}
+        setIsOnboardingOpen={setIsOnboardingOpen}
+        isOnboardingCsvImportOpen={isOnboardingCsvImportOpen}
+        setIsOnboardingCsvImportOpen={setIsOnboardingCsvImportOpen}
+        setActiveTab={setActiveTab}
+        showToast={showToast}
       />
-
-      <React.Suspense fallback={null}>
-        {currentUser && isBudgetOpen && (
-          <VolumeBudgetModal
-            isOpen={isBudgetOpen}
-            onClose={() => setIsBudgetOpen(false)}
-            weeklyBudget={currentUser.weeklyBudget}
-            muscleBudgets={currentUser.muscleBudgets}
-            onSaveBudgets={handleSaveBudgets}
-            userFocus={currentUser.focus}
-          />
-        )}
-
-        {isAddExerciseOpen && (
-          <AddExerciseModal
-            isOpen={isAddExerciseOpen}
-            onClose={() => setIsAddExerciseOpen(false)}
-            onAddExercise={handleAddCustomExercise}
-            periodizationStrategy={activeRoutine?.periodizationStrategy || periodizationStrategy}
-            defaultRestSeconds={restSeconds}
-          />
-        )}
-
-        {warmupData.isOpen && (
-          <WarmupModal
-            isOpen={warmupData.isOpen}
-            onClose={() => setWarmupData((d) => ({ ...d, isOpen: false }))}
-            exerciseName={warmupData.name}
-            initialWeight={warmupData.weight}
-            onInjectWarmupSets={
-              typeof warmupData.itemIndex === 'number'
-                ? (sets) => handleInjectWarmupSets(warmupData.itemIndex!, sets)
-                : undefined
-            }
-          />
-        )}
-
-        {isHistoryOpen && (
-          <HistoryModal
-            isOpen={isHistoryOpen}
-            onClose={() => setIsHistoryOpen(false)}
-            sessions={sessions}
-            onViewSummary={(sess) => {
-              setIsHistoryOpen(false);
-              openSessionSummary(sess, false);
-            }}
-            onEditSession={(sess) => {
-              setIsHistoryOpen(false);
-              openSessionSummary(sess, true);
-            }}
-            onDeleteSession={handleDeleteSession}
-            onClearHistory={clearHistory}
-          />
-        )}
-
-        {swapData.isOpen && (
-          <SwapExerciseModal
-            isOpen={swapData.isOpen}
-            onClose={() => setSwapData((d) => ({ ...d, isOpen: false }))}
-            targetItemIndex={swapData.index}
-            currentExerciseId={swapData.currentExerciseId}
-            muscleKey={swapData.muscleKey}
-            equipmentFilter={equip}
-            onSelectExercise={handleSelectSwapExercise}
-          />
-        )}
-
-        {summaryModalSession !== null && (
-          <WorkoutSummaryModal
-            isOpen={summaryModalSession !== null}
-            onClose={closeSessionSummary}
-            session={summaryModalSession}
-            athleteName={currentUser?.name || 'Atleta'}
-            athleteWeightKg={currentUser?.weightKg || 75}
-            previousSessions={sessions}
-            onUpdateSession={handleUpdateSession}
-            initialEditMode={summaryInitialEditMode}
-          />
-        )}
-
-        {isAnalyticsOpen && (
-          <ExerciseAnalyticsModal
-            isOpen={isAnalyticsOpen}
-            onClose={() => setIsAnalyticsOpen(false)}
-            sessions={sessions}
-            initialExerciseName={analyticsExerciseName}
-            userId={currentUser?.id}
-          />
-        )}
-
-        {isMeasurementsOpen && (
-          <BodyMeasurementsModal
-            isOpen={isMeasurementsOpen}
-            onClose={() => setIsMeasurementsOpen(false)}
-            user={currentUser}
-            measurements={measurements}
-            onSaveMeasurement={handleSaveMeasurement}
-            onDeleteMeasurement={handleDeleteMeasurement}
-          />
-        )}
-
-        {isManualWorkoutOpen && (
-          <ManualWorkoutModal
-            isOpen={isManualWorkoutOpen}
-            onClose={() => setIsManualWorkoutOpen(false)}
-            onSaveRoutine={handleSaveManualRoutine}
-            editingRoutine={editingRoutine}
-            existingRoutinesCount={routines.length}
-            existingLetters={existingRoutineLetters}
-          />
-        )}
-
-        {shareModalState.isOpen && (
-          <ShareRoutineModal
-            isOpen={shareModalState.isOpen}
-            onClose={() =>
-              setShareModalState((prev) => ({
-                ...prev,
-                isOpen: false,
-                importedRoutine: null,
-              }))
-            }
-            routineToShare={shareModalState.routine}
-            initialImportedRoutine={shareModalState.importedRoutine}
-            initialMode={shareModalState.mode}
-            existingLetters={existingRoutineLetters}
-            onImportRoutine={(imported) => {
-              handleSaveManualRoutine(imported);
-              setActiveTab('treino');
-              showToast(
-                tr(
-                  `Ficha "${imported.name}" adicionada às suas rotinas!`,
-                  `Routine "${imported.name}" added to your workouts!`,
-                  `¡Rutina "${imported.name}" añadida a tus entrenos!`
-                )
-              );
-            }}
-            onShowToast={showToast}
-          />
-        )}
-
-        {isHiitTimerOpen && (
-          <HiitCardioModal
-            isOpen={isHiitTimerOpen}
-            onClose={() => setIsHiitTimerOpen(false)}
-            onSaveSession={(hiitSession) => {
-              addCompletedSession(hiitSession, history, weeklyCompletedSets);
-              showToast(
-                tr(
-                  'Sessão de Cardio & HIIT registrada no histórico!',
-                  'Cardio & HIIT session logged to history!',
-                  '¡Sesión de Cardio y HIIT guardada en el historial!'
-                )
-              );
-            }}
-          />
-        )}
-
-        {currentUser && isOnboardingOpen && !isOnboardingCsvImportOpen && (
-          <QuickOnboardingModal
-            isOpen={isOnboardingOpen && !isOnboardingCsvImportOpen}
-            athleteName={currentUser.name || tr('Atleta', 'Athlete', 'Atleta')}
-            initialLevel={currentUser.level}
-            onOpenCsvImport={() => setIsOnboardingCsvImportOpen(true)}
-            onDismiss={() => {
-              markOnboardingCompleted(currentUser.id);
-              setIsOnboardingOpen(false);
-            }}
-            onComplete={({ level: chosenLevel, weeklyBudget: chosenBudget, startFirstWorkout }) => {
-              markOnboardingCompleted(currentUser.id);
-              setIsOnboardingOpen(false);
-              const levelOrBudgetChanged =
-                chosenLevel !== currentUser.level || chosenBudget !== currentUser.weeklyBudget;
-              const updatedMuscleBudgets = levelOrBudgetChanged
-                ? createDefaultBudgets(chosenBudget, currentUser.focus || 'balanced')
-                : currentUser.muscleBudgets;
-              const updatedProfile: UserProfile = {
-                ...currentUser,
-                level: chosenLevel,
-                weeklyBudget: chosenBudget,
-                muscleBudgets: updatedMuscleBudgets,
-              };
-              setLevel(chosenLevel);
-              setWeeklyBudget(chosenBudget);
-              updateUser(updatedProfile);
-
-              if (levelOrBudgetChanged || routines.length === 0) {
-                handleGenerateWeeklyRoutines(undefined, updatedProfile, {
-                  replaceExisting: sessions.length === 0,
-                  autoStartFirst: startFirstWorkout,
-                  onStartNav: () => setActiveTab('treino_ativo'),
-                });
-                if (!startFirstWorkout) {
-                  setActiveTab('treino');
-                }
-              } else if (startFirstWorkout) {
-                const firstReady = routines[0];
-                if (firstReady) {
-                  handleStartWorkout(firstReady, () => setActiveTab('treino_ativo'));
-                }
-              }
-            }}
-          />
-        )}
-
-        {currentUser && isOnboardingCsvImportOpen && (
-          <CsvWorkoutImportModal
-            isOpen={isOnboardingCsvImportOpen}
-            onClose={() => setIsOnboardingCsvImportOpen(false)}
-            existingSessions={sessions}
-            onImported={(count) => {
-              if (count > 0) {
-                markOnboardingCompleted(currentUser.id);
-                setIsOnboardingOpen(false);
-              }
-            }}
-          />
-        )}
-      </React.Suspense>
     </div>
   );
 }

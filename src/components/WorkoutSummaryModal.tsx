@@ -7,35 +7,27 @@ import React, { useId, useState, useEffect, useMemo, useRef, useCallback } from 
 import {
   Trophy,
   Share2,
-  Copy,
-  Check,
   X,
   CheckCircle2,
   Image as ImageIcon,
   Eye,
   Loader2,
-  MessageCircle,
-  FileSpreadsheet,
-  FileDown,
   Pencil,
   Save,
   AlertTriangle,
-  Activity,
 } from 'lucide-react';
 import { MuscleGroup, WorkoutSessionSummary } from '../types/workout';
 import { generateWorkoutCardImage } from '../utils/generateWorkoutCardImage';
 import { extractSessionPRs } from '../utils/prEngine';
-import { recalculateSessionSummary, resolveExerciseMuscleKey } from '../utils/sessionEditor';
+import { resolveExerciseMuscleKey } from '../utils/sessionEditor';
 import { isConditioningExercise, isConditioningSession } from '../utils/conditioningFilter';
 import { MUSCLE_NAMES } from '../data/muscleNames';
 import { useI18n } from '../utils/i18n';
-import { displayToKg, formatWeightValue, useWeightUnit } from '../utils/weightUnit';
-import { useModalBodyLock } from '../hooks/useModalBodyLock';
+import { useWeightUnit } from '../utils/weightUnit';
 import { copyTextToClipboard } from '../utils/mobileTransfer';
-import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
-import { ActionSheet, ActionSheetItem } from './common/ActionSheet';
+import { BottomSheetModal } from './common/BottomSheetModal';
+import { logger } from '../utils/logger';
 import {
-  EditableExerciseDraft,
   buildExercisePerformanceHistory,
   buildSessionShareText,
   exportSessionToCsv,
@@ -43,6 +35,8 @@ import {
 import { SessionEditView } from './workoutSummary/SessionEditView';
 import { SessionDetailsView, HISTORY_PAGE_SIZE } from './workoutSummary/SessionDetailsView';
 import { SummaryImageCardView } from './workoutSummary/SummaryImageCardView';
+import { useSessionEditDraft } from './workoutSummary/useSessionEditDraft';
+import { SummaryShareActionSheet } from './workoutSummary/SummaryShareActionSheet';
 
 const WorkoutPdfExportModal = React.lazy(() =>
   import('./WorkoutPdfExportModal').then((m) => ({ default: m.WorkoutPdfExportModal }))
@@ -94,8 +88,6 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
   );
 
   const summaryTitleId = useId();
-  useModalBodyLock(isOpen);
-  const { handleProps: sheetDragProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const [copied, setCopied] = useState(false);
   const [copiedImage, setCopiedImage] = useState(false);
   const [activeTab, setActiveTab] = useState<'details' | 'image_card'>('details');
@@ -106,10 +98,6 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
   const [isPdfPreviewOpen, setIsPdfPreviewOpen] = useState(false);
   const [isShareSheetOpen, setIsShareSheetOpen] = useState(false);
   const [selectedExerciseName, setSelectedExerciseName] = useState<string>('');
-  const [isEditing, setIsEditing] = useState<boolean>(Boolean(initialEditMode && onUpdateSession));
-  const [draftNotes, setDraftNotes] = useState<string>('');
-  const [draftExercises, setDraftExercises] = useState<EditableExerciseDraft[]>([]);
-  const [editError, setEditError] = useState<string | null>(null);
   const [visibleHistoryCount, setVisibleHistoryCount] = useState<number>(HISTORY_PAGE_SIZE);
   const shareFeedbackTimerRef = useRef<number | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
@@ -162,56 +150,37 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
     }, 2500);
   }, []);
 
+  const resetTabToDetails = useCallback(() => setActiveTab('details'), []);
+
+  const {
+    isEditing,
+    setIsEditing,
+    draftNotes,
+    setDraftNotes,
+    draftExercises,
+    editError,
+    setEditError,
+    hydrateEditDraft,
+    liveDraftSummary,
+    totalDraftSets,
+    totalDraftWorkingSets,
+    handleEnterEditMode,
+    handleCancelEdit,
+    handleUpdateDraftSet,
+    handleAddDraftSet,
+    handleRemoveDraftSet,
+    handleSaveEditedSession,
+  } = useSessionEditDraft({
+    session,
+    weightUnit,
+    initialEditMode,
+    onUpdateSession,
+    showShareFeedback,
+    onEnterEditResetTab: resetTabToDetails,
+    tr,
+  });
+
   useEffect(() => clearFeedbackTimers, [clearFeedbackTimers]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isPdfPreviewOpen && !isShareSheetOpen) onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isPdfPreviewOpen, isShareSheetOpen, onClose]);
-
-  const hydrateEditDraft = useCallback((target: WorkoutSessionSummary | null) => {
-    if (!target) {
-      setDraftNotes('');
-      setDraftExercises([]);
-      setEditError(null);
-      return;
-    }
-    setDraftNotes(target.notes || '');
-    const targetCompleted = target.completedExercises || [];
-    const expandLegacyHiit =
-      targetCompleted.length === 1 &&
-      isConditioningExercise(targetCompleted[0]) &&
-      (target.totalSets || 0) > (targetCompleted[0].sets?.length || 0);
-
-    setDraftExercises(
-      targetCompleted.map((ex, idx) => {
-        const baseSets = (ex.sets || []).map((st) => ({
-          weight: formatWeightValue(st.weight ?? 0, weightUnit, 2),
-          reps: String(st.reps ?? 0),
-          ...(st.setType && st.setType !== 'working' ? { setType: st.setType } : {}),
-        }));
-        if (expandLegacyHiit && idx === 0 && baseSets.length > 0) {
-          const template = baseSets[baseSets.length - 1];
-          const targetLen = Math.min(200, target.totalSets);
-          while (baseSets.length < targetLen) {
-            baseSets.push({ ...template });
-          }
-        }
-        return {
-          exerciseId: ex.exerciseId,
-          name: ex.name,
-          muscleKey: ex.muscleKey,
-          muscleGroup: ex.muscleGroup,
-          sets: baseSets,
-        };
-      })
-    );
-    setEditError(null);
-  }, [weightUnit]);
 
   useEffect(() => {
     if (!isOpen || !session) {
@@ -231,7 +200,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
     setIsShareSheetOpen(false);
     setActiveTab('details');
     setShareFeedback(null);
-  }, [isOpen, session, initialEditMode, onUpdateSession, hydrateEditDraft, clearFeedbackTimers]);
+  }, [isOpen, session, initialEditMode, onUpdateSession, hydrateEditDraft, clearFeedbackTimers, setIsEditing, setEditError]);
 
   useEffect(() => {
     const completed = session?.completedExercises || [];
@@ -261,148 +230,6 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
   const handleLoadMoreHistory = useCallback(() => {
     setVisibleHistoryCount((c) => c + HISTORY_PAGE_SIZE);
   }, []);
-
-  const liveDraftSummary = useMemo(() => {
-    if (!session) return null;
-    return recalculateSessionSummary({
-      ...session,
-      notes: draftNotes,
-      completedExercises: draftExercises.map((ex) => ({
-        exerciseId: ex.exerciseId,
-        name: ex.name,
-        muscleKey: ex.muscleKey,
-        muscleGroup: ex.muscleGroup,
-        sets: ex.sets.map((st) => ({
-          weight: displayToKg(Math.max(0, parseFloat(st.weight.replace(',', '.')) || 0), weightUnit),
-          reps: Math.max(0, parseInt(st.reps, 10) || 0),
-          ...(st.setType && st.setType !== 'working' ? { setType: st.setType } : {}),
-        })),
-      })),
-    });
-  }, [session, draftNotes, draftExercises, weightUnit]);
-
-  const totalDraftSets = useMemo(
-    () => draftExercises.reduce((sum, ex) => sum + ex.sets.length, 0),
-    [draftExercises]
-  );
-
-  const totalDraftWorkingSets = useMemo(
-    () =>
-      draftExercises.reduce(
-        (sum, ex) =>
-          sum +
-          (isConditioningExercise(ex)
-            ? ex.sets.length
-            : ex.sets.filter((st) => st.setType !== 'warmup').length),
-        0
-      ),
-    [draftExercises]
-  );
-
-  const handleEnterEditMode = useCallback(() => {
-    if (!session || !onUpdateSession) return;
-    hydrateEditDraft(session);
-    setActiveTab('details');
-    setIsEditing(true);
-  }, [session, onUpdateSession, hydrateEditDraft]);
-
-  const handleCancelEdit = useCallback(() => {
-    hydrateEditDraft(session);
-    setIsEditing(false);
-  }, [session, hydrateEditDraft]);
-
-  const handleUpdateDraftSet = useCallback(
-    (exIdx: number, setIdx: number, field: 'weight' | 'reps', value: string) => {
-      setEditError(null);
-      setDraftExercises((prev) =>
-        prev.map((ex, eI) =>
-          eI !== exIdx
-            ? ex
-            : { ...ex, sets: ex.sets.map((st, sI) => (sI === setIdx ? { ...st, [field]: value } : st)) }
-        )
-      );
-    },
-    []
-  );
-
-  const handleAddDraftSet = useCallback((exIdx: number) => {
-    setEditError(null);
-    setDraftExercises((prev) =>
-      prev.map((ex, eI) => {
-        if (eI !== exIdx) return ex;
-        const last = ex.sets[ex.sets.length - 1] || { weight: '0', reps: '10' };
-        return { ...ex, sets: [...ex.sets, { weight: last.weight, reps: last.reps }] };
-      })
-    );
-  }, []);
-
-  const handleRemoveDraftSet = useCallback(
-    (exIdx: number, setIdx: number) => {
-      if (totalDraftSets <= 1) {
-        setEditError(
-          tr(
-            'A sessão precisa manter pelo menos 1 série registrada.',
-            'The session must keep at least 1 logged set.',
-            'La sesión debe mantener al menos 1 serie registrada.'
-          )
-        );
-        return;
-      }
-      const targetEx = draftExercises[exIdx];
-      const targetSet = targetEx?.sets?.[setIdx];
-      if (
-        targetEx &&
-        !isConditioningExercise(targetEx) &&
-        targetSet &&
-        targetSet.setType !== 'warmup' &&
-        totalDraftWorkingSets <= 1
-      ) {
-        setEditError(
-          tr(
-            'A sessão precisa manter pelo menos 1 série efetiva (não aquecimento).',
-            'The session must keep at least 1 working set (non-warmup).',
-            'La sesión debe mantener al menos 1 serie efectiva (no calentamiento).'
-          )
-        );
-        return;
-      }
-      setEditError(null);
-      setDraftExercises((prev) =>
-        prev.map((ex, eI) => (eI !== exIdx ? ex : { ...ex, sets: ex.sets.filter((_, sI) => sI !== setIdx) }))
-      );
-    },
-    [totalDraftSets, totalDraftWorkingSets, draftExercises, tr]
-  );
-
-  const handleSaveEditedSession = useCallback(() => {
-    if (!onUpdateSession || !liveDraftSummary || !session) return;
-    const isCondDraft = isConditioningSession(liveDraftSummary);
-    if (!isCondDraft && liveDraftSummary.totalSets <= 0) {
-      setEditError(
-        tr(
-          'Adicione pelo menos 1 série efetiva antes de salvar.',
-          'Add at least 1 working set before saving.',
-          'Agrega al menos 1 serie efectiva antes de guardar.'
-        )
-      );
-      return;
-    }
-    if (isCondDraft && liveDraftSummary.completedExercises.length === 0) {
-      setEditError(
-        tr(
-          'Adicione pelo menos 1 bloco/round antes de salvar.',
-          'Add at least 1 round/block before saving.',
-          'Agrega al menos 1 ronda/bloque antes de guardar.'
-        )
-      );
-      return;
-    }
-    onUpdateSession(liveDraftSummary);
-    setIsEditing(false);
-    showShareFeedback(
-      tr('Alterações salvas com sucesso!', 'Changes saved successfully!', '¡Cambios guardados con éxito!')
-    );
-  }, [onUpdateSession, liveDraftSummary, session, showShareFeedback, tr]);
 
   const sessionPRs = useMemo(() => {
     if (!session) return [];
@@ -438,7 +265,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
         }
       })
       .catch((err) => {
-        console.error('Erro ao gerar imagem do cartão de treino:', err);
+        logger.error('Erro ao gerar imagem do cartão de treino:', err);
         if (isMounted) setIsGenerating(false);
       });
 
@@ -574,9 +401,7 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
     if (fileToShare && typeof navigator !== 'undefined' && navigator.share) {
       try {
         if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [fileToShare] })) {
-          await navigator.share({
-            files: [fileToShare],
-          });
+          await navigator.share({ files: [fileToShare] });
           showShareFeedback(
             tr(
               'Imagem compartilhada com sucesso!',
@@ -608,24 +433,23 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
     );
   };
 
+  const childOverlayOpen = isPdfPreviewOpen || isShareSheetOpen;
+
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={summaryTitleId}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/90 sm:bg-black/85 sm:backdrop-blur-md animate-fadeIn"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !isPdfPreviewOpen && !isShareSheetOpen && !isEditing) {
-          onClose();
-        }
-      }}
-    >
-      <div
-        className="bg-[#0e1628] border border-b-0 sm:border-b border-slate-800 rounded-t-3xl sm:rounded-3xl w-full max-w-xl max-h-[94dvh] flex flex-col shadow-2xl relative overflow-hidden overscroll-contain"
-        style={sheetStyle}
-        onClick={(e) => e.stopPropagation()}
+    <>
+      <BottomSheetModal
+        isOpen={isOpen}
+        onClose={onClose}
+        labelledBy={summaryTitleId}
+        maxWidthClass="max-w-xl"
+        maxHeightClass="max-h-[min(94dvh,calc(var(--vvh,100dvh)-0.75rem))]"
+        overlayClassName="bg-black/90 sm:bg-black/85 sm:backdrop-blur-md"
+        sheetClassName="bg-[#0e1628] border border-b-0 sm:border-b border-slate-800 rounded-t-3xl sm:rounded-3xl flex flex-col shadow-2xl relative overflow-hidden overscroll-contain"
+        dragHandleClassName="bg-[#0b1220]"
+        trapFocusActive={!childOverlayOpen}
+        closeOnEscape={!childOverlayOpen}
+        closeOnBackdropClick={!childOverlayOpen && !isEditing}
       >
-        <ModalDragHandle {...sheetDragProps} className="bg-[#0b1220]" />
         {/* Modal Header */}
         <div className="p-4 sm:p-5 relative border-b border-slate-800/80 bg-[#0b1220] space-y-3.5">
           <div className="flex items-start justify-between gap-3">
@@ -818,181 +642,32 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
             </div>
           </div>
         )}
-      </div>
+      </BottomSheetModal>
 
-      <ActionSheet
+      <SummaryShareActionSheet
         isOpen={isShareSheetOpen}
         onClose={() => setIsShareSheetOpen(false)}
-        title={tr('Compartilhar e Exportar', 'Share & Export', 'Compartir y Exportar')}
-        subtitle={session.splitName}
-        icon={<Share2 className="w-5 h-5 text-emerald-400" />}
+        session={session}
+        athleteName={athleteName}
+        athleteWeightKg={athleteWeightKg}
+        language={language}
+        activeTab={activeTab}
+        isGenerating={isGenerating}
+        hasCardImage={Boolean(cardImage)}
+        copied={copied}
         closeLabel={t.common.close}
-      >
-        <ActionSheetItem
-          onClick={() => {
-            setIsShareSheetOpen(false);
-            void handleShare();
-          }}
-          disabled={isGenerating}
-          icon={isGenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <Share2 className="w-4 h-4" />}
-          title={tr('Compartilhar Imagem do Treino', 'Share Workout Image', 'Compartir Imagen del Entreno')}
-          description={tr(
-            'Abre o menu nativo do celular somente com a imagem',
-            'Opens native share menu with the image only',
-            'Abre el menú nativo solo con la imagen'
-          )}
-          variant="accent"
-        />
-
-        <ActionSheetItem
-          onClick={() => {
-            setIsShareSheetOpen(false);
-            handleWhatsAppShare();
-          }}
-          icon={<MessageCircle className="w-4 h-4 text-emerald-400" />}
-          title={tr('Enviar no WhatsApp', 'Send on WhatsApp', 'Enviar por WhatsApp')}
-          description={tr(
-            'Resumo formatado pronto para enviar no chat',
-            'Formatted summary ready to send in chat',
-            'Resumen formateado listo para enviar'
-          )}
-        />
-
-        <ActionSheetItem
-          onClick={() => {
-            setIsShareSheetOpen(false);
-            if (activeTab !== 'image_card') setActiveTab('image_card');
-            else handleDownloadImage();
-          }}
-          disabled={!cardImage && activeTab === 'image_card'}
-          icon={<ImageIcon className="w-4 h-4 text-emerald-400" />}
-          title={
-            activeTab === 'image_card'
-              ? tr('Baixar Cartão PNG', 'Download PNG Card', 'Descargar Tarjeta PNG')
-              : tr('Cartão PNG (Story 9:16 / Feed)', 'PNG Card (Story 9:16 / Feed)', 'Tarjeta PNG (Story 9:16 / Feed)')
-          }
-          description={tr(
-            'Gera imagem em alta resolução para Stories e Status',
-            'High-resolution card ready for Stories and Status',
-            'Imagen en alta resolución para Stories'
-          )}
-        />
-
-        <ActionSheetItem
-          onClick={async () => {
-            setIsShareSheetOpen(false);
-            try {
-              const { exportCompletedSessionToPDF } = await import('../utils/pdfExport');
-              await Promise.resolve(exportCompletedSessionToPDF(session, athleteName));
-              showShareFeedback(
-                tr(
-                  'Relatório em PDF baixado com sucesso!',
-                  'PDF report downloaded successfully!',
-                  '¡Informe PDF descargado con éxito!'
-                )
-              );
-            } catch (err) {
-              console.error('Erro ao exportar PDF da sessão:', err);
-              showShareFeedback(
-                tr(
-                  'Não foi possível gerar o PDF agora.',
-                  'Could not generate PDF right now.',
-                  'No se pudo generar el PDF ahora.'
-                ),
-                3500,
-                'error'
-              );
-            }
-          }}
-          icon={<FileDown className="w-4 h-4 text-slate-300" />}
-          title={tr('Baixar Relatório PDF A4', 'Download A4 PDF Report', 'Descargar Informe PDF A4')}
-          description={tr(
-            'Documento completo da sessão com séries e cargas',
-            'Full session document with sets and loads',
-            'Documento completo de la sesión'
-          )}
-        />
-
-        <ActionSheetItem
-          onClick={() => {
-            setIsShareSheetOpen(false);
-            setIsPdfPreviewOpen(true);
-          }}
-          icon={<Eye className="w-4 h-4 text-slate-300" />}
-          title={tr('Visualizar / Imprimir Folha A4', 'Preview / Print A4 Sheet', 'Previsualizar / Imprimir Hoja A4')}
-          description={tr(
-            'Abre a prévia de impressão da sessão concluída',
-            'Opens printable preview of completed session',
-            'Abre la vista previa de impresión'
-          )}
-        />
-
-        <ActionSheetItem
-          onClick={() => {
-            setIsShareSheetOpen(false);
-            handleExportSessionCSV();
-          }}
-          icon={<FileSpreadsheet className="w-4 h-4 text-slate-300" />}
-          title={tr('Exportar Planilha CSV', 'Export CSV Spreadsheet', 'Exportar Hoja CSV')}
-          description={tr(
-            'Dados da sessão para Excel ou Google Planilhas',
-            'Session data for Excel or Google Sheets',
-            'Datos para Excel o Google Sheets'
-          )}
-        />
-
-        <ActionSheetItem
-          onClick={async () => {
-            setIsShareSheetOpen(false);
-            try {
-              const { downloadTcxFile } = await import('../utils/healthExport');
-              downloadTcxFile([session], athleteWeightKg || 75, 'meutreino-sessao', language);
-              showShareFeedback(
-                tr(
-                  'Arquivo .TCX exportado (compatível com Apple Health, Health Connect e Strava)!',
-                  '.TCX file exported (compatible with Apple Health, Health Connect & Strava)!',
-                  '¡Archivo .TCX exportado (compatible con Apple Health, Health Connect y Strava)!'
-                )
-              );
-            } catch {
-              showShareFeedback(
-                tr(
-                  'Não foi possível exportar o arquivo .TCX.',
-                  'Could not export .TCX file.',
-                  'No se pudo exportar el archivo .TCX.'
-                ),
-                3500,
-                'error'
-              );
-            }
-          }}
-          icon={<Activity className="w-4 h-4 text-rose-400" />}
-          title={tr('Exportar Health / Strava (.TCX)', 'Export Health / Strava (.TCX)', 'Exportar Health / Strava (.TCX)')}
-          description={tr(
-            'Compatível com Apple Health, Google Health Connect, Strava e Garmin',
-            'Compatible with Apple Health, Google Health Connect, Strava & Garmin',
-            'Compatible con Apple Health, Google Health Connect, Strava y Garmin'
-          )}
-        />
-
-        <ActionSheetItem
-          onClick={() => {
-            setIsShareSheetOpen(false);
-            handleCopy();
-          }}
-          icon={copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4 text-slate-300" />}
-          title={
-            copied
-              ? tr('Texto Copiado!', 'Text Copied!', '¡Texto Copiado!')
-              : tr('Copiar Resumo em Texto', 'Copy Text Summary', 'Copiar Resumen en Texto')
-          }
-          description={tr(
-            'Copia o resumo completo para colar em qualquer app',
-            'Copies full summary to paste anywhere',
-            'Copia el resumen completo al portapapeles'
-          )}
-        />
-      </ActionSheet>
+        tr={tr}
+        onShareImage={() => void handleShare()}
+        onWhatsAppShare={handleWhatsAppShare}
+        onOpenImageCardOrDownload={() => {
+          if (activeTab !== 'image_card') setActiveTab('image_card');
+          else handleDownloadImage();
+        }}
+        onOpenPdfPreview={() => setIsPdfPreviewOpen(true)}
+        onExportCsv={handleExportSessionCSV}
+        onCopyText={handleCopy}
+        showShareFeedback={showShareFeedback}
+      />
 
       {isPdfPreviewOpen && (
         <React.Suspense fallback={null}>
@@ -1004,6 +679,6 @@ export const WorkoutSummaryModal: React.FC<WorkoutSummaryModalProps> = ({
           />
         </React.Suspense>
       )}
-    </div>
+    </>
   );
 };

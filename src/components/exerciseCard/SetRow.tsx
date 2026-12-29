@@ -5,7 +5,6 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import {
-  Pencil,
   Check,
   Minus,
   Plus,
@@ -14,8 +13,6 @@ import {
   Zap,
   Trash2,
   History,
-  ArrowRight,
-  Disc,
 } from 'lucide-react';
 import { SetType } from '../../types/workout';
 import { calculate1RM, parseDecimalNumber } from '../../utils/storage';
@@ -24,6 +21,9 @@ import { soundManager } from '../../utils/audio';
 import { selectInputOnFocus, preserveFocusSelectionOnMouseUp, getPreferredScrollBehavior } from '../../utils/mobileInput';
 import { HoldRepeatButton } from '../common/HoldRepeatButton';
 import { SetLogData, LocalSetLog } from './types';
+import { useSetRowSwipe } from './useSetRowSwipe';
+import { SetRowCompletedSummary } from './SetRowCompletedSummary';
+import { SetRowMobileKeypadBar } from './SetRowMobileKeypadBar';
 import { useI18n } from '../../utils/i18n';
 import {
   displayToKg,
@@ -62,8 +62,6 @@ interface SetRowProps {
   isNextPendingSet?: boolean;
 }
 
-const SWIPE_REVEAL_WIDTH = 96;
-
 export const SetRow: React.FC<SetRowProps> = React.memo(({
   setNum,
   sIdx,
@@ -92,16 +90,11 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
 }) => {
   const { tr } = useI18n();
   const [weightUnit] = useWeightUnit();
-  const [isSwipeRevealed, setIsSwipeRevealed] = useState<boolean>(false);
+  const { swipeSurfaceRef, swipeActionRef, closeSwipe, swipeHandlers } = useSetRowSwipe();
   const [justCompleted, setJustCompleted] = useState<boolean>(false);
   const [focusedField, setFocusedField] = useState<'weight' | 'reps' | null>(null);
   const [lbDraft, setLbDraft] = useState<string | null>(null);
 
-  const pointerStartRef = useRef<{ pointerId: number; x: number; y: number; baseOffset: number } | null>(null);
-  const swipePointerIdRef = useRef<number | null>(null);
-  const swipeSurfaceRef = useRef<HTMLDivElement | null>(null);
-  const swipeOffsetRef = useRef<number>(0);
-  const isSwipingRef = useRef<boolean>(false);
   const rowRef = useRef<HTMLDivElement | null>(null);
   const weightInputRef = useRef<HTMLInputElement | null>(null);
   const repsInputRef = useRef<HTMLInputElement | null>(null);
@@ -285,125 +278,7 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
     onCompleteSet(logKey, finalWeight, finalReps);
   };
 
-  const applySwipeTransform = (offsetPx: number, swiping: boolean) => {
-    swipeOffsetRef.current = offsetPx;
-    isSwipingRef.current = swiping;
-    const surface = swipeSurfaceRef.current;
-    if (!surface) return;
-    surface.style.transitionDuration = swiping ? '0ms' : '';
-    surface.style.willChange = swiping ? 'transform' : '';
-    surface.style.transform = offsetPx !== 0 ? `translate3d(${offsetPx}px, 0, 0)` : '';
-  };
-
-  const closeSwipe = () => {
-    setIsSwipeRevealed(false);
-    applySwipeTransform(0, false);
-  };
-
-  const releasePointerCapture = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (swipePointerIdRef.current !== null) {
-      try {
-        if (e.currentTarget.hasPointerCapture?.(swipePointerIdRef.current)) {
-          e.currentTarget.releasePointerCapture(swipePointerIdRef.current);
-        }
-      } catch {
-        // Ignore release errors
-      }
-      swipePointerIdRef.current = null;
-    }
-  };
-
-  // Swipe seguro: arrastar para a esquerda revela e trava o botão Excluir (exige toque explícito para apagar)
-  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType === 'mouse' && e.button !== 0) {
-      return;
-    }
-    if (pointerStartRef.current !== null && pointerStartRef.current.pointerId !== e.pointerId) {
-      return;
-    }
-    if ((e.target as HTMLElement).closest('input, button, select, a')) {
-      return;
-    }
-    // Zona morta de 24px nas bordas evita conflito com o gesto nativo "Voltar" do Android/iOS
-    const viewportW = typeof window !== 'undefined' ? window.innerWidth : 0;
-    if (!isSwipeRevealed && (e.clientX < 24 || (viewportW > 0 && e.clientX > viewportW - 24))) {
-      return;
-    }
-    pointerStartRef.current = {
-      pointerId: e.pointerId,
-      x: e.clientX,
-      y: e.clientY,
-      baseOffset: isSwipeRevealed ? -SWIPE_REVEAL_WIDTH : 0,
-    };
-    swipePointerIdRef.current = null;
-    isSwipingRef.current = false;
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!pointerStartRef.current || pointerStartRef.current.pointerId !== e.pointerId) return;
-    const diffX = e.clientX - pointerStartRef.current.x;
-    const diffY = e.clientY - pointerStartRef.current.y;
-
-    // Se o usuário estiver deslizando verticalmente antes de engatar o swipe, libera para o scroll nativo
-    if (!isSwipingRef.current && Math.abs(diffY) > 8 && Math.abs(diffY) > Math.abs(diffX)) {
-      pointerStartRef.current = null;
-      applySwipeTransform(isSwipeRevealed ? -SWIPE_REVEAL_WIDTH : 0, false);
-      return;
-    }
-
-    const wantsHorizontalSwipe =
-      isSwipingRef.current ||
-      (Math.abs(diffX) > 20 &&
-        Math.abs(diffX) > Math.abs(diffY) * 1.8 &&
-        (diffX < 0 || isSwipeRevealed));
-
-    if (wantsHorizontalSwipe) {
-      e.stopPropagation();
-      if (swipePointerIdRef.current === null) {
-        try {
-          e.currentTarget.setPointerCapture?.(e.pointerId);
-          swipePointerIdRef.current = e.pointerId;
-        } catch {
-          // Ignore environments without pointer capture
-        }
-      }
-      const nextOffset = pointerStartRef.current.baseOffset + diffX;
-      applySwipeTransform(Math.max(-SWIPE_REVEAL_WIDTH - 12, Math.min(0, nextOffset)), true);
-    } else if (!isSwipingRef.current && Math.abs(diffY) > 12) {
-      pointerStartRef.current = null;
-    }
-  };
-
-  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (pointerStartRef.current && pointerStartRef.current.pointerId !== e.pointerId) {
-      return;
-    }
-    releasePointerCapture(e);
-    if (pointerStartRef.current && isSwipingRef.current) {
-      e.stopPropagation();
-      if (swipeOffsetRef.current <= -SWIPE_REVEAL_WIDTH / 2) {
-        setIsSwipeRevealed(true);
-        applySwipeTransform(-SWIPE_REVEAL_WIDTH, false);
-        soundManager.vibrate(15);
-      } else {
-        closeSwipe();
-      }
-    } else if (isSwipeRevealed && pointerStartRef.current) {
-      // Toque simples na linha fecha o botão de exclusão revelado
-      closeSwipe();
-    }
-    pointerStartRef.current = null;
-    isSwipingRef.current = false;
-  };
-
-  const handlePointerCancel = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (pointerStartRef.current && pointerStartRef.current.pointerId !== e.pointerId) {
-      return;
-    }
-    releasePointerCapture(e);
-    pointerStartRef.current = null;
-    applySwipeTransform(isSwipeRevealed ? -SWIPE_REVEAL_WIDTH : 0, false);
-  };
+  // Swipe horizontal de exclusão extraído para useSetRowSwipe
 
   const stepLabel = Number.isInteger(weightStep) ? `${weightStep}` : weightStep.toFixed(1);
   const canRepeatPrevSet = Boolean(
@@ -474,23 +349,24 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
       data-self-scroll="true"
       className="relative overflow-hidden border-b border-slate-800/60 last:border-b-0 touch-pan-y"
     >
-      {/* Camada vermelha revelada ao arrastar para a esquerda (exige toque explícito para excluir) */}
-      <button
-        type="button"
-        className="absolute inset-y-0 right-0 w-24 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 flex items-center justify-center gap-1.5 text-white btn-solid-white-text font-black text-xs px-2 select-none cursor-pointer z-0 touch-manipulation"
-        onClick={(e) => {
-          e.stopPropagation();
-          closeSwipe();
-          if (onDeleteSet) {
+      {/* Camada vermelha revelada ao arrastar para a esquerda ou via foco de teclado (exige ação explícita para excluir) */}
+      {onDeleteSet && (
+        <button
+          ref={swipeActionRef}
+          type="button"
+          className="absolute inset-y-0 right-0 w-24 bg-rose-600 hover:bg-rose-500 active:bg-rose-700 flex items-center justify-center gap-1.5 text-white btn-solid-white-text font-black text-xs px-2 select-none cursor-pointer z-0 focus-visible:z-20 focus-visible:!opacity-100 focus-visible:!scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white touch-manipulation origin-right"
+          onClick={(e) => {
+            e.stopPropagation();
+            closeSwipe();
             soundManager.vibrate(30);
             onDeleteSet(setNum);
-          }
-        }}
-        aria-label={tr(`Excluir série ${setNum}`, `Delete set ${setNum}`, `Eliminar serie ${setNum}`)}
-      >
-        <Trash2 className="w-4 h-4 stroke-[2.5]" />
-        <span>{tr('Excluir', 'Delete', 'Eliminar')}</span>
-      </button>
+          }}
+          aria-label={tr(`Excluir série ${setNum}`, `Delete set ${setNum}`, `Eliminar serie ${setNum}`)}
+        >
+          <Trash2 className="w-4 h-4 stroke-[2.5]" />
+          <span>{tr('Excluir', 'Delete', 'Eliminar')}</span>
+        </button>
+      )}
 
       {/* Conteúdo da linha deslocável */}
       <div
@@ -498,106 +374,26 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
         className={`relative z-10 bg-[#080d19] transition-transform duration-200 ${
           justCompleted ? 'animate-set-pop' : ''
         }`}
-        onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerCancel}
-        onLostPointerCapture={handlePointerCancel}
+        {...swipeHandlers}
       >
         {/* ==========================================
             MODO A: SÉRIE CONCLUÍDA (Compacta)
             ========================================== */}
         {setLog.done && !isExpanded ? (
-          <div className="px-2.5 py-2 sm:p-2.5 bg-emerald-950/15 transition-colors">
-            <div className="flex items-center justify-between gap-2 sm:grid sm:grid-cols-12 sm:gap-1">
-              {/* Índice / Tipo da série no mobile (W = Aquec., D = Drop, F = Falha) */}
-              <button
-                type="button"
-                onClick={cycleSetType}
-                disabled={!onChangeSetType}
-                title={setTypeMeta.label}
-                aria-label={setTypeMeta.label}
-                className={`sm:hidden w-8 min-h-[44px] h-11 rounded-lg font-mono text-xs font-black shrink-0 tabular-nums flex items-center justify-center transition-colors touch-manipulation ${
-                  onChangeSetType ? 'cursor-pointer active:scale-90' : ''
-                } ${setTypeMeta.badgeClass}`}
-              >
-                {setTypeMeta.short}
-              </button>
-
-              {/* 1. Anterior + Badge de Tipo (Desktop) */}
-              <div className="hidden sm:flex sm:col-span-3 items-center justify-center gap-1.5 text-center font-mono text-[11px] text-slate-500 truncate tabular-nums">
-                <button
-                  type="button"
-                  onClick={cycleSetType}
-                  disabled={!onChangeSetType}
-                  title={setTypeMeta.label}
-                  aria-label={setTypeMeta.label}
-                  className={`w-7 h-7 sm:w-6 sm:h-6 rounded-md font-mono text-[11px] font-black shrink-0 flex items-center justify-center transition-colors touch-manipulation ${
-                    onChangeSetType ? 'cursor-pointer active:scale-90' : ''
-                  } ${setTypeMeta.badgeClass}`}
-                >
-                  {setTypeMeta.short}
-                </button>
-                <span className="truncate">
-                  {prevSetRecord
-                    ? isBodyweight && (parseDecimalNumber(prevSetRecord.weight) || 0) === 0
-                      ? `${tr('Corporal', 'BW', 'Corporal')} × ${prevSetRecord.reps}`
-                      : `${isBodyweight ? '+' : ''}${formatWeightValue(parseDecimalNumber(prevSetRecord.weight) || 0, weightUnit)}${weightUnit === 'lb' ? 'lb' : 'k'} × ${prevSetRecord.reps}`
-                    : '-'}
-                </span>
-              </div>
-
-              {/* 2. Carga */}
-              <div className="flex-1 sm:col-span-4 text-center min-w-0">
-                <span className="font-mono font-black text-emerald-300 text-sm sm:text-base truncate block tabular-nums">
-                  {isBodyweight
-                    ? setWeightNum > 0
-                      ? `+${formatWeight(setWeightNum, weightUnit, { space: true })}`
-                      : tr('Corporal', 'Bodyweight', 'Corporal')
-                    : formatWeight(setWeightNum, weightUnit, { space: true })}
-                </span>
-              </div>
-
-              {/* 3. Reps */}
-              <div className="w-[72px] sm:w-auto sm:col-span-3 text-center min-w-0 shrink-0">
-                <span className="font-mono font-bold text-white text-sm truncate block tabular-nums">
-                  {currRepsVal || '0'} reps
-                </span>
-              </div>
-
-              {/* 4. Ações (alvos táteis ≥ 44px no mobile) */}
-              <div className="sm:col-span-2 flex items-center justify-end gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => onToggleExpand(logKey, true)}
-                  className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-10 sm:h-10 sm:min-w-[40px] sm:min-h-[40px] rounded-xl bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer active:scale-95 touch-manipulation"
-                  title={tr('Editar série', 'Edit set', 'Editar serie')}
-                  aria-label={tr('Editar série', 'Edit set', 'Editar serie')}
-                >
-                  <Pencil className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleFinishSetClick}
-                  className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-10 sm:h-10 sm:min-w-[40px] sm:min-h-[40px] rounded-xl bg-emerald-500 text-slate-950 font-bold flex items-center justify-center cursor-pointer shadow-sm active:scale-90 transition-transform touch-manipulation"
-                  title={tr('Desmarcar série', 'Uncheck set', 'Desmarcar serie')}
-                  aria-label={tr('Desmarcar série', 'Uncheck set', 'Desmarcar serie')}
-                >
-                  <Check className="w-5 h-5 stroke-[3]" />
-                </button>
-              </div>
-            </div>
-
-            {/* Detalhes extras se houver PR */}
-            {prResult && (
-              <div className="mt-1.5 flex items-center justify-center">
-                <span className="text-amber-300 font-bold text-[11px] flex items-center gap-1 bg-amber-500/15 px-2 py-0.5 rounded border border-amber-500/30">
-                  <Flame className="w-3 h-3 text-amber-400 fill-current" />
-                  <span>{tr('NOVO RECORDE PESSOAL (PR)!', 'NEW PERSONAL RECORD (PR)!', '¡NUEVO RÉCORD PERSONAL (PR)!')}</span>
-                </span>
-              </div>
-            )}
-          </div>
+          <SetRowCompletedSummary
+            logKey={logKey}
+            setTypeMeta={setTypeMeta}
+            canChangeSetType={Boolean(onChangeSetType)}
+            onCycleSetType={cycleSetType}
+            prevSetRecord={prevSetRecord}
+            isBodyweight={isBodyweight}
+            setWeightNum={setWeightNum}
+            weightUnit={weightUnit}
+            currRepsVal={currRepsVal}
+            hasPR={Boolean(prResult)}
+            onToggleExpand={onToggleExpand}
+            onFinishSet={handleFinishSetClick}
+          />
         ) : (
           /* ==========================================
               MODO B: SÉRIE PENDENTE / EXPANDIDA
@@ -796,152 +592,26 @@ export const SetRow: React.FC<SetRowProps> = React.memo(({
               </div>
             </div>
 
-            {/* Barra Rápida de Ajuste & Navegação Mobile (aparece ao tocar em Carga ou Reps — resolve teclado iOS sem botão Próximo/Concluir e elimina steppers estreitos em 360dp) */}
-            {focusedField === 'weight' && (
-              <div
-                className="sm:hidden mt-2 pt-2 border-t border-slate-800/70 flex items-center gap-1.5 animate-fadeIn"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  clearBlurTimer();
-                }}
-              >
-                <HoldRepeatButton
-                  onStep={() => {
-                    clearBlurTimer();
-                    adjustWeightByStep(-doubleStep);
-                    weightInputRef.current?.focus();
-                  }}
-                  className="flex-1 min-h-[44px] rounded-xl bg-slate-800/90 active:bg-slate-700 text-slate-200 font-mono text-xs font-bold tabular-nums cursor-pointer active:scale-95 touch-manipulation"
-                >
-                  −{doubleStepLabel}
-                </HoldRepeatButton>
-                <HoldRepeatButton
-                  onStep={() => {
-                    clearBlurTimer();
-                    adjustWeightByStep(-weightStep);
-                    weightInputRef.current?.focus();
-                  }}
-                  className="flex-1 min-h-[44px] rounded-xl bg-slate-800 active:bg-slate-700 text-white font-mono text-xs font-bold tabular-nums cursor-pointer active:scale-95 touch-manipulation"
-                >
-                  −{stepLabel}
-                </HoldRepeatButton>
-                <HoldRepeatButton
-                  onStep={() => {
-                    clearBlurTimer();
-                    adjustWeightByStep(weightStep);
-                    weightInputRef.current?.focus();
-                  }}
-                  className="flex-1 min-h-[44px] rounded-xl bg-slate-800 active:bg-slate-700 text-white font-mono text-xs font-bold tabular-nums cursor-pointer active:scale-95 touch-manipulation"
-                >
-                  +{stepLabel}
-                </HoldRepeatButton>
-                <HoldRepeatButton
-                  onStep={() => {
-                    clearBlurTimer();
-                    adjustWeightByStep(doubleStep);
-                    weightInputRef.current?.focus();
-                  }}
-                  className="flex-1 min-h-[44px] rounded-xl bg-slate-800/90 active:bg-slate-700 text-slate-200 font-mono text-xs font-bold tabular-nums cursor-pointer active:scale-95 touch-manipulation"
-                >
-                  +{doubleStepLabel}
-                </HoldRepeatButton>
-                {!isBodyweight && onOpenPlateCalculator && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      clearBlurTimer();
-                      weightInputRef.current?.blur();
-                      setFocusedField(null);
-                      const wNum =
-                        parseDecimalNumber(currWeightVal) ||
-                        parseDecimalNumber(smartFallbackWeight) ||
-                        60;
-                      onOpenPlateCalculator(logKey, wNum);
-                    }}
-                    className="w-11 min-w-[44px] min-h-[44px] rounded-xl bg-slate-800 border border-slate-700 text-sky-300 hover:text-sky-200 flex items-center justify-center shrink-0 cursor-pointer active:scale-95 touch-manipulation"
-                    title={tr('Calculadora de anilhas', 'Plate calculator', 'Calculadora de discos')}
-                    aria-label={tr('Abrir calculadora de anilhas', 'Open plate calculator', 'Abrir calculadora de discos')}
-                  >
-                    <Disc className="w-4 h-4" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    clearBlurTimer();
-                    repsInputRef.current?.focus();
-                  }}
-                  className="min-h-[44px] px-3 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-bold text-xs inline-flex items-center gap-1 shrink-0 cursor-pointer active:scale-95 touch-manipulation"
-                >
-                  <span>Reps</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
-
-            {focusedField === 'reps' && (
-              <div
-                className="sm:hidden mt-2 pt-2 border-t border-slate-800/70 flex items-center gap-1.5 animate-fadeIn"
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  clearBlurTimer();
-                }}
-              >
-                <HoldRepeatButton
-                  onStep={() => {
-                    clearBlurTimer();
-                    adjustRepsByStep(-2);
-                    repsInputRef.current?.focus();
-                  }}
-                  className="flex-1 min-h-[44px] rounded-xl bg-slate-800/90 active:bg-slate-700 text-slate-200 font-mono text-xs font-bold tabular-nums cursor-pointer active:scale-95 touch-manipulation"
-                >
-                  −2
-                </HoldRepeatButton>
-                <HoldRepeatButton
-                  onStep={() => {
-                    clearBlurTimer();
-                    adjustRepsByStep(-1);
-                    repsInputRef.current?.focus();
-                  }}
-                  className="flex-1 min-h-[44px] rounded-xl bg-slate-800 active:bg-slate-700 text-white font-mono text-xs font-bold tabular-nums cursor-pointer active:scale-95 touch-manipulation"
-                >
-                  −1
-                </HoldRepeatButton>
-                <HoldRepeatButton
-                  onStep={() => {
-                    clearBlurTimer();
-                    adjustRepsByStep(1);
-                    repsInputRef.current?.focus();
-                  }}
-                  className="flex-1 min-h-[44px] rounded-xl bg-slate-800 active:bg-slate-700 text-white font-mono text-xs font-bold tabular-nums cursor-pointer active:scale-95 touch-manipulation"
-                >
-                  +1
-                </HoldRepeatButton>
-                <HoldRepeatButton
-                  onStep={() => {
-                    clearBlurTimer();
-                    adjustRepsByStep(2);
-                    repsInputRef.current?.focus();
-                  }}
-                  className="flex-1 min-h-[44px] rounded-xl bg-slate-800/90 active:bg-slate-700 text-slate-200 font-mono text-xs font-bold tabular-nums cursor-pointer active:scale-95 touch-manipulation"
-                >
-                  +2
-                </HoldRepeatButton>
-                <button
-                  type="button"
-                  onClick={() => {
-                    clearBlurTimer();
-                    repsInputRef.current?.blur();
-                    setFocusedField(null);
-                    handleFinishSetClick();
-                  }}
-                  className="min-h-[44px] px-3 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs inline-flex items-center gap-1 shrink-0 cursor-pointer active:scale-95 touch-manipulation"
-                >
-                  <Check className="w-3.5 h-3.5 stroke-[3]" />
-                  <span>{tr('OK', 'Done', 'OK')}</span>
-                </button>
-              </div>
-            )}
+            {/* Barra Rápida de Ajuste & Navegação Mobile */}
+            <SetRowMobileKeypadBar
+              focusedField={focusedField}
+              weightStep={weightStep}
+              stepLabel={stepLabel}
+              doubleStep={doubleStep}
+              doubleStepLabel={doubleStepLabel}
+              isBodyweight={isBodyweight}
+              logKey={logKey}
+              currWeightVal={currWeightVal}
+              smartFallbackWeight={smartFallbackWeight}
+              weightInputRef={weightInputRef}
+              repsInputRef={repsInputRef}
+              clearBlurTimer={clearBlurTimer}
+              adjustWeightByStep={adjustWeightByStep}
+              adjustRepsByStep={adjustRepsByStep}
+              onOpenPlateCalculator={onOpenPlateCalculator}
+              onClearFocus={() => setFocusedField(null)}
+              onFinishSet={handleFinishSetClick}
+            />
 
             {/* Sugestão de Carga (exibida no máx. na 1ª série quando não há banner no cabeçalho) */}
             {setAutoProgression && !setLog.done && (

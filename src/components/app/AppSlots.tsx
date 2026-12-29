@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useRef } from 'react';
+import React, { useCallback, useEffect, useRef } from 'react';
 import { ArrowRight, Zap } from 'lucide-react';
 import {
   GeneratedWorkoutRoutine,
@@ -17,7 +17,10 @@ import { TabType } from '../../types/navigation';
 import { useWorkoutActions, useWorkoutLive } from '../../contexts/WorkoutContext';
 import { Header } from '../Header';
 import { NavigationTabs } from '../NavigationTabs';
-import { HomeView } from '../HomeView';
+
+const HomeView = React.lazy(() =>
+  import('../HomeView').then((m) => ({ default: m.HomeView }))
+);
 
 const ActiveWorkoutView = React.lazy(() =>
   import('../ActiveWorkoutView').then((m) => ({ default: m.ActiveWorkoutView }))
@@ -25,6 +28,18 @@ const ActiveWorkoutView = React.lazy(() =>
 
 const RestTimerDock = React.lazy(() =>
   import('../RestTimerDock').then((m) => ({ default: m.RestTimerDock }))
+);
+
+const HomeViewFallback: React.FC = () => (
+  <div className="space-y-4 w-full max-w-4xl mx-auto animate-pulse" aria-hidden="true">
+    <div className="h-36 rounded-3xl bg-[#101828]/80 border border-[#1e2c45]/70" />
+    <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+      <div className="h-24 rounded-2xl bg-[#101828]/80 border border-[#1e2c45]/70" />
+      <div className="h-24 rounded-2xl bg-[#101828]/80 border border-[#1e2c45]/70" />
+      <div className="h-24 rounded-2xl bg-[#101828]/80 border border-[#1e2c45]/70 hidden sm:block" />
+    </div>
+    <div className="h-44 rounded-3xl bg-[#101828]/80 border border-[#1e2c45]/70" />
+  </div>
 );
 
 // Slots isolados para estado de alta frequência do treino ativo (evitam re-renders no AppContent e modais)
@@ -133,15 +148,17 @@ export const HomeViewSlot: React.FC<{
   } = useWorkoutLive();
   const { handleAdjustRoutineItemSets } = useWorkoutActions();
   return (
-    <HomeView
-      {...props}
-      activeWorkoutMuscles={activeWorkoutMuscles}
-      totalSetsInWorkout={totalSetsInWorkout}
-      totalCompletedSetsInWorkout={totalCompletedSetsInWorkout}
-      activeWorkoutItems={workoutItems}
-      activeWorkoutLogs={logs}
-      onAdjustRoutineItemSets={handleAdjustRoutineItemSets}
-    />
+    <React.Suspense fallback={<HomeViewFallback />}>
+      <HomeView
+        {...props}
+        activeWorkoutMuscles={activeWorkoutMuscles}
+        totalSetsInWorkout={totalSetsInWorkout}
+        totalCompletedSetsInWorkout={totalCompletedSetsInWorkout}
+        activeWorkoutItems={workoutItems}
+        activeWorkoutLogs={logs}
+        onAdjustRoutineItemSets={handleAdjustRoutineItemSets}
+      />
+    </React.Suspense>
   );
 });
 
@@ -191,10 +208,51 @@ export const ActiveWorkoutTabSlot: React.FC<{
     handleSelectPeriodizationStrategy,
   } = useWorkoutActions();
 
+  const workoutItemsRef = useRef(workoutItems);
+  useEffect(() => {
+    workoutItemsRef.current = workoutItems;
+  }, [workoutItems]);
+
   const fallbackStartedAtRef = useRef<number>(Date.now());
   useEffect(() => {
     fallbackStartedAtRef.current = activeRoutineStartedAt || Date.now();
   }, [routine.id, activeRoutineStartedAt]);
+
+  // Callbacks estáveis evitam invalidar React.memo em WorkoutHeaderBar, WorkoutToolbar e MemoizedWorkoutItemRow a cada digitação de carga/reps
+  const handleOpenAddExercise = useCallback(() => {
+    setIsAddExerciseOpen(true);
+  }, [setIsAddExerciseOpen]);
+
+  const handleOpenWarmup = useCallback(
+    (name: string, weight: string, itemIndex?: number) => {
+      const items = workoutItemsRef.current;
+      const resolvedIdx =
+        typeof itemIndex === 'number'
+          ? itemIndex
+          : items.findIndex((it) => it.exercise.name === name);
+      setWarmupData({
+        isOpen: true,
+        name,
+        weight,
+        itemIndex: resolvedIdx >= 0 ? resolvedIdx : undefined,
+      });
+    },
+    [setWarmupData]
+  );
+
+  const handleOpenSwap = useCallback(
+    (idx: number) => {
+      const target = workoutItemsRef.current[idx];
+      if (!target) return;
+      setSwapData({
+        isOpen: true,
+        index: idx,
+        currentExerciseId: target.exercise.id,
+        muscleKey: target.muscleKey,
+      });
+    },
+    [setSwapData]
+  );
 
   return (
     <ActiveWorkoutView
@@ -207,7 +265,7 @@ export const ActiveWorkoutTabSlot: React.FC<{
       startedAt={activeRoutineStartedAt || fallbackStartedAtRef.current}
       workoutNotes={workoutNotes}
       onUpdateWorkoutNotes={setWorkoutNotes}
-      onOpenAddExercise={() => setIsAddExerciseOpen(true)}
+      onOpenAddExercise={handleOpenAddExercise}
       onMoveUp={handleMoveUp}
       onMoveDown={handleMoveDown}
       onReorderExercises={handleReorderExercises}
@@ -217,26 +275,8 @@ export const ActiveWorkoutTabSlot: React.FC<{
       onToggleSuperset={handleToggleSuperset}
       onToggleSet={handleToggleSet}
       onUpdateRest={handleUpdateRest}
-      onOpenWarmup={(name, weight, itemIndex) => {
-        const resolvedIdx =
-          typeof itemIndex === 'number'
-            ? itemIndex
-            : workoutItems.findIndex((it) => it.exercise.name === name);
-        setWarmupData({
-          isOpen: true,
-          name,
-          weight,
-          itemIndex: resolvedIdx >= 0 ? resolvedIdx : undefined,
-        });
-      }}
-      onOpenSwap={(idx) =>
-        setSwapData({
-          isOpen: true,
-          index: idx,
-          currentExerciseId: workoutItems[idx].exercise.id,
-          muscleKey: workoutItems[idx].muscleKey,
-        })
-      }
+      onOpenWarmup={handleOpenWarmup}
+      onOpenSwap={handleOpenSwap}
       onAddSet={handleAddSet}
       onRemoveSet={handleRemoveSet}
       onDeleteSet={handleDeleteSet}

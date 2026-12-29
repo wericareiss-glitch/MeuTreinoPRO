@@ -4,6 +4,7 @@
  */
 
 import { WorkoutLogs } from '../types/workout';
+import { logger } from './logger';
 
 // Legacy prefixes kept strictly for migrating older sessions without data loss
 const LEGACY_PREFIX_V1 = '__mtp_sec_v1__:';
@@ -296,7 +297,7 @@ function flushPendingWritesToLocalStorageSync(): void {
         }
       }
     } catch (e) {
-      console.warn(`Failed to sync-save storage key "${key}":`, e);
+      logger.warn(`Failed to sync-save storage key "${key}":`, e);
     }
   }
 }
@@ -335,7 +336,7 @@ async function flushPendingWrites(): Promise<void> {
         freeLocalStorageQuotaForKey(key, json);
       }
     } catch (e) {
-      console.warn(`Failed to save storage key "${key}":`, e);
+      logger.warn(`Failed to save storage key "${key}":`, e);
     }
   }
 
@@ -663,7 +664,7 @@ export const safeStorage = {
       idbSet(key, decoded).catch(() => {});
       return cloneSafe(parsed);
     } catch (e) {
-      console.warn(`Failed to read storage key "${key}":`, e);
+      logger.warn(`Failed to read storage key "${key}":`, e);
       return defaultValue;
     }
   },
@@ -707,7 +708,7 @@ export const safeStorage = {
         localStorage.removeItem(key);
       }
     } catch (e) {
-      console.warn(`Failed to remove storage key "${key}":`, e);
+      logger.warn(`Failed to remove storage key "${key}":`, e);
     }
   },
 

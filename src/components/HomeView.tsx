@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useMemo, useState, useEffect, useRef } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import {
   Dumbbell,
   ArrowRight,
@@ -31,9 +31,12 @@ import { formatTonnage, formatWeight, kgToDisplay, useWeightUnit } from '../util
 import {
   computeWeeklyConditioningStats,
   isConditioningExercise,
-  isConditioningSession,
 } from '../utils/conditioningFilter';
 import { RecentSessionsList } from './home/RecentSessionsList';
+import { soundManager } from '../utils/audio';
+import { suggestNextRoutine } from '../utils/homeRoutineRotation';
+import { useHomeReminders } from '../hooks/useHomeReminders';
+import { getWeeklyMicrocycleStatus } from '../utils/notifications';
 
 const ReminderSettingsPanel = React.lazy(() =>
   import('./home/ReminderSettingsPanel').then((m) => ({ default: m.ReminderSettingsPanel }))
@@ -50,19 +53,6 @@ const ConsistencyCalendar = React.lazy(() =>
 const MonthlyRecapModal = React.lazy(() =>
   import('./MonthlyRecapModal').then((m) => ({ default: m.MonthlyRecapModal }))
 );
-import {
-  getWeeklyMicrocycleStatus,
-  requestNotificationPermission,
-  sendAppNotification,
-  getReminderConfig,
-  saveReminderConfig,
-  checkAndTriggerScheduledNotification,
-  getNotificationPermissionStatus,
-  isValidTimeString,
-  normalizeReminderTimes,
-  getNextScheduledReminderInfo,
-  DailyReminderConfig,
-} from '../utils/notifications';
 
 type HomeSubTab = 'historico' | 'volume' | 'analytics' | 'consistencia';
 
@@ -112,53 +102,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [weightUnit] = useWeightUnit();
 
   // Sugere automaticamente o próximo treino na sequência (rotação após o último concluído)
-  const suggestedNextRoutine = useMemo<GeneratedWorkoutRoutine | null>(() => {
-    if (!routines || routines.length === 0) return null;
-    const lastSession = sessions.find((s) => !isConditioningSession(s));
-    if (!lastSession) return routines[0];
-
-    // 1. Correspondência exata por routineId salvo na sessão
-    if (lastSession.routineId) {
-      const byIdIdx = routines.findIndex((r) => r.id === lastSession.routineId);
-      if (byIdIdx >= 0) {
-        return routines[(byIdIdx + 1) % routines.length];
-      }
-    }
-
-    const lastSplit = lastSession.splitName?.trim().toLowerCase() || '';
-    if (!lastSplit) return routines[0];
-
-    // 2. Correspondência exata pelo rótulo completo ("A — Peito") ou nome exato da rotina
-    let matchedIdx = routines.findIndex((r) => {
-      const nameLower = r.name.trim().toLowerCase();
-      const fullDash = `${r.letter} — ${r.name}`.trim().toLowerCase();
-      const fullHyphen = `${r.letter} - ${r.name}`.trim().toLowerCase();
-      return lastSplit === fullDash || lastSplit === fullHyphen || lastSplit === nameLower;
-    });
-
-    // 3. Correspondência exata por prefixo de letra com separador (evita que "A" case com "AB")
-    if (matchedIdx < 0) {
-      matchedIdx = routines.findIndex((r) => {
-        const letterEsc = r.letter.trim().toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-        if (!letterEsc) return false;
-        const prefixRegex = new RegExp(`^(?:(?:treino|workout|entreno)\\s+)?${letterEsc}(?:\\s*[—–\\-:]|$)`, 'i');
-        return prefixRegex.test(lastSplit);
-      });
-    }
-
-    // 4. Fallback legado por nome contido apenas para nomes específicos (>= 3 caracteres)
-    if (matchedIdx < 0) {
-      matchedIdx = routines.findIndex((r) => {
-        const nameLower = r.name.trim().toLowerCase();
-        return nameLower.length >= 3 && lastSplit.includes(nameLower);
-      });
-    }
-
-    if (matchedIdx >= 0) {
-      return routines[(matchedIdx + 1) % routines.length];
-    }
-    return routines[0];
-  }, [routines, sessions]);
+  const suggestedNextRoutine = useMemo<GeneratedWorkoutRoutine | null>(
+    () => suggestNextRoutine(routines, sessions),
+    [routines, sessions]
+  );
 
   const microcycle = useMemo(
     () => getWeeklyMicrocycleStatus(sessions, user?.frequency || 4),
@@ -184,209 +131,24 @@ export const HomeView: React.FC<HomeViewProps> = ({
     }
   }, [isEssential, activeSubTab]);
 
-  const [notifStatus, setNotifStatus] = useState<'idle' | 'success' | 'blocked'>('idle');
-  const [permStatus, setPermStatus] = useState<NotificationPermission>(() =>
-    getNotificationPermissionStatus()
-  );
-  const [showReminderSettings, setShowReminderSettings] = useState(false);
   const [isMonthlyRecapOpen, setIsMonthlyRecapOpen] = useState(false);
-  const [testNotifSuccess, setTestNotifSuccess] = useState(false);
-  const notifTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const testNotifTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (notifTimerRef.current) clearTimeout(notifTimerRef.current);
-      if (testNotifTimerRef.current) clearTimeout(testNotifTimerRef.current);
-    };
-  }, []);
-
-  const [reminderConfig, setReminderConfig] = useState<DailyReminderConfig>(() => {
-    return user
-      ? getReminderConfig(user.id)
-      : { enabled: false, time: '18:00', times: ['18:00'], days: [1, 2, 3, 4, 5], customMessage: '' };
-  });
-
-  useEffect(() => {
-    setShowReminderSettings(false);
-    if (user) {
-      setReminderConfig(getReminderConfig(user.id));
-    } else {
-      setReminderConfig({
-        enabled: false,
-        time: '18:00',
-        times: ['18:00'],
-        days: [1, 2, 3, 4, 5],
-        customMessage: '',
-      });
-    }
-    const handleSync = (e: Event) => {
-      const customEvent = e as CustomEvent<{ userId: string; config: DailyReminderConfig }>;
-      if (user && customEvent.detail && customEvent.detail.userId === user.id) {
-        setReminderConfig(customEvent.detail.config);
-      }
-    };
-    window.addEventListener('meutreino:reminder-updated', handleSync);
-    return () => window.removeEventListener('meutreino:reminder-updated', handleSync);
-  }, [user?.id]);
-
-  useEffect(() => {
-    setPermStatus(getNotificationPermissionStatus());
-  }, []);
-
-  const configuredTimes = useMemo(() => normalizeReminderTimes(reminderConfig), [reminderConfig]);
-  const nextReminderInfo = useMemo(() => getNextScheduledReminderInfo(reminderConfig), [reminderConfig]);
-
-  const userId = user?.id;
-  const userName = user?.name;
-  const reminderEnabled = reminderConfig.enabled;
-  const reminderTimesKey = configuredTimes.join(',');
-  const reminderDaysStr = reminderConfig.days.join(',');
-
-  useEffect(() => {
-    if (!userId || !reminderEnabled) return;
-    checkAndTriggerScheduledNotification(userId, userName || 'Atleta');
-  }, [userId, userName, reminderEnabled, reminderTimesKey, reminderDaysStr]);
-
-  const handleToggleReminder = async () => {
-    if (!user) return;
-
-    if (!reminderConfig.enabled) {
-      const currentPerm = getNotificationPermissionStatus();
-      if (currentPerm !== 'granted') {
-        const granted = await requestNotificationPermission();
-        setPermStatus(getNotificationPermissionStatus());
-        if (!granted) {
-          setNotifStatus('blocked');
-          if (notifTimerRef.current) clearTimeout(notifTimerRef.current);
-          notifTimerRef.current = setTimeout(() => setNotifStatus('idle'), 4000);
-          return;
-        }
-      }
-      const times = normalizeReminderTimes(reminderConfig);
-      const nextConfig: DailyReminderConfig = {
-        ...reminderConfig,
-        enabled: true,
-        time: times[0],
-        times,
-      };
-      setReminderConfig(nextConfig);
-      saveReminderConfig(user.id, nextConfig);
-      sendAppNotification(
-        tr(
-          'MeuTreino Pro ⚡ • Lembretes Ativos',
-          'MeuTreino Pro ⚡ • Reminders Active',
-          'MeuTreino Pro ⚡ • Recordatorios Activos'
-        ),
-        tr(
-          `Lembretes agendados para: ${times.join(', ')} nos dias selecionados!`,
-          `Reminders scheduled for: ${times.join(', ')} on the selected days!`,
-          `Recordatorios programados para: ${times.join(', ')} en los días seleccionados!`
-        )
-      );
-      setNotifStatus('success');
-      if (notifTimerRef.current) clearTimeout(notifTimerRef.current);
-      notifTimerRef.current = setTimeout(() => setNotifStatus('idle'), 3000);
-    } else {
-      const nextConfig = { ...reminderConfig, enabled: false };
-      setReminderConfig(nextConfig);
-      saveReminderConfig(user.id, nextConfig);
-    }
-  };
-
-  const handleUpdatePrimaryTime = (index: number, newTime: string) => {
-    if (!user) return;
-    const trimmed = (newTime || '').trim();
-    if (!isValidTimeString(trimmed)) return;
-    const currentList = [...configuredTimes];
-    currentList[index] = trimmed;
-    const nextTimes = Array.from(new Set(currentList)).sort();
-    const nextConfig: DailyReminderConfig = {
-      ...reminderConfig,
-      time: nextTimes[0] || '18:00',
-      times: nextTimes,
-    };
-    setReminderConfig(nextConfig);
-    saveReminderConfig(user.id, nextConfig);
-  };
-
-  const handleAddReminderTime = (timeToAdd?: string) => {
-    if (!user) return;
-    const target = (timeToAdd || '07:00').trim();
-    if (!isValidTimeString(target)) return;
-    const nextTimes = Array.from(new Set([...configuredTimes, target])).sort();
-    const nextConfig: DailyReminderConfig = {
-      ...reminderConfig,
-      time: nextTimes[0],
-      times: nextTimes,
-    };
-    setReminderConfig(nextConfig);
-    saveReminderConfig(user.id, nextConfig);
-  };
-
-  const handleRemoveReminderTime = (timeToRemove: string) => {
-    if (!user || configuredTimes.length <= 1) return;
-    const nextTimes = configuredTimes.filter((tm) => tm !== timeToRemove);
-    const nextConfig: DailyReminderConfig = {
-      ...reminderConfig,
-      time: nextTimes[0] || '18:00',
-      times: nextTimes,
-    };
-    setReminderConfig(nextConfig);
-    saveReminderConfig(user.id, nextConfig);
-  };
-
-  const handleUpdateCustomMessage = (msg: string) => {
-    if (!user) return;
-    const nextConfig: DailyReminderConfig = {
-      ...reminderConfig,
-      customMessage: msg,
-    };
-    setReminderConfig(nextConfig);
-    saveReminderConfig(user.id, nextConfig);
-  };
-
-  const handleToggleDay = (day: number) => {
-    if (!user) return;
-    const exists = reminderConfig.days.includes(day);
-    const nextDays = exists
-      ? reminderConfig.days.filter((d) => d !== day)
-      : [...reminderConfig.days, day].sort((a, b) => a - b);
-
-    const nextConfig = { ...reminderConfig, days: nextDays.length > 0 ? nextDays : [day] };
-    setReminderConfig(nextConfig);
-    saveReminderConfig(user.id, nextConfig);
-  };
-
-  const handleSendTestNotification = async () => {
-    const currentPerm = getNotificationPermissionStatus();
-    if (currentPerm !== 'granted') {
-      const granted = await requestNotificationPermission();
-      setPermStatus(getNotificationPermissionStatus());
-      if (!granted) return;
-    }
-    const msg =
-      reminderConfig.customMessage && reminderConfig.customMessage.trim().length > 0
-        ? reminderConfig.customMessage.trim()
-        : tr(
-            `Hora do treino! Seus horários definidos (${configuredTimes.join(', ')}) estão ativos`,
-            `Time to train! Your scheduled times (${configuredTimes.join(', ')}) are active`,
-            `¡Hora de entrenar! Tus horarios definidos (${configuredTimes.join(', ')}) están activos`
-          );
-    const sent = await sendAppNotification(
-      tr(
-        'MeuTreino Pro • Aviso de Teste',
-        'MeuTreino Pro • Test Notification',
-        'MeuTreino Pro • Aviso de Prueba'
-      ),
-      msg
-    );
-    if (sent) {
-      setTestNotifSuccess(true);
-      if (testNotifTimerRef.current) clearTimeout(testNotifTimerRef.current);
-      testNotifTimerRef.current = setTimeout(() => setTestNotifSuccess(false), 3000);
-    }
-  };
+  const {
+    notifStatus,
+    permStatus,
+    showReminderSettings,
+    setShowReminderSettings,
+    testNotifSuccess,
+    reminderConfig,
+    configuredTimes,
+    nextReminderInfo,
+    handleToggleReminder,
+    handleUpdatePrimaryTime,
+    handleAddReminderTime,
+    handleRemoveReminderTime,
+    handleUpdateCustomMessage,
+    handleToggleDay,
+    handleSendTestNotification,
+  } = useHomeReminders(user, tr);
 
   const stats = useMemo(() => {
     let totalTonnage = 0;
@@ -670,52 +432,75 @@ export const HomeView: React.FC<HomeViewProps> = ({
       </section>
 
       {/* 4. Navegação Segmentada dos Módulos da Home (100% visível sem rolagem horizontal em 360px) */}
-      <div
-        role="tablist"
-        aria-label={t.home.tabOverview}
-        className={`grid ${
-          isEssential ? 'grid-cols-2' : 'grid-cols-4'
-        } items-center gap-1 p-1 rounded-2xl bg-[#0c1322] border border-slate-800/80`}
-      >
-        {(
-          isEssential
-            ? ([
-                { id: 'historico', label: t.historyBtn, count: sessions.length, icon: History },
-                { id: 'consistencia', label: t.home.tabCalendar, count: null, icon: CalendarDays },
-              ] as const)
-            : ([
-                { id: 'historico', label: t.historyBtn, count: sessions.length, icon: History },
-                { id: 'volume', label: t.home.weeklyVolumeBtn, count: null, icon: BarChart3 },
-                { id: 'analytics', label: t.home.tabAnalytics, count: null, icon: TrendingUp },
-                { id: 'consistencia', label: t.home.tabCalendar, count: null, icon: CalendarDays },
-              ] as const)
-        ).map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeSubTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => handleChangeSubTab(tab.id)}
-              className={`min-h-[46px] sm:min-h-[40px] px-1 sm:px-3.5 py-1.5 sm:py-0 rounded-xl text-[11px] sm:text-xs font-semibold select-none flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition-[background-color,border-color,color,transform,opacity] cursor-pointer active:scale-[0.98] touch-manipulation min-w-0 ${
-                isActive
-                  ? 'bg-emerald-500 text-slate-950 font-bold shadow-sm'
-                  : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
-              }`}
+      {(() => {
+        const homeSubTabs = isEssential
+          ? ([
+              { id: 'historico', label: t.historyBtn, count: sessions.length, icon: History },
+              { id: 'consistencia', label: t.home.tabCalendar, count: null, icon: CalendarDays },
+            ] as const)
+          : ([
+              { id: 'historico', label: t.historyBtn, count: sessions.length, icon: History },
+              { id: 'volume', label: t.home.weeklyVolumeBtn, count: null, icon: BarChart3 },
+              { id: 'analytics', label: t.home.tabAnalytics, count: null, icon: TrendingUp },
+              { id: 'consistencia', label: t.home.tabCalendar, count: null, icon: CalendarDays },
+            ] as const);
+        const activeSubIdx = Math.max(
+          0,
+          homeSubTabs.findIndex((item) => item.id === activeSubTab)
+        );
+        return (
+          <div
+            role="tablist"
+            aria-label={t.home.tabOverview}
+            className={`relative grid ${
+              isEssential ? 'grid-cols-2' : 'grid-cols-4'
+            } items-center gap-1 p-1 rounded-2xl bg-[#0c1322] border border-slate-800/80`}
+          >
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-1 left-1 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] will-change-transform"
+              style={{
+                width: `calc((100% - 0.5rem) / ${homeSubTabs.length})`,
+                transform: `translate3d(${activeSubIdx * 100}%, 0, 0)`,
+              }}
             >
-              <Icon className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate max-w-full leading-tight">
-                {tab.label}
-                {tab.count !== null && (
-                  <span className="hidden sm:inline tabular-nums"> ({tab.count})</span>
-                )}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+              <div className="w-full h-full rounded-xl bg-emerald-500 shadow-sm" />
+            </div>
+
+            {homeSubTabs.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeSubTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => {
+                    if (activeSubTab !== tab.id) {
+                      soundManager.vibrate(8);
+                    }
+                    handleChangeSubTab(tab.id);
+                  }}
+                  className={`relative z-10 min-h-[46px] sm:min-h-[40px] px-1 sm:px-3.5 py-1.5 sm:py-0 rounded-xl text-[11px] sm:text-xs font-semibold select-none flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition-colors duration-200 cursor-pointer active:scale-[0.97] touch-manipulation min-w-0 ${
+                    isActive
+                      ? 'text-slate-950 font-bold'
+                      : 'text-slate-400 hover:text-slate-100'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate max-w-full leading-tight">
+                    {tab.label}
+                    {tab.count !== null && (
+                      <span className="hidden sm:inline tabular-nums"> ({tab.count})</span>
+                    )}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        );
+      })()}
 
       {/* Conteúdo da Sub-Aba Ativa */}
       <div className="animate-fadeIn">

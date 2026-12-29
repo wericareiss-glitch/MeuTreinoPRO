@@ -345,13 +345,20 @@ export const RoutineListHeader: React.FC<RoutineListHeaderProps> = ({
 
             {/* Linha 2 Mobile: Modo de exibição + Ir ao Ativo + Limpar/Contagem */}
             <div className="flex items-center justify-between sm:justify-end gap-2">
-              <div className="flex items-center bg-slate-900/90 p-0.5 rounded-xl border border-slate-800">
+              <div className="relative grid grid-cols-2 items-center bg-slate-900/90 p-0.5 rounded-xl border border-slate-800">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-0.5 left-0.5 w-[calc(50%-2px)] rounded-xl sm:rounded-lg bg-emerald-500 shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] will-change-transform"
+                  style={{
+                    transform: viewMode === 'carousel' ? 'translate3d(100%, 0, 0)' : 'translate3d(0, 0, 0)',
+                  }}
+                />
                 <button
                   type="button"
                   onClick={() => onToggleViewMode('grid')}
-                  className={`min-h-[44px] sm:min-h-[34px] px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-[background-color,border-color,color,transform,opacity] cursor-pointer whitespace-nowrap shrink-0 active:scale-95 touch-manipulation ${
+                  className={`relative z-10 min-h-[44px] sm:min-h-[34px] px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-200 cursor-pointer whitespace-nowrap shrink-0 active:scale-[0.97] touch-manipulation ${
                     viewMode === 'grid'
-                      ? 'bg-emerald-500 text-slate-950 font-bold'
+                      ? 'text-slate-950 font-bold'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                   title={tr('Exibir por abas / grade', 'Display as tabs / grid', 'Mostrar por pestañas / cuadrícula')}
@@ -362,9 +369,9 @@ export const RoutineListHeader: React.FC<RoutineListHeaderProps> = ({
                 <button
                   type="button"
                   onClick={() => onToggleViewMode('carousel')}
-                  className={`min-h-[44px] sm:min-h-[34px] px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-[background-color,border-color,color,transform,opacity] cursor-pointer whitespace-nowrap shrink-0 active:scale-95 touch-manipulation ${
+                  className={`relative z-10 min-h-[44px] sm:min-h-[34px] px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-xl sm:rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors duration-200 cursor-pointer whitespace-nowrap shrink-0 active:scale-[0.97] touch-manipulation ${
                     viewMode === 'carousel'
-                      ? 'bg-emerald-500 text-slate-950 font-bold'
+                      ? 'text-slate-950 font-bold'
                       : 'text-slate-400 hover:text-slate-200'
                   }`}
                   title={tr('Exibir treinos em carrossel horizontal deslizável', 'Display routines in horizontal carousel', 'Mostrar rutinas en carrusel horizontal')}

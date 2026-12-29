@@ -28,6 +28,12 @@ import { formatWeight, useWeightUnit } from '../utils/weightUnit';
 import { PWAInstallButton } from './PWAInstallButton';
 import { ThemeToggle } from './ThemeToggle';
 import { ActionSheet, ActionSheetItem } from './common/ActionSheet';
+import {
+  prefetchHomeView,
+  prefetchActiveWorkoutView,
+  prefetchProfileView,
+  prefetchWorkoutListView,
+} from '../utils/prefetchViews';
 
 interface HeaderProps {
   user: UserProfile | null;
@@ -67,18 +73,32 @@ export const Header: React.FC<HeaderProps> = ({
   const [toolsMenuOpen, setToolsMenuOpen] = useState(false);
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [isScrolled, setIsScrolled] = useState(false);
 
   const desktopMenuRef = useRef<HTMLDivElement>(null);
   const profileMenuRef = useRef<HTMLDivElement>(null);
 
-  // Fecha menus ao clicar fora ou pressionar Escape
   useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
+    if (typeof window === 'undefined') return;
+    const onScroll = () => {
+      const next = (window.scrollY || 0) > 8;
+      setIsScrolled((prev) => (prev === next ? prev : next));
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  // Registra listeners globais apenas enquanto algum dropdown desktop/tablet estiver aberto
+  useEffect(() => {
+    if (!toolsMenuOpen && !profileMenuOpen) return;
+
+    const handlePointerDownOutside = (e: PointerEvent) => {
       const target = e.target as Node;
-      if (desktopMenuRef.current && !desktopMenuRef.current.contains(target)) {
+      if (toolsMenuOpen && desktopMenuRef.current && !desktopMenuRef.current.contains(target)) {
         setToolsMenuOpen(false);
       }
-      if (profileMenuRef.current && !profileMenuRef.current.contains(target)) {
+      if (profileMenuOpen && profileMenuRef.current && !profileMenuRef.current.contains(target)) {
         setProfileMenuOpen(false);
       }
     };
@@ -90,14 +110,14 @@ export const Header: React.FC<HeaderProps> = ({
       }
     };
 
-    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('pointerdown', handlePointerDownOutside);
     document.addEventListener('keydown', handleKeyDown);
 
     return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('pointerdown', handlePointerDownOutside);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, []);
+  }, [toolsMenuOpen, profileMenuOpen]);
 
   // Fecha menus automaticamente ao entrar no treino ativo (Modo Foco)
   useEffect(() => {
@@ -114,7 +134,11 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header
-      className={`sticky top-0 z-50 w-full max-w-full overflow-x-clip bg-[#0d1424]/[0.97] sm:bg-[#0d1424]/92 sm:backdrop-blur-xl border-b border-slate-800/80 pt-safe-top ${
+      className={`sticky top-0 z-50 w-full max-w-full overflow-x-clip bg-[#0d1424]/[0.97] sm:bg-[#0d1424]/92 sm:backdrop-blur-xl border-b transition-[border-color,box-shadow] duration-200 pt-safe-top ${
+        isScrolled
+          ? 'border-slate-800/90 shadow-[0_6px_20px_-6px_rgba(0,0,0,0.45)]'
+          : 'border-slate-800/35 sm:border-slate-800/80 shadow-none'
+      } ${
         activeTab === 'treino_ativo' ? 'hidden sm:block' : ''
       }`}
     >
@@ -166,10 +190,19 @@ export const Header: React.FC<HeaderProps> = ({
             ).map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
+              const handlePrefetch = () => {
+                if (item.id === 'inicio') prefetchHomeView();
+                else if (item.id === 'treino') prefetchWorkoutListView();
+                else if (item.id === 'treino_ativo') prefetchActiveWorkoutView();
+                else if (item.id === 'perfil') prefetchProfileView();
+              };
               return (
                 <button
                   key={item.id}
                   type="button"
+                  aria-current={isActive ? 'page' : undefined}
+                  onMouseEnter={handlePrefetch}
+                  onFocus={handlePrefetch}
                   onClick={() => handleDesktopNavClick(item.id)}
                   className={`relative h-full inline-flex items-center gap-2 px-1 text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 touch-manipulation ${
                     isActive
@@ -277,6 +310,8 @@ export const Header: React.FC<HeaderProps> = ({
                   }`}
                   title={t.nav.profileMenu}
                   aria-label={t.nav.profileMenu}
+                  aria-haspopup="menu"
+                  aria-expanded={profileMenuOpen}
                 >
                   <div className="w-5 h-5 rounded-lg bg-slate-700 text-slate-200 border border-slate-600 flex items-center justify-center font-bold text-[11px] shrink-0">
                     {user.name.charAt(0).toUpperCase()}
@@ -387,6 +422,8 @@ export const Header: React.FC<HeaderProps> = ({
                 }`}
                 title={t.nav.toolsAndFeatures}
                 aria-label={t.nav.toolsAndFeatures}
+                aria-haspopup="menu"
+                aria-expanded={toolsMenuOpen}
               >
                 <Sliders className="w-3.5 h-3.5 text-slate-400" />
                 <span>{t.nav.toolsMenu}</span>

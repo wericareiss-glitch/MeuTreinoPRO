@@ -33,8 +33,7 @@ import { subscribeToAppResume } from '../utils/appLifecycle';
 import { safeStorage } from '../utils/storage';
 import { wakeLockManager } from '../utils/wakeLock';
 import { useI18n } from '../utils/i18n';
-import { useModalBodyLock } from '../hooks/useModalBodyLock';
-import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { BottomSheetModal } from './common/BottomSheetModal';
 
 interface JointMobilityModalProps {
   isOpen: boolean;
@@ -53,8 +52,6 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
 }) => {
   const { tr, language } = useI18n();
   const titleId = useId();
-  useModalBodyLock(isOpen);
-  const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const routine = useMemo(
     () => providedRoutine ?? generateJointWarmupRoutine(workoutItems, routineTitle || '', language),
     [providedRoutine, workoutItems, routineTitle, language]
@@ -86,16 +83,6 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
     window.addEventListener('meutreino:mute-changed', handleMuteChanged);
     return () => window.removeEventListener('meutreino:mute-changed', handleMuteChanged);
   }, []);
-
-  // Fecha com tecla Escape
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   // Reseta estado apenas ao abrir o modal ou quando a rotina realmente muda
   useEffect(() => {
@@ -243,19 +230,16 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-slate-950/92 sm:bg-slate-950/85 sm:backdrop-blur-md animate-fadeIn"
-      onClick={onClose}
+    <BottomSheetModal
+      isOpen={isOpen}
+      onClose={onClose}
+      labelledBy={titleId}
+      maxWidthClass="max-w-xl"
+      maxHeightClass="max-h-[min(92dvh,calc(var(--vvh,100dvh)-1rem))]"
+      overlayClassName="bg-slate-950/92 sm:bg-slate-950/85 sm:backdrop-blur-md"
+      sheetClassName="bg-gradient-to-b from-[#0f172a] to-[#0a101f] border border-b-0 sm:border-b border-slate-700/80 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col pb-[env(safe-area-inset-bottom)] sm:pb-0"
+      dragHandleClassName="bg-[#0c1424]"
     >
-      <div
-        className="w-full max-w-xl bg-gradient-to-b from-[#0f172a] to-[#0a101f] border border-b-0 sm:border-b border-slate-700/80 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] pb-[env(safe-area-inset-bottom)] sm:pb-0"
-        style={sheetStyle}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <ModalDragHandle {...dragHandleProps} className="bg-[#0c1424]" />
 
         {/* Cabeçalho */}
         <div className="p-4 sm:p-5 border-b border-slate-800 flex items-center justify-between gap-3 bg-[#0c1424]">
@@ -490,7 +474,6 @@ export const JointMobilityModal: React.FC<JointMobilityModalProps> = ({
             </button>
           </div>
         )}
-      </div>
-    </div>
+    </BottomSheetModal>
   );
 };

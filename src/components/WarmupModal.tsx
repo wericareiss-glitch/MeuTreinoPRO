@@ -17,9 +17,8 @@ import {
   setExerciseBarWeight,
 } from '../utils/plateCalculator';
 import { soundManager } from '../utils/audio';
-import { useModalBodyLock } from '../hooks/useModalBodyLock';
-import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
 import { selectInputOnFocus, preserveFocusSelectionOnMouseUp, blurOnEnterKey } from '../utils/mobileInput';
+import { BottomSheetModal } from './common/BottomSheetModal';
 import { ModalHeader } from './common/ModalHeader';
 
 export interface InjectedWarmupSet {
@@ -45,8 +44,6 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
   const { t, tr } = useI18n();
   const [weightUnit] = useWeightUnit();
   const titleId = useId();
-  useModalBodyLock(isOpen);
-  const { handleProps: sheetDragProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const maxDisplayWeight = weightUnit === 'lb' ? 2200 : 1000;
 
   const resolveInitialDisplayWeight = (rawKg: string, unit: 'kg' | 'lb') => {
@@ -81,15 +78,6 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
     setEnabledPlates(getEnabledPlateWeights(weightUnit));
     setSelectedStepIds(['light', 'prep', 'prime']);
   }, [isOpen, initialWeight, exerciseName, weightUnit]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   const parsedTarget = parseDecimalNumber(targetWeightInput);
   const safeTargetWeight = Number.isFinite(parsedTarget) ? Math.max(0, parsedTarget) : 0;
@@ -170,20 +158,14 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/88 sm:bg-black/80 sm:backdrop-blur-sm animate-fadeIn"
-      onClick={onClose}
+    <BottomSheetModal
+      isOpen={isOpen}
+      onClose={onClose}
+      labelledBy={titleId}
+      overlayClassName="bg-black/88 sm:bg-black/80 sm:backdrop-blur-sm"
+      dragHandleClassName="bg-[#0b1220]"
     >
-      <div
-        className="bg-[#101828] border border-b-0 sm:border-b border-[#1e2c45] rounded-t-3xl sm:rounded-3xl w-full max-w-lg max-h-[90dvh] flex flex-col shadow-2xl overflow-hidden relative pb-[env(safe-area-inset-bottom)] sm:pb-0"
-        style={sheetStyle}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <ModalDragHandle {...sheetDragProps} className="bg-[#0b1220]" />
-        <ModalHeader
+      <ModalHeader
           titleId={titleId}
           title={tr('Aquecimento Específico & Rampa Neural', 'Specific Warm-up & Neural Ramp', 'Calentamiento Específico y Rampa Neural')}
           subtitle={exerciseName}
@@ -280,6 +262,7 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
                   key={step.id}
                   onClick={onInjectWarmupSets ? () => toggleStep(step.id) : undefined}
                   role={onInjectWarmupSets ? 'button' : undefined}
+                  aria-pressed={onInjectWarmupSets ? isSelected : undefined}
                   tabIndex={onInjectWarmupSets ? 0 : undefined}
                   onKeyDown={
                     onInjectWarmupSets
@@ -292,7 +275,7 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
                       : undefined
                   }
                   className={`bg-[#0d1424] border rounded-xl p-3.5 transition-[background-color,border-color,color,transform,opacity] ${
-                    onInjectWarmupSets ? 'cursor-pointer active:scale-[0.99]' : ''
+                    onInjectWarmupSets ? 'cursor-pointer active:scale-[0.99] touch-manipulation' : ''
                   } ${
                     isSelected
                       ? meta.borderClass
@@ -392,7 +375,6 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
             </button>
           )}
         </div>
-      </div>
-    </div>
+    </BottomSheetModal>
   );
 };

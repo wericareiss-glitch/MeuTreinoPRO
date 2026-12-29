@@ -5,13 +5,8 @@
 
 import React, { useState, useEffect, useRef, Suspense, useMemo, useCallback } from 'react';
 import { Link2, ArrowLeftRight } from 'lucide-react';
-import {
-  PeriodizationStrategy,
-  PERIODIZATION_PHASES,
-} from '../types/workout';
 import { wakeLockManager } from '../utils/wakeLock';
 import { safeStorage, parseDecimalNumber } from '../utils/storage';
-import { authStorage } from '../utils/auth';
 import { soundManager } from '../utils/audio';
 import { useExperienceMode } from '../utils/experienceMode';
 import { useI18n } from '../utils/i18n';
@@ -21,7 +16,7 @@ import {
 } from '../utils/workoutLogKeys';
 import { isBodyweightExercise } from '../utils/sessionRebuilder';
 import { getPreferredScrollBehavior } from '../utils/mobileInput';
-import { 
+import {
   ActiveWorkoutViewProps,
   MemoizedWorkoutItemRow,
   WorkoutHeaderBar,
@@ -33,6 +28,9 @@ import {
   findFirstIncompleteExerciseIndex,
   findNextIncompleteExerciseIndex,
 } from './activeWorkout';
+import { useExerciseDragReorder } from './activeWorkout/useExerciseDragReorder';
+import { useFocusSwipeNavigation } from './activeWorkout/useFocusSwipeNavigation';
+import { useWorkoutNotesAndPhase } from './activeWorkout/useWorkoutNotesAndPhase';
 
 const JointMobilityModal = React.lazy(() =>
   import('./JointMobilityModal').then((m) => ({ default: m.JointMobilityModal }))
@@ -75,19 +73,6 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   const { isEssential } = useExperienceMode();
   const { tr } = useI18n();
   const [isMobilityOpen, setIsMobilityOpen] = useState(false);
-  const [holdingIdx, setHoldingIdx] = useState<number | null>(null);
-  const [draggingIdx, setDraggingIdx] = useState<number | null>(null);
-  const [dropTargetIdx, setDropTargetIdx] = useState<number | null>(null);
-  const focusSwipeContainerRef = useRef<HTMLDivElement | null>(null);
-  const focusSwipeSurfaceRef = useRef<HTMLDivElement | null>(null);
-  const focusSwipeStartRef = useRef<{
-    touchId: number;
-    x: number;
-    y: number;
-    time: number;
-    locked: 'h' | 'v' | null;
-  } | null>(null);
-  const [focusSlideDirection, setFocusSlideDirection] = useState<'left' | 'right' | null>(null);
 
   // Modo de visualização (1 por vez vs Lista) + Exercício em foco para reduzir scroll
   const [viewMode, setViewMode] = useState<ActiveWorkoutViewMode>(() => {
@@ -102,6 +87,9 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
   const autoAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevItemsLengthRef = useRef<number>(workoutItems.length);
   const prevItemIdsRef = useRef<string[]>(workoutItems.map((it) => it.id));
+  const setFocusSlideDirectionRef = useRef<
+    React.Dispatch<React.SetStateAction<'left' | 'right' | null>>
+  >(() => {});
 
   // Refs para evitar closures obsoletas dentro de MemoizedWorkoutItemRow
   const latestLogsRef = useRef(logs);
@@ -139,56 +127,13 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     latestOnMoveDownRef.current = onMoveDown;
   }, [onMoveDown]);
 
-  const activeDragCleanupRef = useRef<(() => void) | null>(null);
-
   useEffect(() => {
     return () => {
       if (autoAdvanceTimerRef.current) {
         clearTimeout(autoAdvanceTimerRef.current);
       }
-      if (activeDragCleanupRef.current) {
-        activeDragCleanupRef.current();
-        activeDragCleanupRef.current = null;
-      }
     };
   }, []);
-
-  // Reseta o índice em foco ao trocar para uma rotina diferente (Bug #20)
-  useEffect(() => {
-    setFocusedExerciseIdx(findFirstIncompleteExerciseIndex(latestItemsRef.current, latestLogsRef.current));
-    setFocusSlideDirection(null);
-    if (focusSwipeSurfaceRef.current) {
-      focusSwipeSurfaceRef.current.style.transition = '';
-      focusSwipeSurfaceRef.current.style.willChange = '';
-      focusSwipeSurfaceRef.current.style.transform = '';
-      focusSwipeSurfaceRef.current.style.opacity = '';
-    }
-    prevItemsLengthRef.current = latestItemsRef.current.length;
-    prevItemIdsRef.current = latestItemsRef.current.map((it) => it.id);
-  }, [routine.id]);
-
-  useEffect(() => {
-    const prevLen = prevItemsLengthRef.current;
-    const prevIds = prevItemIdsRef.current;
-    const currentIds = workoutItems.map((it) => it.id);
-    prevItemsLengthRef.current = workoutItems.length;
-    prevItemIdsRef.current = currentIds;
-
-    if (workoutItems.length === 0) {
-      setFocusedExerciseIdx(0);
-      return;
-    }
-
-    if (workoutItems.length > prevLen) {
-      // Foca exatamente no exercício adicionado ou restaurado via Desfazer (evita saltar para o final)
-      const prevIdSet = new Set(prevIds);
-      const insertedIdx = workoutItems.findIndex((it) => !prevIdSet.has(it.id));
-      setFocusedExerciseIdx(insertedIdx >= 0 ? insertedIdx : workoutItems.length - 1);
-      return;
-    }
-
-    setFocusedExerciseIdx((curr) => Math.max(0, Math.min(curr, workoutItems.length - 1)));
-  }, [workoutItems]);
 
   const handleChangeViewMode = useCallback((mode: ActiveWorkoutViewMode) => {
     setViewMode(mode);
@@ -212,7 +157,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
       }
       const prevIdx = latestFocusedIdxRef.current;
       if (idx !== prevIdx) {
-        setFocusSlideDirection(idx > prevIdx ? 'right' : 'left');
+        setFocusSlideDirectionRef.current(idx > prevIdx ? 'right' : 'left');
       }
       latestFocusedIdxRef.current = idx;
       setFocusedExerciseIdx(idx);
@@ -223,154 +168,93 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     [scrollToExerciseCard]
   );
 
-  // Trava nativa de eixo horizontal no Modo Foco: evita rolagem vertical diagonal no iOS/Android
-  // enquanto o atleta desliza lateralmente entre exercícios.
+  // Swipe horizontal com trava de eixo no Modo Foco
   const hasFocusItems = viewMode === 'focus' && workoutItems.length > 0;
+  const {
+    focusSwipeContainerRef,
+    focusSwipeSurfaceRef,
+    focusSlideDirection,
+    setFocusSlideDirection,
+    resetFocusSwipeSurface,
+  } = useFocusSwipeNavigation({
+    hasFocusItems,
+    latestItemsRef,
+    latestFocusedIdxRef,
+    onSelectExercise: handleSelectExercise,
+  });
+
   useEffect(() => {
-    const container = focusSwipeContainerRef.current;
-    if (!container || !hasFocusItems) return;
+    setFocusSlideDirectionRef.current = setFocusSlideDirection;
+  }, [setFocusSlideDirection]);
 
-    const findTouch = (list: TouchList, id: number): Touch | null => {
-      for (let i = 0; i < list.length; i += 1) {
-        if (list[i].identifier === id) return list[i];
-      }
-      return null;
-    };
+  // Drag & Drop (HTML5 + Long-Press Pointer na GPU)
+  const {
+    holdingIdx,
+    draggingIdx,
+    dropTargetIdx,
+    handleDragStartCard,
+    handleDragOverCard,
+    handleDropCard,
+    handleDragEndCard,
+    handlePointerDownDragHandle,
+  } = useExerciseDragReorder({
+    onReorderExercises,
+    onMoveUp,
+    onMoveDown,
+  });
 
-    const applySwipeVisual = (offsetPx: number, swiping: boolean) => {
-      const surface = focusSwipeSurfaceRef.current;
-      if (!surface) return;
-      surface.style.transition = swiping ? 'none' : '';
-      surface.style.willChange = swiping ? 'transform' : '';
-      surface.style.transform = offsetPx !== 0 ? `translate3d(${offsetPx}px, 0, 0)` : '';
-      surface.style.opacity =
-        offsetPx !== 0 ? String(Math.max(0.82, 1 - Math.abs(offsetPx) / 360)) : '';
-    };
+  // Periodização ativa + Auto-save com debounce das anotações do treino
+  const {
+    activePhase,
+    handleSelectPhase,
+    localNotes,
+    notesSaveStatus,
+    handleNotesChange,
+    handleNotesBlur,
+    handleFinishSessionSafely,
+    handleDiscardSessionSafely,
+  } = useWorkoutNotesAndPhase({
+    routine,
+    workoutItems,
+    periodizationStrategy,
+    userFocus,
+    onSelectPeriodizationStrategy,
+    workoutNotes,
+    onUpdateWorkoutNotes,
+    onFinishSession,
+    onDiscardSession,
+  });
 
-    const resetSwipe = () => {
-      focusSwipeStartRef.current = null;
-      applySwipeVisual(0, false);
-    };
+  // Reseta o índice em foco ao trocar para uma rotina diferente (Bug #20)
+  useEffect(() => {
+    setFocusedExerciseIdx(findFirstIncompleteExerciseIndex(latestItemsRef.current, latestLogsRef.current));
+    resetFocusSwipeSurface();
+    prevItemsLengthRef.current = latestItemsRef.current.length;
+    prevItemIdsRef.current = latestItemsRef.current.map((it) => it.id);
+  }, [routine.id, resetFocusSwipeSurface]);
 
-    const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length !== 1) {
-        resetSwipe();
-        return;
-      }
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        target.closest('input, button, select, textarea, [data-set-row], [data-no-focus-swipe]')
-      ) {
-        focusSwipeStartRef.current = null;
-        return;
-      }
-      const touch = e.touches[0];
-      if (!touch) return;
+  useEffect(() => {
+    const prevLen = prevItemsLengthRef.current;
+    const prevIds = prevItemIdsRef.current;
+    const currentIds = workoutItems.map((it) => it.id);
+    prevItemsLengthRef.current = workoutItems.length;
+    prevItemIdsRef.current = currentIds;
 
-      // Preserva as bordas laterais para o gesto nativo "Voltar" (iOS / Android)
-      const viewportW = typeof window !== 'undefined' ? window.innerWidth : 0;
-      if (touch.clientX < 24 || (viewportW > 0 && touch.clientX > viewportW - 24)) {
-        focusSwipeStartRef.current = null;
-        return;
-      }
+    if (workoutItems.length === 0) {
+      setFocusedExerciseIdx(0);
+      return;
+    }
 
-      focusSwipeStartRef.current = {
-        touchId: touch.identifier,
-        x: touch.clientX,
-        y: touch.clientY,
-        time: performance.now(),
-        locked: null,
-      };
-    };
+    if (workoutItems.length > prevLen) {
+      // Foca exatamente no exercício adicionado ou restaurado via Desfazer (evita saltar para o final)
+      const prevIdSet = new Set(prevIds);
+      const insertedIdx = workoutItems.findIndex((it) => !prevIdSet.has(it.id));
+      setFocusedExerciseIdx(insertedIdx >= 0 ? insertedIdx : workoutItems.length - 1);
+      return;
+    }
 
-    const onTouchMove = (e: TouchEvent) => {
-      const start = focusSwipeStartRef.current;
-      if (!start) return;
-      if (e.touches.length !== 1) {
-        resetSwipe();
-        return;
-      }
-      const touch = findTouch(e.touches, start.touchId);
-      if (!touch) return;
-
-      const dx = touch.clientX - start.x;
-      const dy = touch.clientY - start.y;
-
-      if (start.locked === null) {
-        if (Math.abs(dy) > 12 && Math.abs(dy) >= Math.abs(dx)) {
-          start.locked = 'v';
-          return;
-        }
-        if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.35) {
-          start.locked = 'h';
-        } else {
-          return;
-        }
-      }
-
-      if (start.locked !== 'h') return;
-
-      // Impede o desvio vertical simultâneo do navegador enquanto o gesto lateral está engatado
-      if (e.cancelable) {
-        e.preventDefault();
-      }
-
-      const itemsCount = latestItemsRef.current.length;
-      const safeIdx = Math.max(0, Math.min(latestFocusedIdxRef.current, Math.max(0, itemsCount - 1)));
-      const atStartEdge = safeIdx === 0 && dx > 0;
-      const atEndEdge = safeIdx === itemsCount - 1 && dx < 0;
-      const nextOffset =
-        atStartEdge || atEndEdge
-          ? Math.max(-36, Math.min(36, dx * 0.24))
-          : Math.max(-96, Math.min(96, dx * 0.65));
-      applySwipeVisual(nextOffset, true);
-    };
-
-    const onTouchCancel = () => {
-      resetSwipe();
-    };
-
-    const onTouchEnd = (e: TouchEvent) => {
-      const start = focusSwipeStartRef.current;
-      if (!start) return;
-      const touch = findTouch(e.changedTouches, start.touchId);
-      if (!touch) return;
-
-      resetSwipe();
-      if (start.locked !== 'h') return;
-
-      const dx = touch.clientX - start.x;
-      const elapsedMs = Math.max(16, performance.now() - start.time);
-      const velocityPxPerSec = (Math.abs(dx) / elapsedMs) * 1000;
-      const triggered = Math.abs(dx) > 54 || (Math.abs(dx) > 32 && velocityPxPerSec > 420);
-
-      if (!triggered) return;
-
-      const itemsCount = latestItemsRef.current.length;
-      const safeIdx = Math.max(0, Math.min(latestFocusedIdxRef.current, Math.max(0, itemsCount - 1)));
-      if (dx < 0 && safeIdx < itemsCount - 1) {
-        soundManager.vibrate(12);
-        handleSelectExercise(safeIdx + 1);
-      } else if (dx > 0 && safeIdx > 0) {
-        soundManager.vibrate(12);
-        handleSelectExercise(safeIdx - 1);
-      }
-    };
-
-    container.addEventListener('touchstart', onTouchStart, { passive: true });
-    container.addEventListener('touchmove', onTouchMove, { passive: false });
-    container.addEventListener('touchend', onTouchEnd, { passive: true });
-    container.addEventListener('touchcancel', onTouchCancel, { passive: true });
-
-    return () => {
-      container.removeEventListener('touchstart', onTouchStart);
-      container.removeEventListener('touchmove', onTouchMove);
-      container.removeEventListener('touchend', onTouchEnd);
-      container.removeEventListener('touchcancel', onTouchCancel);
-      focusSwipeStartRef.current = null;
-    };
-  }, [hasFocusItems, handleSelectExercise]);
+    setFocusedExerciseIdx((curr) => Math.max(0, Math.min(curr, workoutItems.length - 1)));
+  }, [workoutItems]);
 
   const handleMoveUpWithFocus = useCallback((idx: number) => {
     latestOnMoveUpRef.current(idx);
@@ -437,7 +321,7 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
           autoAdvanceTimerRef.current = setTimeout(() => {
             const prevIdx = latestFocusedIdxRef.current;
             if (nextIncompleteIdx !== prevIdx) {
-              setFocusSlideDirection(nextIncompleteIdx > prevIdx ? 'right' : 'left');
+              setFocusSlideDirectionRef.current(nextIncompleteIdx > prevIdx ? 'right' : 'left');
             }
             latestFocusedIdxRef.current = nextIncompleteIdx;
             setFocusedExerciseIdx(nextIncompleteIdx);
@@ -455,371 +339,6 @@ export const ActiveWorkoutView: React.FC<ActiveWorkoutViewProps> = ({
     },
     [scrollToExerciseCard]
   );
-
-  const performReorder = useCallback(
-    (fromIdx: number, toIdx: number) => {
-      if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0) return;
-      if (onReorderExercises) {
-        onReorderExercises(fromIdx, toIdx);
-      } else if (toIdx < fromIdx) {
-        for (let i = fromIdx; i > toIdx; i--) onMoveUp(i);
-      } else {
-        for (let i = fromIdx; i < toIdx; i++) onMoveDown(i);
-      }
-      soundManager.vibrate(25);
-    },
-    [onReorderExercises, onMoveUp, onMoveDown]
-  );
-
-  // HTML5 Drag & Drop Handlers
-  const handleDragStartCard = useCallback((idx: number, e: React.DragEvent<HTMLDivElement>) => {
-    setDraggingIdx(idx);
-    e.dataTransfer.effectAllowed = 'move';
-    e.dataTransfer.setData('text/plain', String(idx));
-  }, []);
-
-  const handleDragOverCard = useCallback((idx: number, e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'move';
-    setDropTargetIdx(idx);
-  }, []);
-
-  const handleDropCard = useCallback(
-    (targetIdx: number, e: React.DragEvent<HTMLDivElement>) => {
-      e.preventDefault();
-      const fromIdx = draggingIdx !== null ? draggingIdx : parseInt(e.dataTransfer.getData('text/plain'), 10);
-      if (!isNaN(fromIdx) && fromIdx !== targetIdx) {
-        performReorder(fromIdx, targetIdx);
-      }
-      setHoldingIdx(null);
-      setDraggingIdx(null);
-      setDropTargetIdx(null);
-    },
-    [draggingIdx, performReorder]
-  );
-
-  const handleDragEndCard = useCallback(() => {
-    setHoldingIdx(null);
-    setDraggingIdx(null);
-    setDropTargetIdx(null);
-  }, []);
-
-  // Pointer Long Press on Drag Handle (180ms hold delay para resposta ágil, imediata e suave)
-  const HOLD_TO_DRAG_DELAY_MS = 180;
-  const HOLD_MOVE_TOLERANCE_PX = 16;
-
-  const handlePointerDownDragHandle = useCallback(
-    (startIdx: number, e: React.PointerEvent<HTMLButtonElement>) => {
-      if (e.pointerType === 'mouse' && e.button !== 0) return;
-      e.stopPropagation();
-      const activePointerId = e.pointerId;
-      const startX = e.clientX;
-      const startY = e.clientY;
-      let dragUnlocked = false;
-      let latestTarget = startIdx;
-      let draggedCardEl: HTMLElement | null = null;
-      let pendingMoveCoords: { clientX: number; clientY: number } | null = null;
-      let dragRafId: number | null = null;
-
-      soundManager.vibrate(15);
-      setHoldingIdx(startIdx);
-
-      const resetDraggedCardStyle = () => {
-        if (draggedCardEl) {
-          draggedCardEl.style.transform = '';
-          draggedCardEl.style.willChange = '';
-          draggedCardEl = null;
-        }
-      };
-
-      const holdTimer = window.setTimeout(() => {
-        dragUnlocked = true;
-        draggedCardEl = document.getElementById(`exercise-card-${startIdx}`);
-        if (draggedCardEl) {
-          draggedCardEl.style.willChange = 'transform';
-          draggedCardEl.style.transform = 'translate3d(0, 0px, 0) scale(1.025) rotate(-0.5deg)';
-        }
-        setHoldingIdx(null);
-        setDraggingIdx(startIdx);
-        setDropTargetIdx(startIdx);
-        soundManager.vibrate([25, 35]);
-      }, HOLD_TO_DRAG_DELAY_MS);
-
-      const cleanupListeners = () => {
-        window.clearTimeout(holdTimer);
-        if (dragRafId !== null && typeof window.cancelAnimationFrame === 'function') {
-          window.cancelAnimationFrame(dragRafId);
-          dragRafId = null;
-        }
-        pendingMoveCoords = null;
-        resetDraggedCardStyle();
-        window.removeEventListener('pointermove', handlePointerMove);
-        window.removeEventListener('pointerup', handlePointerUp);
-        window.removeEventListener('pointercancel', handlePointerCancel);
-        if (activeDragCleanupRef.current === cleanupListeners) {
-          activeDragCleanupRef.current = null;
-        }
-      };
-
-      // Limpa eventual listener anterior antes de registrar novo gesto
-      if (activeDragCleanupRef.current) {
-        activeDragCleanupRef.current();
-      }
-      activeDragCleanupRef.current = cleanupListeners;
-
-      const processDragFrame = () => {
-        dragRafId = null;
-        if (!dragUnlocked || !pendingMoveCoords) return;
-        const { clientX, clientY } = pendingMoveCoords;
-        pendingMoveCoords = null;
-
-        // Move o card diretamente na GPU sem re-renderizar a lista de exercícios a cada quadro
-        if (!draggedCardEl) {
-          draggedCardEl = document.getElementById(`exercise-card-${startIdx}`);
-        }
-        if (draggedCardEl) {
-          const deltaY = clientY - startY;
-          draggedCardEl.style.transform = `translate3d(0, ${deltaY}px, 0) scale(1.025) rotate(-0.5deg)`;
-        }
-
-        const viewportH = window.innerHeight;
-        if (clientY < 90) {
-          window.scrollBy({ top: -14, behavior: 'auto' });
-        } else if (clientY > viewportH - 90) {
-          window.scrollBy({ top: 14, behavior: 'auto' });
-        }
-
-        const elUnder = document.elementFromPoint(clientX, clientY);
-        const cardEl = elUnder?.closest('[data-exercise-card-index]') as HTMLElement | null;
-        if (cardEl) {
-          const overIdx = parseInt(cardEl.getAttribute('data-exercise-card-index') || '', 10);
-          if (!isNaN(overIdx) && overIdx !== latestTarget) {
-            latestTarget = overIdx;
-            setDropTargetIdx(overIdx);
-            soundManager.vibrate(10);
-          }
-        }
-      };
-
-      const handlePointerMove = (moveEvt: PointerEvent) => {
-        if (moveEvt.pointerId !== activePointerId) return;
-        if (!dragUnlocked) {
-          const dist = Math.hypot(moveEvt.clientX - startX, moveEvt.clientY - startY);
-          if (dist > HOLD_MOVE_TOLERANCE_PX) {
-            cleanupListeners();
-            setHoldingIdx(null);
-          }
-          return;
-        }
-
-        if (moveEvt.cancelable) {
-          moveEvt.preventDefault();
-        }
-
-        pendingMoveCoords = { clientX: moveEvt.clientX, clientY: moveEvt.clientY };
-        if (dragRafId === null) {
-          if (typeof window.requestAnimationFrame === 'function') {
-            dragRafId = window.requestAnimationFrame(processDragFrame);
-          } else {
-            processDragFrame();
-          }
-        }
-      };
-
-      const handlePointerUp = (upEvt: PointerEvent) => {
-        if (upEvt.pointerId !== activePointerId) return;
-        cleanupListeners();
-        setHoldingIdx(null);
-        if (dragUnlocked && latestTarget !== startIdx) {
-          performReorder(startIdx, latestTarget);
-        }
-        setDraggingIdx(null);
-        setDropTargetIdx(null);
-      };
-
-      const handlePointerCancel = (cancelEvt: PointerEvent) => {
-        if (cancelEvt.pointerId !== activePointerId) return;
-        cleanupListeners();
-        setHoldingIdx(null);
-        setDraggingIdx(null);
-        setDropTargetIdx(null);
-      };
-
-      window.addEventListener('pointermove', handlePointerMove, { passive: false });
-      window.addEventListener('pointerup', handlePointerUp);
-      window.addEventListener('pointercancel', handlePointerCancel);
-    },
-    [performReorder]
-  );
-
-  // Periodização ativa
-  const inferPhaseFromWorkout = useCallback((): PeriodizationStrategy => {
-    if (routine.periodizationStrategy && PERIODIZATION_PHASES[routine.periodizationStrategy]) {
-      return routine.periodizationStrategy;
-    }
-
-    const activeUid = authStorage.getActiveUserId();
-    const scopedKey = activeUid
-      ? `meutreino_periodization_${activeUid}_${routine.id}`
-      : `meutreino_periodization_${routine.id}`;
-    const storedPhase =
-      safeStorage.get<PeriodizationStrategy | null>(scopedKey, null) ??
-      safeStorage.get<PeriodizationStrategy | null>(`meutreino_periodization_${routine.id}`, null);
-    if (storedPhase && PERIODIZATION_PHASES[storedPhase]) {
-      return storedPhase;
-    }
-
-    if (periodizationStrategy && PERIODIZATION_PHASES[periodizationStrategy]) {
-      return periodizationStrategy;
-    }
-
-    if (workoutItems.length > 0) {
-      let totalAvgReps = 0;
-      let validCount = 0;
-      workoutItems.forEach((it) => {
-        const matches = (it.reps || '').match(/\d+/g);
-        if (matches && matches.length > 0) {
-          const nums = matches.map((n) => parseInt(n, 10)).filter((n) => !isNaN(n));
-          if (nums.length > 0) {
-            const avg = nums.reduce((a, b) => a + b, 0) / nums.length;
-            totalAvgReps += avg;
-            validCount++;
-          }
-        }
-      });
-      if (validCount > 0) {
-        const meanReps = totalAvgReps / validCount;
-        if (meanReps <= 6) return 'strength';
-        if (meanReps >= 14.5) return 'metabolic';
-        return 'hypertrophy';
-      }
-    }
-
-    if (userFocus === 'strength') return 'strength';
-    return 'hypertrophy';
-  }, [periodizationStrategy, routine.id, routine.periodizationStrategy, workoutItems, userFocus]);
-
-  const [activePhase, setActivePhase] = useState<PeriodizationStrategy>(() => inferPhaseFromWorkout());
-  const prevRoutineIdRef = useRef<string>(routine.id);
-  const prevPeriodizationPropRef = useRef<PeriodizationStrategy | undefined>(periodizationStrategy);
-
-  useEffect(() => {
-    if (prevRoutineIdRef.current !== routine.id) {
-      prevRoutineIdRef.current = routine.id;
-      prevPeriodizationPropRef.current = periodizationStrategy;
-      setActivePhase(inferPhaseFromWorkout());
-      return;
-    }
-    if (periodizationStrategy && periodizationStrategy !== prevPeriodizationPropRef.current) {
-      prevPeriodizationPropRef.current = periodizationStrategy;
-      setActivePhase(periodizationStrategy);
-    }
-  }, [routine.id, periodizationStrategy, inferPhaseFromWorkout]);
-
-  const handleSelectPhase = useCallback(
-    (phase: PeriodizationStrategy) => {
-      setActivePhase(phase);
-      const activeUid = authStorage.getActiveUserId();
-      const scopedKey = activeUid
-        ? `meutreino_periodization_${activeUid}_${routine.id}`
-        : `meutreino_periodization_${routine.id}`;
-      safeStorage.set(scopedKey, phase);
-      onSelectPeriodizationStrategy?.(phase);
-    },
-    [routine.id, onSelectPeriodizationStrategy]
-  );
-
-  // Debounced auto-save para as anotações do treino
-  const [localNotes, setLocalNotes] = useState(workoutNotes);
-  const [notesSaveStatus, setNotesSaveStatus] = useState<'idle' | 'saving' | 'saved'>('idle');
-  const notesDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const notesSavedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latestNotesRef = useRef(workoutNotes);
-  const skipUnmountNotesFlushRef = useRef(false);
-
-  useEffect(() => {
-    latestNotesRef.current = localNotes;
-  }, [localNotes]);
-
-  useEffect(() => {
-    if (notesSaveStatus !== 'saving') {
-      setLocalNotes(workoutNotes);
-      latestNotesRef.current = workoutNotes;
-    }
-  }, [workoutNotes, notesSaveStatus]);
-
-  useEffect(() => {
-    return () => {
-      if (notesSavedTimerRef.current) {
-        clearTimeout(notesSavedTimerRef.current);
-        notesSavedTimerRef.current = null;
-      }
-      if (notesDebounceTimerRef.current) {
-        clearTimeout(notesDebounceTimerRef.current);
-        notesDebounceTimerRef.current = null;
-        if (!skipUnmountNotesFlushRef.current) {
-          onUpdateWorkoutNotes(latestNotesRef.current);
-        }
-      }
-    };
-  }, [onUpdateWorkoutNotes]);
-
-  const handleFinishSessionSafely = useCallback(() => {
-    if (notesDebounceTimerRef.current) {
-      clearTimeout(notesDebounceTimerRef.current);
-      notesDebounceTimerRef.current = null;
-      onUpdateWorkoutNotes(latestNotesRef.current);
-    }
-    skipUnmountNotesFlushRef.current = true;
-    onFinishSession();
-  }, [onFinishSession, onUpdateWorkoutNotes]);
-
-  const handleDiscardSessionSafely = useCallback(() => {
-    if (notesDebounceTimerRef.current) {
-      clearTimeout(notesDebounceTimerRef.current);
-      notesDebounceTimerRef.current = null;
-    }
-    skipUnmountNotesFlushRef.current = true;
-    onDiscardSession();
-  }, [onDiscardSession]);
-
-  const scheduleNotesSavedReset = () => {
-    if (notesSavedTimerRef.current) {
-      clearTimeout(notesSavedTimerRef.current);
-    }
-    notesSavedTimerRef.current = setTimeout(() => {
-      notesSavedTimerRef.current = null;
-      setNotesSaveStatus((curr) => (curr === 'saved' ? 'idle' : curr));
-    }, 1500);
-  };
-
-  const handleNotesChange = (val: string) => {
-    skipUnmountNotesFlushRef.current = false;
-    setLocalNotes(val);
-    latestNotesRef.current = val;
-    setNotesSaveStatus('saving');
-
-    if (notesDebounceTimerRef.current) {
-      clearTimeout(notesDebounceTimerRef.current);
-    }
-
-    notesDebounceTimerRef.current = setTimeout(() => {
-      onUpdateWorkoutNotes(val);
-      setNotesSaveStatus('saved');
-      notesDebounceTimerRef.current = null;
-      scheduleNotesSavedReset();
-    }, 450);
-  };
-
-  const handleNotesBlur = () => {
-    if (notesDebounceTimerRef.current) {
-      clearTimeout(notesDebounceTimerRef.current);
-      notesDebounceTimerRef.current = null;
-      onUpdateWorkoutNotes(localNotes);
-      setNotesSaveStatus('saved');
-      scheduleNotesSavedReset();
-    }
-  };
 
   // Screen Wake Lock API & Keep-Alive (usando token dedicado para não conflitar com RestTimerDock)
   useEffect(() => {

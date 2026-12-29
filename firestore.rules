@@ -166,9 +166,9 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // Connection test document
+    // Connection test document (requires authentication; unauthenticated startup probes still distinguish permission-denied from offline)
     match /test/connection {
-      allow get: if true;
+      allow get: if isSignedIn();
     }
 
     // User profile and subcollections: routines, sessions, measurements

@@ -248,6 +248,8 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
                 <button
                   key={pal.id}
                   type="button"
+                  aria-label={translatedPal?.label || pal.label}
+                  aria-pressed={isSelected}
                   onClick={() => handleSelectAccent(pal.id)}
                   className={`min-h-[48px] p-2.5 rounded-xl border text-left transition-[background-color,border-color,color,transform,opacity] flex items-center gap-2.5 cursor-pointer active:scale-95 touch-manipulation ${
                     isSelected

@@ -19,6 +19,7 @@ let lastVvOffsetTopPx: number | null = null;
 let scrollIntoViewTimer: ReturnType<typeof setTimeout> | null = null;
 let focusOutTimer: ReturnType<typeof setTimeout> | null = null;
 let viewportScrollRafId: number | null = null;
+let viewportResizeRafId: number | null = null;
 
 function isEditableElement(el: Element | null): el is HTMLElement {
   if (!el || !(el instanceof HTMLElement)) return false;
@@ -209,23 +210,43 @@ export function installVirtualKeyboardObserver(): () => void {
     scrollDismissTouch = null;
   };
 
-  const handleViewportChange = () => {
+  const runViewportResizeSync = () => {
+    const prevOpen = isKeyboardOpenState;
+    const prevVvh = lastVvhPx;
     syncVisualViewportMetrics();
-    if (isKeyboardOpenState && isEditableElement(document.activeElement)) {
+    if (
+      isKeyboardOpenState &&
+      isEditableElement(document.activeElement) &&
+      (!prevOpen || lastVvhPx !== prevVvh)
+    ) {
       ensureFocusedInputVisible(document.activeElement);
     }
   };
 
-  // Agrupa eventos contínuos de scroll do visualViewport (iOS Safari rubber-band) em 1 leitura por quadro
+  // Agrupa eventos contínuos de resize do visualViewport (animação do teclado) em 1 leitura por quadro
+  const handleViewportResize = () => {
+    if (viewportResizeRafId !== null) return;
+    if (typeof window.requestAnimationFrame === 'function') {
+      viewportResizeRafId = window.requestAnimationFrame(() => {
+        viewportResizeRafId = null;
+        runViewportResizeSync();
+      });
+    } else {
+      runViewportResizeSync();
+    }
+  };
+
+  // No scroll do visualViewport (iOS Safari pan/rubber-band), apenas atualiza métricas CSS
+  // sem re-disparar ensureFocusedInputVisible para não brigar com a rolagem do usuário.
   const handleViewportScroll = () => {
     if (viewportScrollRafId !== null) return;
     if (typeof window.requestAnimationFrame === 'function') {
       viewportScrollRafId = window.requestAnimationFrame(() => {
         viewportScrollRafId = null;
-        handleViewportChange();
+        syncVisualViewportMetrics();
       });
     } else {
-      handleViewportChange();
+      syncVisualViewportMetrics();
     }
   };
 
@@ -252,9 +273,9 @@ export function installVirtualKeyboardObserver(): () => void {
   };
 
   const vv = window.visualViewport;
-  vv?.addEventListener('resize', handleViewportChange);
+  vv?.addEventListener('resize', handleViewportResize);
   vv?.addEventListener('scroll', handleViewportScroll);
-  window.addEventListener('resize', handleViewportChange);
+  window.addEventListener('resize', handleViewportResize);
   document.addEventListener('focusin', handleFocusIn, true);
   document.addEventListener('focusout', handleFocusOut, true);
   document.addEventListener('touchstart', handleTouchStart, { passive: true, capture: true });
@@ -263,9 +284,9 @@ export function installVirtualKeyboardObserver(): () => void {
   document.addEventListener('touchcancel', resetScrollDismissTouch, { passive: true, capture: true });
 
   return () => {
-    vv?.removeEventListener('resize', handleViewportChange);
+    vv?.removeEventListener('resize', handleViewportResize);
     vv?.removeEventListener('scroll', handleViewportScroll);
-    window.removeEventListener('resize', handleViewportChange);
+    window.removeEventListener('resize', handleViewportResize);
     document.removeEventListener('focusin', handleFocusIn, true);
     document.removeEventListener('focusout', handleFocusOut, true);
     document.removeEventListener('touchstart', handleTouchStart, true);
@@ -275,6 +296,10 @@ export function installVirtualKeyboardObserver(): () => void {
     if (viewportScrollRafId !== null && typeof window.cancelAnimationFrame === 'function') {
       window.cancelAnimationFrame(viewportScrollRafId);
       viewportScrollRafId = null;
+    }
+    if (viewportResizeRafId !== null && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(viewportResizeRafId);
+      viewportResizeRafId = null;
     }
     if (focusOutTimer !== null) {
       clearTimeout(focusOutTimer);

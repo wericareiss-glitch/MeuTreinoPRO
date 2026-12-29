@@ -7,6 +7,7 @@ import { WorkoutSessionSummary } from '../types/workout';
 import { safeStorage, getStartOfCurrentWeekMs } from './storage';
 import { soundManager } from './audio';
 import { getCurrentLanguage, Language } from './i18n';
+import { logger } from './logger';
 
 export interface DailyReminderConfig {
   enabled: boolean;
@@ -720,7 +721,7 @@ export function syncHabitsToServiceWorker(config: DailyReminderConfig, userId?: 
         }
       })
       .catch((err) => {
-        console.warn('[SW] Erro ao sincronizar horários habituais com Service Worker:', err);
+        logger.warn('[SW] Erro ao sincronizar horários habituais com Service Worker:', err);
       });
   }
 }

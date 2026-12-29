@@ -3,9 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { getCurrentLanguage, pickLang } from '../utils/i18n';
 import { ToastOptions } from '../types/toast';
+import { subscribeToAppResume } from '../utils/appLifecycle';
+
+const UPDATE_CHECK_MIN_INTERVAL_MS = 30 * 60 * 1000;
 
 /**
  * Detecção e atualização segura do Service Worker (nunca recarrega na primeira instalação nem durante treino ativo).
@@ -13,6 +16,9 @@ import { ToastOptions } from '../types/toast';
 export function useServiceWorkerUpdates(
   onShowToast: (msg: string, options?: ToastOptions) => void
 ): void {
+  const onShowToastRef = useRef(onShowToast);
+  onShowToastRef.current = onShowToast;
+
   useEffect(() => {
     if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
       return;
@@ -22,6 +28,8 @@ export function useServiceWorkerUpdates(
     let refreshing = false;
     let pendingWorker: ServiceWorker | null = null;
     let pendingReloadAfterWorkout = false;
+    let activeRegistration: ServiceWorkerRegistration | null = null;
+    let lastUpdateCheckAt = Date.now();
     let cancelled = false;
 
     const hasActiveWorkout = () =>
@@ -33,7 +41,7 @@ export function useServiceWorkerUpdates(
       if (!worker || cancelled) return;
       if (hasActiveWorkout()) {
         pendingWorker = worker;
-        onShowToast(
+        onShowToastRef.current(
           pickLang(
             getCurrentLanguage(),
             'Nova versão pronta — será aplicada ao finalizar o treino.',
@@ -69,6 +77,9 @@ export function useServiceWorkerUpdates(
     const handleSwUpdateAvailable = (event: Event) => {
       const reg = (event as CustomEvent<{ registration?: ServiceWorkerRegistration }>)?.detail
         ?.registration;
+      if (reg) {
+        activeRegistration = reg;
+      }
       if (reg?.waiting) {
         triggerSkipWaiting(reg.waiting);
       }
@@ -85,9 +96,27 @@ export function useServiceWorkerUpdates(
       }
     };
 
+    const handleAppResume = () => {
+      if (cancelled || !activeRegistration || hasActiveWorkout()) return;
+      if (activeRegistration.waiting && navigator.serviceWorker.controller) {
+        triggerSkipWaiting(activeRegistration.waiting);
+        return;
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const now = Date.now();
+      if (now - lastUpdateCheckAt < UPDATE_CHECK_MIN_INTERVAL_MS) return;
+      lastUpdateCheckAt = now;
+      try {
+        void activeRegistration.update().catch(() => {});
+      } catch {
+        // Ignore transient update check failures
+      }
+    };
+
     navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
     window.addEventListener('meutreino:sw-update-available', handleSwUpdateAvailable);
     window.addEventListener('meutreino:active-workout-ended', handleActiveWorkoutEnded);
+    const unsubscribeResume = subscribeToAppResume(handleAppResume);
 
     const swRegPromise = (
       window as Window & { __meutreinoSwRegPromise?: Promise<ServiceWorkerRegistration | null> }
@@ -97,6 +126,7 @@ export function useServiceWorkerUpdates(
       swRegPromise
         .then((registration) => {
           if (cancelled || !registration) return;
+          activeRegistration = registration;
           if (registration.waiting && navigator.serviceWorker.controller) {
             triggerSkipWaiting(registration.waiting);
           }
@@ -106,9 +136,10 @@ export function useServiceWorkerUpdates(
 
     return () => {
       cancelled = true;
+      unsubscribeResume();
       navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
       window.removeEventListener('meutreino:sw-update-available', handleSwUpdateAvailable);
       window.removeEventListener('meutreino:active-workout-ended', handleActiveWorkoutEnded);
     };
-  }, [onShowToast]);
+  }, []);
 }

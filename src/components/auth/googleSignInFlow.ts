@@ -12,6 +12,7 @@ import {
   recalculateWeeklyVolumeFromSessions,
 } from '../../utils/sessionRebuilder';
 import { markBiometricSessionUnlocked } from '../../utils/biometricAuth';
+import { logger } from '../../utils/logger';
 
 export interface GoogleSignInFlowResult {
   user?: UserProfile;
@@ -62,7 +63,7 @@ export async function executeGoogleSignInFlow(tr: TranslateFn): Promise<GoogleSi
       try {
         remoteExisting = await fetchUserDataFromFirebase(linked.id);
       } catch (cloudErr) {
-        console.warn('Falha ao consultar perfil remoto no login Google:', cloudErr);
+        logger.warn('Falha ao consultar perfil remoto no login Google:', cloudErr);
       }
 
       if (remoteExisting?.profile) {
@@ -87,7 +88,7 @@ export async function executeGoogleSignInFlow(tr: TranslateFn): Promise<GoogleSi
           updatedAt: new Date().toISOString(),
         });
       } catch (syncErr) {
-        console.warn('Falha ao enviar perfil ao Firestore durante login Google:', syncErr);
+        logger.warn('Falha ao enviar perfil ao Firestore durante login Google:', syncErr);
       }
       return { user: linked };
     }
@@ -97,7 +98,7 @@ export async function executeGoogleSignInFlow(tr: TranslateFn): Promise<GoogleSi
     try {
       remoteData = await fetchUserDataFromFirebase(gUser.uid);
     } catch (cloudErr) {
-      console.warn('Falha ao buscar dados remotos no login Google:', cloudErr);
+      logger.warn('Falha ao buscar dados remotos no login Google:', cloudErr);
     }
 
     if (remoteData?.profile) {
@@ -163,11 +164,11 @@ export async function executeGoogleSignInFlow(tr: TranslateFn): Promise<GoogleSi
     try {
       await syncUserProfileToCloud(newUser);
     } catch (syncErr) {
-      console.warn('Falha ao salvar novo perfil no Firestore:', syncErr);
+      logger.warn('Falha ao salvar novo perfil no Firestore:', syncErr);
     }
     return { user: newUser };
   } catch (err) {
-    console.error('Erro inesperado no login com Google:', err);
+    logger.error('Erro inesperado no login com Google:', err);
     return {
       error: tr(
         'Não foi possível concluir o login com Google agora. Tente novamente.',

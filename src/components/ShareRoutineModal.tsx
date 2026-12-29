@@ -19,8 +19,7 @@ import { GeneratedWorkoutRoutine } from '../types/workout';
 import { buildShareRoutineUrl, decodeRoutineShareToken } from '../utils/routineShare';
 import { MUSCLE_NAMES } from '../data/muscleNames';
 import { useI18n } from '../utils/i18n';
-import { useModalBodyLock } from '../hooks/useModalBodyLock';
-import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { BottomSheetModal } from './common/BottomSheetModal';
 import { ModalHeader } from './common/ModalHeader';
 import { soundManager } from '../utils/audio';
 import { copyTextToClipboard } from '../utils/mobileTransfer';
@@ -48,8 +47,6 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
 }) => {
   const { t, tr } = useI18n();
   const titleId = useId();
-  useModalBodyLock(isOpen);
-  const { handleProps: sheetDragProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
 
   const [mode, setMode] = useState<'share' | 'import'>(
     initialImportedRoutine ? 'import' : initialMode
@@ -115,15 +112,6 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
     }
     setCopiedState('none');
   }, [isOpen, routineToShare, initialImportedRoutine, initialMode]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   const shareData = useMemo(() => {
     if (!routineToShare) return null;
@@ -277,19 +265,16 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
   const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/88 sm:bg-black/75 sm:backdrop-blur-sm p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] animate-fadeIn"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      onClick={onClose}
+    <BottomSheetModal
+      isOpen={isOpen}
+      onClose={onClose}
+      labelledBy={titleId}
+      maxWidthClass="sm:max-w-lg"
+      maxHeightClass="max-h-[min(92dvh,calc(var(--vvh,100dvh)-1rem))]"
+      overlayClassName="bg-black/88 sm:bg-black/75 sm:backdrop-blur-sm"
+      sheetClassName="flex flex-col bg-[#0c1322] border border-b-0 sm:border-b border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0"
+      dragHandleClassName="bg-[#0b1220]"
     >
-      <div
-        className="w-full sm:max-w-lg max-h-[92dvh] flex flex-col bg-[#0c1322] border border-b-0 sm:border-b border-slate-800 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0"
-        style={sheetStyle}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <ModalDragHandle {...sheetDragProps} className="bg-[#0b1220]" />
         <ModalHeader
           titleId={titleId}
           title={
@@ -542,7 +527,6 @@ export const ShareRoutineModal: React.FC<ShareRoutineModalProps> = ({
             </>
           )}
         </div>
-      </div>
-    </div>
+    </BottomSheetModal>
   );
 };

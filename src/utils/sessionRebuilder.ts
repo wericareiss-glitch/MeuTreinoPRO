@@ -42,7 +42,7 @@ export function sanitizeFirestoreDocId(
   if (sanitized && FIRESTORE_ID_ALLOWED_RE.test(sanitized)) {
     return sanitized;
   }
-  return `${fallbackPrefix.replace(/[^a-zA-Z0-9_\-]/g, '_') || 'doc'}_${Date.now()}`;
+  return `${fallbackPrefix.replace(/[^a-zA-Z0-9_-]/g, '_') || 'doc'}_${Date.now()}`;
 }
 
 export function extractEventDateTimestamp(item: {

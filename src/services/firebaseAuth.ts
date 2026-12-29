@@ -13,6 +13,7 @@ import {
   User as FirebaseUser,
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { logger } from '../utils/logger';
 
 interface ExtendedFirebaseConfig {
   apiKey: string;
@@ -59,7 +60,7 @@ export async function loginWithGoogle(): Promise<{
     const cred = await signInWithPopup(auth, googleProvider);
     return { user: cred.user };
   } catch (err: unknown) {
-    console.error('Erro no login com Google:', err);
+    logger.error('Erro no login com Google:', err);
     const errObj = err as { code?: string; message?: string } | null;
     const code = typeof errObj?.code === 'string' ? errObj.code : '';
     const rawMessage = typeof errObj?.message === 'string' ? errObj.message : String(err);
@@ -129,7 +130,7 @@ export async function logoutFirebase(): Promise<void> {
   try {
     await signOut(auth);
   } catch (err) {
-    console.error('Erro ao sair do Firebase:', err);
+    logger.error('Erro ao sair do Firebase:', err);
   }
 }
 

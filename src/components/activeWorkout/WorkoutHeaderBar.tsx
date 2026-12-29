@@ -160,12 +160,15 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
   };
 
   return (
-    <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl sm:rounded-3xl p-2.5 sm:p-5 landscape:p-3 shadow-sm">
+    <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl sm:rounded-3xl p-2.5 sm:p-5 landscape:py-3 landscape:pl-[max(0.75rem,env(safe-area-inset-left))] landscape:pr-[max(0.75rem,env(safe-area-inset-right))] shadow-sm">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
           <button
             type="button"
-            onClick={onBackToList}
+            onClick={() => {
+              soundManager.vibrate(8);
+              onBackToList();
+            }}
             className="flex w-11 h-11 min-w-[44px] min-h-[44px] sm:w-10 sm:h-10 sm:min-w-[40px] sm:min-h-[40px] rounded-xl bg-slate-800/70 text-slate-300 hover:text-white hover:bg-slate-700 transition-colors cursor-pointer shrink-0 items-center justify-center active:scale-95 touch-manipulation"
             title={tr('Voltar à lista de treinos', 'Back to workouts', 'Volver a la lista de entrenos')}
             aria-label={tr('Voltar à lista de treinos', 'Back to workouts', 'Volver a la lista de entrenos')}
@@ -269,7 +272,10 @@ export const WorkoutHeaderBar: React.FC<WorkoutHeaderBarProps> = ({
         <div className="flex sm:hidden items-center shrink-0">
           <button
             type="button"
-            onClick={() => setIsMobileOptionsOpen(true)}
+            onClick={() => {
+              soundManager.vibrate(8);
+              setIsMobileOptionsOpen(true);
+            }}
             className="w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl bg-slate-800/70 hover:bg-slate-700 text-slate-200 flex items-center justify-center cursor-pointer transition-colors active:scale-95 touch-manipulation"
             title={tr('Ferramentas do treino', 'Workout tools', 'Herramientas del entreno')}
             aria-label={tr('Ferramentas do treino', 'Workout tools', 'Herramientas del entreno')}

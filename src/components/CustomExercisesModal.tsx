@@ -6,13 +6,12 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
 import { Dumbbell, Plus, Pencil, Trash2, Search, Check, StickyNote } from 'lucide-react';
 import { EquipmentRequirement, Exercise, MuscleGroup } from '../types/workout';
-import { MUSCLE_NAMES } from '../data/exerciseDatabase';
+import { MUSCLE_NAMES } from '../data/muscleNames';
 import { ALL_MUSCLE_GROUPS } from '../utils/auth';
-import { getStoredCustomExercises, normalizeSearchText } from '../utils/exerciseFilters';
+import { getStoredCustomExercises, normalizeSearchText } from '../utils/customExercisesStorage';
 import { useAuth } from '../contexts/AuthContext';
 import { useI18n } from '../utils/i18n';
-import { useModalBodyLock } from '../hooks/useModalBodyLock';
-import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { BottomSheetModal } from './common/BottomSheetModal';
 import { ModalHeader } from './common/ModalHeader';
 import { blurOnEnterKey } from '../utils/mobileInput';
 
@@ -43,8 +42,6 @@ export const CustomExercisesModal: React.FC<CustomExercisesModalProps> = ({
 }) => {
   const { t, tr } = useI18n();
   const titleId = useId();
-  useModalBodyLock(isOpen);
-  const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const { currentUser, saveUserCustomExercise, removeUserCustomExercise } = useAuth();
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -74,15 +71,6 @@ export const CustomExercisesModal: React.FC<CustomExercisesModalProps> = ({
     const stored = getStoredCustomExercises(currentUser?.id);
     setExercises(stored);
   }, [isOpen, currentUser?.id, currentUser?.customExercises]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   const filteredExercises = useMemo(() => {
     const q = normalizeSearchText(searchQuery.trim());
@@ -184,23 +172,19 @@ export const CustomExercisesModal: React.FC<CustomExercisesModalProps> = ({
     setConfirmDeleteId(null);
   };
 
+  const hasUnsavedDraft = isFormOpen && (name.trim().length > 0 || notes.trim().length > 0);
+
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/90 sm:bg-black/85 sm:backdrop-blur-sm animate-fadeIn"
-      onClick={() => {
-        if (isFormOpen && (name.trim().length > 0 || notes.trim().length > 0)) return;
-        onClose();
-      }}
+    <BottomSheetModal
+      isOpen={isOpen}
+      onClose={onClose}
+      labelledBy={titleId}
+      maxWidthClass="max-w-xl"
+      maxHeightClass="max-h-[min(90dvh,calc(var(--vvh,100dvh)-1rem))]"
+      overlayClassName="bg-black/90 sm:bg-black/85 sm:backdrop-blur-sm"
+      dragHandleClassName="bg-[#0b1220]"
+      closeOnBackdropClick={!hasUnsavedDraft}
     >
-      <div
-        className="bg-[#101828] border border-b-0 sm:border-b border-[#1e2c45] rounded-t-3xl sm:rounded-3xl w-full max-w-xl max-h-[90dvh] flex flex-col shadow-2xl relative overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0"
-        style={sheetStyle}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-      >
-        <ModalDragHandle {...dragHandleProps} className="bg-[#0b1220]" />
 
         <ModalHeader
           titleId={titleId}
@@ -479,7 +463,6 @@ export const CustomExercisesModal: React.FC<CustomExercisesModalProps> = ({
             </div>
           )}
         </div>
-      </div>
-    </div>
+      </BottomSheetModal>
   );
 };

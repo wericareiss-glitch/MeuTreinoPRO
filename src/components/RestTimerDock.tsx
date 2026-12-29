@@ -4,29 +4,25 @@
  */
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { 
-  Play, 
-  Pause, 
-  RotateCcw, 
-  Volume2, 
-  VolumeX, 
-  X, 
-  ChevronUp, 
-  ChevronDown, 
-  Bell, 
-  Clock, 
-  Minimize2, 
-  Smartphone
+import {
+  Play,
+  Pause,
+  X,
+  ChevronUp,
+  ChevronDown,
+  Clock,
+  Minimize2,
 } from 'lucide-react';
 import { soundManager } from '../utils/audio';
 import { wakeLockManager } from '../utils/wakeLock';
-import { sendAppNotification, requestNotificationPermission } from '../utils/notifications';
 import { useI18n } from '../utils/i18n';
 import { useRestTimerMediaSession } from '../hooks/useRestTimerMediaSession';
 import { useVirtualKeyboardOpen } from '../hooks/useVirtualKeyboard';
 import { subscribeToAppResume } from '../utils/appLifecycle';
 import { registerModalBackHandler } from '../utils/mobileBackStack';
 import { HoldRepeatButton } from './common/HoldRepeatButton';
+import { RestTimerPipChip } from './restTimer/RestTimerPipChip';
+import { RestTimerExpandedDrawer } from './restTimer/RestTimerExpandedDrawer';
 
 interface RestTimerDockProps {
   initialSeconds: number;
@@ -216,17 +212,17 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
 
     setLiveAnnouncement(t.active.restCompleteToast);
 
-    sendAppNotification(
-      t.active.restCompleteToast,
-      activeExerciseName
-        ? language === 'en'
-          ? `Recovery complete for ${activeExerciseName}. Back to full focus!`
-          : language === 'es'
-          ? `Recuperación completada para ${activeExerciseName}. ¡Vuelve con foco máximo!`
-          : `Recuperação concluída para ${activeExerciseName}. Volte com foco máximo!`
-        : t.active.restNextExercise,
-      'rest-timer-alert'
-    );
+    const alertTitle = t.active.restCompleteToast;
+    const alertBody = activeExerciseName
+      ? language === 'en'
+        ? `Recovery complete for ${activeExerciseName}. Back to full focus!`
+        : language === 'es'
+        ? `Recuperación completada para ${activeExerciseName}. ¡Vuelve con foco máximo!`
+        : `Recuperação concluída para ${activeExerciseName}. Volte com foco máximo!`
+      : t.active.restNextExercise;
+    void import('../utils/notifications')
+      .then(({ sendAppNotification }) => sendAppNotification(alertTitle, alertBody, 'rest-timer-alert'))
+      .catch(() => {});
   }, [activeExerciseName, language, t.active.restCompleteToast, t.active.restNextExercise]);
 
   const [mediaPositionSyncTick, setMediaPositionSyncTick] = useState(0);
@@ -472,79 +468,20 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
   // 1. MODO ULTRA-COMPACTO DISCRETO (Mini Pill / Pip Flutuante)
   if (isPip) {
     return (
-      <div className={`fixed ${bottomPositionClass} left-1/2 -translate-x-1/2 z-30 animate-fadeIn transition-[background-color,border-color,color,transform,opacity] duration-200 ${keyboardHideClass}`}>
-        <div
-          className={`bg-[#0b1220]/[0.97] sm:bg-[#0b1220]/95 sm:backdrop-blur-xl border rounded-2xl px-2 sm:px-3 py-1.5 sm:py-2 shadow-2xl shadow-black/70 flex items-center gap-1.5 sm:gap-2 transition-[background-color,border-color,color,transform,opacity] max-w-[calc(100vw-1rem-env(safe-area-inset-left)-env(safe-area-inset-right))] ${
-            justFinished
-              ? 'border-emerald-400 ring-1 ring-emerald-400/40 animate-rest-finish'
-              : 'border-slate-700/90'
-          }`}
-        >
-          <HoldRepeatButton
-            onStep={() => {
-              handleAdjust(-15);
-              soundManager.vibrate(15);
-            }}
-            disabled={timeLeft <= 0}
-            className="min-h-[44px] sm:min-h-[36px] px-2.5 py-1 rounded-xl bg-slate-800/90 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed text-slate-200 text-xs font-mono font-semibold tabular-nums select-none border border-slate-700/80 cursor-pointer active:scale-95 transition-colors shrink-0 touch-manipulation"
-            title={tr('Menos 15s', 'Minus 15s', 'Menos 15s')}
-            aria-label={tr('Subtrair 15 segundos do descanso', 'Subtract 15 seconds from rest', 'Restar 15 segundos al descanso')}
-          >
-            -15s
-          </HoldRepeatButton>
-
-          <button
-            type="button"
-            onClick={() => setIsPip(false)}
-            className="min-h-[44px] sm:min-h-[36px] px-2 py-1 rounded-xl hover:bg-slate-800/75 flex items-center gap-1.5 transition-colors cursor-pointer active:scale-95 shrink-0 touch-manipulation"
-            title={tr('Toque para expandir barra de descanso', 'Tap to expand rest timer', 'Toca para expandir barra de descanso')}
-            aria-label={tr('Expandir barra de descanso', 'Expand rest timer bar', 'Expandir barra de descanso')}
-          >
-            <Clock className="w-3.5 h-3.5 text-emerald-400 shrink-0 hidden sm:block" />
-            <span className={`text-sm font-mono font-extrabold tabular-nums tracking-tight ${timeLeft <= 5 ? 'text-amber-400' : 'text-emerald-300'}`}>
-              {formattedTime}
-            </span>
-            <ChevronUp className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-          </button>
-
-          <HoldRepeatButton
-            onStep={() => {
-              handleAdjust(15);
-              soundManager.vibrate(15);
-            }}
-            className="min-h-[44px] sm:min-h-[36px] px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-mono font-semibold tabular-nums select-none border border-emerald-500/30 cursor-pointer active:scale-95 transition-colors shrink-0 touch-manipulation"
-            title={tr('Mais 15s', 'Add 15s', 'Añadir 15s')}
-            aria-label={tr('Adicionar 15 segundos ao descanso', 'Add 15 seconds to rest', 'Añadir 15 segundos al descanso')}
-          >
-            +15s
-          </HoldRepeatButton>
-
-          <button
-            type="button"
-            onClick={handleToggleRunning}
-            className={`w-11 h-11 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center transition-colors cursor-pointer active:scale-95 shrink-0 touch-manipulation ${
-              isRunning ? 'bg-amber-400 hover:bg-amber-300 text-slate-950' : 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
-            }`}
-            title={isRunning ? tr('Pausar', 'Pause', 'Pausar') : tr('Retomar', 'Resume', 'Reanudar')}
-            aria-label={isRunning ? tr('Pausar descanso', 'Pause rest', 'Pausar descanso') : tr('Retomar descanso', 'Resume rest', 'Reanudar descanso')}
-          >
-            {isRunning ? <Pause className="w-4 h-4 sm:w-3.5 sm:h-3.5 fill-current" /> : <Play className="w-4 h-4 sm:w-3.5 sm:h-3.5 fill-current ml-0.5" />}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleStopAndClose}
-            className="w-11 h-11 sm:w-9 sm:h-9 rounded-xl text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 flex items-center justify-center transition-colors cursor-pointer shrink-0 active:scale-95 touch-manipulation"
-            title={tr('Fechar descanso', 'Close rest timer', 'Cerrar descanso')}
-            aria-label={tr('Fechar descanso', 'Close rest timer', 'Cerrar descanso')}
-          >
-            <X className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
-          </button>
-        </div>
-        <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-          {liveAnnouncement}
-        </div>
-      </div>
+      <RestTimerPipChip
+        bottomPositionClass={bottomPositionClass}
+        keyboardHideClass={keyboardHideClass}
+        justFinished={justFinished}
+        timeLeft={timeLeft}
+        formattedTime={formattedTime}
+        isRunning={isRunning}
+        liveAnnouncement={liveAnnouncement}
+        tr={tr}
+        onAdjust={handleAdjust}
+        onExpandToCapsule={() => setIsPip(false)}
+        onToggleRunning={handleToggleRunning}
+        onStopAndClose={handleStopAndClose}
+      />
     );
   }
 
@@ -692,129 +629,43 @@ export const RestTimerDock: React.FC<RestTimerDockProps> = ({
 
         {/* Linha Expandida: Presets, MediaSession Lockscreen Info e Configurações Secundárias */}
         {isExpanded && (
-          <div className="mt-2.5 pt-2.5 border-t border-slate-800/80 space-y-2.5 animate-fadeIn">
-            {/* Presets de Tempo em grade limpa 5 colunas */}
-            <div className="space-y-1.5">
-              <span className="text-xs sm:text-[11px] text-slate-400 font-semibold block">
-                {tr('Duração rápida', 'Quick duration', 'Duración rápida')}
-              </span>
-              <div className="grid grid-cols-5 gap-1.5">
-                {[30, 45, 60, 90, 120].map((sec) => (
-                  <button
-                    key={sec}
-                    type="button"
-                    onClick={() => handlePreset(sec)}
-                    className={`min-h-[44px] sm:min-h-[34px] px-1 py-1 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-mono font-bold tabular-nums select-none transition-colors cursor-pointer active:scale-95 touch-manipulation ${
-                      totalTime === sec
-                        ? 'bg-emerald-500 text-slate-950'
-                        : 'bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700/80'
-                    }`}
-                  >
-                    {sec}s
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {isMediaSessionSupported && (
-              <div className="flex items-center justify-between gap-2 text-xs sm:text-[11px] text-slate-400 px-0.5">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <Smartphone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  <span className="truncate">{lockscreenLabel}</span>
-                </div>
-                <span className="font-mono tabular-nums text-[11px] text-slate-500 shrink-0">±15s</span>
-              </div>
-            )}
-
-            {isIOSDevice && (
-              <div className="px-2.5 py-1.5 sm:py-2 rounded-xl bg-slate-900/70 border border-slate-800 flex items-center justify-between gap-2 text-xs sm:text-[11px]">
-                <div className="min-w-0">
-                  <span className="font-semibold text-slate-200 block truncate">
-                    {tr('Áudio em tela bloqueada (iOS)', 'Lock-screen audio (iOS)', 'Audio pantalla bloqueada (iOS)')}
-                  </span>
-                  <span className="hidden sm:block text-slate-400 truncate">
-                    {tr('Desativado por padrão para não pausar sua música.', 'Off by default so your music stays playing.', 'Desactivado por defecto para no pausar tu música.')}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next = !iosKeepAliveEnabled;
-                    setIosKeepAliveEnabled(next);
-                    soundManager.setIOSKeepAliveEnabled(next);
-                    if (next && isRunning) {
-                      soundManager.startBackgroundKeepAlive('rest_timer');
-                    }
-                  }}
-                  className={`min-h-[44px] sm:min-h-[36px] px-3 py-1 rounded-xl sm:rounded-lg font-bold shrink-0 border transition-colors cursor-pointer active:scale-95 touch-manipulation ${
-                    iosKeepAliveEnabled
-                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                      : 'bg-slate-800 text-slate-400 border-slate-700'
-                  }`}
-                >
-                  {iosKeepAliveEnabled ? t.nav.onLabel : t.nav.offLabel}
-                </button>
-              </div>
-            )}
-
-            {/* Ações Secundárias (Reset, Mute, Notificações) */}
-            <div className="flex items-center justify-between flex-wrap gap-1.5 pt-2 border-t border-slate-800/60 text-xs">
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={handleReset}
-                  className="min-h-[44px] sm:min-h-[36px] px-3 sm:px-2.5 py-1.5 rounded-xl sm:rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700/80 flex items-center gap-1.5 sm:gap-1 text-xs sm:text-[11px] font-medium cursor-pointer active:scale-95 touch-manipulation"
-                  title={resetLabel}
-                >
-                  <RotateCcw className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-slate-400" />
-                  <span>{resetLabel}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onToggleMute}
-                  className="min-h-[44px] sm:min-h-[36px] px-3 sm:px-2.5 py-1.5 rounded-xl sm:rounded-lg bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-700/80 flex items-center gap-1.5 sm:gap-1 text-xs sm:text-[11px] font-medium cursor-pointer active:scale-95 touch-manipulation"
-                  title={isMuted ? t.nav.enableSounds : t.nav.muteSounds}
-                >
-                  {isMuted ? <VolumeX className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-slate-500" /> : <Volume2 className="w-3.5 h-3.5 sm:w-3 sm:h-3 text-emerald-400" />}
-                  <span>{isMuted ? t.nav.offLabel : t.nav.onLabel}</span>
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={async () => {
-                  let nextStatus: 'granted' | 'denied' | 'unsupported' = 'unsupported';
-                  if (typeof window !== 'undefined' && 'Notification' in window) {
-                    try {
-                      const granted = await requestNotificationPermission();
-                      nextStatus = granted ? 'granted' : 'denied';
-                    } catch {
-                      nextStatus = 'denied';
-                    }
-                  }
-                  setPocketAlertFeedback(nextStatus);
-                  if (pocketFeedbackTimerRef.current) {
-                    clearTimeout(pocketFeedbackTimerRef.current);
-                  }
-                  pocketFeedbackTimerRef.current = setTimeout(() => {
-                    setPocketAlertFeedback(null);
-                  }, 3000);
-                }}
-                className={`min-h-[44px] sm:min-h-[36px] px-3 sm:px-2.5 py-1.5 rounded-xl sm:rounded-lg border flex items-center gap-1.5 sm:gap-1 text-xs sm:text-[11px] font-medium cursor-pointer transition-colors active:scale-95 touch-manipulation ${
-                  pocketAlertFeedback === 'granted'
-                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
-                    : pocketAlertFeedback === 'denied'
-                    ? 'bg-rose-500/15 text-rose-300 border-rose-500/40'
-                    : 'bg-slate-800/90 hover:bg-slate-700 text-slate-200 border-slate-700/80'
-                }`}
-                title={pocketAlertLabel}
-              >
-                <Bell className={`w-3.5 h-3.5 sm:w-3 sm:h-3 ${pocketAlertFeedback === 'granted' ? 'text-emerald-400' : pocketAlertFeedback === 'denied' ? 'text-rose-400' : 'text-amber-400'}`} />
-                <span>{pocketAlertLabel}</span>
-              </button>
-            </div>
-          </div>
+          <RestTimerExpandedDrawer
+            totalTime={totalTime}
+            isMediaSessionSupported={isMediaSessionSupported}
+            lockscreenLabel={lockscreenLabel}
+            isIOSDevice={isIOSDevice}
+            iosKeepAliveEnabled={iosKeepAliveEnabled}
+            isRunning={isRunning}
+            isMuted={isMuted}
+            resetLabel={resetLabel}
+            pocketAlertFeedback={pocketAlertFeedback}
+            pocketAlertLabel={pocketAlertLabel}
+            navLabels={t.nav}
+            tr={tr}
+            onSelectPreset={handlePreset}
+            onToggleIosKeepAlive={setIosKeepAliveEnabled}
+            onReset={handleReset}
+            onToggleMute={onToggleMute}
+            onRequestPocketAlert={async () => {
+              let nextStatus: 'granted' | 'denied' | 'unsupported' = 'unsupported';
+              if (typeof window !== 'undefined' && 'Notification' in window) {
+                try {
+                  const { requestNotificationPermission } = await import('../utils/notifications');
+                  const granted = await requestNotificationPermission();
+                  nextStatus = granted ? 'granted' : 'denied';
+                } catch {
+                  nextStatus = 'denied';
+                }
+              }
+              setPocketAlertFeedback(nextStatus);
+              if (pocketFeedbackTimerRef.current) {
+                clearTimeout(pocketFeedbackTimerRef.current);
+              }
+              pocketFeedbackTimerRef.current = setTimeout(() => {
+                setPocketAlertFeedback(null);
+              }, 3000);
+            }}
+          />
         )}
       </div>
       <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">

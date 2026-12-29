@@ -26,8 +26,7 @@ import { generatePixPayload } from '../utils/pixPayload';
 import { useI18n } from '../utils/i18n';
 import { soundManager } from '../utils/audio';
 import { copyTextToClipboard } from '../utils/mobileTransfer';
-import { useModalBodyLock } from '../hooks/useModalBodyLock';
-import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { BottomSheetModal } from './common/BottomSheetModal';
 import { selectInputOnFocus, preserveFocusSelectionOnMouseUp } from '../utils/mobileInput';
 
 export interface DonationModalProps {
@@ -51,8 +50,6 @@ export const DonationModal: React.FC<DonationModalProps> = ({
 }) => {
   const { t, tr } = useI18n();
   const titleId = useId();
-  useModalBodyLock(isOpen);
-  const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const presets: DonationPreset[] = [
     {
       value: 5,
@@ -131,15 +128,6 @@ export const DonationModal: React.FC<DonationModalProps> = ({
       if (copiedKeyTimerRef.current) clearTimeout(copiedKeyTimerRef.current);
     };
   }, []);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
 
   // Reset sensitive reveal state and transient badges whenever modal closes
   useEffect(() => {
@@ -283,19 +271,17 @@ export const DonationModal: React.FC<DonationModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[999] flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/88 sm:bg-black/80 sm:backdrop-blur-xs animate-fadeIn"
-      onClick={onClose}
+    <BottomSheetModal
+      isOpen={isOpen}
+      onClose={onClose}
+      labelledBy={titleId}
+      zIndexClass="z-[999]"
+      maxWidthClass="max-w-lg"
+      maxHeightClass="max-h-[min(92dvh,calc(var(--vvh,100dvh)-1rem))]"
+      overlayClassName="bg-black/88 sm:bg-black/80 sm:backdrop-blur-xs"
+      sheetClassName="menu-dropdown-surface border border-b-0 sm:border-b border-theme-menu rounded-t-3xl sm:rounded-3xl flex flex-col shadow-2xl relative overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0"
+      dragHandleClassName="relative z-10"
     >
-      <div
-        className="menu-dropdown-surface border border-b-0 sm:border-b border-theme-menu rounded-t-3xl sm:rounded-3xl w-full max-w-lg max-h-[92dvh] flex flex-col shadow-2xl relative overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0"
-        style={sheetStyle}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-      >
-        <ModalDragHandle {...dragHandleProps} className="relative z-10" />
 
         {/* Header */}
         <div className="p-4 sm:p-5 border-b border-theme-menu-subtle flex items-start justify-between gap-3 relative z-10">
@@ -543,7 +529,6 @@ export const DonationModal: React.FC<DonationModalProps> = ({
             {t.common.close}
           </button>
         </div>
-      </div>
-    </div>
+      </BottomSheetModal>
   );
 };

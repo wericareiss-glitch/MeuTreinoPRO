@@ -5,34 +5,23 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  Lock,
   Heart,
   ChevronDown,
-  ChevronUp,
   Target,
   Scale,
-  Download,
-  Upload,
-  Trash2,
-  History,
-  Database,
   SlidersHorizontal,
-  Activity,
-  Bluetooth,
-  HeartPulse,
   Dumbbell,
   ChevronRight,
-  FileSpreadsheet,
 } from 'lucide-react';
 import { GenderOption } from '../types/workout';
 import { authStorage } from '../utils/auth';
 import { useI18n } from '../utils/i18n';
 import { formatWeight, useWeightUnit } from '../utils/weightUnit';
 import { useExperienceMode } from '../utils/experienceMode';
-import { heartRateBleManager, isWebBluetoothSupported } from '../utils/heartRateBle';
-import { downloadTcxFile } from '../utils/healthExport';
 import { auth, loginWithGoogle } from '../services/firebaseAuth';
 import { markBiometricSessionUnlocked } from '../utils/biometricSession';
+import { soundManager } from '../utils/audio';
+import { logger } from '../utils/logger';
 const DonationModal = React.lazy(() =>
   import('./DonationModal').then((m) => ({ default: m.DonationModal }))
 );
@@ -42,7 +31,7 @@ const CustomExercisesModal = React.lazy(() =>
 const CsvWorkoutImportModal = React.lazy(() =>
   import('./CsvWorkoutImportModal').then((m) => ({ default: m.CsvWorkoutImportModal }))
 );
-import { getStoredCustomExercises } from '../utils/exerciseFilters';
+import { getStoredCustomExercises } from '../utils/customExercisesStorage';
 import {
   ProfileViewProps,
   ProfileHeaderCard,
@@ -50,6 +39,7 @@ import {
   WeeklyVolumeCard,
   CollapsiblePreferences,
 } from './profile';
+import { ProfileBackupHealthSection } from './profile/ProfileBackupHealthSection';
 
 type ProfileAccordionSection = 'goals' | 'body' | 'backup' | null;
 
@@ -65,13 +55,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   onViewSummary,
   onClearHistory,
 }) => {
-  const { t, tr, language } = useI18n();
+  const { t, tr } = useI18n();
   const [weightUnit] = useWeightUnit();
   const { mode: experienceMode, isEssential, setMode: setExperienceMode } = useExperienceMode();
 
   // Acordeão ativo (recolhido por padrão para minimizar rolagem)
   const [openSection, setOpenSection] = useState<ProfileAccordionSection>(null);
   const toggleSection = (section: Exclude<ProfileAccordionSection, null>) => {
+    soundManager.vibrate(8);
     setOpenSection((curr) => (curr === section ? null : section));
   };
 
@@ -86,15 +77,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [gender, setGender] = useState<GenderOption>(user.gender || 'male');
   const [savedSuccess, setSavedSuccess] = useState(false);
   const savedSuccessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const healthFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     return () => {
       if (savedSuccessTimerRef.current) {
         clearTimeout(savedSuccessTimerRef.current);
-      }
-      if (healthFeedbackTimerRef.current) {
-        clearTimeout(healthFeedbackTimerRef.current);
       }
     };
   }, []);
@@ -115,44 +102,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [isDonationOpen, setIsDonationOpen] = useState(false);
   const [isCustomExercisesOpen, setIsCustomExercisesOpen] = useState(false);
   const [isCsvImportOpen, setIsCsvImportOpen] = useState(false);
-  const [confirmClearHistory, setConfirmClearHistory] = useState(false);
-  const [showEncryptedExportForm, setShowEncryptedExportForm] = useState(false);
-  const [backupPassword, setBackupPassword] = useState('');
-  const [backupPasswordError, setBackupPasswordError] = useState<string | null>(null);
-  const [hrState, setHrState] = useState(() => heartRateBleManager.getSnapshot());
-  const [healthFeedback, setHealthFeedback] = useState<{
-    text: string;
-    type: 'success' | 'error';
-  } | null>(null);
-
-  useEffect(() => {
-    return heartRateBleManager.subscribe(setHrState);
-  }, []);
-
-  const showHealthFeedback = (msg: string | null, type: 'success' | 'error' = 'success') => {
-    if (healthFeedbackTimerRef.current) {
-      clearTimeout(healthFeedbackTimerRef.current);
-      healthFeedbackTimerRef.current = null;
-    }
-    setHealthFeedback(msg ? { text: msg, type } : null);
-    if (msg) {
-      healthFeedbackTimerRef.current = setTimeout(() => {
-        healthFeedbackTimerRef.current = null;
-        setHealthFeedback(null);
-      }, 5000);
-    }
-  };
 
   // Reset transient panels/secrets when active profile changes
   useEffect(() => {
     setOpenSection(null);
-    setConfirmClearHistory(false);
-    setShowEncryptedExportForm(false);
-    setBackupPassword('');
-    setBackupPasswordError(null);
     setLinkGoogleError(null);
     setSavedSuccess(false);
-    showHealthFeedback(null);
   }, [user.id]);
 
   // IMC (BMI) calculation — formulário editável
@@ -265,7 +220,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           );
         }
       } catch (cloudErr) {
-        console.warn('Falha ao sincronizar conta vinculada com a nuvem:', cloudErr);
+        logger.warn('Falha ao sincronizar conta vinculada com a nuvem:', cloudErr);
         setLinkGoogleError(
           tr(
             'Conta vinculada localmente, mas houve falha na sincronização com a nuvem. Tente sincronizar novamente em instantes.',
@@ -363,21 +318,29 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <div
             role="group"
             aria-label={tr('Selecionar modo de interface', 'Select interface mode', 'Seleccionar modo de interfaz')}
-            className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#090f1d] border border-slate-800/80 shrink-0 sm:min-w-[210px]"
+            className="relative grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#090f1d] border border-slate-800/80 shrink-0 sm:min-w-[210px]"
           >
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-lg bg-emerald-500 shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] will-change-transform"
+              style={{
+                transform: experienceMode === 'advanced' ? 'translate3d(100%, 0, 0)' : 'translate3d(0, 0, 0)',
+              }}
+            />
             <button
               type="button"
               aria-pressed={experienceMode === 'essential'}
               onClick={() => {
+                if (experienceMode !== 'essential') soundManager.vibrate(8);
                 setExperienceMode('essential');
                 if (openSection === 'goals' || openSection === 'backup') {
                   setOpenSection(null);
                 }
               }}
-              className={`min-h-[44px] sm:min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 active:scale-95 touch-manipulation ${
+              className={`relative z-10 min-h-[44px] sm:min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors duration-200 cursor-pointer whitespace-nowrap shrink-0 active:scale-[0.97] touch-manipulation ${
                 experienceMode === 'essential'
-                  ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                  : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
+                  ? 'text-slate-950'
+                  : 'text-slate-300 hover:text-white'
               }`}
             >
               {tr('Essencial', 'Essential', 'Esencial')}
@@ -385,11 +348,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <button
               type="button"
               aria-pressed={experienceMode === 'advanced'}
-              onClick={() => setExperienceMode('advanced')}
-              className={`min-h-[44px] sm:min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 active:scale-95 touch-manipulation ${
+              onClick={() => {
+                if (experienceMode !== 'advanced') soundManager.vibrate(8);
+                setExperienceMode('advanced');
+              }}
+              className={`relative z-10 min-h-[44px] sm:min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors duration-200 cursor-pointer whitespace-nowrap shrink-0 active:scale-[0.97] touch-manipulation ${
                 experienceMode === 'advanced'
-                  ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                  : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
+                  ? 'text-slate-950'
+                  : 'text-slate-300 hover:text-white'
               }`}
             >
               {tr('Avançado', 'Advanced', 'Avanzado')}
@@ -398,9 +364,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       </section>
 
-      {/* 2. Metas & Medidas Corporais (Lista Agrupada) */}
+      {/* 2. Metas & Medidas Corporais (Lista Agrupada Nativa) */}
       <div className="space-y-4">
-        <div className="bg-[#0e1628] border border-slate-800/80 rounded-2xl divide-y divide-slate-800/75 shadow-sm overflow-hidden">
+        <div className="native-list-group bg-[#0e1628] border border-slate-800/80 rounded-2xl divide-y divide-slate-800/75 shadow-sm overflow-hidden">
           {/* Linha 1: Minhas Metas (oculta no Modo Essencial) */}
           {!isEssential && onOpenVolumeBudget && (
             <div>
@@ -408,7 +374,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 type="button"
                 aria-expanded={openSection === 'goals'}
                 onClick={() => toggleSection('goals')}
-                className="w-full min-h-[60px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 transition-colors cursor-pointer touch-manipulation"
+                className="w-full min-h-[60px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 active:bg-slate-800/55 transition-colors cursor-pointer touch-manipulation"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="w-9 h-9 rounded-xl bg-slate-800/80 text-emerald-400 border border-slate-700/75 flex items-center justify-center shrink-0">
@@ -424,16 +390,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   </div>
                 </div>
                 <div className="text-slate-400 shrink-0 p-1">
-                  {openSection === 'goals' ? (
-                    <ChevronUp className="w-4 h-4 text-slate-200" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4" />
-                  )}
+                  <ChevronDown
+                    className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                      openSection === 'goals' ? 'rotate-180 text-slate-200' : ''
+                    }`}
+                  />
                 </div>
               </button>
 
               {openSection === 'goals' && (
-                <div className="px-4 sm:px-5 pb-5 pt-4 border-t border-slate-800/70 bg-[#0a101d]/60 animate-fadeIn">
+                <div className="px-4 sm:px-5 pb-5 pt-4 border-t border-slate-800/70 bg-[#0a101d]/60 animate-accordionOpen">
                   <WeeklyVolumeCard
                     user={user}
                     onOpenVolumeBudget={onOpenVolumeBudget}
@@ -450,7 +416,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               type="button"
               aria-expanded={openSection === 'body'}
               onClick={() => toggleSection('body')}
-              className="w-full min-h-[60px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 transition-colors cursor-pointer touch-manipulation"
+              className="w-full min-h-[60px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 active:bg-slate-800/55 transition-colors cursor-pointer touch-manipulation"
             >
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-slate-800/80 text-emerald-400 border border-slate-700/75 flex items-center justify-center shrink-0">
@@ -466,16 +432,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 </div>
               </div>
               <div className="text-slate-400 shrink-0 p-1">
-                {openSection === 'body' ? (
-                  <ChevronUp className="w-4 h-4 text-slate-200" />
-                ) : (
-                  <ChevronDown className="w-4 h-4" />
-                )}
+                <ChevronDown
+                  className={`w-4 h-4 transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+                    openSection === 'body' ? 'rotate-180 text-slate-200' : ''
+                  }`}
+                />
               </div>
             </button>
 
             {openSection === 'body' && (
-              <div className="px-4 sm:px-5 pb-5 pt-2 border-t border-slate-800/70 bg-[#0a101d]/60 animate-fadeIn">
+              <div className="px-4 sm:px-5 pb-5 pt-2 border-t border-slate-800/70 bg-[#0a101d]/60 animate-accordionOpen">
                 <BodyMetricsForm
                   name={name}
                   setName={setName}
@@ -502,8 +468,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <div>
             <button
               type="button"
-              onClick={() => setIsCustomExercisesOpen(true)}
-              className="w-full min-h-[60px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 transition-colors cursor-pointer touch-manipulation"
+              onClick={() => {
+                soundManager.vibrate(8);
+                setIsCustomExercisesOpen(true);
+              }}
+              className="w-full min-h-[60px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 active:bg-slate-800/55 transition-colors cursor-pointer touch-manipulation"
             >
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-slate-800/80 text-emerald-400 border border-slate-700/75 flex items-center justify-center shrink-0">
@@ -561,299 +530,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             }}
             footerRow={
               !isEssential && (onExportBackup || onImportBackup || onClearHistory || (onViewSummary && sessions.length > 0)) ? (
-                <div>
-                  <button
-                    type="button"
-                    aria-expanded={openSection === 'backup'}
-                    onClick={() => toggleSection('backup')}
-                    className="w-full min-h-[56px] px-4 sm:px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-slate-800/30 transition-colors cursor-pointer touch-manipulation"
-                  >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-slate-800/80 text-slate-300 border border-slate-700/75 flex items-center justify-center shrink-0">
-                        <Database className="w-4 h-4" />
-                      </div>
-                      <div className="min-w-0">
-                        <h3 className="text-xs sm:text-sm font-bold text-white truncate">
-                          {t.profile.archiveTitle}
-                        </h3>
-                        <p className="text-[11px] text-slate-400 truncate mt-0.5">
-                          {sessions.length} {sessions.length === 1 ? t.home.workoutSingular : t.home.workoutPlural} · JSON / CSV (Strong & Hevy)
-                        </p>
-                      </div>
-                    </div>
-                    <div className="text-slate-400 shrink-0 p-1">
-                      {openSection === 'backup' ? <ChevronUp className="w-4 h-4 text-slate-200" /> : <ChevronDown className="w-4 h-4" />}
-                    </div>
-                  </button>
-
-                  {openSection === 'backup' && (
-                    <div className="px-4 sm:px-5 pb-4 pt-3 border-t border-slate-800/70 bg-[#0a101d]/60 space-y-3 animate-fadeIn">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {onExportBackup && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => onExportBackup()}
-                              className="min-h-[44px] sm:min-h-[38px] px-3.5 sm:px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-slate-200 border border-slate-700/70 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors active:scale-95 touch-manipulation"
-                            >
-                              <Download className="w-3.5 h-3.5 text-slate-400" />
-                              <span>{t.profile.archiveExportBtn}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setShowEncryptedExportForm((prev) => !prev);
-                                setBackupPasswordError(null);
-                              }}
-                              className="min-h-[44px] sm:min-h-[38px] px-3.5 sm:px-3 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors active:scale-95 touch-manipulation"
-                            >
-                              <Lock className="w-3.5 h-3.5" />
-                              <span>{tr('Exportar com Senha', 'Encrypted Export', 'Exportar con Contraseña')}</span>
-                            </button>
-                          </>
-                        )}
-
-                        {onImportBackup && (
-                          <label className="min-h-[44px] sm:min-h-[38px] px-3.5 sm:px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-slate-200 border border-slate-700/70 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors active:scale-95 touch-manipulation">
-                            <Upload className="w-3.5 h-3.5 text-slate-400" />
-                            <span>{t.profile.archiveImportBtn}</span>
-                            <input
-                              type="file"
-                              accept="application/json,.json"
-                              onChange={onImportBackup}
-                              className="hidden"
-                            />
-                          </label>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => setIsCsvImportOpen(true)}
-                          className="min-h-[44px] sm:min-h-[38px] px-3.5 sm:px-3 py-2 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors active:scale-95 touch-manipulation"
-                        >
-                          <FileSpreadsheet className="w-3.5 h-3.5" />
-                          <span>{tr('Importar Strong / Hevy (.CSV)', 'Import Strong / Hevy (.CSV)', 'Importar Strong / Hevy (.CSV)')}</span>
-                        </button>
-
-                        {onViewSummary && sessions.length > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => onViewSummary(sessions[0])}
-                            className="min-h-[44px] sm:min-h-[38px] px-3.5 sm:px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-800 text-slate-200 border border-slate-700/70 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors active:scale-95 touch-manipulation"
-                          >
-                            <History className="w-3.5 h-3.5 text-slate-400" />
-                            <span>{t.viewSummaryAndShare}</span>
-                          </button>
-                        )}
-
-                        {onClearHistory && sessions.length > 0 && !confirmClearHistory && (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmClearHistory(true)}
-                            className="min-h-[44px] sm:min-h-[38px] px-3.5 sm:px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors active:scale-95 touch-manipulation"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>{t.profile.archiveClearBtn}</span>
-                          </button>
-                        )}
-                      </div>
-
-                      {onExportBackup && showEncryptedExportForm && (
-                        <form
-                          onSubmit={async (e) => {
-                            e.preventDefault();
-                            if (backupPassword.trim().length < 4) {
-                              setBackupPasswordError(
-                                tr(
-                                  'Use uma senha de pelo menos 4 caracteres.',
-                                  'Use a passphrase with at least 4 characters.',
-                                  'Usa una contraseña de al menos 4 caracteres.'
-                                )
-                              );
-                              return;
-                            }
-                            setBackupPasswordError(null);
-                            await onExportBackup(backupPassword.trim());
-                            setBackupPassword('');
-                            setShowEncryptedExportForm(false);
-                          }}
-                          className="p-3 rounded-xl bg-[#09101d] border border-emerald-500/30 space-y-2"
-                        >
-                          <p className="text-[11px] text-slate-300 leading-relaxed">
-                            {tr(
-                              'Protege seu backup (incluindo fotos e medidas) com criptografia AES-256. Guarde a senha para restaurar depois.',
-                              'Protects your backup (including photos and measurements) with AES-256 encryption. Keep the passphrase safe to restore later.',
-                              'Protege tu respaldo (incluyendo fotos y medidas) con cifrado AES-256. Guarda la contraseña para restaurarlo luego.'
-                            )}
-                          </p>
-                          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                            <input
-                              type="password"
-                              autoComplete="new-password"
-                              autoCapitalize="none"
-                              autoCorrect="off"
-                              enterKeyHint="done"
-                              value={backupPassword}
-                              onChange={(e) => setBackupPassword(e.target.value)}
-                              placeholder={tr('Crie uma senha (mín. 4 caracteres)', 'Create passphrase (min 4 chars)', 'Crea una contraseña (mín. 4 caracteres)')}
-                              className="flex-1 min-h-[44px] sm:min-h-[42px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs text-white focus:outline-none focus:border-emerald-500"
-                            />
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setShowEncryptedExportForm(false);
-                                  setBackupPassword('');
-                                  setBackupPasswordError(null);
-                                }}
-                                className="min-h-[44px] sm:min-h-[36px] px-3.5 sm:px-3 py-1.5 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer active:scale-95 touch-manipulation"
-                              >
-                                {t.common.cancel}
-                              </button>
-                              <button
-                                type="submit"
-                                className="min-h-[44px] sm:min-h-[36px] px-4 sm:px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer active:scale-95 touch-manipulation"
-                              >
-                                {tr('Baixar Protegido', 'Download Encrypted', 'Descargar Protegido')}
-                              </button>
-                            </div>
-                          </div>
-                          {backupPasswordError && (
-                            <p className="text-[11px] text-rose-400 font-semibold">{backupPasswordError}</p>
-                          )}
-                        </form>
-                      )}
-
-                      {onClearHistory && confirmClearHistory && (
-                        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                          <span className="text-xs text-rose-200 font-medium">
-                            {t.clearHistoryConfirm}
-                          </span>
-                          <div className="flex items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => setConfirmClearHistory(false)}
-                              className="min-h-[44px] sm:min-h-[34px] px-3.5 sm:px-3 py-1.5 rounded-xl sm:rounded-lg bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer hover:text-white active:scale-95 touch-manipulation"
-                            >
-                              {t.common.cancel}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                onClearHistory();
-                                setConfirmClearHistory(false);
-                              }}
-                              className="min-h-[44px] sm:min-h-[34px] px-3.5 sm:px-3 py-1.5 rounded-xl sm:rounded-lg bg-rose-500 hover:bg-rose-400 text-slate-950 text-xs font-black cursor-pointer active:scale-95 touch-manipulation"
-                            >
-                              {t.common.confirm}
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                      {/* Saúde & Wearables: Exportação TCX (Apple Health / Health Connect / Strava) + Sensor BPM Bluetooth */}
-                      <div className="pt-3 border-t border-slate-800/70 space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-bold text-slate-200 inline-flex items-center gap-1.5">
-                            <Activity className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                            <span>{tr('Saúde & Wearables', 'Health & Wearables', 'Salud y Wearables')}</span>
-                          </span>
-                          {hrState.status === 'connected' && (
-                            <span className="text-[11px] font-mono font-bold text-rose-400 inline-flex items-center gap-1 tabular-nums">
-                              <HeartPulse className="w-3.5 h-3.5 animate-pulse" />
-                              <span>{hrState.bpm ?? '--'} bpm</span>
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                          {sessions.length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const ok = downloadTcxFile(sessions, user.weightKg || 75, 'meutreino-health', language);
-                                if (ok) {
-                                  showHealthFeedback(
-                                    tr(
-                                      `${sessions.length} sessão(ões) exportada(s) em .TCX para Apple Health, Health Connect e Strava.`,
-                                      `${sessions.length} session(s) exported as .TCX for Apple Health, Health Connect & Strava.`,
-                                      `${sessions.length} sesión(es) exportada(s) en .TCX para Apple Health, Health Connect y Strava.`
-                                    )
-                                  );
-                                }
-                              }}
-                              className="min-h-[44px] sm:min-h-[38px] px-3.5 sm:px-3 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors active:scale-95 touch-manipulation"
-                            >
-                              <Activity className="w-3.5 h-3.5" />
-                              <span>{tr('Exportar Health / Strava (.TCX)', 'Export Health / Strava (.TCX)', 'Exportar Health / Strava (.TCX)')}</span>
-                            </button>
-                          )}
-
-                          {isWebBluetoothSupported() ? (
-                            <button
-                              type="button"
-                              disabled={hrState.status === 'connecting'}
-                              onClick={async () => {
-                                if (hrState.status === 'connecting') return;
-                                showHealthFeedback(null);
-                                if (hrState.status === 'connected') {
-                                  heartRateBleManager.disconnect();
-                                  return;
-                                }
-                                const res = await heartRateBleManager.connect();
-                                if (
-                                  !res.ok &&
-                                  res.error !== 'cancelled' &&
-                                  res.error !== 'already_connecting'
-                                ) {
-                                  showHealthFeedback(
-                                    tr(
-                                      'Não foi possível parear o sensor Bluetooth. Verifique se o dispositivo está ligado e próximo.',
-                                      'Could not pair Bluetooth sensor. Make sure the device is on and nearby.',
-                                      'No se pudo vincular el sensor Bluetooth. Verifica que esté encendido y cerca.'
-                                    ),
-                                    'error'
-                                  );
-                                }
-                              }}
-                              className={`min-h-[44px] sm:min-h-[38px] px-3.5 sm:px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors border disabled:opacity-60 disabled:cursor-wait active:scale-95 touch-manipulation ${
-                                hrState.status === 'connected'
-                                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35 cursor-pointer'
-                                  : 'bg-sky-500/10 hover:bg-sky-500/20 text-sky-300 border-sky-500/30 cursor-pointer'
-                              }`}
-                            >
-                              <Bluetooth className="w-3.5 h-3.5" />
-                              <span>
-                                {hrState.status === 'connected'
-                                  ? tr(`Conectado: ${hrState.deviceName || 'BPM'} (Desconectar)`, `Connected: ${hrState.deviceName || 'HR'} (Disconnect)`, `Conectado: ${hrState.deviceName || 'BPM'} (Desconectar)`)
-                                  : hrState.status === 'connecting'
-                                    ? tr('Conectando...', 'Connecting...', 'Conectando...')
-                                    : tr('Parear Sensor BPM Bluetooth', 'Pair Bluetooth HR Sensor', 'Vincular Sensor BPM Bluetooth')}
-                              </span>
-                            </button>
-                          ) : (
-                            <span className="text-[11px] text-slate-400">
-                              {tr(
-                                'Sensor BPM Bluetooth ao vivo disponível no Chrome (Android/Desktop). No iOS Safari, use a exportação .TCX acima para integrar ao Apple Health.',
-                                'Live Bluetooth HR pairing is available on Chrome (Android/Desktop). On iOS Safari, use .TCX export above to sync with Apple Health.',
-                                'El sensor BPM Bluetooth en vivo está disponible en Chrome (Android/Escritorio). En iOS Safari usa la exportación .TCX para Apple Health.'
-                              )}
-                            </span>
-                          )}
-                        </div>
-
-                        {healthFeedback && (
-                          <p
-                            className={`text-[11px] font-medium ${
-                              healthFeedback.type === 'error' ? 'text-rose-300' : 'text-emerald-300'
-                            }`}
-                          >
-                            {healthFeedback.text}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
+                <ProfileBackupHealthSection
+                  user={user}
+                  sessions={sessions}
+                  isOpen={openSection === 'backup'}
+                  onToggle={() => toggleSection('backup')}
+                  onExportBackup={onExportBackup}
+                  onImportBackup={onImportBackup}
+                  onViewSummary={onViewSummary}
+                  onClearHistory={onClearHistory}
+                  onOpenCsvImport={() => setIsCsvImportOpen(true)}
+                />
               ) : undefined
             }
           />

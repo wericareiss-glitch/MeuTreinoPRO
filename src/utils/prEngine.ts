@@ -4,7 +4,7 @@
  */
 
 import { WorkoutSessionSummary, WorkoutLogs } from '../types/workout';
-import { EXERCISE_DATABASE } from '../data/exerciseDatabase';
+import { lookupCatalogExerciseIdsByName } from './exerciseNameRegistry';
 import { parseDecimalNumber } from './storage';
 
 export interface ExercisePRData {
@@ -91,12 +91,8 @@ export function getExerciseHistoricalPR(
     if (exerciseId) {
       allowedIds.add(exerciseId);
     }
-    for (const muscleExercises of Object.values(EXERCISE_DATABASE)) {
-      for (const dbEx of muscleExercises) {
-        if (dbEx.name.trim().toLowerCase() === targetName) {
-          allowedIds.add(dbEx.id);
-        }
-      }
+    for (const catalogId of lookupCatalogExerciseIdsByName(targetName)) {
+      allowedIds.add(catalogId);
     }
 
     Object.keys(historyLogs).forEach((k) => {

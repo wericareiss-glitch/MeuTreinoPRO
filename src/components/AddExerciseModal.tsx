@@ -10,9 +10,9 @@ import { EXERCISE_DATABASE, MUSCLE_NAMES } from '../data/exerciseDatabase';
 import { ALL_MUSCLE_GROUPS } from '../utils/auth';
 import { getStoredCustomExercises, normalizeSearchText } from '../utils/exerciseFilters';
 import { useI18n } from '../utils/i18n';
+import { localizeExerciseName } from '../utils/exerciseLocalization';
 import { useAuth } from '../contexts/AuthContext';
-import { useModalBodyLock } from '../hooks/useModalBodyLock';
-import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { BottomSheetModal } from './common/BottomSheetModal';
 import { ModalHeader } from './common/ModalHeader';
 import { blurOnEnterKey, selectInputOnFocus, preserveFocusSelectionOnMouseUp } from '../utils/mobileInput';
 import { ExerciseGuideModal } from './ExerciseGuideModal';
@@ -32,10 +32,8 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
   periodizationStrategy = 'hypertrophy',
   defaultRestSeconds = 90,
 }) => {
-  const { t, tr } = useI18n();
+  const { t, tr, language } = useI18n();
   const titleId = useId();
-  useModalBodyLock(isOpen);
-  const { handleProps: dragHandleProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
   const { currentUser, saveUserCustomExercise } = useAuth();
   const activeUserId = currentUser?.id;
   const resolvedDefaultReps =
@@ -79,18 +77,6 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
     }
   }, [isOpen, resolvedDefaultReps, resolvedDefaultRest]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (guideExercise) return;
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose, guideExercise]);
-
   // Flatten and deduplicate all exercises from custom storage + built-in database only when modal opens
   const allExercises = useMemo(() => {
     if (!isOpen) return [];
@@ -110,22 +96,27 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
 
   const deferredSearchQuery = useDeferredValue(searchQuery);
 
-  if (!isOpen) return null;
+  const filteredExercises = useMemo(() => {
+    if (!isOpen) return [];
+    const normalizedQuery = normalizeSearchText(deferredSearchQuery.trim());
+    return allExercises.filter((ex) => {
+      const matchesMuscle = selectedMuscle === 'all' || ex.muscleKey === selectedMuscle;
+      const muscleLabel = normalizeSearchText(t.muscles[ex.muscleKey] || MUSCLE_NAMES[ex.muscleKey] || ex.muscleKey || '');
+      const rawMuscleLabel = normalizeSearchText(MUSCLE_NAMES[ex.muscleKey] || '');
+      const localizedName = localizeExerciseName(ex.name, language);
+      const matchesSearch =
+        normalizedQuery === '' ||
+        normalizeSearchText(ex.name).includes(normalizedQuery) ||
+        normalizeSearchText(localizedName).includes(normalizedQuery) ||
+        normalizeSearchText(ex.target).includes(normalizedQuery) ||
+        normalizeSearchText(ex.notes).includes(normalizedQuery) ||
+        muscleLabel.includes(normalizedQuery) ||
+        rawMuscleLabel.includes(normalizedQuery);
+      return matchesMuscle && matchesSearch;
+    });
+  }, [isOpen, allExercises, selectedMuscle, deferredSearchQuery, t.muscles, language]);
 
-  const normalizedQuery = normalizeSearchText(deferredSearchQuery.trim());
-  const filteredExercises = allExercises.filter((ex) => {
-    const matchesMuscle = selectedMuscle === 'all' || ex.muscleKey === selectedMuscle;
-    const muscleLabel = normalizeSearchText(t.muscles[ex.muscleKey] || MUSCLE_NAMES[ex.muscleKey] || ex.muscleKey || '');
-    const rawMuscleLabel = normalizeSearchText(MUSCLE_NAMES[ex.muscleKey] || '');
-    const matchesSearch =
-      normalizedQuery === '' ||
-      normalizeSearchText(ex.name).includes(normalizedQuery) ||
-      normalizeSearchText(ex.target).includes(normalizedQuery) ||
-      normalizeSearchText(ex.notes).includes(normalizedQuery) ||
-      muscleLabel.includes(normalizedQuery) ||
-      rawMuscleLabel.includes(normalizedQuery);
-    return matchesMuscle && matchesSearch;
-  });
+  if (!isOpen) return null;
 
   const handleSelectPredefined = (ex: Exercise) => {
     const uid = Math.random().toString(36).slice(2, 7);
@@ -201,19 +192,17 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/90 sm:bg-black/85 sm:backdrop-blur-sm animate-fadeIn"
-      onClick={onClose}
-    >
-      <div
-        className="bg-[#101828] border border-b-0 sm:border-b border-[#1e2c45] rounded-t-3xl sm:rounded-3xl w-full max-w-xl max-h-[90dvh] flex flex-col shadow-2xl relative overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0"
-        style={sheetStyle}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
+    <>
+      <BottomSheetModal
+        isOpen={isOpen}
+        onClose={onClose}
+        labelledBy={titleId}
+        maxWidthClass="max-w-xl"
+        overlayClassName="bg-black/90 sm:bg-black/85 sm:backdrop-blur-sm"
+        dragHandleClassName="bg-[#0b1220]"
+        trapFocusActive={!guideExercise}
+        closeOnEscape={!guideExercise}
       >
-        <ModalDragHandle {...dragHandleProps} className="bg-[#0b1220]" />
 
         <ModalHeader
           titleId={titleId}
@@ -322,7 +311,9 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
                   </button>
                 </div>
               ) : (
-                filteredExercises.map((ex) => (
+                filteredExercises.map((ex) => {
+                  const displayName = localizeExerciseName(ex.name, language);
+                  return (
                   <div
                     key={ex.id}
                     onClick={() => handleSelectPredefined(ex)}
@@ -338,7 +329,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
                         </span>
                       </div>
                       <span className="text-xs font-bold text-white group-hover:text-emerald-300 transition-colors truncate block">
-                        {ex.name}
+                        {displayName}
                       </span>
                       <span className="text-[11px] text-slate-400 truncate block">
                         {ex.notes || ex.target}
@@ -354,7 +345,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
                         }}
                         className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center rounded-xl sm:rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-emerald-400 transition-colors cursor-pointer shrink-0 active:scale-95 touch-manipulation"
                         title={tr('Ver mapa muscular e execução', 'View muscle map & execution', 'Ver mapa muscular y ejecución')}
-                        aria-label={tr(`Ver mapa muscular de ${ex.name}`, `View muscle map for ${ex.name}`, `Ver mapa muscular de ${ex.name}`)}
+                        aria-label={tr(`Ver mapa muscular de ${displayName}`, `View muscle map for ${displayName}`, `Ver mapa muscular de ${displayName}`)}
                       >
                         <BookOpen className="w-4 h-4" />
                       </button>
@@ -364,7 +355,8 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
                       </div>
                     </div>
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>
@@ -509,12 +501,12 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
             </button>
           </form>
         )}
-      </div>
+      </BottomSheetModal>
       <ExerciseGuideModal
         exercise={guideExercise}
         isOpen={Boolean(guideExercise)}
         onClose={() => setGuideExercise(null)}
       />
-    </div>
+    </>
   );
 };

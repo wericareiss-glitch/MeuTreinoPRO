@@ -19,7 +19,7 @@ export interface HoldRepeatButtonProps
 export const HoldRepeatButton: React.FC<HoldRepeatButtonProps> = ({
   onStep,
   initialDelayMs,
-  hapticOnRepeat = false,
+  hapticOnRepeat = true,
   disabled,
   onPointerDown: externalPointerDown,
   onPointerMove: externalPointerMove,

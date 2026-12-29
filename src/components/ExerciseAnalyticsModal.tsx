@@ -38,8 +38,7 @@ import {
   kgToDisplay,
   useWeightUnit,
 } from '../utils/weightUnit';
-import { useModalBodyLock } from '../hooks/useModalBodyLock';
-import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { BottomSheetModal } from './common/BottomSheetModal';
 import {
   buildSimulatedProgression,
   computeExerciseKpis,
@@ -69,8 +68,6 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
   const [weightUnit] = useWeightUnit();
   const { currentUser, saveUserExerciseGoal, removeUserExerciseGoal } = useAuth();
   const resolvedUserId = userId || currentUser?.id;
-  useModalBodyLock(isOpen);
-  const { handleProps: sheetDragProps, sheetStyle } = useSheetDragToClose(isOpen, onClose);
 
   const allExercises = useMemo(() => {
     const list: Exercise[] = [];
@@ -173,12 +170,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
     if (!isOpen) return;
     setChartView('load_rpe');
     setIsDemoMode(false);
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   const realChartData = useMemo(
     () => extractExerciseProgression(sessions, selectedExerciseName, formula1RM),
@@ -233,21 +225,16 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1.25rem,env(safe-area-inset-top))] sm:pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:pl-[max(1.25rem,env(safe-area-inset-left))] sm:pr-[max(1.25rem,env(safe-area-inset-right))] bg-black/90 sm:bg-black/85 sm:backdrop-blur-md animate-fadeIn"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <BottomSheetModal
+      isOpen={isOpen}
+      onClose={onClose}
+      labelledBy={titleId}
+      maxWidthClass="max-w-3xl"
+      maxHeightClass="max-h-[min(92dvh,calc(var(--vvh,100dvh)-1rem))]"
+      overlayClassName="bg-black/90 sm:bg-black/85 sm:backdrop-blur-md"
+      sheetClassName="bg-[#0e1628] border border-b-0 sm:border-b border-slate-800 rounded-t-3xl sm:rounded-3xl flex flex-col shadow-2xl overflow-hidden relative pb-[env(safe-area-inset-bottom)] sm:pb-0"
+      dragHandleClassName="bg-[#0b1220]"
     >
-      <div
-        className="bg-[#0e1628] border border-b-0 sm:border-b border-slate-800 rounded-t-3xl sm:rounded-3xl w-full max-w-3xl max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden relative pb-[env(safe-area-inset-bottom)] sm:pb-0"
-        style={sheetStyle}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <ModalDragHandle {...sheetDragProps} className="bg-[#0b1220]" />
         {/* Modal Header */}
         <div className="p-4 sm:p-5 bg-[#0b1220] border-b border-slate-800/80 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
@@ -623,7 +610,6 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
             onEnableDemoMode={() => setIsDemoMode(true)}
           />
         </div>
-      </div>
-    </div>
+    </BottomSheetModal>
   );
 };

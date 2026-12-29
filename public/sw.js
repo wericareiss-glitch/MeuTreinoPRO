@@ -5,8 +5,8 @@
  * Estratégia de Cache: Stale-While-Revalidate para Assets Principais e App Shell Offline
  */
 
-// Identificador único da versão do Service Worker e dos Caches
-const SW_VERSION = 'meutreino-sw-v6.10';
+// Identificador único da versão do Service Worker e dos Caches (atualizado automaticamente no build)
+const SW_VERSION = 'meutreino-sw-v7.0';
 const ASSETS_CACHE_NAME = `${SW_VERSION}-assets`;
 const APP_SHELL_CACHE_NAME = `${SW_VERSION}-shell`;
 const RUNTIME_CACHE_NAME = `${SW_VERSION}-runtime`;
@@ -22,10 +22,10 @@ const EXPECTED_CACHES = [
 ];
 
 // Limites máximos de itens em cache para economia de armazenamento em dispositivos móveis
-const MAX_CACHE_ENTRIES = 150;
+const MAX_CACHE_ENTRIES = 180;
 
-// Assets essenciais pré-carregados durante o evento install para garantir funcionamento 100% offline
-const PRECACHE_ASSETS = [
+// Assets essenciais do App Shell pré-carregados durante o install
+const BASE_PRECACHE_ASSETS = [
   '/',
   '/index.html',
   '/manifest.json',
@@ -37,6 +37,11 @@ const PRECACHE_ASSETS = [
   '/icon.svg',
   '/favicon.ico',
 ];
+
+// Bundles core com hash injetados automaticamente pelo plugin Vite no build de produção
+const BUILD_PRECACHE_ASSETS = [/* __MTP_BUILD_PRECACHE__ */];
+
+const PRECACHE_ASSETS = Array.from(new Set([...BASE_PRECACHE_ASSETS, ...BUILD_PRECACHE_ASSETS]));
 
 /**
  * Limita o número de entradas em um cache removendo os itens mais antigos
@@ -327,20 +332,25 @@ async function handleNavigation(request, event) {
 self.addEventListener('install', (event) => {
   const isFirstInstall = !self.registration || !self.registration.active;
 
-  // Faz o pré-carregamento único de cada asset essencial e replica nos caches sem buscar duas vezes
+  // Faz o pré-carregamento único do App Shell e dos chunks core com hash sem buscar duas vezes
   event.waitUntil(
     Promise.all([caches.open(APP_SHELL_CACHE_NAME), caches.open(ASSETS_CACHE_NAME)])
       .then(([shellCache, assetsCache]) =>
         Promise.allSettled(
           PRECACHE_ASSETS.map(async (url) => {
             try {
-              const req = new Request(url, { cache: 'reload' });
+              const isHashedAsset = url.startsWith('/assets/');
+              const req = new Request(url, { cache: isHashedAsset ? 'default' : 'reload' });
               const res = await fetch(req);
               if (res && res.ok) {
-                await Promise.all([
-                  shellCache.put(url, res.clone()),
-                  assetsCache.put(url, res.clone()),
-                ]);
+                if (isHashedAsset) {
+                  await assetsCache.put(url, res);
+                } else {
+                  await Promise.all([
+                    shellCache.put(url, res.clone()),
+                    assetsCache.put(url, res.clone()),
+                  ]);
+                }
               }
             } catch {
               // Ignora falhas individuais de precache

@@ -346,16 +346,61 @@ img, svg, canvas, video, iframe {
 @keyframes tabEnter {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translate3d(0, 6px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .animate-tabEnter {
-  animation: tabEnter 0.18s cubic-bezier(0.25, 0.1, 0.25, 1) forwards;
+  animation: tabEnter 0.18s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+@keyframes tabEnterRight {
+  from {
+    opacity: 0.2;
+    transform: translate3d(16px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-tabEnterRight {
+  animation: tabEnterRight 0.22s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+@keyframes tabEnterLeft {
+  from {
+    opacity: 0.2;
+    transform: translate3d(-16px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-tabEnterLeft {
+  animation: tabEnterLeft 0.22s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+@keyframes modalPop {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+.animate-modalPop {
+  animation: modalPop 0.22s cubic-bezier(0.32, 0.72, 0, 1) forwards;
 }
 
 @keyframes toastIn {
@@ -370,22 +415,50 @@ img, svg, canvas, video, iframe {
 }
 
 .animate-toastIn {
-  animation: toastIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: toastIn 0.18s cubic-bezier(0.32, 0.72, 0, 1) forwards;
 }
 
 @keyframes sheetSlideUp {
   from {
-    opacity: 0.4;
-    transform: translateY(100%);
+    opacity: 0.55;
+    transform: translate3d(0, 100%, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .animate-sheetSlideUp {
-  animation: sheetSlideUp 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: sheetSlideUp 0.28s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+@keyframes accordionOpen {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.animate-accordionOpen {
+  animation: accordionOpen 0.22s cubic-bezier(0.32, 0.72, 0, 1) forwards;
+}
+
+/* Bordas hairline (0.5px) em telas Retina / AMOLED de alta densidade para acabamento nativo iOS & Android */
+@media (min-resolution: 2dppx) {
+  header.sticky,
+  nav[aria-label],
+  .native-list-group,
+  [data-set-row="true"] {
+    border-width: 0.5px;
+  }
+  .native-list-group > :not(:first-child) {
+    border-top-width: 0.5px;
+  }
 }
 
 /* ==========================================================================
@@ -732,8 +805,11 @@ textarea,
 
 @media (prefers-reduced-motion: reduce) {
   .animate-focus-slide-right,
-  .animate-focus-slide-left {
-    animation: none;
+  .animate-focus-slide-left,
+  .animate-accordionOpen,
+  .animate-set-pop,
+  .animate-slideUp {
+    animation: none !important;
   }
 }
 

@@ -18,30 +18,28 @@ import {
   recordDirtySyncItem,
   clearDirtySyncItem,
 } from '../utils/syncQueue';
-import {
-  hydrateMeasurementsSyncFromCache,
-  hydrateMeasurementsWithIdbPhotos,
-  saveMeasurementPhotosToIdb,
-  stripMeasurementsPhotosForStorageSync,
-  deleteMeasurementPhotosFromIdb,
-} from '../utils/photoVaultIdb';
-
-export interface HistoryContextType {
+export interface HistoryDataContextType {
   sessions: WorkoutSessionSummary[];
   history: WorkoutLogs;
   weeklyCompletedSets: Record<MuscleGroup, number>;
   measurements: BodyMeasurement[];
+}
+
+export interface HistoryUIContextType {
   isHistoryOpen: boolean;
-  setIsHistoryOpen: (open: boolean) => void;
   isAnalyticsOpen: boolean;
-  setIsAnalyticsOpen: (open: boolean) => void;
   analyticsExerciseName: string | undefined;
-  setAnalyticsExerciseName: (name: string | undefined) => void;
   isMeasurementsOpen: boolean;
-  setIsMeasurementsOpen: (open: boolean) => void;
   summaryModalSession: WorkoutSessionSummary | null;
-  setSummaryModalSession: (sess: WorkoutSessionSummary | null) => void;
   summaryInitialEditMode: boolean;
+}
+
+export interface HistoryActionsContextType {
+  setIsHistoryOpen: (open: boolean) => void;
+  setIsAnalyticsOpen: (open: boolean) => void;
+  setAnalyticsExerciseName: (name: string | undefined) => void;
+  setIsMeasurementsOpen: (open: boolean) => void;
+  setSummaryModalSession: (sess: WorkoutSessionSummary | null) => void;
   openSessionSummary: (sess: WorkoutSessionSummary, editMode?: boolean) => void;
   closeSessionSummary: () => void;
   handleUpdateSession: (updatedSession: WorkoutSessionSummary) => void;
@@ -58,12 +56,27 @@ export interface HistoryContextType {
   importWorkoutSessions: (newSessions: WorkoutSessionSummary[]) => Promise<{ importedCount: number }>;
 }
 
-const HistoryContext = createContext<HistoryContextType | undefined>(undefined);
+export type HistoryContextType = HistoryDataContextType & HistoryUIContextType & HistoryActionsContextType;
+
+const HistoryDataContext = createContext<HistoryDataContextType | undefined>(undefined);
+const HistoryUIContext = createContext<HistoryUIContextType | undefined>(undefined);
+const HistoryActionsContext = createContext<HistoryActionsContextType | undefined>(undefined);
 
 interface PendingCloudDelete {
   timer: ReturnType<typeof setTimeout>;
   flush: () => void;
 }
+
+const hasAnyPhotoField = (list: BodyMeasurement[]): boolean =>
+  list.some((m) => Boolean(m.photoFront || m.photoBack || m.photoSide));
+
+const hasInlinePhotoData = (list: BodyMeasurement[]): boolean =>
+  list.some(
+    (m) =>
+      Boolean(m.photoFront?.startsWith('data:image/')) ||
+      Boolean(m.photoBack?.startsWith('data:image/')) ||
+      Boolean(m.photoSide?.startsWith('data:image/'))
+  );
 
 export const HistoryProvider: React.FC<{
   children: React.ReactNode;
@@ -90,8 +103,7 @@ export const HistoryProvider: React.FC<{
 
   const [measurements, setMeasurements] = useState<BodyMeasurement[]>(() => {
     if (!uid) return [];
-    const raw = safeStorage.get<BodyMeasurement[]>(`alex_u_${uid}_measurements`, []);
-    return hydrateMeasurementsSyncFromCache(uid, raw);
+    return safeStorage.get<BodyMeasurement[]>(`alex_u_${uid}_measurements`, []);
   });
 
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
@@ -149,40 +161,76 @@ export const HistoryProvider: React.FC<{
     });
   }, []);
 
+  const persistMeasurementsList = useCallback(
+    (targetUid: string, list: BodyMeasurement[], itemToSavePhotos?: BodyMeasurement) => {
+      if (!hasInlinePhotoData(list)) {
+        safeStorage.set(`alex_u_${targetUid}_measurements`, list);
+        if (itemToSavePhotos && (itemToSavePhotos.photoFront || itemToSavePhotos.photoBack || itemToSavePhotos.photoSide)) {
+          void import('../utils/photoVaultIdb')
+            .then(({ saveMeasurementPhotosToIdb }) => saveMeasurementPhotosToIdb(targetUid, itemToSavePhotos))
+            .catch(() => {});
+        }
+        return;
+      }
+      void import('../utils/photoVaultIdb')
+        .then(({ stripMeasurementsPhotosForStorageSync, saveMeasurementPhotosToIdb }) => {
+          const lightweight = stripMeasurementsPhotosForStorageSync(targetUid, list);
+          safeStorage.set(`alex_u_${targetUid}_measurements`, lightweight);
+          if (itemToSavePhotos) {
+            void saveMeasurementPhotosToIdb(targetUid, itemToSavePhotos).catch(() => {});
+          }
+        })
+        .catch(() => {
+          safeStorage.set(`alex_u_${targetUid}_measurements`, list);
+        });
+    },
+    []
+  );
+
   const hydrateAndMigrateMeasurements = useCallback(
     (targetUid: string, rawList: BodyMeasurement[]) => {
       const sortedRaw = sortMeasurementsDesc(rawList);
-      const syncHydrated = hydrateMeasurementsSyncFromCache(targetUid, sortedRaw);
-      measurementsRef.current = syncHydrated;
-      setMeasurements(syncHydrated);
+      measurementsRef.current = sortedRaw;
+      setMeasurements(sortedRaw);
 
-      void hydrateMeasurementsWithIdbPhotos(targetUid, sortedRaw)
-        .then(({ hydrated, strippedForStorage, migratedCount, resolvedFromIdbCount }) => {
+      if (!hasAnyPhotoField(sortedRaw)) return;
+
+      void import('../utils/photoVaultIdb')
+        .then(({ hydrateMeasurementsSyncFromCache, hydrateMeasurementsWithIdbPhotos }) => {
           if (uidRef.current !== targetUid) return;
-          if (migratedCount > 0) {
-            safeStorage.set(`alex_u_${targetUid}_measurements`, strippedForStorage);
-          }
-          if (resolvedFromIdbCount > 0 || migratedCount > 0) {
-            const currentById = new Map(hydrated.map((m) => [m.id, m]));
-            const merged = measurementsRef.current.map((curr) => {
-              const resolved = currentById.get(curr.id);
-              if (!resolved) return curr;
-              return {
-                ...curr,
-                photoFront: curr.photoFront?.startsWith('data:image/')
-                  ? curr.photoFront
-                  : resolved.photoFront,
-                photoBack: curr.photoBack?.startsWith('data:image/')
-                  ? curr.photoBack
-                  : resolved.photoBack,
-                photoSide: curr.photoSide?.startsWith('data:image/')
-                  ? curr.photoSide
-                  : resolved.photoSide,
-              };
-            });
-            measurementsRef.current = merged;
-            setMeasurements(merged);
-          }
+          const syncHydrated = hydrateMeasurementsSyncFromCache(targetUid, sortedRaw);
+          measurementsRef.current = syncHydrated;
+          setMeasurements(syncHydrated);
+
+          return hydrateMeasurementsWithIdbPhotos(targetUid, sortedRaw).then(
+            ({ hydrated, strippedForStorage, migratedCount, resolvedFromIdbCount }) => {
+              if (uidRef.current !== targetUid) return;
+              if (migratedCount > 0) {
+                safeStorage.set(`alex_u_${targetUid}_measurements`, strippedForStorage);
+              }
+              if (resolvedFromIdbCount > 0 || migratedCount > 0) {
+                const currentById = new Map(hydrated.map((m) => [m.id, m]));
+                const merged = measurementsRef.current.map((curr) => {
+                  const resolved = currentById.get(curr.id);
+                  if (!resolved) return curr;
+                  return {
+                    ...curr,
+                    photoFront: curr.photoFront?.startsWith('data:image/')
+                      ? curr.photoFront
+                      : resolved.photoFront,
+                    photoBack: curr.photoBack?.startsWith('data:image/')
+                      ? curr.photoBack
+                      : resolved.photoBack,
+                    photoSide: curr.photoSide?.startsWith('data:image/')
+                      ? curr.photoSide
+                      : resolved.photoSide,
+                  };
+                });
+                measurementsRef.current = merged;
+                setMeasurements(merged);
+              }
+            }
+          );
         })
         .catch(() => {});
     },
@@ -291,9 +339,7 @@ export const HistoryProvider: React.FC<{
     updated = sortMeasurementsDesc(updated);
     measurementsRef.current = updated;
     setMeasurements(updated);
-    const lightweightForStorage = stripMeasurementsPhotosForStorageSync(uid, updated);
-    safeStorage.set(`alex_u_${uid}_measurements`, lightweightForStorage);
-    void saveMeasurementPhotosToIdb(uid, stampedItem).catch(() => {});
+    persistMeasurementsList(uid, updated, stampedItem);
 
     if (currentUser && !currentUser.isVisitor) {
       recordDirtySyncItem(uid, 'measurements', stampedItem.id);
@@ -313,7 +359,7 @@ export const HistoryProvider: React.FC<{
         '¡Check-in corporal guardado con éxito!'
       )
     );
-  }, [uid, currentUser, onShowToast, sortMeasurementsDesc]);
+  }, [uid, currentUser, onShowToast, sortMeasurementsDesc, persistMeasurementsList]);
 
   const handleDeleteMeasurement = useCallback((id: string) => {
     if (!uid) return;
@@ -330,7 +376,7 @@ export const HistoryProvider: React.FC<{
     const updated = currentList.filter((m) => m.id !== id);
     measurementsRef.current = updated;
     setMeasurements(updated);
-    safeStorage.set(`alex_u_${deleteUid}_measurements`, stripMeasurementsPhotosForStorageSync(deleteUid, updated));
+    persistMeasurementsList(deleteUid, updated);
 
     const existingPending = pendingMeasurementDeletesRef.current.get(id);
     if (existingPending) {
@@ -340,7 +386,11 @@ export const HistoryProvider: React.FC<{
 
     const flushMeasurementDelete = () => {
       pendingMeasurementDeletesRef.current.delete(id);
-      void deleteMeasurementPhotosFromIdb(deleteUid, id).catch(() => {});
+      if (deletedMeasurement.photoFront || deletedMeasurement.photoBack || deletedMeasurement.photoSide) {
+        void import('../utils/photoVaultIdb')
+          .then(({ deleteMeasurementPhotosFromIdb }) => deleteMeasurementPhotosFromIdb(deleteUid, id))
+          .catch(() => {});
+      }
       if (isCloudEligible) {
         void import('../services/firebase')
           .then(({ deleteMeasurementFromCloud }) => deleteMeasurementFromCloud(deleteUid, id))
@@ -383,11 +433,7 @@ export const HistoryProvider: React.FC<{
             const restoredList = sortMeasurementsDesc([restoredItem, ...latestList]);
             measurementsRef.current = restoredList;
             setMeasurements(restoredList);
-            safeStorage.set(
-              `alex_u_${deleteUid}_measurements`,
-              stripMeasurementsPhotosForStorageSync(deleteUid, restoredList)
-            );
-            void saveMeasurementPhotosToIdb(deleteUid, restoredItem).catch(() => {});
+            persistMeasurementsList(deleteUid, restoredList, restoredItem);
 
             if (isCloudEligible) {
               recordDirtySyncItem(deleteUid, 'measurements', restoredItem.id);
@@ -412,7 +458,7 @@ export const HistoryProvider: React.FC<{
         },
       }
     );
-  }, [uid, currentUser, onShowToast, sortMeasurementsDesc]);
+  }, [uid, currentUser, onShowToast, sortMeasurementsDesc, persistMeasurementsList]);
 
   const handleDeleteSession = useCallback((sessionId: string) => {
     if (!uid) return;
@@ -736,23 +782,42 @@ export const HistoryProvider: React.FC<{
     [uid, currentUser, onShowToast]
   );
 
-  const contextValue = useMemo<HistoryContextType>(
+  const dataValue = useMemo<HistoryDataContextType>(
     () => ({
       sessions,
       history,
       weeklyCompletedSets,
       measurements,
+    }),
+    [sessions, history, weeklyCompletedSets, measurements]
+  );
+
+  const uiValue = useMemo<HistoryUIContextType>(
+    () => ({
       isHistoryOpen,
-      setIsHistoryOpen,
       isAnalyticsOpen,
-      setIsAnalyticsOpen,
       analyticsExerciseName,
-      setAnalyticsExerciseName,
       isMeasurementsOpen,
-      setIsMeasurementsOpen,
       summaryModalSession,
-      setSummaryModalSession,
       summaryInitialEditMode,
+    }),
+    [
+      isHistoryOpen,
+      isAnalyticsOpen,
+      analyticsExerciseName,
+      isMeasurementsOpen,
+      summaryModalSession,
+      summaryInitialEditMode,
+    ]
+  );
+
+  const actionsValue = useMemo<HistoryActionsContextType>(
+    () => ({
+      setIsHistoryOpen,
+      setIsAnalyticsOpen,
+      setAnalyticsExerciseName,
+      setIsMeasurementsOpen,
+      setSummaryModalSession,
       openSessionSummary,
       closeSessionSummary,
       handleUpdateSession,
@@ -765,16 +830,6 @@ export const HistoryProvider: React.FC<{
       importWorkoutSessions,
     }),
     [
-      sessions,
-      history,
-      weeklyCompletedSets,
-      measurements,
-      isHistoryOpen,
-      isAnalyticsOpen,
-      analyticsExerciseName,
-      isMeasurementsOpen,
-      summaryModalSession,
-      summaryInitialEditMode,
       openSessionSummary,
       closeSessionSummary,
       handleUpdateSession,
@@ -789,16 +844,50 @@ export const HistoryProvider: React.FC<{
   );
 
   return (
-    <HistoryContext.Provider value={contextValue}>
-      {children}
-    </HistoryContext.Provider>
+    <HistoryDataContext.Provider value={dataValue}>
+      <HistoryUIContext.Provider value={uiValue}>
+        <HistoryActionsContext.Provider value={actionsValue}>
+          {children}
+        </HistoryActionsContext.Provider>
+      </HistoryUIContext.Provider>
+    </HistoryDataContext.Provider>
   );
 };
 
-export const useHistory = (): HistoryContextType => {
-  const context = useContext(HistoryContext);
+export const useHistoryData = (): HistoryDataContextType => {
+  const context = useContext(HistoryDataContext);
   if (!context) {
-    throw new Error('useHistory deve ser usado dentro de um HistoryProvider');
+    throw new Error('useHistoryData deve ser usado dentro de um HistoryProvider');
   }
   return context;
+};
+
+export const useHistoryUI = (): HistoryUIContextType => {
+  const context = useContext(HistoryUIContext);
+  if (!context) {
+    throw new Error('useHistoryUI deve ser usado dentro de um HistoryProvider');
+  }
+  return context;
+};
+
+export const useHistoryActions = (): HistoryActionsContextType => {
+  const context = useContext(HistoryActionsContext);
+  if (!context) {
+    throw new Error('useHistoryActions deve ser usado dentro de um HistoryProvider');
+  }
+  return context;
+};
+
+export const useHistory = (): HistoryContextType => {
+  const data = useHistoryData();
+  const ui = useHistoryUI();
+  const actions = useHistoryActions();
+  return useMemo(
+    () => ({
+      ...data,
+      ...ui,
+      ...actions,
+    }),
+    [data, ui, actions]
+  );
 };

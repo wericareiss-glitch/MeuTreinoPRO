@@ -17,8 +17,7 @@ import {
 import { LevelOption } from '../types/workout';
 import { ExperienceMode, setExperienceMode } from '../utils/experienceMode';
 import { useI18n } from '../utils/i18n';
-import { useModalBodyLock } from '../hooks/useModalBodyLock';
-import { ModalDragHandle, useSheetDragToClose } from './common/ModalDragHandle';
+import { BottomSheetModal } from './common/BottomSheetModal';
 
 export interface QuickOnboardingResult {
   mode: ExperienceMode;
@@ -56,26 +55,11 @@ export const QuickOnboardingModal: React.FC<QuickOnboardingModalProps> = ({
   const [selectedMode, setSelectedMode] = useState<ExperienceMode>('essential');
   const [selectedLevel, setSelectedLevel] = useState<LevelOption>(initialLevel);
 
-  useModalBodyLock(isOpen);
-  const { handleProps: sheetDragProps, sheetStyle } = useSheetDragToClose(isOpen, onDismiss);
-
   useEffect(() => {
     if (!isOpen) return;
     setStep(1);
     setSelectedLevel(initialLevel);
   }, [isOpen, initialLevel]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onDismiss();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onDismiss]);
 
   if (!isOpen) return null;
 
@@ -90,21 +74,15 @@ export const QuickOnboardingModal: React.FC<QuickOnboardingModalProps> = ({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 pt-[max(0.75rem,env(safe-area-inset-top))] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] sm:pt-[max(1rem,env(safe-area-inset-top))] sm:pb-[max(1rem,env(safe-area-inset-bottom))] sm:pl-[max(1rem,env(safe-area-inset-left))] sm:pr-[max(1rem,env(safe-area-inset-right))] bg-black/88 sm:bg-black/80 sm:backdrop-blur-sm animate-fadeIn"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onDismiss();
-      }}
+    <BottomSheetModal
+      isOpen={isOpen}
+      onClose={onDismiss}
+      labelledBy={titleId}
+      maxWidthClass="max-w-lg"
+      maxHeightClass="max-h-[min(92dvh,calc(var(--vvh,100dvh)-1rem))]"
+      overlayClassName="bg-black/88 sm:bg-black/80 sm:backdrop-blur-sm"
+      sheetClassName="bg-[#101828] border border-b-0 sm:border-b border-[#1e2c45] rounded-t-3xl sm:rounded-3xl flex flex-col shadow-2xl overflow-hidden"
     >
-      <div
-        style={sheetStyle}
-        onClick={(e) => e.stopPropagation()}
-        className="bg-[#101828] border border-b-0 sm:border-b border-[#1e2c45] rounded-t-3xl sm:rounded-3xl w-full max-w-lg max-h-[92dvh] flex flex-col shadow-2xl overflow-hidden"
-      >
-        <ModalDragHandle {...sheetDragProps} />
 
         {/* Header padronizado */}
         <div className="px-5 pt-4 pb-3.5 border-b border-slate-800/80 flex items-center justify-between gap-3">
@@ -366,7 +344,6 @@ export const QuickOnboardingModal: React.FC<QuickOnboardingModalProps> = ({
             </>
           )}
         </div>
-      </div>
-    </div>
+    </BottomSheetModal>
   );
 };

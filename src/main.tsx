@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import { I18nProvider, ensureLanguageLoaded, getCurrentLanguage, pickLang } from './utils/i18n.tsx';
 import { safeStorage } from './utils/storage.ts';
+import { logger } from './utils/logger.ts';
 import './index.css';
 
 // Registra Service Worker (/sw.js) com escopo raiz para suporte PWA offline nativo e instalação WebAPK no Android
@@ -86,7 +87,7 @@ class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoundarySta
   }
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
-    console.error('App Uncaught Error:', error, errorInfo);
+    logger.error('App Uncaught Error:', error, errorInfo);
     const msg = error?.message || '';
     const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
     if (

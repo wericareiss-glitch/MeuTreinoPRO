@@ -56,6 +56,10 @@ function runOnce(key: string, loader: () => Promise<unknown>, mode: 'idle' | 'in
   });
 }
 
+export function prefetchHomeView(mode: 'idle' | 'intent' = 'intent'): void {
+  runOnce('home_view', () => import('../components/HomeView'), mode);
+}
+
 export function prefetchWorkoutListView(mode: 'idle' | 'intent' = 'intent'): void {
   runOnce('workout_list', () => import('../components/WorkoutListView'), mode);
 }
@@ -81,6 +85,7 @@ export function scheduleIdleViewPrefetch(hasActiveWorkout: boolean): () => void 
     prefetchWorkoutListView('idle');
     if (hasActiveWorkout) {
       prefetchActiveWorkoutView('idle');
+      prefetchHomeView('idle');
     }
   };
 

@@ -6,6 +6,7 @@
 import React, { Component, ErrorInfo, ReactNode } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import { useI18n } from '../utils/i18n';
+import { logger } from '../utils/logger';
 
 interface Props {
   children: ReactNode;
@@ -74,7 +75,7 @@ export class SectionErrorBoundary extends Component<Props, State> {
   };
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
-    console.error('Section Error caught by SectionErrorBoundary:', error, errorInfo);
+    logger.error('Section Error caught by SectionErrorBoundary:', error, errorInfo);
     const msg = error?.message || '';
     if (
       typeof window !== 'undefined' &&

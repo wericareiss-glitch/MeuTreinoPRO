@@ -12,6 +12,7 @@ import { ActionSheet } from './common/ActionSheet';
 import { useVirtualKeyboardOpen } from '../hooks/useVirtualKeyboard';
 import { dismissActiveKeyboard } from '../utils/mobileInput';
 import {
+  prefetchHomeView,
   prefetchActiveWorkoutView,
   prefetchProfileView,
   prefetchWorkoutListView,
@@ -38,9 +39,17 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
   const { t, tr } = useI18n();
   const isKeyboardOpen = useVirtualKeyboardOpen();
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
-  const longPressTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const longPressStartRef = useRef<{ x: number; y: number } | null>(null);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressStartRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   const isLongPressTriggeredRef = useRef(false);
+
+  const clearLongPressResetTimer = () => {
+    if (longPressResetTimerRef.current) {
+      clearTimeout(longPressResetTimerRef.current);
+      longPressResetTimerRef.current = null;
+    }
+  };
 
   const cancelLongPress = () => {
     longPressStartRef.current = null;
@@ -53,25 +62,34 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
   useEffect(() => {
     return () => {
       cancelLongPress();
+      clearLongPressResetTimer();
     };
   }, []);
 
   useEffect(() => {
     if (activeTab === 'treino_ativo') {
       cancelLongPress();
+      clearLongPressResetTimer();
+      isLongPressTriggeredRef.current = false;
     }
   }, [activeTab]);
 
   const startLongPress = (tabId: TabType, e: React.PointerEvent<HTMLButtonElement>) => {
     if (tabId !== 'perfil') return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (longPressStartRef.current && longPressStartRef.current.pointerId !== e.pointerId) return;
     cancelLongPress();
-    longPressStartRef.current = { x: e.clientX, y: e.clientY };
+    clearLongPressResetTimer();
+    longPressStartRef.current = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
     isLongPressTriggeredRef.current = false;
     longPressTimerRef.current = setTimeout(() => {
       longPressTimerRef.current = null;
       longPressStartRef.current = null;
       isLongPressTriggeredRef.current = true;
+      longPressResetTimerRef.current = setTimeout(() => {
+        longPressResetTimerRef.current = null;
+        isLongPressTriggeredRef.current = false;
+      }, 450);
       soundManager.vibrate([40, 30, 40]);
       setShowLogoutConfirm(true);
     }, 600);
@@ -79,14 +97,21 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
 
   const handleLongPressMove = (e: React.PointerEvent<HTMLButtonElement>) => {
     const start = longPressStartRef.current;
-    if (!start) return;
+    if (!start || start.pointerId !== e.pointerId) return;
     if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 10) {
       cancelLongPress();
     }
   };
 
+  const handleLongPressEnd = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const start = longPressStartRef.current;
+    if (!start || start.pointerId !== e.pointerId) return;
+    cancelLongPress();
+  };
+
   const handleTabClick = (tabId: TabType) => {
     if (tabId === 'perfil' && isLongPressTriggeredRef.current) {
+      clearLongPressResetTimer();
       isLongPressTriggeredRef.current = false;
       return;
     }
@@ -131,13 +156,33 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
           isKeyboardOpen ? 'translate-y-full pointer-events-none' : 'translate-y-0'
         }`}
       >
-        <div className={`grid ${hasActiveWorkout ? 'grid-cols-4' : 'grid-cols-3'} gap-1 max-w-md mx-auto`}>
+        <div
+          className={`relative grid ${hasActiveWorkout ? 'grid-cols-4' : 'grid-cols-3'} gap-1 max-w-md mx-auto`}
+        >
+          {(() => {
+            const activeIdx = mobileTabs.findIndex((tItem) => tItem.id === activeTab);
+            if (activeIdx < 0) return null;
+            return (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0.5 left-0 px-1.5 transition-transform duration-300 ease-[cubic-bezier(0.32,0.72,0,1)] will-change-transform"
+                style={{
+                  width: `${100 / mobileTabs.length}%`,
+                  transform: `translate3d(${activeIdx * 100}%, 0, 0)`,
+                }}
+              >
+                <div className="w-full h-full rounded-xl bg-emerald-500/12 border border-emerald-500/15" />
+              </div>
+            );
+          })()}
+
           {mobileTabs.map((tab) => {
             const Icon = tab.icon;
             const isActive = activeTab === tab.id;
             const isHighlight = 'isHighlight' in tab && tab.isHighlight;
             const handlePrefetch = () => {
-              if (tab.id === 'treino') prefetchWorkoutListView();
+              if (tab.id === 'inicio') prefetchHomeView();
+              else if (tab.id === 'treino') prefetchWorkoutListView();
               else if (tab.id === 'treino_ativo') prefetchActiveWorkoutView();
               else if (tab.id === 'perfil') prefetchProfileView();
             };
@@ -154,32 +199,25 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
                 onClick={() => handleTabClick(tab.id)}
                 onPointerDown={(e) => startLongPress(tab.id, e)}
                 onPointerMove={handleLongPressMove}
-                onPointerUp={cancelLongPress}
-                onPointerLeave={cancelLongPress}
-                onPointerCancel={cancelLongPress}
+                onPointerUp={handleLongPressEnd}
+                onPointerLeave={handleLongPressEnd}
+                onPointerCancel={handleLongPressEnd}
                 onContextMenu={(e) => {
                   if (tab.id === 'perfil') e.preventDefault();
                 }}
-                className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl transition-colors relative overflow-hidden cursor-pointer touch-manipulation select-none min-h-[48px] ${
+                className={`flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl transition-all duration-150 relative overflow-hidden cursor-pointer touch-manipulation select-none min-h-[48px] active:scale-[0.94] ${
                   isActive
                     ? 'text-emerald-300'
                     : isHighlight
                     ? 'text-amber-300'
-                    : 'text-slate-400 hover:text-slate-200 active:scale-95'
+                    : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                {isActive && (
-                  <div
-                    aria-hidden="true"
-                    className="absolute inset-x-1.5 inset-y-0.5 bg-emerald-500/12 rounded-xl animate-fadeIn"
-                  />
-                )}
-
                 <div className="relative z-10 flex items-center justify-center">
                   <Icon
-                    className={`w-[21px] h-[21px] ${
+                    className={`w-[21px] h-[21px] transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${
                       isActive
-                        ? 'stroke-[2.4] text-emerald-400'
+                        ? 'stroke-[2.4] text-emerald-400 scale-105'
                         : isHighlight
                         ? 'text-amber-400 fill-amber-400/20'
                         : 'text-slate-400'
@@ -193,7 +231,7 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
                 </div>
 
                 <span
-                  className={`text-[11px] font-semibold mt-0.5 tracking-tight truncate max-w-full relative z-10 ${
+                  className={`text-[11px] font-semibold mt-0.5 tracking-tight truncate max-w-full relative z-10 transition-colors duration-150 ${
                     isActive
                       ? 'text-emerald-300 font-bold'
                       : isHighlight
@@ -212,7 +250,11 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
       {/* Opção de Desconectar ao Segurar a Aba Perfil por 0.6s */}
       <ActionSheet
         isOpen={showLogoutConfirm}
-        onClose={() => setShowLogoutConfirm(false)}
+        onClose={() => {
+          clearLongPressResetTimer();
+          isLongPressTriggeredRef.current = false;
+          setShowLogoutConfirm(false);
+        }}
         title={t.nav.logoutSheetTitle}
         subtitle={t.nav.logoutSheetSubtitle}
         icon={<LogOut className="w-5 h-5 text-rose-400" />}
@@ -225,7 +267,11 @@ export const NavigationTabs: React.FC<NavigationTabsProps> = ({
           <div className="flex items-center gap-2.5 pt-1">
             <button
               type="button"
-              onClick={() => setShowLogoutConfirm(false)}
+              onClick={() => {
+                clearLongPressResetTimer();
+                isLongPressTriggeredRef.current = false;
+                setShowLogoutConfirm(false);
+              }}
               className="flex-1 min-h-[44px] py-2.5 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer active:scale-95 touch-manipulation"
             >
               {t.common.cancel}

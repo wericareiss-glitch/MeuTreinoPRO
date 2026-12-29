@@ -973,7 +973,7 @@ describe('Mobile 44px ergonomics and keyboard flow in HIIT, Warmup, and Compare 
       />
     );
 
-    const backdrop = container.firstElementChild as HTMLElement | null;
+    const backdrop = container.querySelector('[aria-hidden="true"]') as HTMLElement | null;
     expect(backdrop?.className).toContain('sm:backdrop-blur-md');
     expect(backdrop?.className).not.toMatch(/(^|\s)backdrop-blur-/);
     expect(container.querySelector('.overscroll-contain')).toBeTruthy();
@@ -1046,7 +1046,7 @@ describe('Mobile 44px ergonomics and keyboard flow in HIIT, Warmup, and Compare 
       />
     );
 
-    const backdrop = container.firstElementChild as HTMLElement | null;
+    const backdrop = (container.querySelector('[aria-hidden="true"]') || container.firstElementChild) as HTMLElement | null;
     expect(backdrop?.className).toContain('sm:backdrop-blur-sm');
     expect(backdrop?.className).not.toMatch(/(^|\s)backdrop-blur-/);
     expect(container.querySelector('.overscroll-contain')).toBeTruthy();
@@ -1402,7 +1402,7 @@ describe('Mobile 44px ergonomics and keyboard flow in HIIT, Warmup, and Compare 
 
     const dialog = getByRole('dialog');
     expect(dialog.className).toContain('env(safe-area-inset-bottom)');
-    expect(dialog.className).toContain('env(safe-area-inset-top)');
+    expect(dialog.parentElement?.className).toContain('env(safe-area-inset-top)');
 
     const googleBtn = getByRole('button', { name: /Continuar com Google|Continue with Google/i });
     const guestBtn = getByRole('button', { name: /visitante|guest/i });
@@ -1645,10 +1645,11 @@ describe('Mobile 44px ergonomics and keyboard flow in HIIT, Warmup, and Compare 
       />
     );
 
-    const backdrop = getByRole('dialog');
-    expect(backdrop.className).toContain('env(safe-area-inset-top)');
-    expect(backdrop.innerHTML).toContain('max-h-[92dvh]');
-    expect(backdrop.innerHTML).toContain('overscroll-contain');
+    const dialog = getByRole('dialog');
+    expect(dialog.parentElement?.className).toContain('env(safe-area-inset-top)');
+    expect(dialog.className).toContain('92dvh');
+    expect(dialog.className).toContain('--vvh');
+    expect(dialog.innerHTML).toContain('overscroll-contain');
 
     const continueBtn = getByRole('button', { name: /Continuar|Continue/i });
     expect(continueBtn.parentElement?.className).toContain('env(safe-area-inset-bottom)');
@@ -1743,8 +1744,8 @@ describe('Mobile 44px ergonomics and keyboard flow in HIIT, Warmup, and Compare 
     const labelId = dialog.getAttribute('aria-labelledby');
     expect(labelId).toBeTruthy();
     expect(document.getElementById(labelId!)?.textContent).toContain('MeuTreino Pro');
-    expect(dialog.className).toContain('env(safe-area-inset-left)');
-    expect(dialog.className).toContain('env(safe-area-inset-right)');
+    expect(dialog.parentElement?.className).toContain('env(safe-area-inset-left)');
+    expect(dialog.parentElement?.className).toContain('env(safe-area-inset-right)');
   });
 
   it('prevents accidental text selection on ActiveExerciseNav tabs and focus pager buttons', async () => {

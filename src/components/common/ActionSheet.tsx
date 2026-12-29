@@ -157,6 +157,7 @@ export const ActionSheetItem: React.FC<ActionSheetItemProps> = ({
   return (
     <button
       type="button"
+      aria-label={title}
       disabled={disabled}
       onClick={onClick}
       className={`w-full min-h-[54px] p-3.5 rounded-2xl border text-left flex items-center justify-between gap-3.5 transition-[background-color,border-color,color,transform,opacity] cursor-pointer active:scale-[0.99] touch-manipulation ${itemStyle} ${

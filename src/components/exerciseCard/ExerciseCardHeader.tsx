@@ -25,6 +25,7 @@ import { ExerciseCardMenu } from './ExerciseCardMenu';
 import { ExerciseGuideModal } from '../ExerciseGuideModal';
 import { HoldRepeatButton } from '../common/HoldRepeatButton';
 import { useI18n } from '../../utils/i18n';
+import { localizeExerciseName } from '../../utils/exerciseLocalization';
 import { formatWeight, formatWeightDelta, useWeightUnit } from '../../utils/weightUnit';
 
 interface ExerciseCardHeaderProps {
@@ -100,7 +101,8 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
   canToggleSuperset = false,
   onToggleSuperset,
 }) => {
-  const { tr } = useI18n();
+  const { tr, language } = useI18n();
+  const displayExerciseName = localizeExerciseName(exercise.name, language);
   const [weightUnit] = useWeightUnit();
   const [showMenu, setShowMenu] = React.useState(false);
   const [showGuide, setShowGuide] = React.useState(false);
@@ -150,14 +152,14 @@ export const ExerciseCardHeader: React.FC<ExerciseCardHeaderProps> = ({
                   : 'text-slate-500 hover:text-slate-200 hover:bg-slate-800/70'
               }`}
               title={tr('Segure e arraste para trocar a ordem deste exercício', 'Hold and drag to reorder this exercise', 'Mantén y arrastra para cambiar el orden')}
-              aria-label={tr(`Segure e arraste para trocar a ordem de ${exercise.name}`, `Hold and drag to reorder ${exercise.name}`, `Mantén y arrastra para reordenar ${exercise.name}`)}
+              aria-label={tr(`Segure e arraste para trocar a ordem de ${displayExerciseName}`, `Hold and drag to reorder ${displayExerciseName}`, `Mantén y arrastra para reordenar ${displayExerciseName}`)}
             >
               <GripVertical className="w-4 h-4" />
             </button>
           )}
 
           <h3 className="text-sm sm:text-base font-bold text-white tracking-tight truncate">
-            {exercise.name}
+            {displayExerciseName}
           </h3>
         </div>
 

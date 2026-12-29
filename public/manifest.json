@@ -9,11 +9,17 @@
   "scope": "/",
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
-  "background_color": "#090d16",
-  "theme_color": "#090d16",
+  "background_color": "#090e1a",
+  "theme_color": "#0d1424",
   "prefer_related_applications": false,
   "categories": ["fitness", "health", "sports", "lifestyle"],
   "icons": [
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
     {
       "src": "/pwa-192x192.png",
       "sizes": "192x192",
@@ -25,12 +31,6 @@
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
-    },
-    {
-      "src": "/pwa-maskable-512x512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
     },
     {
       "src": "/apple-touch-icon.png",
