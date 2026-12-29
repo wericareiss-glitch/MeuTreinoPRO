@@ -247,6 +247,7 @@ export function useFocusTrap(
   const onCloseRef = useRef(options?.onClose);
   onCloseRef.current = options?.onClose;
   const autoFocus = options?.autoFocus;
+  const hasOnClose = Boolean(options?.onClose);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -254,8 +255,8 @@ export function useFocusTrap(
       () => containerRef.current,
       {
         autoFocus,
-        onClose: options?.onClose ? () => onCloseRef.current?.() : undefined,
+        onClose: hasOnClose ? () => onCloseRef.current?.() : undefined,
       }
     );
-  }, [containerRef, isOpen, autoFocus, Boolean(options?.onClose)]);
+  }, [containerRef, isOpen, autoFocus, hasOnClose]);
 }

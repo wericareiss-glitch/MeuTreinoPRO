@@ -297,7 +297,35 @@ export function useWorkoutPersistence({
     return () => {
       cancelled = true;
     };
-  }, [uid]);
+  }, [
+    uid,
+    currentUserRef,
+    setHydratedUid,
+    setIsAddExerciseOpen,
+    setWarmupData,
+    setSwapData,
+    setEditingRoutine,
+    setIsManualWorkoutOpen,
+    setSplit,
+    setStrategy,
+    setWeeklyBudget,
+    setLevel,
+    setEquip,
+    setRestSeconds,
+    setTimerRestSeconds,
+    setPeriodizationStrategy,
+    routinesRef,
+    setRoutines,
+    activeRoutineIdRef,
+    setActiveRoutineId,
+    setActiveRoutineStartedAt,
+    workoutItemsRef,
+    setWorkoutItems,
+    logsRef,
+    setLogs,
+    workoutNotesRef,
+    setWorkoutNotes,
+  ]);
 
   // Mantém preferências de treino sincronizadas quando o perfil é editado (Perfil, Modal de Metas ou Sync Remoto)
   const prevProfilePrefsRef = useRef<{
@@ -310,60 +338,76 @@ export function useWorkoutPersistence({
     periodizationStrategy?: PeriodizationStrategy;
   }>({});
 
+  const hasCurrentUser = Boolean(currentUser);
+  const userWeeklyBudget = currentUser?.weeklyBudget;
+  const userLevel = currentUser?.level;
+  const userPreferredSplit = currentUser?.preferredSplit;
+  const userEquip = currentUser?.equip;
+  const userRestSeconds = currentUser?.restSeconds;
+  const userPeriodizationStrategy = currentUser?.periodizationStrategy;
+
   useEffect(() => {
-    if (!uid || !currentUser || hydratedUid !== uid) return;
+    if (!uid || !hasCurrentUser || hydratedUid !== uid) return;
     const prev = prevProfilePrefsRef.current;
     if (prev.uid !== uid) {
       prevProfilePrefsRef.current = {
         uid,
-        weeklyBudget: currentUser.weeklyBudget,
-        level: currentUser.level,
-        preferredSplit: currentUser.preferredSplit,
-        equip: currentUser.equip,
-        restSeconds: currentUser.restSeconds,
-        periodizationStrategy: currentUser.periodizationStrategy,
+        weeklyBudget: userWeeklyBudget,
+        level: userLevel,
+        preferredSplit: userPreferredSplit,
+        equip: userEquip,
+        restSeconds: userRestSeconds,
+        periodizationStrategy: userPeriodizationStrategy,
       };
       return;
     }
 
-    if (currentUser.weeklyBudget && currentUser.weeklyBudget !== prev.weeklyBudget) {
-      setWeeklyBudget(currentUser.weeklyBudget);
+    if (userWeeklyBudget && userWeeklyBudget !== prev.weeklyBudget) {
+      setWeeklyBudget(userWeeklyBudget);
     }
-    if (currentUser.level && currentUser.level !== prev.level) {
-      setLevel(currentUser.level);
+    if (userLevel && userLevel !== prev.level) {
+      setLevel(userLevel);
     }
-    if (currentUser.preferredSplit && currentUser.preferredSplit !== prev.preferredSplit) {
-      setSplit(currentUser.preferredSplit);
+    if (userPreferredSplit && userPreferredSplit !== prev.preferredSplit) {
+      setSplit(userPreferredSplit);
     }
-    if (currentUser.equip && currentUser.equip !== prev.equip) {
-      setEquip(currentUser.equip);
+    if (userEquip && userEquip !== prev.equip) {
+      setEquip(userEquip);
     }
-    if (currentUser.restSeconds && currentUser.restSeconds !== prev.restSeconds) {
-      setRestSeconds(currentUser.restSeconds);
-      setTimerRestSeconds(currentUser.restSeconds);
+    if (userRestSeconds && userRestSeconds !== prev.restSeconds) {
+      setRestSeconds(userRestSeconds);
+      setTimerRestSeconds(userRestSeconds);
     }
-    if (currentUser.periodizationStrategy && currentUser.periodizationStrategy !== prev.periodizationStrategy) {
-      setPeriodizationStrategy(currentUser.periodizationStrategy);
+    if (userPeriodizationStrategy && userPeriodizationStrategy !== prev.periodizationStrategy) {
+      setPeriodizationStrategy(userPeriodizationStrategy);
     }
 
     prevProfilePrefsRef.current = {
       uid,
-      weeklyBudget: currentUser.weeklyBudget,
-      level: currentUser.level,
-      preferredSplit: currentUser.preferredSplit,
-      equip: currentUser.equip,
-      restSeconds: currentUser.restSeconds,
-      periodizationStrategy: currentUser.periodizationStrategy,
+      weeklyBudget: userWeeklyBudget,
+      level: userLevel,
+      preferredSplit: userPreferredSplit,
+      equip: userEquip,
+      restSeconds: userRestSeconds,
+      periodizationStrategy: userPeriodizationStrategy,
     };
   }, [
     uid,
+    hasCurrentUser,
     hydratedUid,
-    currentUser?.weeklyBudget,
-    currentUser?.level,
-    currentUser?.preferredSplit,
-    currentUser?.equip,
-    currentUser?.restSeconds,
-    currentUser?.periodizationStrategy,
+    userWeeklyBudget,
+    userLevel,
+    userPreferredSplit,
+    userEquip,
+    userRestSeconds,
+    userPeriodizationStrategy,
+    setWeeklyBudget,
+    setLevel,
+    setSplit,
+    setEquip,
+    setRestSeconds,
+    setTimerRestSeconds,
+    setPeriodizationStrategy,
   ]);
 
   // Escuta sincronização remota da nuvem e hidratação do IndexedDB
@@ -453,7 +497,28 @@ export function useWorkoutPersistence({
       window.removeEventListener('meutreino:remote-sync-applied', handleRemoteSync);
       window.removeEventListener('meutreino:idb-hydrated', handleIdbHydrated);
     };
-  }, [uid]);
+  }, [
+    uid,
+    setWeeklyBudget,
+    setLevel,
+    setSplit,
+    setEquip,
+    setRestSeconds,
+    setTimerRestSeconds,
+    setPeriodizationStrategy,
+    routinesRef,
+    setRoutines,
+    activeRoutineIdRef,
+    setActiveRoutineId,
+    activeRoutineStartedAtRef,
+    setActiveRoutineStartedAt,
+    workoutItemsRef,
+    setWorkoutItems,
+    logsRef,
+    setLogs,
+    workoutNotesRef,
+    setWorkoutNotes,
+  ]);
 
   // Persist settings
   useEffect(() => {
@@ -513,7 +578,7 @@ export function useWorkoutPersistence({
         safeStorage.remove(`alex_u_${notesUid}_workout_notes`);
       }
     }
-  }, []);
+  }, [activeRoutineIdRef, logsRef, workoutNotesRef]);
 
   useEffect(() => {
     if (!uid || hydratedUid !== uid) return;
@@ -532,7 +597,7 @@ export function useWorkoutPersistence({
         }
       }
     }, 350);
-  }, [logs, uid, hydratedUid]);
+  }, [logs, uid, hydratedUid, activeRoutineIdRef, logsRef]);
 
   useEffect(() => {
     if (!uid || hydratedUid !== uid) return;
@@ -551,7 +616,7 @@ export function useWorkoutPersistence({
         }
       }
     }, 350);
-  }, [workoutNotes, uid, hydratedUid]);
+  }, [workoutNotes, uid, hydratedUid, activeRoutineIdRef, workoutNotesRef]);
 
   useEffect(() => {
     if (!uid || hydratedUid !== uid) return;

@@ -84,9 +84,11 @@ class HeartRateBleManager {
   private connectAttemptSeq = 0;
 
   private handleValueChanged = (event: Event) => {
-    const target = event.target as unknown as BleCharacteristicLike | null;
-    if (!target?.value) return;
-    const parsed = parseHeartRateMeasurement(target.value);
+    const rawTarget = event.target;
+    if (!rawTarget || typeof rawTarget !== 'object' || !('value' in rawTarget)) return;
+    const rawValue = (rawTarget as { value?: unknown }).value;
+    if (!(rawValue instanceof DataView)) return;
+    const parsed = parseHeartRateMeasurement(rawValue);
     if (parsed !== null && parsed !== this.bpm) {
       this.bpm = parsed;
       this.emit();

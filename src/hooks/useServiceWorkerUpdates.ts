@@ -32,10 +32,7 @@ export function useServiceWorkerUpdates(
     let lastUpdateCheckAt = Date.now();
     let cancelled = false;
 
-    const hasActiveWorkout = () =>
-      Boolean(
-        (window as unknown as { __meutreinoHasActiveWorkout?: boolean }).__meutreinoHasActiveWorkout
-      );
+    const hasActiveWorkout = () => Boolean(window.__meutreinoHasActiveWorkout);
 
     const triggerSkipWaiting = (worker: ServiceWorker | null | undefined) => {
       if (!worker || cancelled) return;

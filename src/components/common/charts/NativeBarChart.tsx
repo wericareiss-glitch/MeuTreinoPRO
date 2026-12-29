@@ -99,6 +99,43 @@ export function NativeBarChart<T>({
     },
   });
 
+  const handleChartClick = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (data.length === 0 || isClickSuppressed()) return;
+    const idx = resolveBarIndexFromClientX(e.currentTarget, e.clientX);
+    const nextPinned = pinnedIndex === idx ? null : idx;
+    setPinnedIndex(nextPinned);
+    if (nextPinned === null) {
+      setActiveIndex(null);
+    }
+  };
+
+  const handleChartKeyDown = (e: React.KeyboardEvent<SVGSVGElement>) => {
+    if (data.length === 0) return;
+    const baseIdx = currentIndex ?? data.length - 1;
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      const next = Math.min(data.length - 1, baseIdx + 1);
+      setActiveIndex(next);
+      setPinnedIndex(next);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const prev = Math.max(0, baseIdx - 1);
+      setActiveIndex(prev);
+      setPinnedIndex(prev);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      setActiveIndex(0);
+      setPinnedIndex(0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      setActiveIndex(data.length - 1);
+      setPinnedIndex(data.length - 1);
+    } else if (e.key === 'Escape') {
+      setActiveIndex(null);
+      setPinnedIndex(null);
+    }
+  };
+
   const gridStroke = isLight ? '#e2e8f0' : '#1f293d';
   const axisStroke = isLight ? '#cbd5e1' : '#334155';
   const tickFill = isLight ? '#475569' : '#94a3b8';
@@ -130,9 +167,14 @@ export function NativeBarChart<T>({
         <svg
           width={width}
           height={height}
-          role="img"
+          role="slider"
           aria-label={ariaLabel}
-          className="block w-full h-full overflow-visible touch-pan-y"
+          aria-valuemin={0}
+          aria-valuemax={Math.max(0, data.length - 1)}
+          aria-valuenow={currentIndex ?? Math.max(0, data.length - 1)}
+          aria-valuetext={activeDatum ? getXLabel(activeDatum) : undefined}
+          tabIndex={0}
+          className="block w-full h-full overflow-visible cursor-pointer touch-pan-y focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded-lg"
           onPointerDown={handleTouchPointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handleTouchPointerEnd}
@@ -140,6 +182,8 @@ export function NativeBarChart<T>({
           onPointerLeave={(e) => {
             if (e.pointerType !== 'touch') setActiveIndex(null);
           }}
+          onClick={handleChartClick}
+          onKeyDown={handleChartKeyDown}
         >
           <defs>
             <linearGradient id={`${baseId}-bar`} x1="0" y1="0" x2="0" y2="1">
@@ -199,17 +243,8 @@ export function NativeBarChart<T>({
             return (
               <g
                 key={idx}
-                className="cursor-pointer"
                 onPointerEnter={(e) => {
                   if (e.pointerType !== 'touch') setActiveIndex(idx);
-                }}
-                onClick={() => {
-                  if (isClickSuppressed()) return;
-                  const nextPinned = pinnedIndex === idx ? null : idx;
-                  setPinnedIndex(nextPinned);
-                  if (nextPinned === null) {
-                    setActiveIndex(null);
-                  }
                 }}
               >
                 {/* Invisible full-height hover column */}

@@ -156,6 +156,33 @@ export function NativeLineChart<T>({
     }
   };
 
+  const handleChartKeyDown = (e: React.KeyboardEvent<SVGSVGElement>) => {
+    if (data.length === 0) return;
+    const baseIdx = currentIndex ?? data.length - 1;
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      const next = Math.min(data.length - 1, baseIdx + 1);
+      setActiveIndex(next);
+      setPinnedIndex(next);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      const prev = Math.max(0, baseIdx - 1);
+      setActiveIndex(prev);
+      setPinnedIndex(prev);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      setActiveIndex(0);
+      setPinnedIndex(0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      setActiveIndex(data.length - 1);
+      setPinnedIndex(data.length - 1);
+    } else if (e.key === 'Escape') {
+      setActiveIndex(null);
+      setPinnedIndex(null);
+    }
+  };
+
   const gridStroke = isLight ? '#e2e8f0' : '#1f293d';
   const axisStroke = isLight ? '#cbd5e1' : '#334155';
   const tickFill = isLight ? '#475569' : '#94a3b8';
@@ -192,9 +219,14 @@ export function NativeLineChart<T>({
         <svg
           width={width}
           height={height}
-          role="img"
+          role="slider"
           aria-label={ariaLabel}
-          className="block w-full h-full overflow-visible cursor-crosshair touch-pan-y"
+          aria-valuemin={0}
+          aria-valuemax={Math.max(0, data.length - 1)}
+          aria-valuenow={currentIndex ?? Math.max(0, data.length - 1)}
+          aria-valuetext={activeDatum ? getXLabel(activeDatum) : undefined}
+          tabIndex={0}
+          className="block w-full h-full overflow-visible cursor-crosshair touch-pan-y focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded-lg"
           onPointerDown={handleTouchPointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handleTouchPointerEnd}
@@ -203,6 +235,7 @@ export function NativeLineChart<T>({
             if (e.pointerType !== 'touch') setActiveIndex(null);
           }}
           onClick={handlePointerClick}
+          onKeyDown={handleChartKeyDown}
         >
           <defs>
             {series.map((s) =>

@@ -70,6 +70,7 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
   const resolvedUserId = userId || currentUser?.id;
 
   const allExercises = useMemo(() => {
+    if (!isOpen) return [];
     const list: Exercise[] = [];
     const seen = new Set<string>();
     const pushUnique = (ex: Exercise) => {
@@ -144,10 +145,10 @@ export const ExerciseAnalyticsModal: React.FC<ExerciseAnalyticsModalProps> = ({
     return () => window.removeEventListener(EXERCISE_GOALS_UPDATED_EVENT, onGoalsUpdated);
   }, []);
 
-  const currentGoal = useMemo(
-    () => getExerciseGoal(selectedExerciseName, resolvedUserId, currentUser?.exerciseGoals),
-    [selectedExerciseName, resolvedUserId, currentUser?.exerciseGoals, goalRevision]
-  );
+  const currentGoal = useMemo(() => {
+    void goalRevision;
+    return getExerciseGoal(selectedExerciseName, resolvedUserId, currentUser?.exerciseGoals);
+  }, [selectedExerciseName, resolvedUserId, currentUser?.exerciseGoals, goalRevision]);
 
   useEffect(() => {
     setIsEditingGoal(false);

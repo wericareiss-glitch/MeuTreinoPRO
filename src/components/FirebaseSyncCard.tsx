@@ -4,44 +4,28 @@
  */
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { 
-  Cloud, 
-  RefreshCw, 
-  Check, 
-  AlertCircle, 
-  ShieldCheck, 
-  DownloadCloud, 
-  UploadCloud, 
+import {
+  Cloud,
+  RefreshCw,
+  Check,
+  AlertCircle,
+  ShieldCheck,
+  DownloadCloud,
+  UploadCloud,
   UserCheck,
-  ChevronDown,
-  ChevronUp,
-  Smartphone,
-  Layers,
-  History,
-  Activity,
-  User
 } from 'lucide-react';
 import { UserProfile } from '../types/workout';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { auth } from '../services/firebaseAuth';
 import type { IntegrityReport } from '../services/dataIntegritySync';
-import {
-  rebuildHistoryLogsFromSessions,
-  recalculateWeeklyVolumeFromSessions,
-} from '../utils/sessionRebuilder';
 import { safeStorage } from '../utils/storage';
-import { authStorage } from '../utils/auth';
 import { soundManager } from '../utils/audio';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { useI18n } from '../utils/i18n';
 import { useSyncStatus } from '../utils/syncStatus';
 import type { SyncConflictResolution } from '../utils/syncConflict';
-import { CUSTOM_EXERCISES_UPDATED_EVENT } from '../utils/customExercisesStorage';
-import {
-  ACHIEVED_GOALS_UPDATED_EVENT,
-  EXERCISE_GOALS_UPDATED_EVENT,
-} from '../utils/exerciseGoals';
-import { syncWeightUnitFromProfile } from '../utils/weightUnit';
+import { applyRestoredCloudSnapshot } from './firebaseSync/cloudRestoreApply';
+import { SyncIntegrityDetailsPanel } from './firebaseSync/SyncIntegrityDetailsPanel';
 
 interface FirebaseSyncCardProps {
   user: UserProfile;
@@ -355,97 +339,13 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
           return;
         }
 
-        // Limpa tombstones locais, fila offline e qualquer treino em andamento órfão para alinhar com a nuvem
-        safeStorage.remove(`alex_u_${targetUserId}_deleted_tombstones`);
-        safeStorage.remove(`alex_u_${targetUserId}_dirty_sync_queue`);
-        safeStorage.remove(`alex_u_${targetUserId}_active_routine_id`);
-        safeStorage.remove(`alex_u_${targetUserId}_active_routine_started_at`);
-        safeStorage.remove(`alex_u_${targetUserId}_workout`);
-        safeStorage.remove(`alex_u_${targetUserId}_current_logs`);
-        safeStorage.remove(`alex_u_${targetUserId}_workout_notes`);
-
-        let restoredProfile: UserProfile | undefined = undefined;
-        if (remoteData.profile) {
-          restoredProfile = {
-            ...targetUser,
-            ...remoteData.profile,
-            id: targetUserId,
-            password: '',
-          };
-          restoredProfile = authStorage.updateUserPreservingPassword(restoredProfile, {
-            preserveUpdatedAt: true,
-          });
-          const restoredCustomEx = Array.isArray(restoredProfile.customExercises)
-            ? restoredProfile.customExercises
-            : [];
-          const restoredGoals =
-            restoredProfile.exerciseGoals && typeof restoredProfile.exerciseGoals === 'object'
-              ? restoredProfile.exerciseGoals
-              : {};
-          const restoredAchieved = Array.isArray(restoredProfile.achievedGoals)
-            ? restoredProfile.achievedGoals
-            : [];
-          safeStorage.set(`alex_u_${targetUserId}_custom_exercises`, restoredCustomEx);
-          safeStorage.set(`alex_u_${targetUserId}_exercise_goals`, restoredGoals);
-          safeStorage.set(`alex_u_${targetUserId}_achieved_goals`, restoredAchieved);
-          syncWeightUnitFromProfile(restoredProfile.weightUnit);
-          if (typeof window !== 'undefined') {
-            window.dispatchEvent(
-              new CustomEvent(CUSTOM_EXERCISES_UPDATED_EVENT, {
-                detail: { userId: targetUserId, exercises: restoredCustomEx },
-              })
-            );
-            window.dispatchEvent(
-              new CustomEvent(EXERCISE_GOALS_UPDATED_EVENT, {
-                detail: { userId: targetUserId, goals: restoredGoals },
-              })
-            );
-            window.dispatchEvent(
-              new CustomEvent(ACHIEVED_GOALS_UPDATED_EVENT, {
-                detail: { userId: targetUserId, milestones: restoredAchieved },
-              })
-            );
-          }
-        }
-        safeStorage.set(`alex_u_${targetUserId}_routines`, restoredRoutines);
-        safeStorage.set(`alex_u_${targetUserId}_has_init_routines`, true);
-        safeStorage.set(`alex_u_${targetUserId}_sessions`, restoredSessions);
-        safeStorage.set(
-          `alex_u_${targetUserId}_history_logs`,
-          rebuildHistoryLogsFromSessions(restoredSessions, restoredRoutines, targetUserId)
-        );
-        safeStorage.set(
-          `alex_u_${targetUserId}_weekly_volume`,
-          recalculateWeeklyVolumeFromSessions(restoredSessions)
-        );
-        const { saveMeasurementsPhotosBatchToIdb } = await import('../utils/photoVaultIdb');
-        const strippedMeasurements = await saveMeasurementsPhotosBatchToIdb(
-          targetUserId,
-          restoredMeasurements
-        );
-        safeStorage.set(`alex_u_${targetUserId}_measurements`, strippedMeasurements);
-
-        const nowIso = new Date().toISOString();
-        safeStorage.set(`firebase_last_sync_${targetUserId}`, nowIso);
-        safeStorage.set(`firebase_last_incremental_sync_${targetUserId}`, nowIso);
+        const { nowIso } = await applyRestoredCloudSnapshot(targetUserId, targetUser, {
+          profile: remoteData.profile,
+          routines: restoredRoutines,
+          sessions: restoredSessions,
+          measurements: restoredMeasurements,
+        });
         setLastSyncTime(nowIso);
-
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(
-            new CustomEvent('meutreino:remote-sync-applied', {
-              detail: {
-                userId: targetUserId,
-                hasLocalUpdates: true,
-                clearActiveWorkout: true,
-                profileUpdated: hasProfile,
-                ...(restoredProfile ? { profile: restoredProfile } : {}),
-                routines: restoredRoutines,
-                sessions: restoredSessions,
-                measurements: restoredMeasurements,
-              },
-            })
-          );
-        }
         setFeedback({
           type: 'success',
           message: tr(
@@ -704,128 +604,13 @@ export const FirebaseSyncCard: React.FC<FirebaseSyncCardProps> = ({ user, onRefr
         )}
       </div>
 
-      {/* Botão de Expansão do Relatório de Sincronização */}
-      <button
-        type="button"
-        onClick={() => setShowDetails((prev) => !prev)}
-        className="w-full min-h-[44px] sm:min-h-[38px] flex items-center justify-between px-3 py-2 rounded-xl bg-slate-900/50 hover:bg-slate-900 border border-slate-800/80 text-xs text-slate-400 hover:text-slate-200 transition-[background-color,border-color,color,transform,opacity] cursor-pointer active:scale-[0.99] touch-manipulation"
-      >
-        <span className="flex items-center gap-2 min-w-0">
-          <Activity className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-          <span>{tr('Resumo da Sincronização', 'Sync Summary', 'Resumen de Sincronización')}</span>
-          {integrityReport && (
-            <>
-              <span aria-hidden="true" className="text-slate-600">·</span>
-              <span
-                className={`text-[11px] font-mono tabular-nums font-semibold ${
-                  integrityReport.status === 'error'
-                    ? 'text-rose-400'
-                    : 'text-emerald-400'
-                }`}
-              >
-                {integrityReport.status === 'error'
-                  ? tr('Erro', 'Error', 'Error')
-                  : integrityReport.status === 'healthy'
-                  ? tr('Sincronizado', 'Synced', 'Sincronizado')
-                  : tr(
-                      `${integrityReport.discrepanciesResolved} atualizados`,
-                      `${integrityReport.discrepanciesResolved} updated`,
-                      `${integrityReport.discrepanciesResolved} actualizados`
-                    )}
-              </span>
-            </>
-          )}
-        </span>
-        {showDetails ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-      </button>
-
-      {/* Painel Expansível de Detalhes da Integridade */}
-      {showDetails && (
-        <div className="mt-3 p-4 rounded-2xl bg-slate-950/60 border border-slate-800/80 space-y-3 animate-fadeIn text-xs">
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            {/* Sessões / Histórico */}
-            <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
-              <div className="flex items-center gap-1.5 text-slate-400 mb-1">
-                <History className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="font-semibold text-[11px]">{tr('Treinos', 'Workouts', 'Entrenos')}</span>
-              </div>
-              <div className="text-slate-200 font-mono tabular-nums text-xs">
-                {integrityReport?.details.sessions.mergedTotal ?? '—'}
-                <span className="text-[11px] text-slate-400 block">
-                  {integrityReport?.details.sessions.localCount ?? 0} loc / {integrityReport?.details.sessions.remoteCount ?? 0} {tr('nuvem', 'cloud', 'nube')}
-                </span>
-              </div>
-            </div>
-
-            {/* Rotinas */}
-            <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
-              <div className="flex items-center gap-1.5 text-slate-400 mb-1">
-                <Layers className="w-3.5 h-3.5 text-slate-300" />
-                <span className="font-semibold text-[11px]">{tr('Rotinas', 'Routines', 'Rutinas')}</span>
-              </div>
-              <div className="text-slate-200 font-mono tabular-nums text-xs">
-                {integrityReport?.details.routines.mergedTotal ?? '—'}
-                <span className="text-[11px] text-slate-400 block">
-                  {integrityReport?.details.routines.localCount ?? 0} loc / {integrityReport?.details.routines.remoteCount ?? 0} {tr('nuvem', 'cloud', 'nube')}
-                </span>
-              </div>
-            </div>
-
-            {/* Medidas */}
-            <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
-              <div className="flex items-center gap-1.5 text-slate-400 mb-1">
-                <Activity className="w-3.5 h-3.5 text-amber-400" />
-                <span className="font-semibold text-[11px]">{tr('Medidas', 'Measures', 'Medidas')}</span>
-              </div>
-              <div className="text-slate-200 font-mono tabular-nums text-xs">
-                {integrityReport?.details.measurements.mergedTotal ?? '—'}
-                <span className="text-[11px] text-slate-400 block">
-                  {integrityReport?.details.measurements.localCount ?? 0} loc / {integrityReport?.details.measurements.remoteCount ?? 0} {tr('nuvem', 'cloud', 'nube')}
-                </span>
-              </div>
-            </div>
-
-            {/* Perfil */}
-            <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800">
-              <div className="flex items-center gap-1.5 text-slate-400 mb-1">
-                <User className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="font-semibold text-[11px]">{tr('Perfil', 'Profile', 'Perfil')}</span>
-              </div>
-              <div className="text-emerald-400 font-medium text-[11px]">
-                {!integrityReport
-                  ? '—'
-                  : integrityReport.details.profile.status === 'in_sync'
-                  ? tr('Sincronizado', 'Synced', 'Sincronizado')
-                  : integrityReport.details.profile.status === 'merged_to_local'
-                  ? tr('Atualizado', 'Updated', 'Actualizado')
-                  : tr('Alinhado', 'Aligned', 'Alineado')}
-              </div>
-            </div>
-          </div>
-
-          <div className="p-2.5 rounded-xl bg-slate-900/80 border border-slate-800 text-[11px] text-slate-400 flex items-start gap-2">
-            <Smartphone className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-            <div>
-              <span className="text-slate-200 font-semibold block mb-0.5">
-                {isCloudConnected
-                  ? tr('Sincronização Multi-Dispositivo Ativa', 'Multi-Device Sync Active', 'Sincronización Multidispositivo Activa')
-                  : tr('Armazenamento Local Ativo', 'Local Storage Active', 'Almacenamiento Local Activo')}
-              </span>
-              {isCloudConnected
-                ? tr(
-                    'O aplicativo sincroniza automaticamente seus treinos ao reconectar à internet, permitindo usar o celular na academia e o computador em casa sem perder nenhuma série.',
-                    'The app automatically syncs your workouts when reconnecting to the internet, letting you train on mobile and review on desktop without losing a single set.',
-                    'La app sincroniza automáticamente tus entrenamientos al reconectarte a internet, permitiéndote entrenar en el móvil y revisar en el ordenador sin perder ninguna serie.'
-                  )
-                : tr(
-                    'Seus treinos estão salvos com segurança neste aparelho. Conecte uma conta Google para ativar a sincronização automática na nuvem.',
-                    'Your workouts are safely saved on this device. Connect a Google account to enable automatic cloud sync.',
-                    'Tus entrenamientos están guardados de forma segura en este dispositivo. Conecta una cuenta de Google para activar la sincronización automática en la nube.'
-                  )}
-            </div>
-          </div>
-        </div>
-      )}
+      <SyncIntegrityDetailsPanel
+        integrityReport={integrityReport}
+        showDetails={showDetails}
+        onToggleDetails={() => setShowDetails((prev) => !prev)}
+        isCloudConnected={isCloudConnected}
+        tr={tr}
+      />
 
       <p className="text-[11px] text-slate-500 text-center mt-3">
         {isCloudConnected

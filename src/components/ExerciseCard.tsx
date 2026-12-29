@@ -5,7 +5,6 @@
 
 import React, { useState, useMemo, useRef, useEffect, useCallback } from 'react';
 import { ChevronDown, Trash2 } from 'lucide-react';
-import { WorkoutLogs } from '../types/workout';
 import { MUSCLE_NAMES } from '../data/muscleNames';
 import { safeStorage, parseDecimalNumber } from '../utils/storage';
 import { getOptimalProgressionSuggestion } from '../utils/progressiveOverload';
@@ -37,93 +36,13 @@ const PlateCalculatorModal = React.lazy(() =>
   import('./PlateCalculatorModal').then((m) => ({ default: m.PlateCalculatorModal }))
 );
 
+import {
+  areExerciseLogsEqualForCard,
+  areExerciseCardPropsEqual,
+} from './exerciseCard/exerciseCardComparators';
+
 export type { ExerciseCardProps };
-
-export function areExerciseLogsEqualForCard(
-  exerciseId: string,
-  setsCount: number,
-  prevLogs: WorkoutLogs,
-  nextLogs: WorkoutLogs,
-  itemId?: string
-): boolean {
-  if (prevLogs === nextLogs) return true;
-  const maxSets = Math.max(setsCount, 10);
-  for (let s = 1; s <= maxSets; s++) {
-    const keysToCheck = itemId ? [`${itemId}__${s}`, `${exerciseId}_${s}`] : [`${exerciseId}_${s}`];
-    for (const key of keysToCheck) {
-      const a = prevLogs[key];
-      const b = nextLogs[key];
-      if (a === b) continue;
-      if (!a || !b) return false;
-      if (
-        a.weight !== b.weight ||
-        a.reps !== b.reps ||
-        a.done !== b.done ||
-        a.setType !== b.setType
-      ) {
-        return false;
-      }
-    }
-  }
-  return true;
-}
-
-export function areExerciseCardPropsEqual(
-  prev: ExerciseCardProps,
-  next: ExerciseCardProps
-): boolean {
-  if (
-    prev.index !== next.index ||
-    prev.canMoveUp !== next.canMoveUp ||
-    prev.canMoveDown !== next.canMoveDown ||
-    prev.isDragging !== next.isDragging ||
-    prev.dragOffsetY !== next.dragOffsetY ||
-    prev.isHoldingDrag !== next.isHoldingDrag ||
-    prev.isDropTarget !== next.isDropTarget ||
-    prev.hideDragHandle !== next.hideDragHandle ||
-    prev.disableCardSwipeDelete !== next.disableCardSwipeDelete ||
-    prev.sessions !== next.sessions
-  ) {
-    return false;
-  }
-
-  const prevDup = Boolean(
-    prev.allWorkoutItems &&
-      prev.allWorkoutItems.filter((it) => it.exercise.id === prev.item.exercise.id).length > 1
-  );
-  const nextDup = Boolean(
-    next.allWorkoutItems &&
-      next.allWorkoutItems.filter((it) => it.exercise.id === next.item.exercise.id).length > 1
-  );
-  if (prevDup !== nextDup) {
-    return false;
-  }
-
-  if (prev.item !== next.item) {
-    if (
-      prev.item.id !== next.item.id ||
-      prev.item.sets !== next.item.sets ||
-      prev.item.reps !== next.item.reps ||
-      prev.item.rest !== next.item.rest ||
-      prev.item.muscleKey !== next.item.muscleKey ||
-      prev.item.supersetGroup !== next.item.supersetGroup ||
-      prev.item.exercise.id !== next.item.exercise.id ||
-      prev.item.exercise.name !== next.item.exercise.name
-    ) {
-      return false;
-    }
-  }
-
-  const exId = next.item.exercise.id;
-  if (!areExerciseLogsEqualForCard(exId, next.item.sets, prev.logs, next.logs, next.item.id)) {
-    return false;
-  }
-  if (!areExerciseLogsEqualForCard(exId, next.item.sets, prev.history, next.history)) {
-    return false;
-  }
-
-  return true;
-}
+export { areExerciseLogsEqualForCard, areExerciseCardPropsEqual };
 
 export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
   item,
@@ -514,9 +433,11 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
     >
       {/* Camada vermelha revelada suavemente ao arrastar o card para a esquerda */}
       {!disableCardSwipeDelete && onDeleteExercise && (
-        <div
+        <button
+          type="button"
           className="absolute inset-y-0 right-0 w-36 bg-gradient-to-l from-rose-600 via-rose-600 to-rose-700/95 flex items-center justify-center gap-2 text-white btn-solid-white-text font-black text-xs px-3 select-none cursor-pointer z-0 rounded-r-2xl transition-colors"
           onClick={requestCardDeleteConfirmation}
+          aria-label={tr('Excluir exercício', 'Delete exercise', 'Eliminar ejercicio')}
         >
           <Trash2
             className={`w-5 h-5 stroke-[2.5] transition-transform duration-200 ${
@@ -528,7 +449,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = React.memo(({
               ? tr('Solte p/ Excluir', 'Release to Delete', 'Suelta p/ Eliminar')
               : t.common.delete}
           </span>
-        </div>
+        </button>
       )}
 
       {/* Card do Exercício com translação de swipe suave */}

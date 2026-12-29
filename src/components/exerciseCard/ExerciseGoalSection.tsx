@@ -79,10 +79,10 @@ export function useExerciseGoalController({
     return () => window.removeEventListener(EXERCISE_GOALS_UPDATED_EVENT, onGoalsUpdated);
   }, []);
 
-  const activeGoal = useMemo(
-    () => getExerciseGoal(exerciseName, currentUser?.id, currentUser?.exerciseGoals),
-    [exerciseName, currentUser?.id, currentUser?.exerciseGoals, goalRevision]
-  );
+  const activeGoal = useMemo(() => {
+    void goalRevision;
+    return getExerciseGoal(exerciseName, currentUser?.id, currentUser?.exerciseGoals);
+  }, [exerciseName, currentUser?.id, currentUser?.exerciseGoals, goalRevision]);
 
   const activeGoalLabel = useMemo(
     () => formatExerciseGoalLabel(activeGoal, weightUnit),

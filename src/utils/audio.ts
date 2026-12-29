@@ -21,7 +21,7 @@ class SoundManager {
   private getContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
     if (!this.ctx || this.ctx.state === 'closed') {
-      const AudioClass = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const AudioClass = window.AudioContext || window.webkitAudioContext;
       if (AudioClass) {
         const nextCtx = new AudioClass();
         nextCtx.onstatechange = () => {

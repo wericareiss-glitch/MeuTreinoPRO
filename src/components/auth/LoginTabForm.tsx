@@ -52,7 +52,7 @@ interface LoginTabFormProps {
   onImportBackup: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onBackupPasswordChange: (val: string) => void;
   onCancelBackupDecrypt: () => void;
-  onDecryptBackup: (e: React.FormEvent) => void;
+  onDecryptBackup: (e: React.SyntheticEvent) => void;
 }
 
 export const LoginTabForm: React.FC<LoginTabFormProps> = ({
@@ -215,7 +215,6 @@ export const LoginTabForm: React.FC<LoginTabFormProps> = ({
               }}
               placeholder={tr('PIN de 4 a 6 dígitos', '4 to 6 digit PIN', 'PIN de 4 a 6 dígitos')}
               className="flex-1 min-h-[44px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-center font-mono tracking-[0.25em] text-[16px] sm:text-sm font-bold text-white focus:outline-none focus:border-emerald-500"
-              autoFocus
             />
             <button
               type="button"
@@ -344,7 +343,7 @@ export const LoginTabForm: React.FC<LoginTabFormProps> = ({
                 if (e.key === 'Enter') {
                   e.preventDefault();
                   if (!isDecryptingBackup && backupDecryptPassword.trim()) {
-                    onDecryptBackup(e as unknown as React.FormEvent);
+                    onDecryptBackup(e);
                   }
                 }
               }}
@@ -362,7 +361,7 @@ export const LoginTabForm: React.FC<LoginTabFormProps> = ({
               <button
                 type="button"
                 disabled={isDecryptingBackup || !backupDecryptPassword.trim()}
-                onClick={(e) => onDecryptBackup(e as unknown as React.FormEvent)}
+                onClick={(e) => onDecryptBackup(e)}
                 className="min-h-[44px] px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-bold cursor-pointer active:scale-95 touch-manipulation"
               >
                 {isDecryptingBackup ? tr('Abrindo...', 'Unlocking...', 'Abriendo...') : tr('Desbloquear', 'Unlock', 'Desbloquear')}

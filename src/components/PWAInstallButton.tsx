@@ -88,15 +88,18 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
       {/* iOS Safari Guided Installation Modal */}
       {showIOSGuide && typeof document !== 'undefined' && createPortal(
-        <div
-          className="fixed inset-0 z-[1100] flex items-center justify-center pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] bg-black/85 sm:bg-black/80 sm:backdrop-blur-sm animate-fadeIn"
-          onClick={() => setShowIOSGuide(false)}
-        >
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] bg-black/85 sm:bg-black/80 sm:backdrop-blur-sm animate-fadeIn">
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label={t.common.close}
+            onClick={() => setShowIOSGuide(false)}
+            className="fixed inset-0 w-full h-full bg-transparent cursor-default"
+          />
           <div
             ref={iosDialogRef}
             tabIndex={-1}
-            className="bg-[#0f172a] border border-slate-700 rounded-3xl w-full max-w-sm max-h-[90dvh] overflow-y-auto overscroll-contain p-5 shadow-2xl relative outline-none"
-            onClick={(e) => e.stopPropagation()}
+            className="bg-[#0f172a] border border-slate-700 rounded-3xl w-full max-w-sm max-h-[90dvh] overflow-y-auto overscroll-contain p-5 shadow-2xl relative z-10 outline-none"
             role="dialog"
             aria-modal="true"
             aria-label={t.nav.installIosTitle}
@@ -155,15 +158,18 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
 
       {/* Android / Browser / Desktop Guided Installation Modal */}
       {showBrowserGuide && typeof document !== 'undefined' && createPortal(
-        <div
-          className="fixed inset-0 z-[1100] flex items-center justify-center pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] bg-black/85 sm:bg-black/80 sm:backdrop-blur-sm animate-fadeIn"
-          onClick={() => setShowBrowserGuide(false)}
-        >
+        <div className="fixed inset-0 z-[1100] flex items-center justify-center pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] bg-black/85 sm:bg-black/80 sm:backdrop-blur-sm animate-fadeIn">
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label={t.common.close}
+            onClick={() => setShowBrowserGuide(false)}
+            className="fixed inset-0 w-full h-full bg-transparent cursor-default"
+          />
           <div
             ref={browserDialogRef}
             tabIndex={-1}
-            className="bg-[#0f172a] border border-slate-700 rounded-3xl w-full max-w-sm max-h-[90dvh] overflow-y-auto overscroll-contain p-5 shadow-2xl relative outline-none"
-            onClick={(e) => e.stopPropagation()}
+            className="bg-[#0f172a] border border-slate-700 rounded-3xl w-full max-w-sm max-h-[90dvh] overflow-y-auto overscroll-contain p-5 shadow-2xl relative z-10 outline-none"
             role="dialog"
             aria-modal="true"
             aria-label={isAndroid ? t.nav.installAndroidTitle : t.nav.installDesktopTitle}

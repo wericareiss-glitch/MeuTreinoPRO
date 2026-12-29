@@ -32,6 +32,7 @@ import {
 } from './sessionRebuilder';
 import { readTombstones, recordDirtySyncItems } from './syncQueue';
 import { saveMeasurementsPhotosBatchToIdb } from './photoVaultIdb';
+import { isValidNutritionPlan } from './backupGuards';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -370,8 +371,8 @@ export async function applyRestoredBackup(
       customExercises: safeCustomExercises,
       exerciseGoals: safeExerciseGoals,
       achievedGoals: safeAchievedGoals,
-      nutritionPlan: isPlainObject(parsed.user.nutritionPlan)
-        ? (parsed.user.nutritionPlan as unknown as UserProfile['nutritionPlan'])
+      nutritionPlan: isValidNutritionPlan(parsed.user.nutritionPlan)
+        ? parsed.user.nutritionPlan
         : currentUser.nutritionPlan,
       frequency: Math.round(clampNum(parsed.user.frequency, 1, 7, currentUser.frequency || 4)),
       weeklyBudget: safeWeeklyBudget,

@@ -257,31 +257,8 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
                 step.weightDisplay > 0 &&
                 (step.plateCalc.platesPerSide.length > 0 || (barWeight > 0 && step.weightDisplay === barWeight));
 
-              return (
-                <div
-                  key={step.id}
-                  onClick={onInjectWarmupSets ? () => toggleStep(step.id) : undefined}
-                  role={onInjectWarmupSets ? 'button' : undefined}
-                  aria-pressed={onInjectWarmupSets ? isSelected : undefined}
-                  tabIndex={onInjectWarmupSets ? 0 : undefined}
-                  onKeyDown={
-                    onInjectWarmupSets
-                      ? (e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            toggleStep(step.id);
-                          }
-                        }
-                      : undefined
-                  }
-                  className={`bg-[#0d1424] border rounded-xl p-3.5 transition-[background-color,border-color,color,transform,opacity] ${
-                    onInjectWarmupSets ? 'cursor-pointer active:scale-[0.99] touch-manipulation' : ''
-                  } ${
-                    isSelected
-                      ? meta.borderClass
-                      : 'border-slate-800/60 opacity-50'
-                  }`}
-                >
+              const stepContent = (
+                <>
                   <div className="flex items-center justify-between gap-2 mb-1">
                     <span className={`text-xs font-bold flex items-center gap-2 ${meta.titleColorClass}`}>
                       {onInjectWarmupSets ? (
@@ -326,6 +303,30 @@ export const WarmupModal: React.FC<WarmupModalProps> = ({
                   <p className={`text-xs text-slate-400 ${onInjectWarmupSets ? 'pl-6' : ''}`}>
                     {meta.desc}
                   </p>
+                </>
+              );
+
+              const cardClasses = `w-full text-left bg-[#0d1424] border rounded-xl p-3.5 transition-[background-color,border-color,color,transform,opacity] ${
+                onInjectWarmupSets ? 'cursor-pointer active:scale-[0.99] touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400' : ''
+              } ${
+                isSelected
+                  ? meta.borderClass
+                  : 'border-slate-800/60 opacity-50'
+              }`;
+
+              return onInjectWarmupSets ? (
+                <button
+                  key={step.id}
+                  type="button"
+                  onClick={() => toggleStep(step.id)}
+                  aria-pressed={isSelected}
+                  className={cardClasses}
+                >
+                  {stepContent}
+                </button>
+              ) : (
+                <div key={step.id} className={cardClasses}>
+                  {stepContent}
                 </div>
               );
             })}

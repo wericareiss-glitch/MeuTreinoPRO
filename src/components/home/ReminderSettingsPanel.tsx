@@ -112,7 +112,7 @@ export const ReminderSettingsPanel: React.FC<ReminderSettingsPanelProps> = ({
                   enterKeyHint="done"
                   value={slot}
                   onChange={(e) => onUpdatePrimaryTime(idx, e.target.value)}
-                  className="bg-transparent text-[16px] sm:text-sm font-mono font-bold text-amber-300 focus:outline-none cursor-pointer touch-manipulation"
+                  className="bg-transparent text-[16px] sm:text-sm font-mono font-bold text-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-md cursor-pointer touch-manipulation"
                 />
                 {configuredTimes.length > 1 && (
                   <button

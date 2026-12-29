@@ -16,7 +16,7 @@ export function isProductionLogging(): boolean {
     return forceProdOverride;
   }
   try {
-    const metaEnv = (import.meta as unknown as { env?: { PROD?: boolean; MODE?: string } }).env;
+    const metaEnv = import.meta.env;
     if (metaEnv && typeof metaEnv.PROD === 'boolean') {
       return metaEnv.PROD;
     }

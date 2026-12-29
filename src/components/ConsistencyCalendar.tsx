@@ -166,6 +166,7 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
       });
     }
 
+    void todayKey;
     return list;
   }, [sessions, cardioSessions, todayKey]);
 
@@ -225,6 +226,7 @@ export const ConsistencyCalendar: React.FC<ConsistencyCalendarProps> = ({
     const expectedDays = Math.max(1, elapsedDays.length * (weeklyFrequencyGoal / 7));
     const consistencyRate = Math.min(100, Math.round((totalActiveDays / expectedDays) * 100));
 
+    void todayKey;
     return {
       daysWithWorkout,
       daysWithCardio,

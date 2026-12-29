@@ -124,6 +124,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
   };
 
   const savedDeviceProfiles = useMemo<SavedDeviceProfileItem[]>(() => {
+    void tab;
     if (!isOpen) return [];
     return authStorage
       .getUsers()
@@ -193,7 +194,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
     reader.readAsText(file);
   };
 
-  const handleDecryptAuthBackup = async (e: React.FormEvent) => {
+  const handleDecryptAuthBackup = async (e: React.SyntheticEvent) => {
     e.preventDefault();
     if (!pendingEncryptedBackup) return;
     setError(null);
@@ -470,7 +471,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onSuccess, onClose
     typeof window !== 'undefined' &&
     (/iphone|ipad|ipod/i.test(window.navigator.userAgent) ||
       (/macintosh/i.test(window.navigator.userAgent) && window.navigator.maxTouchPoints > 1)) &&
-    ((window.navigator as unknown as { standalone?: boolean }).standalone === true ||
+    (window.navigator.standalone === true ||
       window.matchMedia('(display-mode: standalone)').matches);
 
   return (

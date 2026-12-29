@@ -262,8 +262,14 @@ export function usePushNotificationController({
     };
   }, [userId]);
 
-  const nextReminderInfo = useMemo(() => getNextScheduledReminderInfo(config), [config, language]);
-  const habitAnalysis = useMemo(() => analyzeWorkoutHabits(sessions || []), [sessions, language]);
+  const nextReminderInfo = useMemo(() => {
+    void language;
+    return getNextScheduledReminderInfo(config);
+  }, [config, language]);
+  const habitAnalysis = useMemo(() => {
+    void language;
+    return analyzeWorkoutHabits(sessions || []);
+  }, [sessions, language]);
 
   const updateAndSave = useCallback(
     (next: DailyReminderConfig) => {

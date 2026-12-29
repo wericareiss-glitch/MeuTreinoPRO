@@ -50,7 +50,6 @@ export const EncryptedBackupSheet: React.FC<EncryptedBackupSheetProps> = ({
             autoCorrect="off"
             spellCheck={false}
             enterKeyHint="done"
-            autoFocus
             value={password}
             onChange={(e) => onPasswordChange(e.target.value)}
             placeholder={tr('Senha do backup...', 'Backup passphrase...', 'Contraseña del respaldo...')}

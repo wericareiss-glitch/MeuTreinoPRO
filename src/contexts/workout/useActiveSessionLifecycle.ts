@@ -116,7 +116,8 @@ export function useActiveSessionLifecycle({
       setRoutines(nextRoutines);
       if (uid) {
         safeStorage.set(`alex_u_${uid}_routines`, nextRoutines);
-        if (currentUserRef.current && !currentUserRef.current.isVisitor && updatedRoutineForCloud) {
+        const activeUser = currentUserRef.current;
+        if (activeUser && !activeUser.isVisitor && updatedRoutineForCloud) {
           const syncedRoutineId = updatedRoutineForCloud.id;
           recordDirtySyncItem(uid, 'routines', syncedRoutineId);
           void import('../../services/firebase')
@@ -128,7 +129,7 @@ export function useActiveSessionLifecycle({
         }
       }
     },
-    [uid]
+    [uid, activeRoutineIdRef, routinesRef, setRoutines, currentUserRef]
   );
 
   const handleStartWorkout = useCallback(
@@ -161,7 +162,22 @@ export function useActiveSessionLifecycle({
       );
       onStartNav?.();
     },
-    [uid, onShowToast]
+    [
+      uid,
+      onShowToast,
+      activeRoutineIdRef,
+      activeRoutineStartedAtRef,
+      workoutItemsRef,
+      logsRef,
+      workoutNotesRef,
+      setActiveRoutineId,
+      setActiveRoutineStartedAt,
+      setWorkoutItems,
+      setLogs,
+      setWorkoutNotes,
+      setTimerResetKey,
+      trRef,
+    ]
   );
 
   const handleDiscardActiveWorkout = useCallback(
@@ -192,7 +208,22 @@ export function useActiveSessionLifecycle({
       );
       onCancelNav?.();
     },
-    [uid, onShowToast]
+    [
+      uid,
+      onShowToast,
+      activeRoutineIdRef,
+      activeRoutineStartedAtRef,
+      workoutItemsRef,
+      logsRef,
+      workoutNotesRef,
+      setActiveRoutineId,
+      setActiveRoutineStartedAt,
+      setWorkoutItems,
+      setLogs,
+      setWorkoutNotes,
+      setTimerResetKey,
+      trRef,
+    ]
   );
 
   const finishAndSaveSession = useCallback(
@@ -368,7 +399,27 @@ export function useActiveSessionLifecycle({
 
       onFinishedNav?.();
     },
-    [uid, activeRoutine, split, history, sessions, addCompletedSession, onShowToast]
+    [
+      uid,
+      activeRoutine,
+      split,
+      history,
+      sessions,
+      addCompletedSession,
+      onShowToast,
+      workoutItemsRef,
+      logsRef,
+      activeRoutineStartedAtRef,
+      workoutNotesRef,
+      activeRoutineIdRef,
+      setActiveRoutineId,
+      setActiveRoutineStartedAt,
+      setWorkoutItems,
+      setLogs,
+      setWorkoutNotes,
+      setTimerResetKey,
+      trRef,
+    ]
   );
 
   return {

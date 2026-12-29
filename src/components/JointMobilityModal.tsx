@@ -4,23 +4,21 @@
  */
 
 import React, { useState, useEffect, useMemo, useRef, useId } from 'react';
-import { 
-  X, 
-  Play, 
-  Pause, 
-  RotateCcw, 
-  CheckCircle2, 
-  ChevronRight, 
-  ChevronLeft, 
-  Sparkles, 
-  ShieldCheck, 
-  Flame, 
+import {
+  X,
+  Play,
+  Pause,
+  RotateCcw,
+  CheckCircle2,
+  ChevronRight,
+  ChevronLeft,
+  Sparkles,
+  ShieldCheck,
   Activity,
   Volume2,
   VolumeX,
-  Clock,
   ArrowRight,
-  Target
+  Target,
 } from 'lucide-react';
 import { WorkoutItem } from '../types/workout';
 import {

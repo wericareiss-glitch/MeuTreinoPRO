@@ -13,7 +13,6 @@ import {
   PeriodizationStrategy,
   WorkoutSessionSummary,
   GeneratedWorkoutRoutine,
-  WorkoutLogs,
   Exercise,
   ExerciseGoal,
   AchievedGoalMilestone,
@@ -21,13 +20,19 @@ import {
 } from '../../types/workout';
 import { safeStorage } from '../storage';
 import { isValidWeightUnit, setWeightUnit } from '../weightUnit';
-import { mergeExerciseGoals, mergeAchievedGoals } from '../exerciseGoals';
 import {
   rebuildHistoryLogsFromSessions,
   recalculateWeeklyVolumeFromSessions,
   sanitizeFirestoreDocId,
 } from '../sessionRebuilder';
 import { readTombstones, recordDirtySyncItems } from '../syncQueue';
+import {
+  isValidAchievedGoalMilestone,
+  isValidCustomExercise,
+  isValidNutritionPlan,
+  isValidWorkoutRoutineRecord,
+  isValidWorkoutSessionRecord,
+} from '../backupGuards';
 import {
   constantTimeEqual,
   hashPassword,
@@ -157,14 +162,7 @@ export function importBackupFileImpl(
       ? rawUser.customExercises
       : undefined;
     const safeCustomExercises: Exercise[] | undefined = rawCustomExercises
-      ? (rawCustomExercises.filter(
-          (ex: unknown): ex is Record<string, unknown> =>
-            isPlainObj(ex) &&
-            typeof ex.id === 'string' &&
-            ex.id.trim().length > 0 &&
-            typeof ex.name === 'string' &&
-            ex.name.trim().length > 0
-        ) as unknown as Exercise[])
+      ? rawCustomExercises.filter(isValidCustomExercise)
       : undefined;
 
     const rawGoalsSource = isPlainObj(sanitizedBackup.exerciseGoals)
@@ -202,13 +200,7 @@ export function importBackupFileImpl(
       ? rawUser.achievedGoals
       : undefined;
     const safeAchievedGoals: AchievedGoalMilestone[] | undefined = rawAchievedSource
-      ? (rawAchievedSource.filter(
-          (m: unknown): m is Record<string, unknown> =>
-            isPlainObj(m) &&
-            typeof m.id === 'string' &&
-            typeof m.exerciseName === 'string' &&
-            typeof m.achievedAt === 'string'
-        ) as unknown as AchievedGoalMilestone[])
+      ? rawAchievedSource.filter(isValidAchievedGoalMilestone)
       : undefined;
 
     const importedUser: UserProfile = {
@@ -241,8 +233,8 @@ export function importBackupFileImpl(
       customExercises: safeCustomExercises,
       exerciseGoals: safeExerciseGoals,
       achievedGoals: safeAchievedGoals,
-      nutritionPlan: isPlainObj(rawUser.nutritionPlan)
-        ? (rawUser.nutritionPlan as unknown as UserProfile['nutritionPlan'])
+      nutritionPlan: isValidNutritionPlan(rawUser.nutritionPlan)
+        ? rawUser.nutritionPlan
         : undefined,
       frequency: Math.round(clampNum(rawUser.frequency, 1, 7, 4)),
       exercisesPerMuscle: (rawUser.exercisesPerMuscle === 2 ? 2 : 1) as 1 | 2,
@@ -360,8 +352,8 @@ export function importBackupFileImpl(
     let restoredRoutines: GeneratedWorkoutRoutine[] = [];
     if (Array.isArray(sanitizedBackup.routines)) {
       restoredRoutines = sanitizedBackup.routines
-        .filter((r: unknown): r is Record<string, unknown> => isPlainObj(r) && typeof r.id === 'string' && Array.isArray(r.items))
-        .map((r) => ({ ...(r as unknown as GeneratedWorkoutRoutine), updatedAt: nowIso }));
+        .filter(isValidWorkoutRoutineRecord)
+        .map((r) => ({ ...r, updatedAt: nowIso }));
       safeStorage.set(`alex_u_${uid}_routines`, restoredRoutines);
       if (restoredRoutines.length > 0) {
         safeStorage.set(`alex_u_${uid}_has_init_routines`, true);
@@ -453,8 +445,8 @@ export function importBackupFileImpl(
     let stampedSessions: WorkoutSessionSummary[] = [];
     if (Array.isArray(sanitizedBackup.sessions)) {
       stampedSessions = sanitizedBackup.sessions
-        .filter((s: unknown): s is Record<string, unknown> => isPlainObj(s) && typeof s.id === 'string')
-        .map((s) => ({ ...(s as unknown as WorkoutSessionSummary), updatedAt: nowIso }))
+        .filter(isValidWorkoutSessionRecord)
+        .map((s) => ({ ...s, updatedAt: nowIso }))
         .sort((a, b) => {
           const ta = new Date(a.date || 0).getTime();
           const tb = new Date(b.date || 0).getTime();

@@ -7,7 +7,6 @@ import React, { Suspense, useState } from 'react';
 import {
   Sparkles,
   ChevronDown,
-  ChevronUp,
   Fingerprint,
   Cloud,
   Bell,

@@ -68,14 +68,11 @@ function AppContent() {
   const {
     currentUser,
     isAuthOpen,
-    isBudgetOpen,
     setIsBudgetOpen,
     isBiometricLocked,
     setIsBiometricLocked,
-    handleAuthSuccess,
     handleLogout,
     updateUser,
-    handleSaveBudgets,
   } = useAuth();
 
   const {
@@ -83,24 +80,11 @@ function AppContent() {
     history,
     weeklyCompletedSets,
     measurements,
-    isHistoryOpen,
     setIsHistoryOpen,
-    isAnalyticsOpen,
-    setIsAnalyticsOpen,
-    analyticsExerciseName,
-    isMeasurementsOpen,
     setIsMeasurementsOpen,
-    summaryModalSession,
-    summaryInitialEditMode,
     openSessionSummary,
-    closeSessionSummary,
-    handleUpdateSession,
-    handleDeleteSession,
-    handleSaveMeasurement,
-    handleDeleteMeasurement,
     handleOpenAnalytics,
     clearHistory,
-    addCompletedSession,
   } = useHistory();
 
   const {
@@ -113,13 +97,8 @@ function AppContent() {
     restSeconds,
     exercisesPerMuscle,
     routines,
-    editingRoutine,
-    isManualWorkoutOpen,
     activeRoutineId,
     activeRoutine,
-    isAddExerciseOpen,
-    warmupData,
-    swapData,
     isMuted,
     completedSetsByMuscle,
   } = useWorkoutState();
@@ -131,23 +110,15 @@ function AppContent() {
     setLevel,
     setEquip,
     setRestSeconds,
-    setIsManualWorkoutOpen,
-    setIsAddExerciseOpen,
-    setWarmupData,
-    setSwapData,
     setIsMuted,
     getLiveWorkoutSnapshot,
     handleStartWorkout,
     handleDiscardActiveWorkout,
     finishAndSaveSession,
     handleReorderRoutines,
-    handleSelectSwapExercise,
-    handleAddCustomExercise,
-    handleInjectWarmupSets,
     handleSelectPeriodizationStrategy,
     handleGenerateWeeklyRoutines,
     handleGenerateQuickWorkout,
-    handleSaveManualRoutine,
     handleDuplicateRoutine,
     handleDeleteRoutine,
     handleOpenCreateManualRoutine,
@@ -209,8 +180,7 @@ function AppContent() {
   // Sinaliza ao controlador global do SW se há treino ativo em andamento
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    (window as unknown as { __meutreinoHasActiveWorkout?: boolean }).__meutreinoHasActiveWorkout =
-      Boolean(activeRoutineId);
+    window.__meutreinoHasActiveWorkout = Boolean(activeRoutineId);
     if (!activeRoutineId) {
       window.dispatchEvent(new CustomEvent('meutreino:active-workout-ended'));
     }
@@ -227,16 +197,16 @@ function AppContent() {
   const tabScrollPositionsRef = useRef<Partial<Record<TabType, number>>>({});
   const isFirstTabRenderRef = useRef(true);
 
-  const TAB_ORDER: Record<TabType, number> = {
-    inicio: 0,
-    treino: 1,
-    treino_ativo: 2,
-    perfil: 3,
-  };
   const [tabDirection, setTabDirection] = useState<'forward' | 'back' | 'neutral'>('neutral');
 
   const setActiveTab = useCallback(
     (nextTab: TabType) => {
+      const tabOrder: Record<TabType, number> = {
+        inicio: 0,
+        treino: 1,
+        treino_ativo: 2,
+        perfil: 3,
+      };
       if (typeof window !== 'undefined') {
         if (nextTab === activeTabRef.current) {
           if (window.scrollY > 4) {
@@ -247,8 +217,8 @@ function AppContent() {
         }
         tabScrollPositionsRef.current[activeTabRef.current] = window.scrollY;
       }
-      const prevOrder = TAB_ORDER[activeTabRef.current] ?? 0;
-      const nextOrder = TAB_ORDER[nextTab] ?? 0;
+      const prevOrder = tabOrder[activeTabRef.current] ?? 0;
+      const nextOrder = tabOrder[nextTab] ?? 0;
       setTabDirection(nextOrder > prevOrder ? 'forward' : nextOrder < prevOrder ? 'back' : 'neutral');
       startTransition(() => {
         setActiveTabState(nextTab);

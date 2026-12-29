@@ -87,6 +87,7 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
       seenIds.add(ex.id);
       list.push(ex);
     };
+    (currentUser?.customExercises || []).forEach(pushUnique);
     getStoredCustomExercises(activeUserId).forEach(pushUnique);
     ALL_MUSCLE_GROUPS.forEach((m) => {
       (EXERCISE_DATABASE[m] || []).forEach(pushUnique);
@@ -316,10 +317,13 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
                   return (
                   <div
                     key={ex.id}
-                    onClick={() => handleSelectPredefined(ex)}
-                    className="cv-list-item p-3 rounded-xl bg-[#0b1220] border border-slate-800 hover:border-emerald-500/40 hover:bg-[#101b31] transition-[background-color,border-color,color,transform,opacity] cursor-pointer flex items-center justify-between gap-3 group active:scale-[0.99] touch-manipulation"
+                    className="cv-list-item p-2 rounded-xl bg-[#0b1220] border border-slate-800 hover:border-emerald-500/40 hover:bg-[#101b31] transition-[background-color,border-color,color,transform,opacity] flex items-center justify-between gap-2 group touch-manipulation"
                   >
-                    <div className="flex-1 truncate">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectPredefined(ex)}
+                      className="flex-1 min-w-0 p-1 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded-lg active:scale-[0.99]"
+                    >
                       <div className="flex items-center gap-2 mb-0.5">
                         <span className="text-[11px] font-bold uppercase text-emerald-400">
                           {t.muscles[ex.muscleKey] || MUSCLE_NAMES[ex.muscleKey]}
@@ -334,15 +338,12 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
                       <span className="text-[11px] text-slate-400 truncate block">
                         {ex.notes || ex.target}
                       </span>
-                    </div>
+                    </button>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0 pr-1">
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setGuideExercise(ex);
-                        }}
+                        onClick={() => setGuideExercise(ex)}
                         className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-[36px] sm:min-h-[36px] flex items-center justify-center rounded-xl sm:rounded-lg bg-slate-800/80 hover:bg-slate-700 text-slate-400 hover:text-emerald-400 transition-colors cursor-pointer shrink-0 active:scale-95 touch-manipulation"
                         title={tr('Ver mapa muscular e execução', 'View muscle map & execution', 'Ver mapa muscular y ejecución')}
                         aria-label={tr(`Ver mapa muscular de ${displayName}`, `View muscle map for ${displayName}`, `Ver mapa muscular de ${displayName}`)}
@@ -350,9 +351,14 @@ export const AddExerciseModal: React.FC<AddExerciseModalProps> = ({
                         <BookOpen className="w-4 h-4" />
                       </button>
 
-                      <div className="w-9 h-9 flex items-center justify-center rounded-lg bg-slate-800 group-hover:bg-emerald-500 group-hover:text-slate-950 text-slate-400 transition-colors shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleSelectPredefined(ex)}
+                        aria-label={tr(`Adicionar ${displayName}`, `Add ${displayName}`, `Añadir ${displayName}`)}
+                        className="w-9 h-9 flex items-center justify-center rounded-lg bg-slate-800 group-hover:bg-emerald-500 group-hover:text-slate-950 text-slate-400 transition-colors shrink-0 cursor-pointer active:scale-95 touch-manipulation"
+                      >
                         <Plus className="w-4 h-4 stroke-[2.5]" />
-                      </div>
+                      </button>
                     </div>
                   </div>
                   );

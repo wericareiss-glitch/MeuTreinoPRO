@@ -18,7 +18,7 @@ import { authStorage } from '../utils/auth';
 import { useI18n } from '../utils/i18n';
 import { formatWeight, useWeightUnit } from '../utils/weightUnit';
 import { useExperienceMode } from '../utils/experienceMode';
-import { auth, loginWithGoogle } from '../services/firebaseAuth';
+import { loginWithGoogle } from '../services/firebaseAuth';
 import { markBiometricSessionUnlocked } from '../utils/biometricSession';
 import { soundManager } from '../utils/audio';
 import { logger } from '../utils/logger';

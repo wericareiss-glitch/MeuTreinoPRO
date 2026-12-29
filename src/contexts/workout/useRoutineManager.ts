@@ -111,7 +111,8 @@ export function useRoutineManager({
       setRoutines(stamped);
       if (uid) {
         safeStorage.set(`alex_u_${uid}_routines`, stamped);
-        if (currentUserRef.current && !currentUserRef.current.isVisitor) {
+        const activeUser = currentUserRef.current;
+        if (activeUser && !activeUser.isVisitor) {
           const stampedIds = stamped.map((r) => r.id);
           recordDirtySyncItems(uid, 'routines', stampedIds);
           void import('../../services/firebase')
@@ -130,7 +131,7 @@ export function useRoutineManager({
         )
       );
     },
-    [uid, onShowToast]
+    [uid, onShowToast, routinesRef, setRoutines, currentUserRef, trRef]
   );
 
   const handleGenerateWeeklyRoutines = useCallback(
@@ -155,7 +156,8 @@ export function useRoutineManager({
 
       void import('../../utils/routineGenerator')
         .then(({ generateWeeklyRoutines }) => {
-          if (currentUserRef.current?.id !== targetUser.id) return;
+          const latestUser = currentUserRef.current;
+          if (latestUser?.id !== targetUser.id) return;
           const newRoutines = generateWeeklyRoutines({
             user: targetUser,
             split: splitToUse,
@@ -231,7 +233,21 @@ export function useRoutineManager({
           );
         });
     },
-    [split, strategy, weeklyBudget, level, equip, restSeconds, periodizationStrategy, handleStartWorkout, onShowToast]
+    [
+      split,
+      strategy,
+      weeklyBudget,
+      level,
+      equip,
+      restSeconds,
+      periodizationStrategy,
+      handleStartWorkout,
+      onShowToast,
+      currentUserRef,
+      routinesRef,
+      setRoutines,
+      trRef,
+    ]
   );
 
   const handleGenerateQuickWorkout = useCallback(() => {
@@ -240,7 +256,8 @@ export function useRoutineManager({
 
     void import('../../utils/routineGenerator')
       .then(({ generateQuickWorkoutRoutine }) => {
-        if (currentUserRef.current?.id !== targetUser.id) return;
+        const latestUser = currentUserRef.current;
+        if (latestUser?.id !== targetUser.id) return;
         const quickRoutine = generateQuickWorkoutRoutine({
           user: targetUser,
           equip,
@@ -293,7 +310,7 @@ export function useRoutineManager({
           )
         );
       });
-  }, [equip, restSeconds, periodizationStrategy, onShowToast]);
+  }, [equip, restSeconds, periodizationStrategy, onShowToast, currentUserRef, routinesRef, setRoutines, trRef]);
 
   const handleSaveManualRoutine = useCallback(
     (routine: GeneratedWorkoutRoutine) => {
@@ -332,7 +349,8 @@ export function useRoutineManager({
       setRoutines(updated);
       if (uid) {
         safeStorage.set(`alex_u_${uid}_routines`, updated);
-        if (currentUserRef.current && !currentUserRef.current.isVisitor) {
+        const activeUser = currentUserRef.current;
+        if (activeUser && !activeUser.isVisitor) {
           recordDirtySyncItem(uid, 'routines', savedRoutine.id);
           void import('../../services/firebase')
             .then(({ syncRoutineToCloud }) => syncRoutineToCloud(uid, savedRoutine))
@@ -392,7 +410,19 @@ export function useRoutineManager({
         )
       );
     },
-    [uid, onShowToast]
+    [
+      uid,
+      onShowToast,
+      routinesRef,
+      setRoutines,
+      currentUserRef,
+      activeRoutineIdRef,
+      logsRef,
+      setLogs,
+      workoutItemsRef,
+      setWorkoutItems,
+      trRef,
+    ]
   );
 
   const pendingRoutineDeletesRef = useRef<
@@ -425,7 +455,8 @@ export function useRoutineManager({
       if (deletedIndex === -1) return;
       const deletedRoutine = currentList[deletedIndex];
       const deleteUid = uid;
-      const isCloudEligible = Boolean(deleteUid && currentUserRef.current && !currentUserRef.current.isVisitor);
+      const activeUser = currentUserRef.current;
+      const isCloudEligible = Boolean(deleteUid && activeUser && !activeUser.isVisitor);
 
       const wasActive = activeRoutineIdRef.current === routineId;
       const prevStartedAt = activeRoutineStartedAtRef.current;
@@ -490,7 +521,8 @@ export function useRoutineManager({
           actionLabel: trRef.current('Desfazer', 'Undo', 'Deshacer'),
           durationMs: 5000,
           onAction: () => {
-            if (undoApplied || currentUserRef.current?.id !== deleteUid) return;
+            const latestUser = currentUserRef.current;
+            if (undoApplied || latestUser?.id !== deleteUid) return;
             undoApplied = true;
 
             const pending = pendingRoutineDeletesRef.current.get(routineId);
@@ -563,18 +595,39 @@ export function useRoutineManager({
         }
       );
     },
-    [uid, onShowToast]
+    [
+      uid,
+      onShowToast,
+      routinesRef,
+      setRoutines,
+      currentUserRef,
+      activeRoutineIdRef,
+      setActiveRoutineId,
+      activeRoutineStartedAtRef,
+      setActiveRoutineStartedAt,
+      workoutItemsRef,
+      setWorkoutItems,
+      logsRef,
+      setLogs,
+      workoutNotesRef,
+      setWorkoutNotes,
+      setTimerResetKey,
+      trRef,
+    ]
   );
 
   const handleOpenCreateManualRoutine = useCallback(() => {
     setEditingRoutine(null);
     setIsManualWorkoutOpen(true);
-  }, []);
+  }, [setEditingRoutine, setIsManualWorkoutOpen]);
 
-  const handleEditRoutine = useCallback((routine: GeneratedWorkoutRoutine) => {
-    setEditingRoutine(routine);
-    setIsManualWorkoutOpen(true);
-  }, []);
+  const handleEditRoutine = useCallback(
+    (routine: GeneratedWorkoutRoutine) => {
+      setEditingRoutine(routine);
+      setIsManualWorkoutOpen(true);
+    },
+    [setEditingRoutine, setIsManualWorkoutOpen]
+  );
 
   const handleDuplicateRoutine = useCallback(
     (routine: GeneratedWorkoutRoutine): GeneratedWorkoutRoutine => {
@@ -590,7 +643,8 @@ export function useRoutineManager({
       setRoutines(updated);
       if (uid) {
         safeStorage.set(`alex_u_${uid}_routines`, updated);
-        if (currentUserRef.current && !currentUserRef.current.isVisitor) {
+        const activeUser = currentUserRef.current;
+        if (activeUser && !activeUser.isVisitor) {
           const updatedIds = updated.map((r) => r.id);
           recordDirtySyncItems(uid, 'routines', updatedIds);
           void import('../../services/firebase')
@@ -611,7 +665,7 @@ export function useRoutineManager({
       );
       return duplicated;
     },
-    [uid, onShowToast]
+    [uid, onShowToast, routinesRef, setRoutines, currentUserRef, trRef]
   );
 
   return {

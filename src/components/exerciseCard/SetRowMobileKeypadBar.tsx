@@ -53,6 +53,9 @@ export const SetRowMobileKeypadBar: React.FC<SetRowMobileKeypadBarProps> = ({
   if (focusedField === 'weight') {
     return (
       <div
+        role="toolbar"
+        tabIndex={-1}
+        aria-label={tr('Ajuste rápido de carga', 'Quick weight adjustment', 'Ajuste rápido de carga')}
         className="sm:hidden mt-2 pt-2 border-t border-slate-800/70 flex items-center gap-1.5 animate-fadeIn"
         onMouseDown={(e) => {
           e.preventDefault();
@@ -137,6 +140,9 @@ export const SetRowMobileKeypadBar: React.FC<SetRowMobileKeypadBarProps> = ({
   if (focusedField === 'reps') {
     return (
       <div
+        role="toolbar"
+        tabIndex={-1}
+        aria-label={tr('Ajuste rápido de repetições', 'Quick reps adjustment', 'Ajuste rápido de repeticiones')}
         className="sm:hidden mt-2 pt-2 border-t border-slate-800/70 flex items-center gap-1.5 animate-fadeIn"
         onMouseDown={(e) => {
           e.preventDefault();

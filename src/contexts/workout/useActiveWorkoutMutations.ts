@@ -85,7 +85,7 @@ export function useActiveWorkoutMutations({
     }
     logsRef.current = next;
     setLogs(next);
-  }, []);
+  }, [logsRef, workoutItemsRef, setLogs]);
 
   const handleUpdateSetType = useCallback((key: string, setType: SetType) => {
     const prev = logsRef.current;
@@ -115,7 +115,7 @@ export function useActiveWorkoutMutations({
     }
     logsRef.current = next;
     setLogs(next);
-  }, []);
+  }, [logsRef, workoutItemsRef, setLogs]);
 
   const handleToggleSuperset = useCallback(
     (itemIndex: number) => {
@@ -171,7 +171,7 @@ export function useActiveWorkoutMutations({
         )
       );
     },
-    [syncActiveRoutineItems, onShowToast]
+    [syncActiveRoutineItems, onShowToast, workoutItemsRef, setWorkoutItems, trRef]
   );
 
   const handleToggleSet = useCallback(
@@ -215,7 +215,7 @@ export function useActiveWorkoutMutations({
         setTimerTriggerKey((prevKey) => prevKey + 1);
       }
     },
-    [restSeconds]
+    [restSeconds, logsRef, workoutItemsRef, setLogs, setTimerRestSeconds, setTimerTriggerKey]
   );
 
   const lastAddSetAtRef = useRef<number>(0);
@@ -235,7 +235,7 @@ export function useActiveWorkoutMutations({
       syncActiveRoutineItems(copy);
       onShowToast(trRef.current('Série adicional adicionada.', 'Extra set added.', 'Serie adicional agregada.'));
     },
-    [syncActiveRoutineItems, onShowToast]
+    [syncActiveRoutineItems, onShowToast, workoutItemsRef, setWorkoutItems, trRef]
   );
 
   const handleInjectWarmupSets = useCallback(
@@ -347,7 +347,7 @@ export function useActiveWorkoutMutations({
         }
       );
     },
-    [activeRoutineIdRef, syncActiveRoutineItems, onShowToast]
+    [activeRoutineIdRef, syncActiveRoutineItems, onShowToast, workoutItemsRef, setWorkoutItems, logsRef, setLogs, trRef]
   );
 
   const handleRemoveSet = useCallback(
@@ -375,7 +375,7 @@ export function useActiveWorkoutMutations({
       setWorkoutItems(copy);
       syncActiveRoutineItems(copy);
     },
-    [syncActiveRoutineItems]
+    [syncActiveRoutineItems, workoutItemsRef, setWorkoutItems, logsRef, setLogs]
   );
 
   const handleDeleteSet = useCallback(
@@ -468,7 +468,7 @@ export function useActiveWorkoutMutations({
         },
       });
     },
-    [syncActiveRoutineItems, onShowToast]
+    [syncActiveRoutineItems, onShowToast, workoutItemsRef, setWorkoutItems, logsRef, setLogs, activeRoutineIdRef, trRef]
   );
 
   const handleMoveUp = useCallback(
@@ -483,7 +483,7 @@ export function useActiveWorkoutMutations({
       setWorkoutItems(copy);
       syncActiveRoutineItems(copy);
     },
-    [syncActiveRoutineItems]
+    [syncActiveRoutineItems, workoutItemsRef, setWorkoutItems]
   );
 
   const handleMoveDown = useCallback(
@@ -498,7 +498,7 @@ export function useActiveWorkoutMutations({
       setWorkoutItems(copy);
       syncActiveRoutineItems(copy);
     },
-    [syncActiveRoutineItems]
+    [syncActiveRoutineItems, workoutItemsRef, setWorkoutItems]
   );
 
   const handleReorderExercises = useCallback(
@@ -520,7 +520,7 @@ export function useActiveWorkoutMutations({
         )
       );
     },
-    [syncActiveRoutineItems, onShowToast]
+    [syncActiveRoutineItems, onShowToast, workoutItemsRef, setWorkoutItems, trRef]
   );
 
   const handleDeleteExercise = useCallback(
@@ -607,7 +607,7 @@ export function useActiveWorkoutMutations({
         }
       );
     },
-    [syncActiveRoutineItems, onShowToast]
+    [syncActiveRoutineItems, onShowToast, workoutItemsRef, setWorkoutItems, logsRef, setLogs, activeRoutineIdRef, trRef]
   );
 
   const handleSelectSwapExercise = useCallback(
@@ -649,7 +649,7 @@ export function useActiveWorkoutMutations({
         )
       );
     },
-    [syncActiveRoutineItems, onShowToast]
+    [syncActiveRoutineItems, onShowToast, workoutItemsRef, setWorkoutItems, logsRef, setLogs, trRef]
   );
 
   const handleAddCustomExercise = useCallback(
@@ -666,7 +666,7 @@ export function useActiveWorkoutMutations({
         )
       );
     },
-    [syncActiveRoutineItems, onShowToast]
+    [syncActiveRoutineItems, onShowToast, workoutItemsRef, setWorkoutItems, trRef]
   );
 
   const handleUpdateRest = useCallback(
@@ -683,7 +683,7 @@ export function useActiveWorkoutMutations({
       setWorkoutItems(updated);
       syncActiveRoutineItems(updated);
     },
-    [syncActiveRoutineItems]
+    [syncActiveRoutineItems, workoutItemsRef, setWorkoutItems]
   );
 
   const handleSelectPeriodizationStrategy = useCallback(
@@ -707,8 +707,9 @@ export function useActiveWorkoutMutations({
         if (uid) {
           safeStorage.set(`alex_u_${uid}_periodization_strategy`, phase);
         }
-        if (currentUserRef.current && currentUserRef.current.periodizationStrategy !== phase) {
-          updateUser({ ...currentUserRef.current, periodizationStrategy: phase });
+        const activeUser = currentUserRef.current;
+        if (activeUser && activeUser.periodizationStrategy !== phase) {
+          updateUser({ ...activeUser, periodizationStrategy: phase });
         }
       }
 
@@ -727,7 +728,19 @@ export function useActiveWorkoutMutations({
         )
       );
     },
-    [uid, updateUser, syncActiveRoutineItems, onShowToast]
+    [
+      uid,
+      updateUser,
+      syncActiveRoutineItems,
+      onShowToast,
+      workoutItemsRef,
+      setWorkoutItems,
+      activeRoutineIdRef,
+      setTimerRestSeconds,
+      setPeriodizationStrategy,
+      currentUserRef,
+      trRef,
+    ]
   );
 
   return {

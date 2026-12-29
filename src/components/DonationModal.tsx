@@ -17,9 +17,8 @@ import {
   Coffee, 
   Zap, 
   Flame, 
-  Award, 
+  Award,
   Crown,
-  Sparkles
 } from 'lucide-react';
 import { getProtectedCreatorKey, getMaskedCreatorKey, getMaskedCreatorName } from '../utils/privacy';
 import { generatePixPayload } from '../utils/pixPayload';

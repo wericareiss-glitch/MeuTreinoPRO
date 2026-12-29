@@ -632,7 +632,7 @@ export function analyzeWorkoutHabits(sessions: WorkoutSessionSummary[]): HabitAn
   const topTimes = sortedTimes.slice(0, 2).map((entry) => entry[0]);
 
   const activeDays = Object.entries(dayCounts)
-    .filter(([_, count]) => count > 0)
+    .filter(([, count]) => count > 0)
     .sort((a, b) => b[1] - a[1])
     .map(([day]) => parseInt(day, 10));
 

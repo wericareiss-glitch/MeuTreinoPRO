@@ -3,96 +3,38 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { WorkoutLogs } from '../types/workout';
 import { logger } from './logger';
+import {
+  LEGACY_SALT_KEY,
+  safeJsonParse,
+  decodeLegacyIfEncrypted,
+  isLegacyEncrypted,
+} from './storage/legacyDecode';
+import {
+  requestPersistentStorage,
+  bindPersistentStorageGuard,
+} from './storage/persistentStorage';
+import {
+  parseDecimalNumber,
+  calculateVolumeLoad,
+  calculate1RM,
+  calculate6RM,
+  estimateNextSetWeight,
+  getStartOfCurrentWeekMs,
+} from './storage/workoutMath';
 
-// Legacy prefixes kept strictly for migrating older sessions without data loss
-const LEGACY_PREFIX_V1 = '__mtp_sec_v1__:';
-const LEGACY_PREFIX_V2 = '__mtp_sec_v2__:';
-const LEGACY_CIPHER_KEY = 'MTP_PRO_2026_PRIVATE_VAULT_KEY_#9812';
-const LEGACY_SALT_KEY = '__mtp_device_vault_salt_v2__';
-
-const sharedEncoder = new TextEncoder();
-const sharedDecoder = new TextDecoder();
-const LEGACY_KEY_BYTES = sharedEncoder.encode(LEGACY_CIPHER_KEY);
-
-function getLegacyDeviceKeyBytes(): Uint8Array {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      const saltHex = localStorage.getItem(LEGACY_SALT_KEY);
-      if (saltHex && saltHex.length >= 32) {
-        return sharedEncoder.encode(`${LEGACY_CIPHER_KEY}::${saltHex}`);
-      }
-    }
-  } catch {}
-  return LEGACY_KEY_BYTES;
-}
-
-/**
- * Parses JSON while stripping dangerous prototype-pollution keys (__proto__, constructor, prototype)
- */
-export function safeJsonParse<T>(rawJson: string): T {
-  return JSON.parse(rawJson, (key, value) => {
-    if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
-      return undefined;
-    }
-    return value;
-  }) as T;
-}
-
-/**
- * Decodes legacy XOR-obfuscated records from older versions if present.
- * Standard records are saved as clean JSON without client-side fake encryption.
- */
-export function decodeLegacyIfEncrypted(stored: string): string {
-  if (stored.startsWith(LEGACY_PREFIX_V2)) {
-    try {
-      const payload = stored.slice(LEGACY_PREFIX_V2.length);
-      const sepIdx = payload.indexOf(':');
-      if (sepIdx !== 16) return stored;
-      const nonceHex = payload.slice(0, 16);
-      const b64 = payload.slice(17);
-      const nonceBytes = new Uint8Array(8);
-      for (let j = 0; j < 8; j++) {
-        nonceBytes[j] = parseInt(nonceHex.slice(j * 2, j * 2 + 2), 16) || 0;
-      }
-      const binary = atob(b64);
-      const keyBytes = getLegacyDeviceKeyBytes();
-      const keyLen = keyBytes.length;
-      const len = binary.length;
-      const out = new Uint8Array(len);
-      for (let i = 0; i < len; i++) {
-        const nonceByte = nonceBytes[i & 7] ^ ((i * 53) & 0xff);
-        out[i] = binary.charCodeAt(i) ^ keyBytes[i % keyLen] ^ nonceByte;
-      }
-      return sharedDecoder.decode(out);
-    } catch {
-      return stored;
-    }
-  }
-
-  if (stored.startsWith(LEGACY_PREFIX_V1)) {
-    try {
-      const b64 = stored.slice(LEGACY_PREFIX_V1.length);
-      const binary = atob(b64);
-      const keyLen = LEGACY_KEY_BYTES.length;
-      const len = binary.length;
-      const out = new Uint8Array(len);
-      for (let i = 0; i < len; i++) {
-        out[i] = binary.charCodeAt(i) ^ LEGACY_KEY_BYTES[i % keyLen] ^ ((i * 31) & 0xff);
-      }
-      return sharedDecoder.decode(out);
-    } catch {
-      return stored;
-    }
-  }
-
-  return stored;
-}
-
-function isLegacyEncrypted(raw: string): boolean {
-  return raw.startsWith(LEGACY_PREFIX_V2) || raw.startsWith(LEGACY_PREFIX_V1);
-}
+export {
+  safeJsonParse,
+  decodeLegacyIfEncrypted,
+  requestPersistentStorage,
+  bindPersistentStorageGuard,
+  parseDecimalNumber,
+  calculateVolumeLoad,
+  calculate1RM,
+  calculate6RM,
+  estimateNextSetWeight,
+  getStartOfCurrentWeekMs,
+};
 
 // ============================================================================
 // IndexedDB Primary Offline Persistence Engine + Automatic localStorage Migration
@@ -554,84 +496,6 @@ export function getIndexedDBStatus(): {
   };
 }
 
-let persistentStorageGranted = false;
-let persistentStorageInFlight: Promise<boolean> | null = null;
-
-/**
- * Solicita ao navegador (iOS Safari/WebKit e Android Chrome) armazenamento persistente
- * para evitar limpeza automática de localStorage/IndexedDB após inatividade.
- */
-export async function requestPersistentStorage(): Promise<boolean> {
-  if (persistentStorageGranted) return true;
-  if (typeof navigator === 'undefined' || !navigator.storage) return false;
-  if (persistentStorageInFlight) return persistentStorageInFlight;
-
-  persistentStorageInFlight = (async () => {
-    try {
-      if (typeof navigator.storage.persisted === 'function') {
-        const alreadyPersisted = await navigator.storage.persisted();
-        if (alreadyPersisted) {
-          persistentStorageGranted = true;
-          return true;
-        }
-      }
-      if (typeof navigator.storage.persist === 'function') {
-        const granted = await navigator.storage.persist();
-        if (granted) {
-          persistentStorageGranted = true;
-        }
-        return Boolean(granted);
-      }
-      return false;
-    } catch {
-      return false;
-    } finally {
-      persistentStorageInFlight = null;
-    }
-  })();
-
-  return persistentStorageInFlight;
-}
-
-/**
- * Tenta ativar armazenamento persistente no início e, caso o navegador exija gesto do usuário,
- * tenta novamente silenciosamente na primeira interação.
- */
-export function bindPersistentStorageGuard(): () => void {
-  if (typeof window === 'undefined' || typeof navigator === 'undefined' || !navigator.storage) {
-    return () => {};
-  }
-
-  let disposed = false;
-  let gestureListenerBound = false;
-
-  const removeGestureListeners = () => {
-    if (!gestureListenerBound) return;
-    gestureListenerBound = false;
-    window.removeEventListener('pointerdown', onFirstInteraction);
-    window.removeEventListener('keydown', onFirstInteraction);
-  };
-
-  const onFirstInteraction = () => {
-    removeGestureListeners();
-    if (!disposed) {
-      void requestPersistentStorage();
-    }
-  };
-
-  void requestPersistentStorage().then((granted) => {
-    if (disposed || granted) return;
-    gestureListenerBound = true;
-    window.addEventListener('pointerdown', onFirstInteraction, { passive: true, once: true });
-    window.addEventListener('keydown', onFirstInteraction, { passive: true, once: true });
-  });
-
-  return () => {
-    disposed = true;
-    removeGestureListeners();
-  };
-}
-
 /**
  * Ponto unificado e seguro de persistência local apoiado por IndexedDB + cache síncrono em memória.
  * Dados sensíveis de autenticação e permissões são validados no servidor (Firebase / Google Auth).
@@ -762,91 +626,3 @@ export const safeStorage = {
     return flushPendingWrites();
   },
 };
-
-/**
- * Parses numeric strings supporting both dot (22.5) and Brazilian comma (22,5) decimal separators.
- */
-export function parseDecimalNumber(val: string | number | undefined | null): number {
-  if (typeof val === 'number') return Number.isFinite(val) ? val : NaN;
-  if (typeof val !== 'string') return NaN;
-  const normalized = val.trim().replace(',', '.');
-  if (!normalized) return NaN;
-  return parseFloat(normalized);
-}
-
-/**
- * Calculates total Volume Load (Sets * Reps * Weight in kg) for completed sets
- */
-export function calculateVolumeLoad(logs: WorkoutLogs): number {
-  let totalVolume = 0;
-  Object.values(logs).forEach((entry) => {
-    if (entry.done && entry.setType !== 'warmup') {
-      const w = parseDecimalNumber(entry.weight) || 0;
-      const r = parseInt(entry.reps, 10) || 0;
-      if (w > 0 && r > 0) {
-        totalVolume += w * r;
-      }
-    }
-  });
-  return Math.round(totalVolume);
-}
-
-/**
- * Estimates 1RM (One Rep Max) using standard Epley formula
- */
-export function calculate1RM(
-  weight: string | number,
-  reps: string | number
-): number | null {
-  const w = parseDecimalNumber(weight);
-  const r = typeof reps === 'number' ? reps : parseInt(reps, 10);
-  if (isNaN(w) || isNaN(r) || w <= 0 || r <= 0) return null;
-
-  if (r <= 1) return Math.round(w * 10) / 10;
-  const cappedReps = Math.min(r, 30);
-  const est = w * (1 + cappedReps / 30);
-  return Math.round(est * 10) / 10;
-}
-
-/**
- * Estimates 6RM (~85% of 1RM) for hypertrophy working weight calibration
- */
-export function calculate6RM(
-  weight: string | number,
-  reps: string | number
-): number | null {
-  const oneRm = calculate1RM(weight, reps);
-  if (!oneRm || oneRm <= 0) return null;
-  const sixRm = oneRm / (1 + 6 / 30);
-  return Math.round(sixRm * 2) / 2;
-}
-
-/**
- * Estimates recommended weight for the next set based on current weight and reps
- */
-export function estimateNextSetWeight(
-  currentWeight: number,
-  currentReps: number,
-  targetReps = currentReps
-): number | null {
-  const oneRm = calculate1RM(currentWeight, currentReps);
-  if (!oneRm || oneRm <= 0) return null;
-  const safeTargetReps = Number.isFinite(targetReps)
-    ? Math.min(30, Math.max(1, targetReps))
-    : Math.min(30, Math.max(1, currentReps));
-  const nextWeight = oneRm / (1 + safeTargetReps / 30);
-  return Math.round(nextWeight * 2) / 2;
-}
-
-/**
- * Returns the Unix timestamp (ms) for Monday 00:00:00.000 of the current calendar week (local time).
- * Used uniformly across WorkoutContext, cloud sync, and notifications so weekly volume always matches.
- */
-export function getStartOfCurrentWeekMs(referenceDate: Date = new Date()): number {
-  const start = new Date(referenceDate);
-  const day = start.getDay();
-  const diffToMonday = day === 0 ? -6 : 1 - day;
-  start.setDate(start.getDate() + diffToMonday);
-  start.setHours(0, 0, 0, 0);
-  return start.getTime();
-}

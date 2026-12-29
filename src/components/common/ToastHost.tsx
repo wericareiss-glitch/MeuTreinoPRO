@@ -206,8 +206,7 @@ export const ToastHost: React.FC = React.memo(() => {
     <div
       ref={toastRef}
       key={toast.id}
-      role="status"
-      aria-live="polite"
+      role="presentation"
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -220,7 +219,7 @@ export const ToastHost: React.FC = React.memo(() => {
       }}
       className="fixed top-[calc(1rem+env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-[70] bg-emerald-500 text-slate-950 font-bold text-xs sm:text-sm pl-4 pr-3 py-2.5 rounded-xl shadow-xl shadow-emerald-500/25 border border-emerald-400/50 max-w-[min(calc(100vw-1.5rem),28rem)] flex items-center gap-3 animate-toastIn touch-none select-none cursor-grab active:cursor-grabbing"
     >
-      <span className="line-clamp-2 break-words leading-snug">{toast.message}</span>
+      <span role="status" aria-live="polite" className="line-clamp-2 break-words leading-snug">{toast.message}</span>
       {toast.actionLabel && toast.onAction && (
         <button
           type="button"

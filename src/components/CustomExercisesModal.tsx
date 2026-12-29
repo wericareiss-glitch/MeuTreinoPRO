@@ -274,7 +274,6 @@ export const CustomExercisesModal: React.FC<CustomExercisesModalProps> = ({
                     'Ej: Press Articulado Panatta, Sentadilla Péndulo...'
                   )}
                   className="w-full min-h-[44px] bg-[#070b14] border border-slate-700/80 rounded-xl px-3 py-2 text-[16px] sm:text-xs font-semibold text-white focus:outline-none focus:border-emerald-500"
-                  autoFocus
                 />
               </div>
 
@@ -389,28 +388,44 @@ export const CustomExercisesModal: React.FC<CustomExercisesModalProps> = ({
                     className="cv-custom-card p-3.5 rounded-2xl bg-[#0b1220] border border-slate-800/90 hover:border-slate-700 transition-colors space-y-2"
                   >
                     <div className="flex items-start justify-between gap-3">
-                      <div
-                        className={`min-w-0 flex-1 ${onSelectExercise ? 'cursor-pointer' : ''}`}
-                        onClick={() => {
-                          if (onSelectExercise) {
+                      {onSelectExercise ? (
+                        <button
+                          type="button"
+                          className="min-w-0 flex-1 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded-lg"
+                          onClick={() => {
                             onSelectExercise(ex);
                             onClose();
-                          }
-                        }}
-                      >
-                        <h4 className="text-sm font-bold text-white truncate">{ex.name}</h4>
-                        <p className="text-xs text-slate-400 mt-0.5 flex items-center flex-wrap gap-1.5">
-                          <span className="font-semibold text-emerald-400">{muscleLabel}</span>
-                          <span aria-hidden="true" className="text-slate-600">·</span>
-                          <span>{ex.category || tr('Máquina', 'Machine', 'Máquina')}</span>
-                        </p>
-                        {ex.notes && (
-                          <p className="text-xs text-slate-300/90 mt-1.5 flex items-start gap-1.5 leading-relaxed">
-                            <StickyNote className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
-                            <span>{ex.notes}</span>
+                          }}
+                        >
+                          <h4 className="text-sm font-bold text-white truncate">{ex.name}</h4>
+                          <p className="text-xs text-slate-400 mt-0.5 flex items-center flex-wrap gap-1.5">
+                            <span className="font-semibold text-emerald-400">{muscleLabel}</span>
+                            <span aria-hidden="true" className="text-slate-600">·</span>
+                            <span>{ex.category || tr('Máquina', 'Machine', 'Máquina')}</span>
                           </p>
-                        )}
-                      </div>
+                          {ex.notes && (
+                            <p className="text-xs text-slate-300/90 mt-1.5 flex items-start gap-1.5 leading-relaxed">
+                              <StickyNote className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
+                              <span>{ex.notes}</span>
+                            </p>
+                          )}
+                        </button>
+                      ) : (
+                        <div className="min-w-0 flex-1">
+                          <h4 className="text-sm font-bold text-white truncate">{ex.name}</h4>
+                          <p className="text-xs text-slate-400 mt-0.5 flex items-center flex-wrap gap-1.5">
+                            <span className="font-semibold text-emerald-400">{muscleLabel}</span>
+                            <span aria-hidden="true" className="text-slate-600">·</span>
+                            <span>{ex.category || tr('Máquina', 'Machine', 'Máquina')}</span>
+                          </p>
+                          {ex.notes && (
+                            <p className="text-xs text-slate-300/90 mt-1.5 flex items-start gap-1.5 leading-relaxed">
+                              <StickyNote className="w-3.5 h-3.5 text-slate-500 shrink-0 mt-0.5" />
+                              <span>{ex.notes}</span>
+                            </p>
+                          )}
+                        </div>
+                      )}
 
                       <div className="flex items-center gap-1.5 sm:gap-1 shrink-0">
                         <button

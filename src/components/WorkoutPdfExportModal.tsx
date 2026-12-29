@@ -9,11 +9,7 @@ import {
   FileDown,
   Printer,
   Check,
-  Dumbbell,
-  Sparkles,
   FileText,
-  Calendar,
-  Award,
   BarChart3,
 } from 'lucide-react';
 import {

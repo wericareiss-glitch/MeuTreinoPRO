@@ -81,21 +81,23 @@ export const AuthProvider: React.FC<{
   const lastSyncedUidRef = useRef<string | null>(null);
   const backgroundHiddenAtRef = useRef<number | null>(null);
 
+  const activeUserId = currentUser?.id;
+
   // Sync biometrics & PIN lock
   useEffect(() => {
     const syncBiometricLock = () => {
-      if (!currentUser) {
+      if (!activeUserId) {
         setIsBiometricLocked(false);
         return;
       }
       setIsBiometricLocked(
-        isBiometricAppLockEnabled(currentUser.id) &&
-          !isBiometricSessionUnlocked(currentUser.id)
+        isBiometricAppLockEnabled(activeUserId) &&
+          !isBiometricSessionUnlocked(activeUserId)
       );
     };
     syncBiometricLock();
     return onBiometricChange(syncBiometricLock);
-  }, [currentUser?.id]);
+  }, [activeUserId]);
 
   // Espelha exercícios customizados, metas, marcos e unidade de peso do perfil para o dispositivo
   useEffect(() => {

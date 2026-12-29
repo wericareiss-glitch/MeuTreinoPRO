@@ -144,7 +144,7 @@ export const PushScheduleSection: React.FC<PushScheduleSectionProps> = ({
                   value={slot}
                   onChange={(e) => onDraftTimeChange(idx, e.target.value)}
                   onBlur={(e) => onCommitTimeAt(idx, e.target.value)}
-                  className="bg-transparent text-[16px] sm:text-xs font-mono font-bold tabular-nums text-amber-300 focus:outline-none cursor-pointer touch-manipulation"
+                  className="bg-transparent text-[16px] sm:text-xs font-mono font-bold tabular-nums text-amber-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 rounded-md cursor-pointer touch-manipulation"
                 />
                 {draftTimes.length > 1 && (
                   <button

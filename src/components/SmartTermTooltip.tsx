@@ -502,7 +502,7 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
           cancelScheduledClose();
           setIsOpen((prev) => !prev);
         }}
-        className="inline-flex items-center justify-between gap-1 w-full cursor-pointer focus:outline-none decoration-dotted underline-offset-2 hover:underline text-left touch-manipulation"
+        className="inline-flex items-center justify-between gap-1 w-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded-md decoration-dotted underline-offset-2 hover:underline text-left touch-manipulation"
         aria-label={tr(`Explicação sobre ${meta.title}`, `Explanation for ${meta.title}`, `Explicación sobre ${meta.title}`)}
       >
         {children || <span>{meta.code}</span>}
@@ -516,12 +516,15 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            ref={popoverRef}
-            role="dialog"
-            aria-label={meta.title}
+            role="presentation"
             onClick={(e) => e.stopPropagation()}
             onMouseEnter={cancelScheduledClose}
             onMouseLeave={scheduleDesktopClose}
+          >
+            <div
+              ref={popoverRef}
+              role="dialog"
+              aria-label={meta.title}
             style={{
               position: 'fixed',
               left: coords.isMobile ? '12px' : `${coords.left}px`,
@@ -588,6 +591,7 @@ export const SmartTermTooltip: React.FC<SmartTermTooltipProps> = ({
                   <span className="break-words flex-1">{exText}</span>
                 </div>
               ))}
+            </div>
             </div>
           </div>,
           document.body

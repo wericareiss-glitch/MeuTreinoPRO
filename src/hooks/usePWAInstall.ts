@@ -1,15 +1,5 @@
 import { useEffect, useState } from 'react';
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
-}
-
-declare global {
-  interface Window {
-    __deferredPWAInstallPrompt?: BeforeInstallPromptEvent | null;
-  }
-}
+import type { BeforeInstallPromptEvent } from '../types/global';
 
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(() => {
@@ -27,7 +17,7 @@ export function usePWAInstall() {
     // Detect standalone mode (already installed)
     const isStandalone =
       window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+      window.navigator.standalone === true;
     setIsInstalled(isStandalone);
 
     // Detect iOS / iPadOS and Android devices

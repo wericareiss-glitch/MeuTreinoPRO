@@ -3,7 +3,6 @@ import {
   sortWorkoutItemsByFocusAndAnatomy,
   generateWeeklyRoutines,
   MUSCLE_TO_ZONE,
-  getSplitDisplayName,
 } from '../routineGenerator';
 import { MuscleGroup, WorkoutItem, UserProfile } from '../../types/workout';
 import { EXERCISE_DATABASE } from '../../data/exerciseDatabase';

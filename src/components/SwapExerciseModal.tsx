@@ -66,11 +66,13 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
   }, [isOpen, targetItemIndex, muscleKey]);
 
   const muscleList = useMemo(() => {
+    if (!isOpen) return [];
     const dbList = EXERCISE_DATABASE[muscleKey as keyof typeof EXERCISE_DATABASE] || [];
+    const profileCustom = (currentUser?.customExercises || []).filter((ex) => ex.muscleKey === muscleKey);
     const customList = getStoredCustomExercises(activeUserId).filter((ex) => ex.muscleKey === muscleKey);
     const seen = new Set<string>();
     const combined: Exercise[] = [];
-    for (const ex of [...customList, ...dbList]) {
+    for (const ex of [...profileCustom, ...customList, ...dbList]) {
       if (!ex) continue;
       const key = `${ex.id}::${(ex.name || '').toLowerCase()}`;
       if (!seen.has(key)) {
@@ -253,7 +255,6 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                     if (customError) setCustomError(null);
                   }}
                   className="w-full min-h-[44px] sm:min-h-[40px] bg-[#070b14] border border-slate-700 rounded-xl px-3 py-2 text-[16px] sm:text-xs font-bold text-white focus:outline-none focus:border-emerald-500"
-                  autoFocus
                 />
                 {customError && (
                   <p className="text-[11px] text-amber-300 font-semibold mt-1.5">
@@ -397,17 +398,20 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                 return (
                   <div
                     key={exercise.id}
-                    onClick={() => {
-                      onSelectExercise(targetItemIndex, exercise);
-                      onClose();
-                    }}
-                    className={`cv-list-item p-3 rounded-2xl border transition-[background-color,border-color,color,transform,opacity] cursor-pointer flex items-center justify-between gap-3 active:scale-[0.99] touch-manipulation ${
+                    className={`cv-list-item p-2 rounded-2xl border transition-[background-color,border-color,color,transform,opacity] flex items-center justify-between gap-2 touch-manipulation ${
                       isSelected
                         ? 'bg-emerald-500/10 border-emerald-500/40 ring-1 ring-emerald-500/30'
                         : 'bg-[#0d1424] border-slate-800/80 hover:border-slate-700 hover:bg-[#111a2f]'
                     }`}
                   >
-                    <div className="flex-1 min-w-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectExercise(targetItemIndex, exercise);
+                        onClose();
+                      }}
+                      className="flex-1 min-w-0 p-1 text-left cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 rounded-xl active:scale-[0.99]"
+                    >
                       <h4 className="text-xs sm:text-sm font-bold text-white truncate">
                         {displayName}
                       </h4>
@@ -430,15 +434,12 @@ export const SwapExerciseModal: React.FC<SwapExerciseModalProps> = ({
                           </>
                         )}
                       </div>
-                    </div>
+                    </button>
 
-                    <div className="flex items-center gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1.5 shrink-0 pr-1">
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setGuideExercise(exercise);
-                        }}
+                        onClick={() => setGuideExercise(exercise)}
                         className="w-11 h-11 min-w-[44px] min-h-[44px] sm:w-9 sm:h-9 sm:min-w-[36px] sm:min-h-[36px] rounded-xl bg-slate-800/70 hover:bg-slate-700 text-slate-400 hover:text-emerald-400 flex items-center justify-center transition-colors cursor-pointer active:scale-95 touch-manipulation"
                         title={tr('Ver mapa muscular e execução', 'View muscle map & execution', 'Ver mapa muscular y ejecución')}
                         aria-label={tr(`Ver mapa muscular de ${displayName}`, `View muscle map for ${displayName}`, `Ver mapa muscular de ${displayName}`)}
